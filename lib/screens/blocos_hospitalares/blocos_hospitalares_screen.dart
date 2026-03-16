@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../modules/blocos_hospitalares/models/bloco_hospitalar_model.dart';
 import '../../modules/blocos_hospitalares/repositories/bloco_hospitalar_repository.dart';
+import '../../modules/salas_hospitalares/models/sala_hospitalar_model.dart';
+import '../../modules/salas_hospitalares/repositories/sala_hospitalar_repository.dart';
+import 'sala_hospitalar_form_screen.dart';
 
-/// Lista o cadastro mestre de blocos hospitalares (consulta; dados vêm do Supabase).
+/// Lista o cadastro mestre de blocos hospitalares e salas por bloco (consulta e cadastro de salas).
 class BlocosHospitalaresScreen extends StatefulWidget {
   const BlocosHospitalaresScreen({super.key, this.onBack});
   final VoidCallback? onBack;
@@ -54,96 +57,13 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
+        initialChildSize: 0.65,
         minChildSize: 0.3,
         maxChildSize: 0.95,
         expand: false,
-        builder: (context, scrollController) => SingleChildScrollView(
-          controller: scrollController,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                b.nomeBloco,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                b.id,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.outline,
-                    ),
-              ),
-              const SizedBox(height: 20),
-              _LinhaDetalhe(label: 'Classificação', value: b.classificacao),
-              _LinhaDetalhe(label: 'Tipo de risco', value: b.tipoRisco),
-              _LinhaDetalhe(label: 'Complexidade', value: b.complexidade),
-              _LinhaDetalhe(label: 'Porte sugerido', value: b.porteSugerido),
-              _LinhaDetalhe(label: 'Qde. leitos mín.', value: b.qdeLeitosMin),
-              _LinhaDetalhe(
-                  label: 'Blocos dependentes', value: b.blocosDependentes),
-              _LinhaDetalhe(
-                  label: 'Acesso restrito', value: b.acessoRestrito),
-              _LinhaDetalhe(
-                  label: 'Climatização especial', value: b.climatizacaoEspecial),
-              _LinhaDetalhe(
-                  label: 'Gases medicinais', value: b.gasesMedicinais),
-              _LinhaDetalhe(
-                  label: 'Fonte normativa', value: b.fonteNormativa),
-              if (b.descricaoTecnica != null &&
-                  b.descricaoTecnica!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Descrição técnica',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                ),
-                const SizedBox(height: 4),
-                Text(b.descricaoTecnica!),
-              ],
-              if (b.motivoInclusao != null &&
-                  b.motivoInclusao!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Motivo de inclusão',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                ),
-                const SizedBox(height: 4),
-                Text(b.motivoInclusao!),
-              ],
-              if (b.especialidadesIndicadas != null &&
-                  b.especialidadesIndicadas!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Especialidades indicadas',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                ),
-                const SizedBox(height: 4),
-                Text(b.especialidadesIndicadas!),
-              ],
-              const SizedBox(height: 24),
-            ],
-          ),
+        builder: (context, scrollController) => _DetalheBlocoContent(
+          bloco: b,
+          scrollController: scrollController,
         ),
       ),
     );
@@ -251,6 +171,201 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
                         );
                       },
                     ),
+    );
+  }
+}
+
+/// Conteúdo do bottom sheet: dados do bloco + listagem de salas + botão cadastrar sala.
+class _DetalheBlocoContent extends StatefulWidget {
+  const _DetalheBlocoContent({
+    required this.bloco,
+    required this.scrollController,
+  });
+
+  final BlocoHospitalarModel bloco;
+  final ScrollController scrollController;
+
+  @override
+  State<_DetalheBlocoContent> createState() => _DetalheBlocoContentState();
+}
+
+class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
+  final _repoSalas = SalaHospitalarRepository();
+  List<SalaHospitalarModel> _salas = [];
+  bool _carregandoSalas = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarSalas();
+  }
+
+  Future<void> _carregarSalas() async {
+    setState(() => _carregandoSalas = true);
+    try {
+      final list = await _repoSalas.getByBlocoId(widget.bloco.id);
+      if (mounted) setState(() {
+        _salas = list;
+        _carregandoSalas = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _carregandoSalas = false);
+    }
+  }
+
+  Future<void> _abrirFormNovaSala() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => SalaHospitalarFormScreen(
+          idBlocoPreSelecionado: widget.bloco.id,
+          onSalvo: () => _carregarSalas(),
+        ),
+      ),
+    );
+    if (mounted) _carregarSalas();
+  }
+
+  Future<void> _abrirFormEditarSala(SalaHospitalarModel s) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => SalaHospitalarFormScreen(
+          sala: s,
+          onSalvo: () => _carregarSalas(),
+        ),
+      ),
+    );
+    if (mounted) _carregarSalas();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.bloco;
+    return SingleChildScrollView(
+      controller: widget.scrollController,
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            b.nomeBloco,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            b.id,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+          ),
+          const SizedBox(height: 20),
+          _LinhaDetalhe(label: 'Classificação', value: b.classificacao),
+          _LinhaDetalhe(label: 'Tipo de risco', value: b.tipoRisco),
+          _LinhaDetalhe(label: 'Complexidade', value: b.complexidade),
+          _LinhaDetalhe(label: 'Porte sugerido', value: b.porteSugerido),
+          _LinhaDetalhe(label: 'Qde. leitos mín.', value: b.qdeLeitosMin),
+          _LinhaDetalhe(label: 'Blocos dependentes', value: b.blocosDependentes),
+          _LinhaDetalhe(label: 'Acesso restrito', value: b.acessoRestrito),
+          _LinhaDetalhe(label: 'Climatização especial', value: b.climatizacaoEspecial),
+          _LinhaDetalhe(label: 'Gases medicinais', value: b.gasesMedicinais),
+          _LinhaDetalhe(label: 'Fonte normativa', value: b.fonteNormativa),
+          if (b.descricaoTecnica != null && b.descricaoTecnica!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Descrição técnica',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(b.descricaoTecnica!),
+          ],
+          if (b.motivoInclusao != null && b.motivoInclusao!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Motivo de inclusão',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(b.motivoInclusao!),
+          ],
+          if (b.especialidadesIndicadas != null && b.especialidadesIndicadas!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Especialidades indicadas',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(b.especialidadesIndicadas!),
+          ],
+          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Salas deste bloco',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              TextButton.icon(
+                onPressed: _abrirFormNovaSala,
+                icon: const Icon(Icons.add, size: 20),
+                label: const Text('Cadastrar nova sala'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_carregandoSalas)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_salas.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'Nenhuma sala cadastrada. Use "Cadastrar nova sala" para adicionar.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
+              ),
+            )
+          else
+            ..._salas.map((s) => Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    title: Text(s.nomeSala, style: const TextStyle(fontWeight: FontWeight.w500)),
+                    subtitle: Text(
+                      [s.tipoRisco, s.areaMinM2, s.gasesMedicinais]
+                          .whereType<String>()
+                          .where((e) => e.isNotEmpty)
+                          .join(' · '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _abrirFormEditarSala(s),
+                  ),
+                )),
+          const SizedBox(height: 24),
+        ],
+      ),
     );
   }
 }

@@ -1,0 +1,43 @@
+-- Insere o mapeamento de salas por bloco (cad_salas_hospitalares).
+-- Execute após supabase_criar_tabela_salas_hospitalares.sql
+
+insert into salas_hospitalares (id, id_bloco, nome_sala, tipo_risco, dependencia_direta, area_min_m2, gases_medicinais, exigencia_sanitaria, fonte_normativa) values
+('S-ADM-01', 'B-ADM', 'Recepção e Espera', 'Não crítico', 'Nenhuma', '10.0', 'Nenhum', 'Acessibilidade NBR 9050', 'RDC 50/02'),
+('S-ADM-02', 'B-ADM', 'Diretoria', 'Não crítico', 'Nenhuma', '8.0', 'Nenhum', 'Estação de trabalho', 'RDC 50/02'),
+('S-AGT-01', 'B-AG-TRANS', 'Provas Cruzadas', 'Crítico', 'Nenhuma', '8.0', 'Nenhum', 'Refrigeração técnica', 'Port. 158/16'),
+('S-CIR-01', 'B-CIR', 'Sala de Cirurgia Geral', 'Crítico', 'S-CIR-03', '20.0', 'O2, Ar, Vácuo', 'Piso condutivo', 'RDC 50/02'),
+('S-CIR-03', 'B-CIR', 'Lavabo (Escovação)', 'Crítico', 'S-CIR-01', '1.1/torneira', 'Nenhum', 'Sensor/Pé', 'RDC 50/02'),
+('S-CIR-04', 'B-CIR', 'Recuperação (RPA)', 'Crítico', 'Posto Enf.', '6.0/leito', 'O2, Ar, Vácuo', 'Monitorização', 'RDC 50/02'),
+('S-CME-01', 'B-CME', 'Expurgo (Sujo)', 'Crítico', 'Nenhuma', '8.0', 'Ar Comprimido', 'Cubas Inox', 'RDC 15/12'),
+('S-CME-02', 'B-CME', 'Esterilização (Limpo)', 'Crítico', 'S-CME-01', '10.0', 'Ar, Vapor', 'Autoclave', 'RDC 15/12'),
+('S-UTIA-01', 'B-UTI-A', 'Box UTI Adulto', 'Crítico', 'Posto Enf.', '9.0', 'O2, Ar, Vácuo', 'Monitorização 24h', 'RDC 07/10'),
+('S-UTIA-02', 'B-UTI-A', 'Isolamento UTI', 'Crítico', 'Antecâmara', '12.0', 'O2, Ar, Vácuo', 'Pressão Negativa', 'RDC 07/10'),
+('S-URG-01', 'B-URG', 'Emergência (Vermelha)', 'Crítico', 'Nenhuma', '12.0/leito', 'O2, Ar, Vácuo', 'Acesso Direto', 'Port. 2048/02'),
+('S-URG-02', 'B-URG', 'Triagem Manchester', 'Não crítico', 'Nenhuma', '7.5', 'Nenhum', 'Pia lavagem', 'Port. 2048/02'),
+('S-IMG-01', 'B-IMG', 'Sala Tomografia', 'Semi-crítico', 'S-IMG-02', 'Varia', 'O2', 'Paredes Baritadas', 'RDC 330/19'),
+('S-IMG-02', 'B-IMG', 'Comando Tomografia', 'Não crítico', 'S-IMG-01', '4.0', 'Nenhum', 'Visor Chumbo', 'RDC 330/19'),
+('S-ENF-01', 'B-ENF-A', 'Quarto Internação', 'Semi-crítico', 'Banheiro', '7.0/leito', 'O2, Vácuo', 'Chamada Enfermagem', 'RDC 50/02'),
+('S-ENF-02', 'B-ENF-A', 'Posto Enfermagem', 'Semi-crítico', 'Nenhuma', '6.0', 'Nenhum', 'Bancada preparo', 'RDC 50/02'),
+('S-HEM-01', 'B-HEMO', 'Sala Hemodiálise', 'Crítico', 'Osmose', '4.0/polt.', 'O2, Vácuo', 'Ponto Água Tratada', 'RDC 11/14'),
+('S-ONC-01', 'B-ONCO', 'Manipulação Citostáticos', 'Crítico', 'Antecâmara', '5.0', 'Nenhum', 'Capela Fluxo Laminar', 'RDC 220/04'),
+('S-SND-01', 'B-SND', 'Cozinha Hospitalar', 'Não crítico', 'Nenhuma', 'Varia', 'GLP', 'Exaustão Industrial', 'RDC 216/04'),
+('S-SND-02', 'B-SND', 'Lactário/Enteral', 'Crítico', 'Antecâmara', '8.0', 'Nenhum', 'Área Estéril', 'RDC 50/02'),
+('S-LAV-01', 'B-LAV', 'Área Suja Lavanderia', 'Não crítico', 'Barreira', 'Varia', 'Nenhum', 'Lavadora Barreira', 'RDC 50/02'),
+('S-GAS-01', 'B-GASES', 'Central Oxigênio', 'Crítico', 'Nenhuma', 'Varia', 'O2', 'Ventilação Externa', 'RDC 50/02'),
+('S-GAS-02', 'B-GASES', 'Central Vácuo', 'Crítico', 'Nenhuma', 'Varia', 'Vácuo', 'Isolamento Acústico', 'RDC 50/02'),
+('S-NEC-01', 'B-NECRO', 'Sala Necrópsia', 'Não crítico', 'Nenhuma', '12.0', 'Vácuo', 'Mesa Inox', 'RDC 50/02'),
+('S-PGR-01', 'B-PGRSS', 'Abrigo Resíduos', 'Crítico', 'Nenhuma', 'Varia', 'Nenhum', 'Revestimento Lavável', 'RDC 222/18'),
+('S-ENG-01', 'B-ENG', 'Oficina Equipamentos', 'Não crítico', 'Nenhuma', '10.0', 'Ar Comprimido', 'Bancada Aterrada', 'RDC 02/10'),
+('S-ALM-01', 'B-ALMOX', 'Almoxarifado Geral', 'Não crítico', 'Nenhuma', 'Varia', 'Nenhum', 'Paletes/Estantes', 'RDC 50/02'),
+('S-AUD-01', 'B-AUD', 'Auditório/Treinamento', 'Não crítico', 'Nenhuma', '0,8/pessoa', 'Nenhum', 'Climatização', 'RDC 50/02'),
+('S-SES-01', 'B-SESMT', 'Consultório Trabalho', 'Não crítico', 'Nenhuma', '7.5', 'Nenhum', 'Pia Lavagem', 'NR-32'),
+('S-MAN-01', 'B-MANUT', 'Oficina Manutenção', 'Não crítico', 'Nenhuma', 'Varia', 'Nenhum', 'Ferramentaria', 'RDC 50/02')
+on conflict (id) do update set
+  id_bloco = excluded.id_bloco,
+  nome_sala = excluded.nome_sala,
+  tipo_risco = excluded.tipo_risco,
+  dependencia_direta = excluded.dependencia_direta,
+  area_min_m2 = excluded.area_min_m2,
+  gases_medicinais = excluded.gases_medicinais,
+  exigencia_sanitaria = excluded.exigencia_sanitaria,
+  fonte_normativa = excluded.fonte_normativa;
