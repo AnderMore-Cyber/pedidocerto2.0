@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../modules/permissoes/services/permissao_service.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
+import '../../modules/usuarios/repositories/ultimos_acessos_repository.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../../modules/dfd/repositories/dfd_repository.dart';
@@ -46,6 +47,8 @@ class _ContentScope extends InheritedWidget {
     required this.totalEquipamentos,
     required this.totalMedicamentos,
     required this.totalProcedimentos,
+    this.onlineCount,
+    this.ultimosAcessos,
     required super.child,
   });
 
@@ -59,6 +62,8 @@ class _ContentScope extends InheritedWidget {
   final int totalEquipamentos;
   final int totalMedicamentos;
   final int totalProcedimentos;
+  final int? onlineCount;
+  final List<String>? ultimosAcessos;
 
   static _ContentScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_ContentScope>();
@@ -77,7 +82,9 @@ class _ContentScope extends InheritedWidget {
       totalFornecedores != old.totalFornecedores ||
       totalEquipamentos != old.totalEquipamentos ||
       totalMedicamentos != old.totalMedicamentos ||
-      totalProcedimentos != old.totalProcedimentos;
+      totalProcedimentos != old.totalProcedimentos ||
+      onlineCount != old.onlineCount ||
+      ultimosAcessos != old.ultimosAcessos;
 }
 
 /// Tela de usuários: menu próprio, filtro por categoria, sem exclusão.
@@ -101,6 +108,7 @@ class UsuariosScreen extends StatefulWidget {
 class _UsuariosScreenState extends State<UsuariosScreen> {
   final _repository = UsuarioRepository();
   final _unidadeRepo = UnidadeHospitalarRepository();
+  final _acessosRepo = UltimosAcessosRepository();
   List<UsuarioModel> _usuarios = [];
   List<UsuarioModel> _pendentes = [];
   String? _erro;
@@ -114,6 +122,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int _totalEquipamentos = 0;
   int _totalMedicamentos = 0;
   int _totalProcedimentos = 0;
+  int? _onlineCount;
+  List<String>? _ultimosAcessos;
   /// Menu lateral expandido (true) ou recolhido (false, só ícones).
   bool _sidebarExpanded = true;
 
@@ -173,18 +183,37 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final countCatmed = results[5] as int;
       final countRenem = results[6] as int;
       final countSigtap = results[7] as int;
-      setState(() {
-        _usuarios = lista;
-        _totalUnidades = unidades.length;
-        _totalDfd = dfds.length;
-        _totalAtas = atas.length;
-        _totalFornecedores = fornecedores.length;
-        _totalEquipamentos = countRenem;
-        _totalMedicamentos = countCatmed;
-        _totalProcedimentos = countSigtap;
-        _pendentes = _ehAdmin ? results[8] as List<UsuarioModel> : [];
-        _carregando = false;
-      });
+      int? onlineCount;
+      List<String>? ultimosAcessos;
+      try {
+        if (widget.usuarioLogado?.id != null) {
+          await _acessosRepo.registrarAcesso(
+            usuarioId: widget.usuarioLogado!.id!,
+            nome: widget.usuarioLogado!.nome,
+            email: widget.usuarioLogado!.email,
+          );
+        }
+        onlineCount = await _acessosRepo.getOnlineCount();
+        ultimosAcessos = await _acessosRepo.getUltimosAcessos();
+      } catch (_) {
+        // Não falha o carregamento do dashboard
+      }
+      if (mounted) {
+        setState(() {
+          _usuarios = lista;
+          _totalUnidades = unidades.length;
+          _totalDfd = dfds.length;
+          _totalAtas = atas.length;
+          _totalFornecedores = fornecedores.length;
+          _totalEquipamentos = countRenem;
+          _totalMedicamentos = countCatmed;
+          _totalProcedimentos = countSigtap;
+          _pendentes = _ehAdmin ? results[8] as List<UsuarioModel> : [];
+          _onlineCount = onlineCount;
+          _ultimosAcessos = ultimosAcessos;
+          _carregando = false;
+        });
+      }
     } catch (e, st) {
       setState(() {
         _erro = '$e\n$st';
@@ -420,14 +449,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       builder: (ctx) {
         if (name == '/') {
           final scope = _ContentScope.of(ctx);
-          return Container(
+            return Container(
             color: mainBg,
             child: SingleChildScrollView(
               child: DashboardKpis(
                 totalUnidades: scope.totalUnidades,
                 totalUsuarios: scope.totalUsuarios,
-                onlineCount: null,
-                ultimosAcessos: null,
+                onlineCount: scope.onlineCount,
+                ultimosAcessos: scope.ultimosAcessos,
                 loading: scope.carregando,
                 totalDfd: scope.totalDfd,
                 totalAtas: scope.totalAtas,
@@ -627,6 +656,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalEquipamentos: _totalEquipamentos,
                         totalMedicamentos: _totalMedicamentos,
                         totalProcedimentos: _totalProcedimentos,
+                        onlineCount: _onlineCount,
+                        ultimosAcessos: _ultimosAcessos,
                         child: Navigator(
                           key: _contentNavKey,
                           initialRoute: '/',

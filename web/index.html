@@ -8,12 +8,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="favicon.png"/>
   <style>
-    /* Cursor personalizado na página web (gam307.ani + fallback .cur) */
+    /* Cursor Slime Rancher 2 – aplicado ao usar o sistema (web) */
     html, body {
-      cursor: url('gam307.ani'), url('cursor.cur'), auto;
+      cursor: url('slime_normal.cur'), auto;
     }
     a, button, [role="button"], input, select, textarea {
-      cursor: url('gam307.ani'), url('cursor.cur'), pointer;
+      cursor: url('slime_pointer.cur'), pointer;
+    }
+    input:not([type="button"]):not([type="submit"]):not([type="reset"]), textarea {
+      cursor: url('slime_text.cur'), text;
     }
   </style>
   <!-- Renderer CanvasKit configurado em web/flutter_bootstrap.js (API nova, melhor desempenho). -->

@@ -84,9 +84,10 @@ class DashboardKpis extends StatelessWidget {
                   _KpiCard(
                     title: 'Online agora',
                     value: onlineCount != null ? '$onlineCount' : '—',
-                    subtitle: onlineCount != null ? 'usuários' : 'Em breve',
+                    subtitle: onlineCount != null ? 'usuários' : 'em breve',
                     icon: Icons.wifi,
                     color: PedidoCertoTheme.successGreen,
+                    isPlaceholder: onlineCount == null,
                   ),
                   _KpiCard(
                     title: 'Últimos acessos',
@@ -95,9 +96,10 @@ class DashboardKpis extends StatelessWidget {
                         : '—',
                     subtitle: ultimosAcessos != null && ultimosAcessos!.isNotEmpty
                         ? 'registros'
-                        : 'Em breve',
+                        : 'em breve',
                     icon: Icons.history,
                     color: PedidoCertoTheme.warningOrange,
+                    isPlaceholder: ultimosAcessos == null || ultimosAcessos!.isEmpty,
                   ),
                   _KpiCard(
                     title: 'DFD',
@@ -217,6 +219,7 @@ class _KpiCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.color,
+    this.isPlaceholder = false,
   });
 
   final String title;
@@ -224,6 +227,7 @@ class _KpiCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color color;
+  final bool isPlaceholder;
 
   @override
   Widget build(BuildContext context) {
@@ -251,12 +255,28 @@ class _KpiCard extends StatelessWidget {
                     child: Icon(icon, size: 24, color: color),
                   ),
                   const Spacer(),
-                  Text(
-                    subtitle,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: PedidoCertoTheme.labelGray,
-                        ),
-                  ),
+                  if (isPlaceholder)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: PedidoCertoTheme.labelGray.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Em breve',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: PedidoCertoTheme.labelGray,
+                              fontWeight: FontWeight.w500,
+                            ),
+                      ),
+                    )
+                  else
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: PedidoCertoTheme.labelGray,
+                          ),
+                    ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -264,7 +284,9 @@ class _KpiCard extends StatelessWidget {
                 value,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: const Color(0xFF111827),
+                      color: isPlaceholder
+                          ? PedidoCertoTheme.labelGray.withValues(alpha: 0.8)
+                          : const Color(0xFF111827),
                     ),
               ),
               const SizedBox(height: 4),
