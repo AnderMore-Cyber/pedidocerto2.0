@@ -6,6 +6,7 @@ import '../../modules/unidades_lotacao/repositories/secretaria_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../../widgets/constrained_content.dart';
 import 'custo_unidade/dados_unidade_screen.dart';
+import 'unidade_blocos_salas_screen.dart';
 import 'unidade_hospitalar_form_screen.dart';
 
 /// Página de detalhe da unidade hospitalar (somente leitura). Possui botão para abrir a edição.
@@ -179,7 +180,34 @@ class _UnidadeHospitalarDetalheScreenState
                               _info('Telefone', u.telefone!),
                             if (u.email != null && u.email!.isNotEmpty)
                               _info('E-mail', u.email!),
-                            const SizedBox(height: 32),
+                            const SizedBox(height: 24),
+                            _titulo('Estrutura física'),
+                            Text(
+                              'Blocos e salas com equipamentos padronizados (RENEM).',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: Theme.of(context).colorScheme.outline,
+                                  ),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: u.id != null
+                                  ? () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              UnidadeBlocosSalasScreen(
+                                            unidade: u,
+                                            onAlterado: widget.onAtualizado,
+                                          ),
+                                        ),
+                                      );
+                                      if (mounted) _carregarDados();
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.domain),
+                              label: const Text('Blocos e salas'),
+                            ),
+                            const SizedBox(height: 24),
                             FilledButton.icon(
                               onPressed: _abrirEdicao,
                               icon: const Icon(Icons.edit),

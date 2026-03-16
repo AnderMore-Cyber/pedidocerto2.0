@@ -12,6 +12,8 @@ Consolidação final de todos os Blocos Hospitalares, com dados de alta complexi
 | `cad_salas_hospitalares.csv` | Mapeamento de salas por bloco (separador `;`). |
 | `supabase_criar_tabela_salas_hospitalares.sql` | Cria a tabela de salas (depende da tabela de blocos). |
 | `supabase_inserir_salas_hospitalares.sql` | Insere as salas iniciais por bloco. |
+| `supabase_criar_tabela_sala_equipamento_padrao.sql` | Padrão de equipamentos (RENEM) por sala: fixo/por leito. |
+| `supabase_criar_tabela_unidade_blocos_salas.sql` | Blocos e instâncias de salas por unidade hospitalar. |
 
 ## Como importar no Supabase
 
@@ -20,6 +22,8 @@ Consolidação final de todos os Blocos Hospitalares, com dados de alta complexi
    - `supabase_inserir_blocos_hospitalares.sql`
    - `supabase_criar_tabela_salas_hospitalares.sql`
    - `supabase_inserir_salas_hospitalares.sql`
+   - `supabase_criar_tabela_sala_equipamento_padrao.sql` (depende de `renem_equipamentos`)
+   - `supabase_criar_tabela_unidade_blocos_salas.sql`
 
 2. **Alternativa via CSV:** no Dashboard do Supabase, Table Editor → criar tabela com as colunas abaixo e importar o CSV. Se o cabeçalho do CSV tiver acentos/espaços, renomeie as colunas para os nomes da tabela (snake_case).
 
@@ -46,7 +50,15 @@ Consolidação final de todos os Blocos Hospitalares, com dados de alta complexi
 
 ## Salas hospitalares
 
-Cada bloco pode ter várias **salas** (tabela `salas_hospitalares`): id da sala, id do bloco (FK), nome da sala, tipo de risco, dependência direta, área mínima (m²), gases medicinais, exigência sanitária e fonte normativa. No app, ao abrir o detalhe de um bloco (Blocos Hospitalares), são listadas as salas daquele bloco e há opção para **cadastrar nova sala** ou editar uma existente.
+Cada bloco pode ter várias **salas** (tabela `salas_hospitalares`): id da sala, id do bloco (FK), nome da sala, tipo de risco, dependência direta, área mínima (m²), gases medicinais, exigência sanitária e fonte normativa. No app, ao abrir o detalhe de um bloco (Blocos Hospitalares), são listadas as salas daquele bloco e há opção para **cadastrar nova sala**, **padronizar equipamentos** (RENEM: fixo ou por leito) ou editar a sala.
+
+## Padrão de equipamentos por sala (RENEM)
+
+A tabela `sala_equipamento_padrao` vincula cada tipo de sala a itens do RENEM com **tipo de quantidade**: **fixo** (quantidade única na sala) ou **por leito** (multiplica pela quantidade de leitos). Na tela Blocos Hospitalares → detalhe do bloco → ícone "Padronizar equipamentos" em uma sala, o usuário adiciona equipamentos do RENEM e informa se é fixo ou por leito e a quantidade. Esses valores são usados ao registrar salas na unidade.
+
+## Blocos e salas na unidade hospitalar
+
+As tabelas `unidade_blocos` e `unidade_bloco_salas` permitem definir quais blocos e salas cada unidade possui. Na tela da unidade (detalhe) → **Blocos e salas**: adiciona-se blocos; em cada bloco, adiciona-se salas escolhendo o **tipo de sala** (ex.: Isolamento UTI) e a **quantidade de leitos**. O sistema gera o nome da instância em ordem (ex.: Isolamento UTI 01, 02, 03). Ao visualizar a sala, exibe-se a lista pré-definida de equipamentos: itens fixos permanecem; itens por leito são multiplicados pela quantidade de leitos, com valores estimados RENEM.
 
 ## Dica para o desenvolvedor
 

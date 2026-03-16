@@ -33,6 +33,15 @@ class RenemRepository {
     return (response as List).map((json) => RenemModel.fromJson(json)).toList();
   }
 
+  Future<RenemModel?> getByCodItem(String codItem) async {
+    final res = await _supabase
+        .from('renem_equipamentos')
+        .select()
+        .eq('cod_item', codItem)
+        .maybeSingle();
+    return res == null ? null : RenemModel.fromJson(Map<String, dynamic>.from(res as Map));
+  }
+
   /// Total de equipamentos (para KPI do dashboard).
   Future<int> getCount() async {
     final res = await _supabase.from('renem_equipamentos').select('cod_item');

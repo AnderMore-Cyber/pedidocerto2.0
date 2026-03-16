@@ -5,6 +5,7 @@ import '../../modules/blocos_hospitalares/repositories/bloco_hospitalar_reposito
 import '../../modules/salas_hospitalares/models/sala_hospitalar_model.dart';
 import '../../modules/salas_hospitalares/repositories/sala_hospitalar_repository.dart';
 import 'sala_hospitalar_form_screen.dart';
+import 'sala_padrao_equipamentos_screen.dart';
 
 /// Lista o cadastro mestre de blocos hospitalares e salas por bloco (consulta e cadastro de salas).
 class BlocosHospitalaresScreen extends StatefulWidget {
@@ -237,6 +238,17 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
     if (mounted) _carregarSalas();
   }
 
+  void _abrirPadronizarEquipamentos(SalaHospitalarModel s) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => SalaPadraoEquipamentosScreen(
+          sala: s,
+          onAlterado: () {},
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.bloco;
@@ -359,7 +371,21 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
                           .where((e) => e.isNotEmpty)
                           .join(' · '),
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.medical_services_outlined),
+                          tooltip: 'Padronizar equipamentos',
+                          onPressed: () => _abrirPadronizarEquipamentos(s),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () => _abrirFormEditarSala(s),
+                          tooltip: 'Editar sala',
+                        ),
+                      ],
+                    ),
                     onTap: () => _abrirFormEditarSala(s),
                   ),
                 )),
