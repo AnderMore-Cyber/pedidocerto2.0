@@ -91,15 +91,11 @@ class DashboardKpis extends StatelessWidget {
                   ),
                   _KpiCard(
                     title: 'Últimos acessos',
-                    value: ultimosAcessos != null && ultimosAcessos!.isNotEmpty
-                        ? '${ultimosAcessos!.length}'
-                        : '—',
-                    subtitle: ultimosAcessos != null && ultimosAcessos!.isNotEmpty
-                        ? 'registros'
-                        : 'em breve',
+                    value: ultimosAcessos != null ? '${ultimosAcessos!.length}' : '—',
+                    subtitle: ultimosAcessos != null ? 'registros' : 'em breve',
                     icon: Icons.history,
                     color: PedidoCertoTheme.warningOrange,
-                    isPlaceholder: ultimosAcessos == null || ultimosAcessos!.isEmpty,
+                    isPlaceholder: ultimosAcessos == null,
                   ),
                   _KpiCard(
                     title: 'DFD',

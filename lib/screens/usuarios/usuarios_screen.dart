@@ -185,18 +185,25 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final countSigtap = results[7] as int;
       int? onlineCount;
       List<String>? ultimosAcessos;
+      final usuarioLogado = widget.usuarioLogado;
       try {
-        if (widget.usuarioLogado?.id != null) {
+        if (usuarioLogado?.id != null) {
           await _acessosRepo.registrarAcesso(
-            usuarioId: widget.usuarioLogado!.id!,
-            nome: widget.usuarioLogado!.nome,
-            email: widget.usuarioLogado!.email,
+            usuarioId: usuarioLogado!.id!,
+            nome: usuarioLogado.nome,
+            email: usuarioLogado.email,
           );
         }
         onlineCount = await _acessosRepo.getOnlineCount();
         ultimosAcessos = await _acessosRepo.getUltimosAcessos();
-      } catch (_) {
-        // Não falha o carregamento do dashboard
+        // Quem está vendo o dashboard está online: mostrar pelo menos 1.
+        if (usuarioLogado != null && onlineCount < 1) {
+          onlineCount = 1;
+        }
+      } catch (e) {
+        // Tabela ultimos_acessos pode não existir: rode docs/supabase_criar_tabela_ultimos_acessos.sql
+        onlineCount = usuarioLogado != null ? 1 : 0;
+        ultimosAcessos = usuarioLogado != null ? [usuarioLogado.nome] : [];
       }
       if (mounted) {
         setState(() {
@@ -448,24 +455,28 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       settings: settings,
       builder: (ctx) {
         if (name == '/') {
-          final scope = _ContentScope.of(ctx);
-            return Container(
-            color: mainBg,
-            child: SingleChildScrollView(
-              child: DashboardKpis(
-                totalUnidades: scope.totalUnidades,
-                totalUsuarios: scope.totalUsuarios,
-                onlineCount: scope.onlineCount,
-                ultimosAcessos: scope.ultimosAcessos,
-                loading: scope.carregando,
-                totalDfd: scope.totalDfd,
-                totalAtas: scope.totalAtas,
-                totalFornecedores: scope.totalFornecedores,
-                totalEquipamentos: scope.totalEquipamentos,
-                totalMedicamentos: scope.totalMedicamentos,
-                totalProcedimentos: scope.totalProcedimentos,
-              ),
-            ),
+          return Builder(
+            builder: (context) {
+              final scope = _ContentScope.of(context);
+              return Container(
+                color: mainBg,
+                child: SingleChildScrollView(
+                  child: DashboardKpis(
+                    totalUnidades: scope.totalUnidades,
+                    totalUsuarios: scope.totalUsuarios,
+                    onlineCount: scope.onlineCount,
+                    ultimosAcessos: scope.ultimosAcessos,
+                    loading: scope.carregando,
+                    totalDfd: scope.totalDfd,
+                    totalAtas: scope.totalAtas,
+                    totalFornecedores: scope.totalFornecedores,
+                    totalEquipamentos: scope.totalEquipamentos,
+                    totalMedicamentos: scope.totalMedicamentos,
+                    totalProcedimentos: scope.totalProcedimentos,
+                  ),
+                ),
+              );
+            },
           );
         }
         if (name == '/usuarios') return _ContentScope.of(ctx).childForUsuarios;
