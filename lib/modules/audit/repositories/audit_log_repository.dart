@@ -63,10 +63,37 @@ class AuditLogRepository {
         break;
       case 'DELETE':
         if (log.oldValue == null) throw Exception('Dados insuficientes para restauração');
-        await _supabase.from(table).insert(log.oldValue!);
+        final oldVal = log.oldValue!;
+        final related = oldVal['_related'] as Map<String, dynamic>?;
+        final payload = Map<String, dynamic>.from(oldVal)..remove('_related');
+        await _supabase.from(table).insert(payload);
+        if (table == 'atas' && related != null) {
+          final credores = related['ata_credores'] as List<dynamic>?;
+          final itens = related['ata_credor_itens'] as List<dynamic>?;
+          if (credores != null && credores.isNotEmpty) {
+            for (final c in credores) {
+              await _supabase.from('ata_credores').insert(Map<String, dynamic>.from(c as Map));
+            }
+          }
+          if (itens != null && itens.isNotEmpty) {
+            for (final i in itens) {
+              await _supabase.from('ata_credor_itens').insert(Map<String, dynamic>.from(i as Map));
+            }
+          }
+        }
         break;
       case 'CREATE':
         if (entityId == null) throw Exception('ID do registro não informado');
+        if (table == 'atas') {
+          final credores = await _supabase.from('ata_credores').select('id').eq('ata_id', entityId) as List;
+          for (final c in credores) {
+            final credorId = (c as Map)['id'] as String?;
+            if (credorId != null) {
+              await _supabase.from('ata_credor_itens').delete().eq('ata_credor_id', credorId);
+            }
+          }
+          await _supabase.from('ata_credores').delete().eq('ata_id', entityId);
+        }
         await _supabase.from(table).delete().eq('id', entityId);
         break;
       default:

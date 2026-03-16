@@ -240,10 +240,20 @@ class AtaRepository {
 
   Future<void> deleteAta(String id) async {
     final oldAta = await getAtaById(id);
-    final credores =
-        await _supabase.from('ata_credores').select('id').eq('ata_id', id)
-            as List;
-    for (final c in credores) {
+    final credoresRows =
+        await _supabase.from('ata_credores').select().eq('ata_id', id) as List;
+    final itensRows = <Map<String, dynamic>>[];
+    for (final c in credoresRows) {
+      final credorId = (c as Map)['id'] as String?;
+      if (credorId != null) {
+        final itens =
+            await _supabase.from('ata_credor_itens').select().eq('ata_credor_id', credorId) as List;
+        for (final i in itens) {
+          itensRows.add(Map<String, dynamic>.from(i as Map));
+        }
+      }
+    }
+    for (final c in credoresRows) {
       final credorId = (c as Map)['id'] as String?;
       if (credorId != null) {
         await _supabase.from('ata_credor_itens').delete().eq('ata_credor_id', credorId);
@@ -252,10 +262,17 @@ class AtaRepository {
     await _supabase.from('ata_credores').delete().eq('ata_id', id);
     await _supabase.from('atas').delete().eq('id', id);
     try {
+      final oldValue = oldAta != null
+          ? (Map<String, dynamic>.from(oldAta.toJson())
+            ..['_related'] = {
+              'ata_credores': credoresRows.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+              'ata_credor_itens': itensRows,
+            })
+          : null;
       await AuditLogService.logDelete(
         entityName: 'atas',
         entityId: id,
-        oldValue: oldAta?.toJson(),
+        oldValue: oldValue,
       );
     } catch (_) {}
   }

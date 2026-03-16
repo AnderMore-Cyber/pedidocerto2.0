@@ -28,6 +28,7 @@ import '../sigtap/procedimentos_screen.dart';
 import '../catmed/catmed_screen.dart';
 import '../renem/renem_screen.dart';
 import '../unidades/unidades_hospitalares_screen.dart';
+import '../blocos_hospitalares/blocos_hospitalares_screen.dart';
 import '../admin/gabinete_unidades_screen.dart';
 import '../admin/logs_auditoria_screen.dart';
 import '../admin/permissoes_screen.dart';
@@ -195,7 +196,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           );
         }
         onlineCount = await _acessosRepo.getOnlineCount();
-        ultimosAcessos = await _acessosRepo.getUltimosAcessos();
+        ultimosAcessos = await _acessosRepo.getUltimosAcessos(limit: 10);
         // Quem está vendo o dashboard está online: mostrar pelo menos 1.
         if (usuarioLogado != null && onlineCount < 1) {
           onlineCount = 1;
@@ -399,6 +400,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             icon: Icons.business,
             onTap: () => _navigateTo('unidades'),
           ),
+          SidebarMenuItem(
+            id: 'blocos',
+            label: 'Blocos Hospitalares',
+            icon: Icons.domain,
+            onTap: () => _navigateTo('blocos'),
+          ),
         ],
       ),
       SidebarMenuBlock(
@@ -566,6 +573,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
         );
+      case 'blocos':
+        return BlocosHospitalaresScreen(onBack: _voltarParaDashboard);
       case 'duplicados':
         return DuplicadosScreen(
           onBack: _voltarParaDashboard,

@@ -91,8 +91,10 @@ class DashboardKpis extends StatelessWidget {
                   ),
                   _KpiCard(
                     title: 'Últimos acessos',
-                    value: ultimosAcessos != null ? '${ultimosAcessos!.length}' : '—',
-                    subtitle: ultimosAcessos != null ? 'registros' : 'em breve',
+                    value: ultimosAcessos != null
+                        ? '${ultimosAcessos!.length > 10 ? 10 : ultimosAcessos!.length}'
+                        : '—',
+                    subtitle: ultimosAcessos != null ? 'últimos 10' : 'em breve',
                     icon: Icons.history,
                     color: PedidoCertoTheme.warningOrange,
                     isPlaceholder: ultimosAcessos == null,
@@ -154,26 +156,30 @@ class DashboardKpis extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Card(
-              child: ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: ultimosAcessos!.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  return ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12),
-                      child: Text(
-                        ultimosAcessos![i].isNotEmpty
-                            ? ultimosAcessos![i][0].toUpperCase()
-                            : '?',
-                        style: const TextStyle(
-                          color: PedidoCertoTheme.primaryBlue,
-                          fontWeight: FontWeight.w600,
+              child: Builder(
+                builder: (context) {
+                  final lista10 = ultimosAcessos!.take(10).toList();
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: lista10.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, i) {
+                      final nome = lista10[i];
+                      return ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12),
+                          child: Text(
+                            nome.isNotEmpty ? nome[0].toUpperCase() : '?',
+                            style: const TextStyle(
+                              color: PedidoCertoTheme.primaryBlue,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    title: Text(ultimosAcessos![i]),
+                        title: Text(nome),
+                      );
+                    },
                   );
                 },
               ),
