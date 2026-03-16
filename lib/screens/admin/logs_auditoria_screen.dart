@@ -22,6 +22,8 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
   final _usuarioRepo = UsuarioRepository();
 
   List<AuditLogModel> _logs = [];
+  /// userId -> 'Nome (Matrícula)' para exibição na lista e no detalhe
+  Map<String, String> _userDisplayCache = {};
   bool _carregando = true;
   String? _erro;
   String? _filtroEntidade;
@@ -60,9 +62,21 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
         action: _filtroAcao?.isEmpty == true ? null : _filtroAcao,
         limit: 200,
       );
+      final userIds = lista.map((l) => l.userId).whereType<String>().toSet();
+      final cache = <String, String>{};
+      for (final id in userIds) {
+        try {
+          final u = await _usuarioRepo.getUsuarioById(id);
+          if (u != null) {
+            final mat = u.matricula?.trim().isNotEmpty == true ? u.matricula : null;
+            cache[id] = mat != null ? '${u.nome} (Mat. $mat)' : u.nome;
+          }
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           _logs = lista;
+          _userDisplayCache = cache;
           _carregando = false;
         });
       }
@@ -128,16 +142,6 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
           SnackBar(content: Text('Erro ao restaurar: $e'), backgroundColor: Colors.red),
         );
       }
-    }
-  }
-
-  Future<String?> _nomeUsuario(String? userId) async {
-    if (userId == null) return null;
-    try {
-      final u = await _usuarioRepo.getUsuarioById(userId);
-      return u?.nome;
-    } catch (_) {
-      return null;
     }
   }
 
@@ -240,7 +244,8 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
                                   style: const TextStyle(fontWeight: FontWeight.w600),
                                 ),
                                 subtitle: Text(
-                                  'ID: ${log.entityId ?? '—'}${log.createdAt != null ? '\n${DateFormat('dd/MM/yyyy HH:mm:ss').format(log.createdAt!.toLocal())}' : ''}',
+                                  '${_userDisplayCache[log.userId] ?? log.userId ?? '—'}\n'
+                                  '${log.createdAt != null ? DateFormat('dd/MM/yyyy HH:mm').format(log.createdAt!.toLocal()) : ''} · ID: ${log.entityId ?? '—'}',
                                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                                 ),
                                 isThreeLine: true,
@@ -271,7 +276,16 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
   }
 
   Future<void> _mostrarDetalhe(AuditLogModel log) async {
-    final nomeUser = await _nomeUsuario(log.userId);
+    String nomeMatricula = _userDisplayCache[log.userId] ?? '';
+    if (nomeMatricula.isEmpty && log.userId != null) {
+      final u = await _usuarioRepo.getUsuarioById(log.userId!);
+      if (u != null) {
+        nomeMatricula = u.matricula?.trim().isNotEmpty == true
+            ? '${u.nome} (Mat. ${u.matricula})'
+            : u.nome;
+      }
+    }
+    if (nomeMatricula.isEmpty) nomeMatricula = log.userId ?? '—';
     if (!mounted) return;
     await showDialog(
       context: context,
@@ -285,7 +299,7 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
               _linha('Ação', AuditLogModel.actionLabel(log.action)),
               _linha('Entidade', log.entityName),
               _linha('ID do registro', log.entityId ?? '—'),
-              _linha('Usuário', nomeUser ?? log.userId ?? '—'),
+              _linha('Quem fez', nomeMatricula),
               _linha('Data/hora', log.createdAt != null ? DateFormat('dd/MM/yyyy HH:mm:ss').format(log.createdAt!.toLocal()) : '—'),
               if (log.oldValue != null && log.oldValue!.isNotEmpty) ...[
                 const SizedBox(height: 8),

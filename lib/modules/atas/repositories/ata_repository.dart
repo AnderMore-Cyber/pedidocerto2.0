@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../audit/services/audit_log_service.dart';
 import '../models/ata_credor_item_model.dart';
 import '../models/ata_credor_model.dart';
 import '../models/ata_model.dart';
@@ -63,6 +64,13 @@ class AtaRepository {
         .single();
     final credorInserido =
         AtaCredorModel.fromJson(Map<String, dynamic>.from(credorResponse));
+    try {
+      await AuditLogService.logCreate(
+        entityName: 'atas',
+        entityId: ataInserida.id,
+        newValue: ataInserida.toJson(),
+      );
+    } catch (_) {}
     return (ata: ataInserida, credorId: credorInserido.id!);
   }
 
@@ -201,10 +209,19 @@ class AtaRepository {
   /// Atualiza apenas o cabeçalho da ata (tabela atas).
   Future<void> updateAta(AtaModel ata) async {
     if (ata.id == null) return;
+    final oldAta = await getAtaById(ata.id!);
     final json = ata.toJson();
     json.remove('id');
     json.remove('created_at');
     await _supabase.from('atas').update(json).eq('id', ata.id!);
+    try {
+      await AuditLogService.logUpdate(
+        entityName: 'atas',
+        entityId: ata.id,
+        oldValue: oldAta?.toJson(),
+        newValue: ata.toJson(),
+      );
+    } catch (_) {}
   }
 
   /// Remove um item de ata_credor_itens.
@@ -222,6 +239,7 @@ class AtaRepository {
   }
 
   Future<void> deleteAta(String id) async {
+    final oldAta = await getAtaById(id);
     final credores =
         await _supabase.from('ata_credores').select('id').eq('ata_id', id)
             as List;
@@ -233,6 +251,13 @@ class AtaRepository {
     }
     await _supabase.from('ata_credores').delete().eq('ata_id', id);
     await _supabase.from('atas').delete().eq('id', id);
+    try {
+      await AuditLogService.logDelete(
+        entityName: 'atas',
+        entityId: id,
+        oldValue: oldAta?.toJson(),
+      );
+    } catch (_) {}
   }
 
   /// Adiciona itens à ata (com detalhamento: nome, especificação, marca, unidade, valores).
