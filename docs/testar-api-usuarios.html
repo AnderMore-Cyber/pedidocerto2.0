@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Testar API Usuários (leitura)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 1.25rem; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input[type="password"], input[type="text"] { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+    button { margin-top: 12px; padding: 10px 20px; background: #1a73e8; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    button:hover { background: #1557b0; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    pre { background: #f5f5f5; padding: 12px; border-radius: 8px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+    .erro { color: #c00; }
+    .ok { color: #0a0; }
+    .url { font-size: 12px; color: #666; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Testar API de usuários (leitura)</h1>
+  <p>Use esta página para testar o endpoint antes de integrar em outro sistema.</p>
+
+  <label for="apiKey">API Key (x-api-key)</label>
+  <input type="password" id="apiKey" placeholder="Cole a chave que você configurou no Supabase (API_LEITURA_USUARIOS_KEY)">
+
+  <label for="limit">Limit (opcional)</label>
+  <input type="text" id="limit" value="5" placeholder="Ex: 5">
+
+  <label for="perfil">Perfil (opcional)</label>
+  <input type="text" id="perfil" placeholder="usuario | administrador | pendente_aprovacao">
+
+  <button id="btn">Chamar API</button>
+
+  <p class="url">URL: GET https://bwdyzdhguwknbcagdado.supabase.co/functions/v1/usuarios-api</p>
+  <p class="url">O Supabase exige o header <strong>Authorization</strong> (chave anônima do projeto). A página já envia isso; você só precisa preencher a API Key (sua chave secreta).</p>
+
+  <div id="resultado" style="margin-top: 16px;"></div>
+
+  <script>
+    const API_URL = 'https://bwdyzdhguwknbcagdado.supabase.co/functions/v1/usuarios-api';
+    // Chave anônima do projeto (obrigatória para o Supabase aceitar a chamada)
+    const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3ZHl6ZGhndXdrbmJjYWdkYWRvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMjc4MTIsImV4cCI6MjA4NzcwMzgxMn0.K8r2jN4b9AH6fev9zUfQ5yJa7hb42MvepC78dPAkXtw';
+
+    document.getElementById('btn').addEventListener('click', async () => {
+      const apiKey = document.getElementById('apiKey').value.trim();
+      const limit = document.getElementById('limit').value.trim();
+      const perfil = document.getElementById('perfil').value.trim();
+      const out = document.getElementById('resultado');
+
+      if (!apiKey) {
+        out.innerHTML = '<pre class="erro">Informe a API Key.</pre>';
+        return;
+      }
+
+      let url = API_URL;
+      const params = new URLSearchParams();
+      if (limit) params.set('limit', limit);
+      if (perfil) params.set('perfil_sistema', perfil);
+      if (params.toString()) url += '?' + params.toString();
+
+      out.innerHTML = '<pre>Chamando...</pre>';
+      document.getElementById('btn').disabled = true;
+
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Authorization': 'Bearer ' + ANON_KEY,
+            'x-api-key': apiKey,
+          },
+        });
+        const data = await res.json().catch(() => ({}));
+        const status = res.status;
+
+        if (!res.ok) {
+          out.innerHTML = '<pre class="erro">HTTP ' + status + '\n' + JSON.stringify(data, null, 2) + '</pre>';
+          if (status === 401 && (data.message || '').toLowerCase().includes('authorization')) {
+            out.innerHTML += '<p class="erro">O Supabase exige o header Authorization (esta página já envia). Se ainda falhar, confira se a função foi deployada e se o secret API_LEITURA_USUARIOS_KEY está configurado.</p>';
+          } else if (status === 401) {
+            out.innerHTML += '<p class="erro">Chave (x-api-key) inválida. Use a mesma chave que você definiu em: supabase secrets set API_LEITURA_USUARIOS_KEY=apigestaohospitalarusuarios</p>';
+          }
+          document.getElementById('btn').disabled = false;
+          return;
+        }
+
+        out.innerHTML = '<pre class="ok">HTTP ' + status + '\nTotal: ' + (data.total ?? data.usuarios?.length ?? 0) + ' usuário(s)\n\n' + JSON.stringify(data, null, 2) + '</pre>';
+      } catch (err) {
+        out.innerHTML = '<pre class="erro">Erro: ' + err.message + '</pre>';
+      }
+      document.getElementById('btn').disabled = false;
+    });
+  </script>
+</body>
+</html>
