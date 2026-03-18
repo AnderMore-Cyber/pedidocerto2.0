@@ -29,6 +29,7 @@ class _UnidadeHospitalarFormScreenState
   final _secretariaRepo = SecretariaRepository();
   final _formKey = GlobalKey<FormState>();
   final _nomeCtrl = TextEditingController();
+  final _cnesCtrl = TextEditingController();
   final _siglaCtrl = TextEditingController();
   final _descricaoCtrl = TextEditingController();
 
@@ -47,6 +48,7 @@ class _UnidadeHospitalarFormScreenState
     super.initState();
     if (widget.unidade != null) {
       _nomeCtrl.text = widget.unidade!.nome;
+      _cnesCtrl.text = widget.unidade!.cnes ?? '';
       _siglaCtrl.text = widget.unidade!.sigla ?? '';
       _descricaoCtrl.text = widget.unidade!.descricao ?? '';
       _secretariaId = widget.unidade!.secretariaId;
@@ -120,7 +122,7 @@ class _UnidadeHospitalarFormScreenState
           id: widget.unidade!.id,
           secretariaId: _secretariaId!,
           nome: nome,
-          cnes: widget.unidade!.cnes,
+          cnes: _cnesCtrl.text.trim().isEmpty ? null : _cnesCtrl.text.trim(),
           cnpj: widget.unidade!.cnpj,
           nomeEmpresarial: widget.unidade!.nomeEmpresarial,
           naturezaJuridica: widget.unidade!.naturezaJuridica,
@@ -161,6 +163,7 @@ class _UnidadeHospitalarFormScreenState
         final m = UnidadeHospitalarModel(
           secretariaId: _secretariaId!,
           nome: nome,
+          cnes: _cnesCtrl.text.trim().isEmpty ? null : _cnesCtrl.text.trim(),
           sigla: _siglaCtrl.text.trim().isEmpty ? null : _siglaCtrl.text.trim(),
           descricao: _descricaoCtrl.text.trim().isEmpty
               ? null
@@ -192,6 +195,7 @@ class _UnidadeHospitalarFormScreenState
   @override
   void dispose() {
     _nomeCtrl.dispose();
+    _cnesCtrl.dispose();
     _siglaCtrl.dispose();
     _descricaoCtrl.dispose();
     super.dispose();
@@ -241,6 +245,15 @@ class _UnidadeHospitalarFormScreenState
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? 'Obrigatório'
                           : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _cnesCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Código CNES (opcional)',
+                        hintText: 'Ex.: 1234567',
+                      ),
+                      keyboardType: TextInputType.number,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

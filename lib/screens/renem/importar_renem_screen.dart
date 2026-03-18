@@ -19,24 +19,8 @@ class _ImportarRenemScreenState extends State<ImportarRenemScreen> {
   String _status = '';
   double _progresso = 0.0;
   bool _limparBase = false;
-  bool _isAdministrador = false;
 
   final List<String> _logs = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _verificarPerfil();
-  }
-
-  Future<void> _verificarPerfil() async {
-    if (mounted) {
-      setState(() {
-        _isAdministrador =
-            true; // Forçando a exibição do botão para todos os usuários temporariamente
-      });
-    }
-  }
 
   void _addLog(String msg) {
     if (!mounted) return;
@@ -44,50 +28,6 @@ class _ImportarRenemScreenState extends State<ImportarRenemScreen> {
       _logs.add(msg);
       _status = msg;
     });
-  }
-
-  Future<void> _limparBancoTodo() async {
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Limpar TODO o Banco RENEM?'),
-        content: const Text(
-            'ATENÇÃO: Esta ação apagará TODOS os equipamentos cadastrados no banco de dados. Tem certeza que deseja continuar?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sim, Apagar Tudo',
-                style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmar != true) return;
-
-    setState(() {
-      _processando = true;
-      _progresso = 0.0;
-      _logs.clear();
-    });
-
-    _addLog('Iniciando limpeza total do banco de dados RENEM...');
-
-    try {
-      await _supabase.from('renem_equipamentos').delete().neq('cod_item', '0');
-      _addLog('Limpeza concluída! O banco de dados está vazio.');
-    } catch (e) {
-      _addLog('Erro ao limpar banco: $e');
-    } finally {
-      setState(() {
-        _processando = false;
-      });
-    }
   }
 
   Future<void> _selecionarEProcessarArquivo() async {
@@ -484,30 +424,6 @@ class _ImportarRenemScreenState extends State<ImportarRenemScreen> {
                               horizontal: 32, vertical: 16),
                         ),
                       ),
-                      if (_isAdministrador) ...[
-                        const SizedBox(height: 16),
-                        const Divider(),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Área de Administração',
-                          style: TextStyle(
-                            color: Colors.red[700],
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ElevatedButton.icon(
-                          icon: const Icon(Icons.delete_forever),
-                          label: const Text('Limpar Banco RENEM (Zerar Tudo)'),
-                          onPressed: _processando ? null : _limparBancoTodo,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red[50],
-                            foregroundColor: Colors.red[900],
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 32, vertical: 16),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),

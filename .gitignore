@@ -41,3 +41,5 @@ node_modules/
 
 # Arquivos grandes
 *.zip
+
+.vercel

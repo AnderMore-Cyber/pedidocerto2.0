@@ -19,10 +19,18 @@ class RenemRepository {
     }
 
     if (termoBusca != null && termoBusca.trim().isNotEmpty) {
-      final termos = termoBusca.trim().split(RegExp(r'\s+'));
-      for (final t in termos) {
-        query = query.or(
-            'cod_item.ilike.%$t%,item.ilike.%$t%,definicao.ilike.%$t%,especificacao_sugerida.ilike.%$t%');
+      final termos = termoBusca.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toSet().toList();
+      if (termos.isNotEmpty) {
+        // Qualquer termo pode coincidir em qualquer coluna (OR entre termos), não exige todos (AND).
+        final condicoes = <String>[];
+        for (final t in termos) {
+          final termo = t.toString().replaceAll("'", "''");
+          condicoes.add('cod_item.ilike.%$termo%');
+          condicoes.add('item.ilike.%$termo%');
+          condicoes.add('definicao.ilike.%$termo%');
+          condicoes.add('especificacao_sugerida.ilike.%$termo%');
+        }
+        query = query.or(condicoes.join(','));
       }
     }
 

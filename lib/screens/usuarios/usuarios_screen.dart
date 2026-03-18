@@ -17,7 +17,6 @@ import '../../services/background_preference_service.dart';
 import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/dashboard_kpis.dart';
-import '../../widgets/sidebar_calendar.dart';
 import '../configuracoes/configuracoes_screen.dart';
 import '../atas/atas_screen.dart';
 import '../fornecedores/fornecedores_screen.dart';
@@ -111,7 +110,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   final _unidadeRepo = UnidadeHospitalarRepository();
   final _acessosRepo = UltimosAcessosRepository();
   List<UsuarioModel> _usuarios = [];
-  List<UsuarioModel> _pendentes = [];
   String? _erro;
   bool _carregando = true;
   /// Tela inicial: 'dashboard'. Menu 'Usuários do sistema': 'usuarios'.
@@ -133,6 +131,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   /// Filtro por categoria (perfil_sistema). null = Todos.
   String? _filtroCategoria;
+  String? _filtroUnidadeLotacao;
+  String? _filtroSetorLotacao;
+  bool _mostrarApenasPendentesAtivacao = false;
+  final _controllerMatricula = TextEditingController();
+  final _controllerNome = TextEditingController();
+  final _controllerCargo = TextEditingController();
 
   static const _opcoesCategoria = [
     ('', 'Todos'),
@@ -151,6 +155,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     super.initState();
     _carregar();
     _loadBackground();
+  }
+
+  @override
+  void dispose() {
+    _controllerMatricula.dispose();
+    _controllerNome.dispose();
+    _controllerCargo.dispose();
+    super.dispose();
   }
 
   Future<void> _loadBackground() async {
@@ -174,7 +186,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         RenemRepository().getCount(),
         ProcedimentoRepository().getCount(),
       ];
-      if (_ehAdmin) futures.add(_repository.getUsuariosPendentes());
       final results = await Future.wait(futures);
       final lista = results[0] as List<UsuarioModel>;
       final unidades = results[1] as List;
@@ -216,7 +227,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _totalEquipamentos = countRenem;
           _totalMedicamentos = countCatmed;
           _totalProcedimentos = countSigtap;
-          _pendentes = _ehAdmin ? results[8] as List<UsuarioModel> : [];
           _onlineCount = onlineCount;
           _ultimosAcessos = ultimosAcessos;
           _carregando = false;
@@ -235,11 +245,58 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     return _usuarios.where((u) => u.perfilSistema == _filtroCategoria).toList();
   }
 
-  /// Lista da coluna principal: exclui pendentes (eles só aparecem na sidebar).
+  /// Valores distintos para dropdowns (unidade lotação, setor, cargo).
+  List<String> get _distinctUnidadesLotacao {
+    final set = <String>{};
+    for (final u in _usuarios) {
+      final v = u.unidadeLotacao?.trim();
+      if (v != null && v.isNotEmpty) set.add(v);
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  List<String> get _distinctSetoresLotacao {
+    final set = <String>{};
+    for (final u in _usuarios) {
+      final v = u.setorLotacao?.trim();
+      if (v != null && v.isNotEmpty) set.add(v);
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  bool _usuarioPassaFiltros(UsuarioModel u) {
+    if (_filtroUnidadeLotacao != null && _filtroUnidadeLotacao!.isNotEmpty) {
+      if ((u.unidadeLotacao ?? '').trim() != _filtroUnidadeLotacao) return false;
+    }
+    if (_filtroSetorLotacao != null && _filtroSetorLotacao!.isNotEmpty) {
+      if ((u.setorLotacao ?? '').trim() != _filtroSetorLotacao) return false;
+    }
+    final mat = _controllerMatricula.text.trim().toLowerCase();
+    if (mat.isNotEmpty) {
+      if (!(u.matricula ?? '').toLowerCase().contains(mat)) return false;
+    }
+    final nome = _controllerNome.text.trim().toLowerCase();
+    if (nome.isNotEmpty) {
+      if (!(u.nome).toLowerCase().contains(nome)) return false;
+    }
+    final cargo = _controllerCargo.text.trim().toLowerCase();
+    if (cargo.isNotEmpty) {
+      if (!(u.cargo ?? '').toLowerCase().contains(cargo)) return false;
+    }
+    return true;
+  }
+
+  /// Lista com todos os filtros (categoria, unidade, setor, matrícula, nome, cargo, pendentes).
   List<UsuarioModel> get _listaPrincipalUsuarios {
-    return _usuariosFiltrados
-        .where((u) => u.perfilSistema != 'pendente_aprovacao')
-        .toList();
+    var lista = _usuariosFiltrados;
+    if (_mostrarApenasPendentesAtivacao) {
+      lista = _usuarios.where((u) => u.isPendenteAprovacao).toList();
+    } else {
+      lista = lista.where((u) => u.perfilSistema != 'pendente_aprovacao').toList();
+    }
+    return lista.where(_usuarioPassaFiltros).toList();
   }
 
   Future<void> _aprovar(UsuarioModel u) async {
@@ -356,44 +413,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         ],
       ),
       SidebarMenuBlock(
-        title: 'Processos',
+        title: 'Unidades e Blocos',
         items: [
-          SidebarMenuItem(
-            id: 'dfd',
-            label: 'DFD',
-            icon: Icons.assignment_outlined,
-            onTap: () => _navigateTo('dfd'),
-          ),
-          SidebarMenuItem(
-            id: 'sigtap',
-            label: 'Procedimentos SIGTAP',
-            icon: Icons.medical_services_outlined,
-            onTap: () => _navigateTo('sigtap'),
-          ),
-          SidebarMenuItem(
-            id: 'catmed',
-            label: 'Medicamentos CATMED',
-            icon: Icons.medication,
-            onTap: () => _navigateTo('catmed'),
-          ),
-          SidebarMenuItem(
-            id: 'renem',
-            label: 'Equipamentos RENEM',
-            icon: Icons.precision_manufacturing,
-            onTap: () => _navigateTo('renem'),
-          ),
-          SidebarMenuItem(
-            id: 'atas',
-            label: 'Banco de Atas',
-            icon: Icons.gavel,
-            onTap: () => _navigateTo('atas'),
-          ),
-          SidebarMenuItem(
-            id: 'fornecedores',
-            label: 'Fornecedores',
-            icon: Icons.store,
-            onTap: () => _navigateTo('fornecedores'),
-          ),
           SidebarMenuItem(
             id: 'unidades',
             label: 'Unidades Hospitalares',
@@ -480,6 +501,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     totalEquipamentos: scope.totalEquipamentos,
                     totalMedicamentos: scope.totalMedicamentos,
                     totalProcedimentos: scope.totalProcedimentos,
+                    onKpiTap: (routeId) {
+                      if (routeId != null) _navigateTo(routeId);
+                    },
                   ),
                 ),
               );
@@ -693,239 +717,259 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   Widget _buildUsuariosLayout(Color mainBg, Color sidebarBg, Color cardAccent) {
-    return LayoutBuilder(
-                            builder: (context, constraints) {
-                              final width = constraints.maxWidth;
-                              final useColumn =
-                                  width < PedidoCertoTheme.breakpointSidebarStack;
-                              final mainContent = Container(
-                                color: mainBg,
-                                child: ConstrainedContent(
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.all(kContentPadding),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              'Usuários do sistema',
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                            const Spacer(),
-                                            IconButton(
-                                              icon: const Icon(Icons.settings),
-                                              tooltip: 'Configurações',
-                                              onPressed: () async {
-                                                final nav = _contentNavigator ?? Navigator.of(context);
-                                                await nav.push(
-                                                  MaterialPageRoute(
-                                                    builder: (context) =>
-                                                        ConfiguracoesScreen(
-                                                      isAdmin: _ehAdmin,
-                                                      onBackgroundChanged:
-                                                          _loadBackground,
-                                                    ),
-                                                  ),
-                                                );
-                                                _loadBackground();
-                                              },
-                                            ),
-                                            IconButton(
-                                              icon: const Icon(Icons.refresh),
-                                              tooltip: 'Atualizar',
-                                              onPressed:
-                                                  _carregando ? null : _carregar,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        DropdownButtonFormField<String?>(
-                                          value: _filtroCategoria,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Filtrar por categoria',
-                                            border: OutlineInputBorder(),
-                                            filled: true,
-                                          ),
-                                          items: _opcoesCategoria
-                                              .map((e) => DropdownMenuItem(
-                                                  value: e.$1.isEmpty
-                                                      ? null
-                                                      : e.$1,
-                                                  child: Text(e.$2)))
-                                              .toList(),
-                                          onChanged: (v) => setState(
-                                              () => _filtroCategoria = v),
-                                        ),
-                                        const SizedBox(height: 20),
-                                        Text(
-                                          'Lista de usuários',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleSmall
-                                              ?.copyWith(
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .outline,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        _carregando
-                                            ? const Center(
-                                                child:
-                                                    CircularProgressIndicator(),
-                                              )
-                                            : _buildListaUsuarios(context),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                              final sidebarContent = Container(
-                                color: sidebarBg,
-                                child: LayoutBuilder(
-                                  builder: (context, sidebarConstraints) {
-                                    final sidebarWidth =
-                                        sidebarConstraints.maxWidth;
-                                    return SingleChildScrollView(
-                                      padding: const EdgeInsets.all(16),
-                                      child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                            maxWidth: sidebarWidth),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            const SidebarCalendar(),
-                                            if (_ehAdmin) ...[
-                                              const SizedBox(height: 20),
-                                              Text(
-                                                'Pendentes de aprovação',
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .titleSmall
-                                                    ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                              const SizedBox(height: 12),
-                                              _buildPendentesCards(context,
-                                                  cardAccent, sidebarWidth),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              );
-                              if (useColumn) {
-                                return Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(flex: 2, child: mainContent),
-                                    Expanded(flex: 1, child: sidebarContent),
-                                  ],
-                                );
-                              }
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(flex: 2, child: mainContent),
-                                  Expanded(flex: 1, child: sidebarContent),
-                                ],
-                              );
-                            },
-                          );
-  }
-
-  Widget _buildPendentesCards(BuildContext context, Color accentColor, [double? availableWidth]) {
-    if (_pendentes.isEmpty) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            'Nenhum pendente',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.outline,
-                ),
+    return Container(
+      color: mainBg,
+      child: ConstrainedContent(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(kContentPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Usuários do sistema',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.settings),
+                    tooltip: 'Configurações',
+                    onPressed: () async {
+                      final nav = _contentNavigator ?? Navigator.of(context);
+                      await nav.push(
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              ConfiguracoesScreen(
+                            isAdmin: _ehAdmin,
+                            onBackgroundChanged: _loadBackground,
+                          ),
+                        ),
+                      );
+                      _loadBackground();
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.refresh),
+                    tooltip: 'Atualizar',
+                    onPressed: _carregando ? null : _carregar,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _buildKpiUsuarios(context),
+              const SizedBox(height: 16),
+              _buildFiltrosUsuarios(context),
+              const SizedBox(height: 14),
+              _carregando
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildGridUsuarios(context),
+            ],
           ),
         ),
-      );
-    }
-    final narrow = (availableWidth ?? 400) < 220;
-    return Column(
-      children: _pendentes.map((u) {
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Icon(Icons.person_outline, color: accentColor, size: 28),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        u.nome,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        u.email ?? '—',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                if (narrow)
-                  IconButton.filled(
-                    onPressed: () => _aprovar(u),
-                    icon: const Icon(Icons.check, size: 20),
-                    style: IconButton.styleFrom(
-                      backgroundColor: accentColor,
-                      foregroundColor: Colors.white,
-                    ),
-                    tooltip: 'Aprovar',
-                  )
-                else
-                  FilledButton.icon(
-                    onPressed: () => _aprovar(u),
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('Aprovar'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accentColor,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
+      ),
     );
   }
 
-  Widget _buildListaUsuarios(BuildContext context) {
+  Widget _buildKpiUsuarios(BuildContext context) {
+    final total = _usuarios.length;
+    final admins = _usuarios.where((u) => u.isAdministrador).length;
+    final usuarios = _usuarios.where((u) => u.perfilSistema == 'usuario').length;
+    final pendentes = _usuarios.where((u) => u.isPendenteAprovacao).length;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final width = c.maxWidth;
+        if (width < 500) {
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _KpiChipUsuarios(label: 'Total', valor: '$total', icon: Icons.people_outline),
+              _KpiChipUsuarios(label: 'Admins', valor: '$admins', icon: Icons.admin_panel_settings_outlined),
+              _KpiChipUsuarios(label: 'Usuários', valor: '$usuarios', icon: Icons.person_outline),
+              _KpiChipUsuarios(label: 'Pendentes', valor: '$pendentes', icon: Icons.pending_actions),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: _KpiChipUsuarios(label: 'Total', valor: '$total', icon: Icons.people_outline)),
+            const SizedBox(width: 8),
+            Expanded(child: _KpiChipUsuarios(label: 'Administradores', valor: '$admins', icon: Icons.admin_panel_settings_outlined)),
+            const SizedBox(width: 8),
+            Expanded(child: _KpiChipUsuarios(label: 'Usuários', valor: '$usuarios', icon: Icons.person_outline)),
+            const SizedBox(width: 8),
+            Expanded(child: _KpiChipUsuarios(label: 'Pendentes ativação', valor: '$pendentes', icon: Icons.pending_actions)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFiltrosUsuarios(BuildContext context) {
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Filtros',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, c) {
+                return SizedBox(
+                  width: c.maxWidth,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: IntrinsicHeight(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                SizedBox(
+                  width: 140,
+                  child: DropdownButtonFormField<String?>(
+                    value: _filtroCategoria,
+                    decoration: const InputDecoration(
+                      labelText: 'Categoria',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: _opcoesCategoria
+                        .map((e) => DropdownMenuItem(
+                              value: e.$1.isEmpty ? null : e.$1,
+                              child: Text(e.$2, overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setState(() => _filtroCategoria = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 160,
+                  child: DropdownButtonFormField<String?>(
+                    value: _filtroUnidadeLotacao,
+                    decoration: const InputDecoration(
+                      labelText: 'Unidade lotação',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: [
+                      const DropdownMenuItem(value: null, child: Text('Todos')),
+                      ..._distinctUnidadesLotacao.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))),
+                    ],
+                    onChanged: (v) => setState(() => _filtroUnidadeLotacao = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 160,
+                  child: DropdownButtonFormField<String?>(
+                    value: _filtroSetorLotacao,
+                    decoration: const InputDecoration(
+                      labelText: 'Setor lotação',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: [
+                      const DropdownMenuItem(value: null, child: Text('Todos')),
+                      ..._distinctSetoresLotacao.map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))),
+                    ],
+                    onChanged: (v) => setState(() => _filtroSetorLotacao = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 110,
+                  child: TextFormField(
+                    controller: _controllerMatricula,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Matrícula',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 140,
+                  child: TextFormField(
+                    controller: _controllerNome,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 120,
+                  child: TextFormField(
+                    controller: _controllerCargo,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Cargo',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 200,
+                  child: CheckboxListTile(
+                    value: _mostrarApenasPendentesAtivacao,
+                    onChanged: (v) => setState(() => _mostrarApenasPendentesAtivacao = v ?? false),
+                    title: Text(
+                      'Apenas pendentes de ativação',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGridUsuarios(BuildContext context) {
     final lista = _listaPrincipalUsuarios;
     if (lista.isEmpty) {
       return Card(
@@ -933,11 +977,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           padding: const EdgeInsets.all(24),
           child: Center(
             child: Text(
-              _filtroCategoria == 'pendente_aprovacao'
-                  ? 'Pendentes de aprovação aparecem na barra lateral ao lado.'
-                  : _filtroCategoria == null || _filtroCategoria!.isEmpty
-                      ? 'Nenhum usuário carregado'
-                      : 'Nenhum usuário nesta categoria',
+              _mostrarApenasPendentesAtivacao
+                  ? 'Nenhum pendente de ativação'
+                  : 'Nenhum usuário encontrado com os filtros aplicados.',
               style: Theme.of(context).textTheme.bodyLarge,
               textAlign: TextAlign.center,
             ),
@@ -945,46 +987,211 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         ),
       );
     }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final crossAxisCount = width > 900 ? 5 : width > 640 ? 4 : width > 400 ? 3 : 2;
+        return GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: crossAxisCount,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1.45,
+          padding: EdgeInsets.zero,
+          children: lista.map((u) => _buildCardUsuarioGrid(context, u)).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _buildCardUsuarioGrid(BuildContext context, UsuarioModel u) {
+    final podeEditar = _podeEditar(u);
     return Card(
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: lista.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
-        itemBuilder: (context, i) {
-          final u = lista[i];
-          final podeEditar = _podeEditar(u);
-          return ListTile(
-            title: Text(u.nome),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (u.email != null && u.email!.isNotEmpty) Text(u.email!),
-                Text(
-                  _labelCategoria(u.perfilSistema),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.25)),
+      ),
+      child: InkWell(
+        onTap: podeEditar
+            ? () {
+                if (u.id == _meuId) {
+                  _abrirMeusDados();
+                } else {
+                  _abrirEditarOutro(u);
+                }
+              }
+            : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2),
+                    child: Text(
+                      u.nome.isNotEmpty ? u.nome[0].toUpperCase() : '?',
+                      style: TextStyle(
+                        color: PedidoCertoTheme.primaryBlue,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 0),
+                      child: Text(
+                        u.nome,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                            ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              if (u.email != null && u.email!.isNotEmpty)
+                Text(
+                  u.email!,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.outline,
+                        fontSize: 9,
+                      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        _labelCategoria(u.perfilSistema),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 9,
+                            ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
+                  if (u.isPendenteAprovacao && _ehAdmin) ...[
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: () => _aprovar(u),
+                      icon: const Icon(Icons.check, size: 14),
+                      label: const Text('Aprovar'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ] else if (podeEditar) ...[
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () {
+                        if (u.id == _meuId) _abrirMeusDados();
+                        else _abrirEditarOutro(u);
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: const Text('Editar'),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _KpiChipUsuarios extends StatelessWidget {
+  const _KpiChipUsuarios({
+    required this.label,
+    required this.valor,
+    required this.icon,
+  });
+
+  final String label;
+  final String valor;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: PedidoCertoTheme.primaryBlue),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: PedidoCertoTheme.labelGray,
+                          fontSize: 10,
+                        ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    valor,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
-            trailing: podeEditar
-                ? TextButton.icon(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    label: const Text('Editar'),
-                    onPressed: () {
-                      if (u.id == _meuId) {
-                        _abrirMeusDados();
-                      } else {
-                        _abrirEditarOutro(u);
-                      }
-                    },
-                  )
-                : null,
-          );
-        },
+          ],
+        ),
       ),
     );
   }

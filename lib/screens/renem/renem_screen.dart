@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../modules/renem/models/renem_model.dart';
 import '../../modules/renem/repositories/renem_repository.dart';
+import '../../utils/csv_download.dart';
 import '../../widgets/constrained_content.dart';
 import 'importar_renem_screen.dart';
 
@@ -37,6 +38,70 @@ class _RenemScreenState extends State<RenemScreen> {
 
   final NumberFormat _currencyFormat =
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+
+  static String _csvCampo(String? valor) {
+    if (valor == null) return '';
+    final s = valor.replaceAll('"', '""');
+    if (s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r')) {
+      return '"$s"';
+    }
+    return s;
+  }
+
+  String _gerarCsvEquipamentos(List<RenemModel> equipamentos) {
+    const sep = ';';
+    final linhas = <String>[
+      [
+        'cod_item',
+        'item',
+        'definicao',
+        'classificacao',
+        'valor_sugerido',
+        'item_dolarizado',
+        'especificacao_sugerida',
+        'data_atualizacao',
+      ].join(sep),
+    ];
+
+    for (final e in equipamentos) {
+      linhas.add([
+        _csvCampo(e.codItem),
+        _csvCampo(e.item),
+        _csvCampo(e.definicao),
+        _csvCampo(e.classificacao),
+        _csvCampo(e.valorSugerido?.toString()),
+        _csvCampo(e.itemDolarizado),
+        _csvCampo(e.especificacaoSugerida),
+        _csvCampo(e.dataAtualizacao?.toIso8601String()),
+      ].join(sep));
+    }
+
+    return linhas.join('\r\n');
+  }
+
+  Future<void> _exportarCsvEquipamentos() async {
+    try {
+      final equipamentos = await _repository.getEquipamentos(
+        limite: 100000,
+        offset: 0,
+      );
+      final csv = _gerarCsvEquipamentos(equipamentos);
+      downloadCsv('equipamentos_hospitalares.csv', csv);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('CSV dos equipamentos baixado: equipamentos_hospitalares.csv'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao exportar CSV: $e')),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -372,6 +437,11 @@ class _RenemScreenState extends State<RenemScreen> {
             : null,
         title: const Text('Equipamentos (RENEM)'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.download),
+            tooltip: 'Baixar CSV dos equipamentos',
+            onPressed: _exportarCsvEquipamentos,
+          ),
           IconButton(
             icon: const Icon(Icons.upload_file),
             tooltip: 'Importar RENEM',

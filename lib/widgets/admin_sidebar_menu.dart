@@ -144,7 +144,7 @@ class AdminSidebarMenu extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: 12, horizontal: expanded ? 0 : 5),
               children: [
                 for (final block in menuBlocks) ...[
-                  if (expanded)
+                  if (expanded && block.title.trim().isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                       child: Text(

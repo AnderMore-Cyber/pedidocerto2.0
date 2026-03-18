@@ -142,9 +142,11 @@ class _UnidadeHospitalarDetalheScreenState
                   // Conteúdo em cima, com fundo levemente opaco para legibilidade
                   SingleChildScrollView(
                     child: ConstrainedContent(
+                      maxWidth: 560,
+                      expandFullWidth: false,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                       child: Container(
-                        margin: const EdgeInsets.all(20),
-                        padding: const EdgeInsets.all(20),
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                         decoration: BoxDecoration(
                           color: Theme.of(context)
                               .colorScheme
@@ -160,7 +162,8 @@ class _UnidadeHospitalarDetalheScreenState
                           ],
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             _titulo('Informações gerais'),
                             _info('Nome', u.nome),
@@ -169,7 +172,7 @@ class _UnidadeHospitalarDetalheScreenState
                             _info('Secretaria', _secretaria?.nome ?? '—'),
                             if (u.descricao != null &&
                                 u.descricao!.isNotEmpty) ...[
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 6),
                               _info('Descrição', u.descricao!),
                             ],
                             if (u.cnes != null && u.cnes!.isNotEmpty)
@@ -180,8 +183,9 @@ class _UnidadeHospitalarDetalheScreenState
                               _info('Telefone', u.telefone!),
                             if (u.email != null && u.email!.isNotEmpty)
                               _info('E-mail', u.email!),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 18),
                             _titulo('Estrutura física'),
+                            const SizedBox(height: 4),
                             Text(
                               'Blocos e salas com equipamentos padronizados (RENEM).',
                               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -189,32 +193,38 @@ class _UnidadeHospitalarDetalheScreenState
                                   ),
                             ),
                             const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: u.id != null
-                                  ? () async {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (context) =>
-                                              UnidadeBlocosSalasScreen(
-                                            unidade: u,
-                                            onAlterado: widget.onAtualizado,
-                                          ),
-                                        ),
-                                      );
-                                      if (mounted) _carregarDados();
-                                    }
-                                  : null,
-                              icon: const Icon(Icons.domain),
-                              label: const Text('Blocos e salas'),
-                            ),
-                            const SizedBox(height: 24),
-                            FilledButton.icon(
-                              onPressed: _abrirEdicao,
-                              icon: const Icon(Icons.edit),
-                              label: const Text('Editar unidade'),
-                              style: FilledButton.styleFrom(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14)),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: u.id != null
+                                      ? () async {
+                                          await Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  UnidadeBlocosSalasScreen(
+                                                unidade: u,
+                                                onAlterado: widget.onAtualizado,
+                                              ),
+                                            ),
+                                          );
+                                          if (mounted) _carregarDados();
+                                        }
+                                      : null,
+                                  icon: const Icon(Icons.domain, size: 20),
+                                  label: const Text('Blocos e salas'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: _abrirEdicao,
+                                  icon: const Icon(Icons.edit, size: 20),
+                                  label: const Text('Editar unidade'),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 20, vertical: 12),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -229,7 +239,7 @@ class _UnidadeHospitalarDetalheScreenState
 
   Widget _titulo(String text) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8, top: 16),
+      padding: const EdgeInsets.only(bottom: 6, top: 12),
       child: Text(
         text,
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -242,7 +252,7 @@ class _UnidadeHospitalarDetalheScreenState
 
   Widget _info(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

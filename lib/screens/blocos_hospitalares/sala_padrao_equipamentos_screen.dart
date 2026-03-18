@@ -411,12 +411,7 @@ class _DialogBuscarRenemState extends State<_DialogBuscarRenem> {
   final _busca = TextEditingController();
   List<RenemModel> _resultados = [];
   bool _carregando = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _buscar();
-  }
+  bool _jaBuscou = false;
 
   @override
   void dispose() {
@@ -425,24 +420,37 @@ class _DialogBuscarRenemState extends State<_DialogBuscarRenem> {
   }
 
   Future<void> _buscar() async {
+    final texto = _busca.text.trim();
+    if (texto.isEmpty) {
+      setState(() {
+        _resultados = [];
+        _carregando = false;
+        _jaBuscou = false;
+      });
+      return;
+    }
     setState(() => _carregando = true);
     try {
-      final texto = _busca.text.trim();
-      final termoBusca = texto.isEmpty
-          ? null
-          : _expandirTermosBuscaRenem(texto);
+      final termoBusca = _expandirTermosBuscaRenem(texto);
       final list = await widget.repo.getEquipamentos(
         termoBusca: termoBusca,
-        limite: 30,
+        limite: 50,
       );
       if (mounted) {
         setState(() {
           _resultados = list;
           _carregando = false;
+          _jaBuscou = true;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _carregando = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _carregando = false;
+          _jaBuscou = true;
+          _resultados = [];
+        });
+      }
     }
   }
 
@@ -484,11 +492,13 @@ class _DialogBuscarRenemState extends State<_DialogBuscarRenem> {
               child: _carregando
                   ? const Center(child: CircularProgressIndicator())
                   : _resultados.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Padding(
-                            padding: EdgeInsets.all(24),
+                            padding: const EdgeInsets.all(24),
                             child: Text(
-                              'Digite para buscar ou não há resultados.',
+                              _jaBuscou
+                                  ? 'Nenhum equipamento encontrado para "${_busca.text.trim()}".\nTente outro termo (ex.: cama, monitor, ventilador).'
+                                  : 'Digite um termo e aguarde ou clique na lupa para buscar (ex.: cama, fawler).',
                               textAlign: TextAlign.center,
                             ),
                           ),
