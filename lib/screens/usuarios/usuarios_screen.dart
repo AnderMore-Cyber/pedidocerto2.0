@@ -28,6 +28,7 @@ import '../catmed/catmed_screen.dart';
 import '../renem/renem_screen.dart';
 import '../unidades/unidades_hospitalares_screen.dart';
 import '../blocos_hospitalares/blocos_hospitalares_screen.dart';
+import '../admin/api_usuarios_screen.dart';
 import '../admin/gabinete_unidades_screen.dart';
 import '../admin/logs_auditoria_screen.dart';
 import '../admin/permissoes_screen.dart';
@@ -467,6 +468,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             onTap: () => _navigateTo('logs'),
             visible: _ehAdmin,
           ),
+          SidebarMenuItem(
+            id: 'api-usuarios',
+            label: 'API de usuários (leitura)',
+            icon: Icons.api,
+            onTap: () => _navigateTo('api-usuarios'),
+            visible: _ehAdmin,
+          ),
         ],
       ),
     ];
@@ -558,6 +566,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return PermissoesScreen(onBack: _voltarParaDashboard);
       case 'logs':
         return LogsAuditoriaScreen(onBack: _voltarParaDashboard);
+      case 'api-usuarios':
+        return ApiUsuariosScreen(onBack: _voltarParaDashboard);
       default:
         return _buildEmbeddedContent();
     }
@@ -609,6 +619,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return PermissoesScreen(onBack: _voltarParaDashboard);
       case 'logs':
         return LogsAuditoriaScreen(onBack: _voltarParaDashboard);
+      case 'api-usuarios':
+        return ApiUsuariosScreen(onBack: _voltarParaDashboard);
       default:
         return const SizedBox.shrink();
     }

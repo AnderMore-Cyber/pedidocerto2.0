@@ -9,6 +9,14 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-api-key, content-type",
 };
 
+/** Mascara CPF: mantém apenas os dois últimos dígitos (ex.: 668.048.411-15 → ***.***.***-15). */
+function mascararCpf(val: string | null | undefined): string | null {
+  if (val == null || typeof val !== "string") return val ?? null;
+  const s = val.replace(/\D/g, "");
+  if (s.length !== 11) return "***.***.***-**"; // não é CPF válido, mascara tudo
+  return `***.***.***-${s.slice(-2)}`;
+}
+
 Deno.serve(async (req) => {
   // CORS preflight
   if (req.method === "OPTIONS") {
@@ -63,7 +71,12 @@ Deno.serve(async (req) => {
       );
     }
 
-    return new Response(JSON.stringify({ usuarios: data ?? [], total: (data ?? []).length }), {
+    const usuarios = (data ?? []).map((u: Record<string, unknown>) => ({
+      ...u,
+      documento: mascararCpf(u.documento as string | null),
+    }));
+
+    return new Response(JSON.stringify({ usuarios, total: usuarios.length }), {
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
       status: 200,
     });
