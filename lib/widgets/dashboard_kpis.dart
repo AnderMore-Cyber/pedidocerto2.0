@@ -181,69 +181,6 @@ class DashboardKpis extends StatelessWidget {
               );
             },
           ),
-          if (ultimosAcessos != null && ultimosAcessos!.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text(
-              'Últimos usuários que acessaram',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF111827),
-                  ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Builder(
-                builder: (context) {
-                  final lista10 = ultimosAcessos!.take(10).toList();
-                  return ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: lista10.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, i) {
-                      final nome = lista10[i];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12),
-                          child: Text(
-                            nome.isNotEmpty ? nome[0].toUpperCase() : '?',
-                            style: const TextStyle(
-                              color: PedidoCertoTheme.primaryBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        title: Text(nome),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ] else ...[
-            const SizedBox(height: 24),
-            Text(
-              'Últimos usuários que acessaram',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF111827),
-                  ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Center(
-                  child: Text(
-                    'Indicador em breve',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: PedidoCertoTheme.labelGray,
-                        ),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );

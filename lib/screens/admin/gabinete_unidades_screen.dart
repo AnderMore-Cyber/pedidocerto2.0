@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
+import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 
 /// Tela (somente administradores) para escolher quais unidades hospitalares
 /// estão sob gestão do Gabinete do Secretário Adjunto de Gestão Hospitalar.
-/// Usuários desse gabinete verão apenas essas unidades na listagem.
+/// O painel consolidado CNES (leitos e serviços) está na tela Início (Visão geral).
 class GabineteUnidadesScreen extends StatefulWidget {
   const GabineteUnidadesScreen({super.key, this.onBack});
 
@@ -98,43 +99,44 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
         child: _carregando
             ? const Center(child: CircularProgressIndicator())
             : _erro != null
-                ? Padding(
-                    padding: const EdgeInsets.all(24),
+                ? _buildErro()
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.error_outline, size: 48, color: Colors.red),
-                        const SizedBox(height: 16),
-                        Text('Erro ao carregar', style: Theme.of(context).textTheme.titleLarge),
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: SelectableText(_erro!, style: const TextStyle(fontSize: 12)),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline, color: PedidoCertoTheme.primaryBlue, size: 22),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'O painel consolidado (leitos e serviços CNES) está na tela Início (Visão geral). '
+                                    'Aqui você apenas define quais unidades fazem parte do Gabinete.',
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                          color: PedidoCertoTheme.labelGray,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        FilledButton.icon(
-                          onPressed: _carregar,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Tentar novamente'),
-                        ),
-                      ],
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
-                        child: Text(
+                        const SizedBox(height: 20),
+                        Text(
                           'Selecione as unidades sob gestão do Gabinete do Secretário Adjunto de Gestão Hospitalar. '
                           'Usuários desse gabinete verão apenas estas unidades em Unidades Hospitalares.',
                           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                               ),
                         ),
-                      ),
-                      Expanded(
-                        child: ListView.builder(
+                        const SizedBox(height: 16),
+                        ListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
                           itemCount: _todas.length,
                           itemBuilder: (context, i) {
                             final u = _todas[i];
@@ -158,22 +160,47 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
                             );
                           },
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: _salvando ? null : _salvar,
-                        icon: _salvando
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.save),
-                        label: Text(_salvando ? 'Salvando...' : 'Salvar seleção'),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _salvando ? null : _salvar,
+                          icon: _salvando
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.save),
+                          label: Text(_salvando ? 'Salvando...' : 'Salvar seleção'),
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                    ),
                   ),
+      ),
+    );
+  }
+
+  Widget _buildErro() {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.error_outline, size: 48, color: Colors.red),
+          const SizedBox(height: 16),
+          Text('Erro ao carregar', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Expanded(
+            child: SingleChildScrollView(
+              child: SelectableText(_erro!, style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: _carregar,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Tentar novamente'),
+          ),
+        ],
       ),
     );
   }

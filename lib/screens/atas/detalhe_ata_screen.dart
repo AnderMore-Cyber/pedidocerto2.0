@@ -65,12 +65,23 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
   }
 
   Future<void> _excluirAta() async {
+    if (_credoresComItens.isNotEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Remova todos os fornecedores da ata antes de excluí-la. Use "Excluir fornecedor" em cada credor.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Excluir ata'),
         content: const Text(
-          'Excluir esta ata por completo? Todos os credores e itens serão removidos. Esta ação não pode ser desfeita.',
+          'Excluir esta ata do banco? Esta ação não pode ser desfeita.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -91,6 +102,62 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao excluir: $e')));
+      }
+    }
+  }
+
+  double _valorTotalConsolidado() {
+    double total = 0;
+    for (final c in _credoresComItens) {
+      final itens = c['itens'] as List<dynamic>? ?? [];
+      for (final i in itens) {
+        final m = i is Map ? i as Map<String, dynamic> : <String, dynamic>{};
+        total += (m['valorTotal'] as num?)?.toDouble() ?? 0.0;
+      }
+    }
+    return total;
+  }
+
+  double _valorTotalCredor(List<dynamic> itens) {
+    double total = 0;
+    for (final i in itens) {
+      final m = i is Map ? i as Map<String, dynamic> : <String, dynamic>{};
+      total += (m['valorTotal'] as num?)?.toDouble() ?? 0.0;
+    }
+    return total;
+  }
+
+  Future<void> _excluirCredor(Map<String, dynamic> credor) async {
+    final credorId = credor['id'] as String?;
+    if (credorId == null) return;
+    final razao = credor['razaoSocial']?.toString() ?? 'Credor';
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir fornecedor da ata'),
+        content: Text(
+          'Remover o fornecedor "$razao" desta ata? Todos os itens vinculados a ele serão excluídos. Esta ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir fornecedor'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await _repository.deleteCredor(credorId);
+      if (mounted) _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fornecedor removido da ata.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao excluir fornecedor: $e')));
       }
     }
   }
@@ -413,8 +480,8 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete),
-            tooltip: 'Excluir ata',
-            onPressed: _excluirAta,
+            tooltip: _credoresComItens.isEmpty ? 'Excluir ata' : 'Remova todos os fornecedores antes de excluir a ata',
+            onPressed: _credoresComItens.isEmpty ? _excluirAta : null,
           ),
         ],
       ),
@@ -480,6 +547,10 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                 _linha('Órgão', ata.orgao!),
                               if (ata.objeto != null && ata.objeto!.isNotEmpty)
                                 _linha('Objeto', ata.objeto!),
+                              if (_credoresComItens.isNotEmpty) ...[
+                                const Divider(height: 24),
+                                _linha('Valor total da ata', 'R\$ ${formatarMoedaBr(_valorTotalConsolidado())}'),
+                              ],
                             ],
                           ),
                         ),
@@ -542,6 +613,7 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                           final repEmail = credor['representanteEmail']?.toString();
                           final itens =
                               credor['itens'] as List<dynamic>? ?? [];
+                          final totalFornecedor = _valorTotalCredor(itens);
                           return Card(
                             margin: const EdgeInsets.only(bottom: 12),
                             child: ExpansionTile(
@@ -556,6 +628,14 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                   if (cnpj.isNotEmpty) Text('CNPJ: $cnpj'),
                                   if (nomeFantasia != null && nomeFantasia.isNotEmpty) Text('Nome fantasia: $nomeFantasia'),
                                   if (repNome != null && repNome.isNotEmpty) Text('Representante: $repNome'),
+                                  Text(
+                                    'Total deste fornecedor: R\$ ${formatarMoedaBr(totalFornecedor)}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: Theme.of(context).colorScheme.primary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                                 ],
                               ),
                               children: [
@@ -565,6 +645,15 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton.icon(
+                                          icon: Icon(Icons.person_remove, size: 18, color: Colors.red.shade700),
+                                          label: const Text('Excluir fornecedor da ata'),
+                                          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                                          onPressed: () => _excluirCredor(credor),
+                                        ),
+                                      ),
                                       if (endereco != null && endereco.isNotEmpty) _linha('Endereço', endereco),
                                       if (contato != null && contato.isNotEmpty) _linha('Contato', contato),
                                       if (situacao != null && situacao.isNotEmpty) _linha('Situação', situacao),

@@ -17,6 +17,7 @@ import '../../services/background_preference_service.dart';
 import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/dashboard_kpis.dart';
+import '../../widgets/painel_consolidado_cnes.dart';
 import '../configuracoes/configuracoes_screen.dart';
 import '../atas/atas_screen.dart';
 import '../fornecedores/fornecedores_screen.dart';
@@ -29,6 +30,8 @@ import '../renem/renem_screen.dart';
 import '../unidades/unidades_hospitalares_screen.dart';
 import '../blocos_hospitalares/blocos_hospitalares_screen.dart';
 import '../admin/api_usuarios_screen.dart';
+import '../admin/area_administradores_screen.dart';
+import '../admin/cnes_xlsx_screen.dart';
 import '../admin/gabinete_unidades_screen.dart';
 import '../admin/logs_auditoria_screen.dart';
 import '../admin/permissoes_screen.dart';
@@ -113,8 +116,32 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   List<UsuarioModel> _usuarios = [];
   String? _erro;
   bool _carregando = true;
-  /// Tela inicial: 'dashboard'. Menu 'Usuários do sistema': 'usuarios'.
+  /// Tela inicial: 'dashboard'. Rotas de admin abertas pela Área de Administradores.
   String? _selectedMenuId = 'dashboard';
+  /// true = usuários/duplicados/API etc. foram abertos pelo hub; Voltar retorna ao hub e o menu destaca "Área de Administradores".
+  bool _abriuFuncaoPelaAreaAdmin = false;
+
+  static const _rotasAreaAdmin = <String>{
+    'usuarios',
+    'duplicados',
+    'gabinete-unidades',
+    'permissoes',
+    'logs',
+    'api-usuarios',
+    'cnes-xlsx',
+  };
+
+  String? get _menuSelectedIdForSidebar {
+    if (_abriuFuncaoPelaAreaAdmin &&
+        _selectedMenuId != null &&
+        _rotasAreaAdmin.contains(_selectedMenuId)) {
+      return 'admin-area';
+    }
+    return _selectedMenuId;
+  }
+
+  VoidCallback get _onBackDepoisDaAreaAdmin =>
+      _abriuFuncaoPelaAreaAdmin ? () => _navigateTo('admin-area') : _voltarParaDashboard;
   int _totalUnidades = 0;
   int _totalDfd = 0;
   int _totalAtas = 0;
@@ -381,6 +408,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   void _navigateTo(String id) {
     setState(() {
+      _abriuFuncaoPelaAreaAdmin = false;
+      _selectedMenuId = id;
+      if (id == 'duplicados') _carregar();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _contentNavKey.currentState?.pushReplacementNamed(_routeFor(id));
+    });
+  }
+
+  void _navigateToFromAdminHub(String id) {
+    setState(() {
+      _abriuFuncaoPelaAreaAdmin = true;
       _selectedMenuId = id;
       if (id == 'duplicados') _carregar();
     });
@@ -430,53 +469,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
         ],
       ),
-      SidebarMenuBlock(
-        title: 'Administradores do sistema',
-        items: [
-          SidebarMenuItem(
-            id: 'usuarios',
-            label: 'Usuários do sistema',
-            icon: Icons.people_outline,
-            onTap: () => _navigateTo('usuarios'),
-            visible: _ehAdmin,
-          ),
-          SidebarMenuItem(
-            id: 'duplicados',
-            label: 'Usuários duplicados',
-            icon: Icons.group_remove,
-            onTap: () => _navigateTo('duplicados'),
-            visible: _ehAdmin,
-          ),
-          SidebarMenuItem(
-            id: 'gabinete-unidades',
-            label: 'Unidades do Gabinete (Gestão Hospitalar)',
-            icon: Icons.business_center,
-            onTap: () => _navigateTo('gabinete-unidades'),
-            visible: _ehAdmin,
-          ),
-          SidebarMenuItem(
-            id: 'permissoes',
-            label: 'Permissões dos usuários',
-            icon: Icons.security,
-            onTap: () => _navigateTo('permissoes'),
-            visible: _ehAdmin,
-          ),
-          SidebarMenuItem(
-            id: 'logs',
-            label: 'Trilha de auditoria',
-            icon: Icons.history,
-            onTap: () => _navigateTo('logs'),
-            visible: _ehAdmin,
-          ),
-          SidebarMenuItem(
-            id: 'api-usuarios',
-            label: 'API de usuários (leitura)',
-            icon: Icons.api,
-            onTap: () => _navigateTo('api-usuarios'),
-            visible: _ehAdmin,
-          ),
-        ],
-      ),
+      if (_ehAdmin)
+        SidebarMenuBlock(
+          title: '',
+          items: [
+            SidebarMenuItem(
+              id: 'admin-area',
+              label: 'Área de Administradores',
+              icon: Icons.admin_panel_settings_outlined,
+              onTap: () => _navigateTo('admin-area'),
+            ),
+          ],
+        ),
     ];
   }
 
@@ -497,21 +501,29 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               return Container(
                 color: mainBg,
                 child: SingleChildScrollView(
-                  child: DashboardKpis(
-                    totalUnidades: scope.totalUnidades,
-                    totalUsuarios: scope.totalUsuarios,
-                    onlineCount: scope.onlineCount,
-                    ultimosAcessos: scope.ultimosAcessos,
-                    loading: scope.carregando,
-                    totalDfd: scope.totalDfd,
-                    totalAtas: scope.totalAtas,
-                    totalFornecedores: scope.totalFornecedores,
-                    totalEquipamentos: scope.totalEquipamentos,
-                    totalMedicamentos: scope.totalMedicamentos,
-                    totalProcedimentos: scope.totalProcedimentos,
-                    onKpiTap: (routeId) {
-                      if (routeId != null) _navigateTo(routeId);
-                    },
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DashboardKpis(
+                        totalUnidades: scope.totalUnidades,
+                        totalUsuarios: scope.totalUsuarios,
+                        onlineCount: scope.onlineCount,
+                        ultimosAcessos: scope.ultimosAcessos,
+                        loading: scope.carregando,
+                        totalDfd: scope.totalDfd,
+                        totalAtas: scope.totalAtas,
+                        totalFornecedores: scope.totalFornecedores,
+                        totalEquipamentos: scope.totalEquipamentos,
+                        totalMedicamentos: scope.totalMedicamentos,
+                        totalProcedimentos: scope.totalProcedimentos,
+                        onKpiTap: (routeId) {
+                          if (routeId != null) _navigateTo(routeId);
+                        },
+                      ),
+                      const SizedBox(height: 32),
+                      const PainelConsolidadoCnes(),
+                    ],
                   ),
                 ),
               );
@@ -558,16 +570,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
         );
+      case 'admin-area':
+        return AreaAdministradoresScreen(
+          onBack: _voltarParaDashboard,
+          onAbrirFuncao: _navigateToFromAdminHub,
+        );
       case 'duplicados':
-        return DuplicadosScreen(onBack: _voltarParaDashboard);
+        return DuplicadosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'gabinete-unidades':
-        return GabineteUnidadesScreen(onBack: _voltarParaDashboard);
+        return GabineteUnidadesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'permissoes':
-        return PermissoesScreen(onBack: _voltarParaDashboard);
+        return PermissoesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'logs':
-        return LogsAuditoriaScreen(onBack: _voltarParaDashboard);
+        return LogsAuditoriaScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'api-usuarios':
-        return ApiUsuariosScreen(onBack: _voltarParaDashboard);
+        return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
+      case 'cnes-xlsx':
+        return CnesXlsxScreen(onBack: _onBackDepoisDaAreaAdmin);
       default:
         return _buildEmbeddedContent();
     }
@@ -609,18 +628,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'blocos':
         return BlocosHospitalaresScreen(onBack: _voltarParaDashboard);
-      case 'duplicados':
-        return DuplicadosScreen(
+      case 'admin-area':
+        return AreaAdministradoresScreen(
           onBack: _voltarParaDashboard,
+          onAbrirFuncao: _navigateToFromAdminHub,
         );
+      case 'duplicados':
+        return DuplicadosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'gabinete-unidades':
-        return GabineteUnidadesScreen(onBack: _voltarParaDashboard);
+        return GabineteUnidadesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'permissoes':
-        return PermissoesScreen(onBack: _voltarParaDashboard);
+        return PermissoesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'logs':
-        return LogsAuditoriaScreen(onBack: _voltarParaDashboard);
+        return LogsAuditoriaScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'api-usuarios':
-        return ApiUsuariosScreen(onBack: _voltarParaDashboard);
+        return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
+      case 'cnes-xlsx':
+        return CnesXlsxScreen(onBack: _onBackDepoisDaAreaAdmin);
       default:
         return const SizedBox.shrink();
     }
@@ -662,7 +686,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AdminSidebarMenu(
-                selectedId: _selectedMenuId,
+                selectedId: _menuSelectedIdForSidebar,
                 menuBlocks: _buildMenuBlocks(),
                 userName: widget.usuarioLogado?.nome ?? 'Usuário',
                 userEmail: widget.usuarioLogado?.email ?? '',
@@ -739,6 +763,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             children: [
               Row(
                 children: [
+                  if (_abriuFuncaoPelaAreaAdmin)
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      tooltip: 'Área de Administradores',
+                      onPressed: () => _navigateTo('admin-area'),
+                    ),
                   Expanded(
                     child: Text(
                       'Usuários do sistema',

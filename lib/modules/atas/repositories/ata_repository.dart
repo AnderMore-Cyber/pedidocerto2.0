@@ -224,6 +224,44 @@ class AtaRepository {
     } catch (_) {}
   }
 
+  /// Remove um credor da ata (e todos os itens dele). Não remove a ata.
+  Future<void> deleteCredor(String credorId) async {
+    await _supabase.from('ata_credor_itens').delete().eq('ata_credor_id', credorId);
+    await _supabase.from('ata_credores').delete().eq('id', credorId);
+  }
+
+  /// Retorna valor total e quantidade de credores por ata (para lista e regra de exclusão).
+  Future<Map<String, ({double total, int credores})>> getTotaisECredoresPorAta() async {
+    final credores = await _supabase.from('ata_credores').select('id, ata_id') as List;
+    final credorParaAta = <String, String>{};
+    final credoresPorAta = <String, int>{};
+    for (final c in credores) {
+      final m = c as Map;
+      final id = m['id'] as String?;
+      final ataId = m['ata_id'] as String?;
+      if (id != null && ataId != null) {
+        credorParaAta[id] = ataId;
+        credoresPorAta[ataId] = (credoresPorAta[ataId] ?? 0) + 1;
+      }
+    }
+    if (credorParaAta.isEmpty) return {};
+    final itens = await _supabase
+        .from('ata_credor_itens')
+        .select('ata_credor_id, valor_total') as List;
+    final totais = <String, double>{};
+    for (final i in itens) {
+      final m = i as Map;
+      final credorId = m['ata_credor_id'] as String?;
+      final ataId = credorId != null ? credorParaAta[credorId] : null;
+      if (ataId == null) continue;
+      final valor = (m['valor_total'] as num?)?.toDouble() ?? 0.0;
+      totais[ataId] = (totais[ataId] ?? 0) + valor;
+    }
+    return Map.fromEntries(
+      credoresPorAta.keys.map((ataId) => MapEntry(ataId, (total: totais[ataId] ?? 0, credores: credoresPorAta[ataId] ?? 0))),
+    );
+  }
+
   /// Remove um item de ata_credor_itens.
   Future<void> deleteItem(String itemId) async {
     await _supabase.from('ata_credor_itens').delete().eq('id', itemId);

@@ -4,6 +4,7 @@ import '../../theme/pedido_certo_theme.dart';
 import '../../modules/atas/models/ata_model.dart';
 import '../../modules/atas/repositories/ata_repository.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
+import '../../utils/input_formatters.dart';
 import 'cadastro_manual_ata_screen.dart';
 import 'detalhe_ata_screen.dart';
 
@@ -23,6 +24,7 @@ class _AtasScreenState extends State<AtasScreen> {
   bool _carregando = true;
   String? _erro;
   List<AtaModel> _atas = [];
+  Map<String, ({double total, int credores})> _totaisPorAta = {};
 
   @override
   void initState() {
@@ -37,8 +39,10 @@ class _AtasScreenState extends State<AtasScreen> {
     });
     try {
       final list = await _repository.getAtas();
+      final totais = await _repository.getTotaisECredoresPorAta();
       setState(() {
         _atas = list;
+        _totaisPorAta = totais;
         _carregando = false;
       });
     } catch (e) {
@@ -69,6 +73,19 @@ class _AtasScreenState extends State<AtasScreen> {
   }
 
   Future<void> _excluir(AtaModel ata) async {
+    final info = ata.id != null ? _totaisPorAta[ata.id!] : null;
+    final numCredores = info?.credores ?? 0;
+    if (numCredores > 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Remova todos os fornecedores da ata antes de excluí-la. Abra os detalhes e exclua cada credor.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -192,6 +209,9 @@ class _AtasScreenState extends State<AtasScreen> {
                                 ata.vigenciaFim != null)
                             ? '${ata.vigenciaInicio ?? '?'} a ${ata.vigenciaFim ?? '?'}'
                             : null;
+                        final info = ata.id != null ? _totaisPorAta[ata.id!] : null;
+                        final valorTotal = info?.total ?? 0.0;
+                        final temCredores = (info?.credores ?? 0) > 0;
                         return Card(
                           margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
@@ -224,6 +244,14 @@ class _AtasScreenState extends State<AtasScreen> {
                                             .colorScheme
                                             .outline),
                                   ),
+                                if (valorTotal > 0)
+                                  Text(
+                                    'Valor total: R\$ ${formatarMoedaBr(valorTotal)}',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: Theme.of(context).colorScheme.primary),
+                                  ),
                               ],
                             ),
                             isThreeLine: true,
@@ -232,9 +260,12 @@ class _AtasScreenState extends State<AtasScreen> {
                                 const PopupMenuItem(
                                     value: 'detalhe',
                                     child: Text('Ver detalhes')),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                     value: 'excluir',
-                                    child: Text('Excluir')),
+                                    enabled: !temCredores,
+                                    child: Text(temCredores
+                                        ? 'Excluir (remova os fornecedores antes)'
+                                        : 'Excluir')),
                               ],
                               onSelected: (v) {
                                 if (v == 'detalhe') _abrirDetalhe(ata);

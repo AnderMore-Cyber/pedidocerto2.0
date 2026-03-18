@@ -2,21 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../theme/pedido_certo_theme.dart';
 
-/// Item do menu lateral (label + ícone + ação).
+/// Item do menu lateral: folha ([onTap]) ou pai com [subItems] (submenu expansível).
 class SidebarMenuItem {
   const SidebarMenuItem({
     required this.id,
     required this.label,
     required this.icon,
-    required this.onTap,
+    this.onTap,
+    this.subItems,
     this.visible = true,
   });
 
   final String id;
   final String label;
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final List<SidebarMenuItem>? subItems;
   final bool visible;
+
+  bool get isSubmenuParent => subItems != null && subItems!.isNotEmpty;
 }
 
 /// Bloco de menu com título e itens (podendo ser expansível).
@@ -32,9 +36,9 @@ class SidebarMenuBlock {
   final IconData? icon;
 }
 
-/// Menu lateral do administrador com blocos: Gestão de Pessoas, Processos, Administradores.
+/// Menu lateral do administrador com blocos e submenus (ex.: APIs).
 /// Suporta modo expandido (com labels) e recolhido (só ícones) para responsividade.
-class AdminSidebarMenu extends StatelessWidget {
+class AdminSidebarMenu extends StatefulWidget {
   const AdminSidebarMenu({
     super.key,
     required this.selectedId,
@@ -55,18 +59,96 @@ class AdminSidebarMenu extends StatelessWidget {
   final VoidCallback onConfiguracoesUsuario;
   final VoidCallback onSair;
   final String appTitle;
-  /// true = menu largo com textos; false = menu estreito só com ícones.
   final bool expanded;
-  /// Chamado ao tocar no botão expandir/recolher. Se null, o botão não é exibido.
   final VoidCallback? onToggleExpand;
 
-  static const double sidebarWidth = 260;
+  static const double sidebarWidth = 280;
   static const double sidebarWidthCollapsed = 56;
 
-  double get width => expanded ? sidebarWidth : sidebarWidthCollapsed;
+  @override
+  State<AdminSidebarMenu> createState() => _AdminSidebarMenuState();
+}
+
+class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
+  /// IDs de seções com submenu abertas (ex.: 'admin-apis').
+  final Set<String> _expandedSubmenus = {};
+
+  @override
+  void didUpdateWidget(AdminSidebarMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedId != widget.selectedId && widget.selectedId != null) {
+      _ensureParentExpandedForSelection(widget.selectedId!);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selectedId != null) {
+      _ensureParentExpandedForSelection(widget.selectedId!);
+    }
+  }
+
+  void _ensureParentExpandedForSelection(String id) {
+    for (final block in widget.menuBlocks) {
+      for (final item in block.items) {
+        if (item.isSubmenuParent) {
+          for (final sub in item.subItems!) {
+            if (sub.id == id) {
+              _expandedSubmenus.add(item.id);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  void _showApisPopup(BuildContext context, SidebarMenuItem parent) {
+    final subs = parent.subItems!.where((e) => e.visible).toList();
+    final box = context.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final pos = RelativeRect.fromRect(
+      Rect.fromPoints(
+        box!.localToGlobal(Offset.zero, ancestor: overlay),
+        box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+    showMenu<String>(
+      context: context,
+      position: pos,
+      color: const Color(0xFF374151),
+      items: [
+        for (final sub in subs)
+          PopupMenuItem<String>(
+            value: sub.id,
+            child: Row(
+              children: [
+                Icon(sub.icon, size: 20, color: Colors.white70),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(sub.label, style: const TextStyle(color: Colors.white)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ).then((id) {
+      if (id == null) return;
+      for (final sub in subs) {
+        if (sub.id == id) {
+          sub.onTap?.call();
+          break;
+        }
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final expanded = widget.expanded;
+    final width = expanded ? AdminSidebarMenu.sidebarWidth : AdminSidebarMenu.sidebarWidthCollapsed;
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeInOut,
@@ -80,7 +162,6 @@ class AdminSidebarMenu extends StatelessWidget {
       clipBehavior: Clip.hardEdge,
       child: Column(
         children: [
-          // Logo / Título + botão expandir-recolher
           Padding(
             padding: EdgeInsets.fromLTRB(expanded ? 20 : 5, 24, expanded ? 12 : 5, 20),
             child: Row(
@@ -108,7 +189,7 @@ class AdminSidebarMenu extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      appTitle,
+                      widget.appTitle,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 18,
@@ -117,20 +198,20 @@ class AdminSidebarMenu extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (onToggleExpand != null)
+                  if (widget.onToggleExpand != null)
                     IconButton(
                       icon: const Icon(Icons.chevron_left, color: Colors.white70),
-                      onPressed: onToggleExpand,
+                      onPressed: widget.onToggleExpand,
                       tooltip: 'Recolher menu',
                     ),
                 ] else ...[
                   const SizedBox(width: 4),
-                  if (onToggleExpand != null)
+                  if (widget.onToggleExpand != null)
                     IconButton(
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                       icon: const Icon(Icons.menu, color: Colors.white70, size: 18),
-                      onPressed: onToggleExpand,
+                      onPressed: widget.onToggleExpand,
                       tooltip: 'Expandir menu',
                     ),
                 ],
@@ -138,12 +219,11 @@ class AdminSidebarMenu extends StatelessWidget {
             ),
           ),
           const Divider(height: 1, color: Colors.white24),
-          // Blocos de menu
           Expanded(
             child: ListView(
               padding: EdgeInsets.symmetric(vertical: 12, horizontal: expanded ? 0 : 5),
               children: [
-                for (final block in menuBlocks) ...[
+                for (final block in widget.menuBlocks) ...[
                   if (expanded && block.title.trim().isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -158,59 +238,16 @@ class AdminSidebarMenu extends StatelessWidget {
                       ),
                     ),
                   ...block.items.where((e) => e.visible).map((item) {
-                    final isSelected = selectedId == item.id;
-                    final row = Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: item.onTap,
-                        child: Container(
-                          color: isSelected
-                              ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2)
-                              : null,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: expanded ? 16 : 6,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
-                            mainAxisAlignment: expanded ? MainAxisAlignment.start : MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                item.icon,
-                                size: 20,
-                                color: isSelected
-                                    ? PedidoCertoTheme.primaryBlue
-                                    : Colors.white70,
-                              ),
-                              if (expanded) ...[
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    item.label,
-                                    style: TextStyle(
-                                      color: isSelected ? Colors.white : Colors.white70,
-                                      fontSize: 14,
-                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                    return expanded
-                        ? row
-                        : Tooltip(message: item.label, child: row);
+                    if (item.isSubmenuParent) {
+                      return _buildSubmenuParent(context, item, expanded);
+                    }
+                    return _buildLeafItem(item, expanded);
                   }),
                 ],
               ],
             ),
           ),
           const Divider(height: 1, color: Colors.white24),
-          // Rodapé: Configuração do usuário + Sair
           Padding(
             padding: EdgeInsets.all(expanded ? 16 : 5),
             child: Column(
@@ -222,7 +259,7 @@ class AdminSidebarMenu extends StatelessWidget {
                     final configRow = Material(
                       color: Colors.transparent,
                       child: InkWell(
-                        onTap: onConfiguracoesUsuario,
+                        onTap: widget.onConfiguracoesUsuario,
                         borderRadius: BorderRadius.circular(8),
                         child: Padding(
                           padding: EdgeInsets.symmetric(
@@ -237,7 +274,7 @@ class AdminSidebarMenu extends StatelessWidget {
                                 radius: expanded ? 18 : 14,
                                 backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.3),
                                 child: Text(
-                                  userName.isNotEmpty ? userName[0].toUpperCase() : '?',
+                                  widget.userName.isNotEmpty ? widget.userName[0].toUpperCase() : '?',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w600,
@@ -253,7 +290,7 @@ class AdminSidebarMenu extends StatelessWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        userName,
+                                        widget.userName,
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 14,
@@ -272,7 +309,7 @@ class AdminSidebarMenu extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                Icon(
+                                const Icon(
                                   Icons.settings_outlined,
                                   size: 20,
                                   color: Colors.white70,
@@ -291,7 +328,7 @@ class AdminSidebarMenu extends StatelessWidget {
                 const SizedBox(height: 8),
                 if (expanded)
                   OutlinedButton.icon(
-                    onPressed: onSair,
+                    onPressed: widget.onSair,
                     icon: const Icon(Icons.logout, size: 18),
                     label: const Text('Sair'),
                     style: OutlinedButton.styleFrom(
@@ -304,7 +341,7 @@ class AdminSidebarMenu extends StatelessWidget {
                   Tooltip(
                     message: 'Sair',
                     child: IconButton(
-                      onPressed: onSair,
+                      onPressed: widget.onSair,
                       icon: const Icon(Icons.logout, color: Colors.white70, size: 22),
                     ),
                   ),
@@ -313,6 +350,152 @@ class AdminSidebarMenu extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLeafItem(SidebarMenuItem item, bool expanded) {
+    final isSelected = widget.selectedId == item.id;
+    final row = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: item.onTap,
+        child: Container(
+          color: isSelected ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2) : null,
+          padding: EdgeInsets.symmetric(horizontal: expanded ? 16 : 6, vertical: 10),
+          child: Row(
+            mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: expanded ? MainAxisAlignment.start : MainAxisAlignment.center,
+            children: [
+              Icon(
+                item.icon,
+                size: 20,
+                color: isSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+              ),
+              if (expanded) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.label,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white70,
+                      fontSize: 14,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return expanded ? row : Tooltip(message: item.label, child: row);
+  }
+
+  Widget _buildSubmenuParent(BuildContext context, SidebarMenuItem item, bool expanded) {
+    final subs = item.subItems!.where((e) => e.visible).toList();
+    if (subs.isEmpty) return const SizedBox.shrink();
+    final childSelected = subs.any((s) => s.id == widget.selectedId);
+    final isOpen = _expandedSubmenus.contains(item.id);
+
+    if (!expanded) {
+      final row = Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _showApisPopup(context, item),
+          child: Container(
+            color: childSelected ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.15) : null,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Icon(
+              item.icon,
+              size: 20,
+              color: childSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+            ),
+          ),
+        ),
+      );
+      return Tooltip(message: item.label, child: row);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              setState(() {
+                if (_expandedSubmenus.contains(item.id)) {
+                  _expandedSubmenus.remove(item.id);
+                } else {
+                  _expandedSubmenus.add(item.id);
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    item.icon,
+                    size: 20,
+                    color: childSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      style: TextStyle(
+                        color: childSelected ? Colors.white : Colors.white70,
+                        fontSize: 14,
+                        fontWeight: childSelected ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    isOpen ? Icons.expand_less : Icons.expand_more,
+                    color: Colors.white54,
+                    size: 22,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (isOpen)
+          ...subs.map((sub) {
+            final sel = widget.selectedId == sub.id;
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: sub.onTap,
+                child: Container(
+                  color: sel ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.25) : null,
+                  padding: const EdgeInsets.fromLTRB(44, 8, 16, 8),
+                  child: Row(
+                    children: [
+                      Icon(sub.icon, size: 18, color: sel ? PedidoCertoTheme.primaryBlue : Colors.white60),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          sub.label,
+                          style: TextStyle(
+                            color: sel ? Colors.white : Colors.white60,
+                            fontSize: 13,
+                            fontWeight: sel ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+      ],
     );
   }
 }
