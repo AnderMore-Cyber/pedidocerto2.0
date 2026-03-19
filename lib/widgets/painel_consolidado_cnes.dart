@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -99,13 +100,22 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
   /// Cache após filtro de unidade (sem tipo/especialidade) para recalcular sem novo fetch.
   List<CnesLeitoRow> _cacheRowsAnoPrincipal = [];
   List<CnesLeitoRow> _cacheRowsAnoComparacao = [];
+  /// Base histórica completa (todos os anos) para opções dos filtros de tipo/especialidade.
+  List<CnesLeitoRow> _cacheRowsTodosAnos = [];
 
   CnesLeitosConsolidado? _consolidado;
   CnesLeitosConsolidado? _consolidadoComparacao;
   CnesServicoClassificacaoResumo? _resumoServicos;
   bool _dadosCarregando = false;
+  final ScrollController _timelineScrollController = ScrollController();
 
   static const _anosDisponiveis = ['2026', '2025', '2024', '2023', '2022', '2021'];
+
+  @override
+  void dispose() {
+    _timelineScrollController.dispose();
+    super.dispose();
+  }
 
   List<String> get _cnesLista {
     if (_unidadeFiltroIds.isEmpty) {
@@ -185,8 +195,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
 
   List<String> get _tiposDisponiveis {
     final set = <String>{};
-    for (final row in _cacheRowsAnoPrincipal) {
-      if ((row.ano ?? '') != _ano) continue;
+    for (final row in _cacheRowsTodosAnos) {
       set.add(_tipoLabel(row));
     }
     final list = set.toList()..sort();
@@ -195,8 +204,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
 
   List<String> get _especialidadesDisponiveis {
     final set = <String>{};
-    for (final row in _cacheRowsAnoPrincipal) {
-      if ((row.ano ?? '') != _ano) continue;
+    for (final row in _cacheRowsTodosAnos) {
       if (_tiposLeitoFiltro.isNotEmpty && !_tiposLeitoFiltro.contains(_tipoLabel(row))) continue;
       set.add(_espLabel(row));
     }
@@ -307,14 +315,6 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     }
     final lista = todos.toList()..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
     return lista;
-  }
-
-  int _valorMesTimeline(String mes, List<CnesLeitosMesTimeline>? list) {
-    if (list == null) return 0;
-    for (final e in list) {
-      if (e.mes == mes) return e.totalLeitos;
-    }
-    return 0;
   }
 
   Widget _buildDiagnosticoLeitos() {
@@ -578,7 +578,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     if (tipos.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nenhum tipo de leito disponível para o ano selecionado.')),
+          const SnackBar(content: Text('Nenhum tipo de leito disponível no histórico para os filtros atuais.')),
         );
       }
       return;
@@ -681,7 +681,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     if (esps.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nenhuma especialidade disponível para os filtros atuais.')),
+          const SnackBar(content: Text('Nenhuma especialidade disponível no histórico para os filtros atuais.')),
         );
       }
       return;
@@ -840,6 +840,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         _resumoServicos = null;
         _cacheRowsAnoPrincipal = [];
         _cacheRowsAnoComparacao = [];
+        _cacheRowsTodosAnos = [];
         _dadosCarregando = false;
       });
       return;
@@ -847,10 +848,14 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     setState(() => _dadosCarregando = true);
     try {
       final rowsLeitos = await _cnesLeitosRepo.getPorCnesListaAno(cnesLista, _ano);
+      final rowsTodosAnos = await _cnesLeitosRepo.getPorCnesListaTodosAnos(cnesLista);
       final allowedCnes = cnesLista.map((c) => c.trim()).where((c) => c.isNotEmpty).toSet();
       List<CnesLeitoRow> rowsFiltradas = _unidadeFiltroIds.isEmpty
           ? rowsLeitos
           : rowsLeitos.where((r) => allowedCnes.contains((r.codigoCnes ?? '').trim())).toList();
+      List<CnesLeitoRow> rowsHistFiltradas = _unidadeFiltroIds.isEmpty
+          ? rowsTodosAnos
+          : rowsTodosAnos.where((r) => allowedCnes.contains((r.codigoCnes ?? '').trim())).toList();
       List<CnesLeitoRow> rowsCompF = [];
       if (_anoComparacao != null && _anoComparacao!.isNotEmpty) {
         final rowsComp = await _cnesLeitosRepo.getPorCnesListaAno(cnesLista, _anoComparacao!);
@@ -873,6 +878,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         setState(() {
           _cacheRowsAnoPrincipal = rowsFiltradas;
           _cacheRowsAnoComparacao = rowsCompF;
+          _cacheRowsTodosAnos = rowsHistFiltradas;
           _resumoServicos = resumoServ;
           _dadosCarregando = false;
         });
@@ -1089,8 +1095,12 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                     onChanged: (v) {
                       setState(() {
                         _anoComparacao = v;
-                        _carregarDados();
+                        // Ao comparar anos, forçamos visão anual completa.
+                        if (v != null && v.isNotEmpty) {
+                          _mesFiltro = 'todos';
+                        }
                       });
+                      _carregarDados();
                     },
                   ),
                 ),
@@ -1220,13 +1230,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               linhaBruto: 'Bruto: ${pctRaw.toStringAsFixed(2)}%',
               arred: arPct,
             ),
-            _KpiCard(
-              titulo: 'Unidades no escopo',
-              valor: '$unidades',
-              subtitulo: 'CNES filtrados',
-              icon: Icons.business,
-              cor: PedidoCertoTheme.warningOrange,
-            ),
+            _cardUnidadesNoEscopo(c, unidades, _cacheRowsAnoPrincipal),
           ],
         );
 
@@ -1237,7 +1241,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
           final arSC = _Arred.de(mc.mediaSus);
           final pctCRaw = mc.mediaLeitos > 0 ? (mc.mediaSus / mc.mediaLeitos * 100) : 0.0;
           final arPctC = _Arred.de(pctCRaw);
-          final countC = w > 520 ? 3 : 2;
+          final countC = count;
           final gridC = GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1275,6 +1279,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 linhaBruto: 'Bruto: ${pctCRaw.toStringAsFixed(2)}%',
                 arred: arPctC,
               ),
+              _cardUnidadesNoEscopo(comp, unidades, _cacheRowsAnoComparacao),
             ],
           );
 
@@ -1290,11 +1295,14 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
             final tlDir = menorPrimeiro ? mesesTl : mesesCompTl;
             final anoEsq = menorPrimeiro ? comp.ano : c.ano;
             final anoDir = menorPrimeiro ? c.ano : comp.ano;
-            final n = lista.length;
-            final sumE = lista.fold<int>(0, (s, mes) => s + _valorMesTimeline(mes, tlEsq));
-            final sumD = lista.fold<int>(0, (s, mes) => s + _valorMesTimeline(mes, tlDir));
-            final mediaE = n > 0 ? sumE / n : 0.0;
-            final mediaD = n > 0 ? sumD / n : 0.0;
+            // Média dos meses que realmente têm dado em cada ano (não usa união dos meses).
+            final nE = tlEsq.length;
+            final nD = tlDir.length;
+            final sumE = tlEsq.fold<int>(0, (s, e) => s + e.totalLeitos);
+            final sumD = tlDir.fold<int>(0, (s, e) => s + e.totalLeitos);
+            final mediaE = nE > 0 ? sumE / nE : 0.0;
+            final mediaD = nD > 0 ? sumD / nD : 0.0;
+            final n = math.max(nE, nD);
             final arME = _Arred.de(mediaE);
             final arMD = _Arred.de(mediaD);
             final diff = mediaD - mediaE;
@@ -1499,14 +1507,122 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     );
   }
 
+  Widget _cardUnidadesNoEscopo(
+    CnesLeitosConsolidado c,
+    int unidades,
+    List<CnesLeitoRow> rowsAno,
+  ) {
+    final rowsBase = _aplicarFiltroTipoEsp(rowsAno);
+    final mesAlvo = c.mes == '*' ? null : CnesLeitosRepository.normalizarMes(c.mes);
+    final rowsPeriodo = mesAlvo == null
+        ? rowsBase
+        : rowsBase.where((r) => (CnesLeitosRepository.normalizarMes(r.mes) ?? '') == mesAlvo).toList();
+
+    final totalPorCnes = <String, int>{};
+    for (final r in rowsPeriodo) {
+      final cnes = (r.codigoCnes ?? '').trim();
+      if (cnes.isEmpty) continue;
+      totalPorCnes[cnes] = (totalPorCnes[cnes] ?? 0) + r.qtdExistenteInt;
+    }
+
+    final nomes = <String, String>{};
+    for (final u in _unidadesComCnes) {
+      final cnes = (u.cnes ?? '').trim();
+      if (cnes.isEmpty) continue;
+      final nome = (u.sigla != null && u.sigla!.trim().isNotEmpty) ? u.sigla!.trim() : u.nome;
+      nomes[cnes] = nome;
+    }
+
+    final linhas = totalPorCnes.entries
+        .map((e) => (cnes: e.key, nome: nomes[e.key] ?? e.key, total: e.value))
+        .toList()
+      ..sort((a, b) => b.total.compareTo(a.total));
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: PedidoCertoTheme.warningOrange.withValues(alpha: 0.35)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.business, color: PedidoCertoTheme.warningOrange, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Unidades no escopo',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF111827),
+                        ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  '$unidades',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF111827),
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: linhas.isEmpty
+                  ? Text(
+                      'Sem dados por unidade no período.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                    )
+                  : ListView.separated(
+                      itemCount: linhas.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 4),
+                      itemBuilder: (context, i) {
+                        final l = linhas[i];
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                l.nome,
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF374151),
+                                    ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${l.total} leitos',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTimeline() {
     final meses = _consolidado?.timelineMeses ?? [];
     if (meses.isEmpty) return const SizedBox.shrink();
+
     final comp = _consolidadoComparacao;
     final mesesComp = comp?.timelineMeses ?? [];
-    final todosMeses = <String>{};
-    for (final m in meses) { todosMeses.add(m.mes); }
-    for (final m in mesesComp) { todosMeses.add(m.mes); }
+    final todosMeses = <String>{...meses.map((e) => e.mes), ...mesesComp.map((e) => e.mes)};
     final listaMeses = todosMeses.toList()..sort();
     if (listaMeses.isEmpty) return const SizedBox.shrink();
 
@@ -1518,32 +1634,30 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
       return 0;
     }
 
-    // Comparação: ano menor sempre à esquerda (teal), ano maior à direita (azul).
     final int? anoPrincipal = int.tryParse(_consolidado?.ano ?? '');
     final int? anoCompInt = comp != null ? int.tryParse(comp.ano) : null;
     final bool temComp = comp != null && anoCompInt != null && anoPrincipal != null;
     final bool menorAnoEhComparacao = temComp && anoCompInt < anoPrincipal;
-    final List<CnesLeitosMesTimeline> tlEsquerda = temComp
-        ? (menorAnoEhComparacao ? mesesComp : meses)
-        : meses;
+
+    final List<CnesLeitosMesTimeline> tlEsquerda =
+        temComp ? (menorAnoEhComparacao ? mesesComp : meses) : meses;
     final List<CnesLeitosMesTimeline> tlDireita =
         temComp ? (menorAnoEhComparacao ? meses : mesesComp) : const <CnesLeitosMesTimeline>[];
-    final String anoEsquerda = temComp
-        ? (menorAnoEhComparacao ? comp.ano : _consolidado!.ano)
-        : (_consolidado?.ano ?? '');
-    final String anoDireita = temComp
-        ? (menorAnoEhComparacao ? _consolidado!.ano : comp.ano)
-        : '';
+
+    final String anoEsquerda =
+        temComp ? (menorAnoEhComparacao ? comp.ano : _consolidado!.ano) : (_consolidado?.ano ?? '');
+    final String anoDireita = temComp ? (menorAnoEhComparacao ? _consolidado!.ano : comp.ano) : '';
+
     const corAnoMenor = PedidoCertoTheme.tealAccent;
     const corAnoMaior = PedidoCertoTheme.primaryBlue;
 
     final maxVal = listaMeses.fold<int>(0, (acc, mes) {
       final vE = valorMes(mes, tlEsquerda);
       final vD = temComp ? valorMes(mes, tlDireita) : 0;
-      final m = vE > vD ? vE : vD;
-      return acc > m ? acc : m;
+      return math.max(acc, math.max(vE, vD));
     });
     final maxY = (maxVal * 1.15).clamp(1.0, double.infinity);
+
     const barHeight = 140.0;
     const barWidth = 28.0;
     const gap = 6.0;
@@ -1565,8 +1679,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 const SizedBox(width: 8),
                 Text(
                   temComp
-                      ? 'Linha do tempo – Leitos por mês ($anoEsquerda vs $anoDireita)'
-                      : 'Linha do tempo – Leitos por mês (${_consolidado?.ano ?? ''})',
+                      ? 'Linha do tempo ? Leitos por m?s ($anoEsquerda vs $anoDireita)'
+                      : 'Linha do tempo ? Leitos por m?s (${_consolidado?.ano ?? ''})',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF111827),
@@ -1583,143 +1697,195 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(width: 12, height: 12, decoration: BoxDecoration(color: corAnoMenor.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: corAnoMenor.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                       const SizedBox(width: 6),
-                      Text(anoEsquerda, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      Text(
+                        anoEsquerda,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
                     ],
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(width: 12, height: 12, decoration: BoxDecoration(color: corAnoMaior.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: corAnoMaior.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                       const SizedBox(width: 6),
-                      Text(anoDireita, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      Text(
+                        anoDireita,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
                     ],
                   ),
                 ],
               ),
             ],
             const SizedBox(height: 16),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: listaMeses.map<Widget>((mes) {
-                  final vEsq = valorMes(mes, tlEsquerda);
-                  final vDir = temComp ? valorMes(mes, tlDireita) : 0;
-                  final altEsq = maxY > 0 ? (vEsq / maxY) * barHeight : 0.0;
-                  final altDir = maxY > 0 ? (vDir / maxY) * barHeight : 0.0;
-                  return Tooltip(
-                    message: temComp
-                        ? '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos · $anoDireita = $vDir leitos'
-                        : '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos',
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Valores expostos acima das barras (esquerda = ano menor, direita = ano maior)
-                          SizedBox(
-                            height: 22,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: temComp
-                                  ? [
-                                      SizedBox(
-                                        width: barWidth,
-                                        child: Text(
-                                          vEsq > 0 ? '$vEsq' : '',
-                                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                                color: corAnoMenor,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 10,
+            ScrollConfiguration(
+              behavior: const _DesktopDragScrollBehavior(),
+              child: GestureDetector(
+                onHorizontalDragUpdate: (details) {
+                  if (!_timelineScrollController.hasClients) return;
+                  final next = _timelineScrollController.offset - details.delta.dx;
+                  final min = _timelineScrollController.position.minScrollExtent;
+                  final max = _timelineScrollController.position.maxScrollExtent;
+                  _timelineScrollController.jumpTo(next.clamp(min, max));
+                },
+                child: Scrollbar(
+                  controller: _timelineScrollController,
+                  thumbVisibility: true,
+                  trackVisibility: true,
+                  interactive: true,
+                  child: SingleChildScrollView(
+                    controller: _timelineScrollController,
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: math.max(
+                          (listaMeses.length * ((barWidth * (temComp ? 2 : 1)) + (temComp ? gap : 0) + 12.0)) + 24,
+                          900,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: listaMeses.map((mes) {
+                          final vEsq = valorMes(mes, tlEsquerda);
+                          final vDir = temComp ? valorMes(mes, tlDireita) : 0;
+                          final altEsq = maxY > 0 ? (vEsq / maxY) * barHeight : 0.0;
+                          final altDir = maxY > 0 ? (vDir / maxY) * barHeight : 0.0;
+
+                          final variacaoTxt = vEsq == 0
+                              ? (vDir > 0 ? '?' : '')
+                              : (vDir >= vEsq
+                                  ? '+${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%'
+                                  : '${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%');
+                          final variacaoCor = vEsq == 0
+                              ? Theme.of(context).colorScheme.onSurfaceVariant
+                              : (vDir >= vEsq ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed);
+
+                          return Tooltip(
+                            message: temComp
+                                ? '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos ? $anoDireita = $vDir leitos'
+                                : '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos',
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    height: 22,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: temComp
+                                          ? [
+                                              SizedBox(
+                                                width: barWidth,
+                                                child: Text(
+                                                  vEsq > 0 ? '$vEsq' : '',
+                                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                                        color: corAnoMenor,
+                                                        fontWeight: FontWeight.w600,
+                                                        fontSize: 10,
+                                                      ),
+                                                ),
                                               ),
+                                              const SizedBox(width: gap),
+                                              SizedBox(
+                                                width: barWidth,
+                                                child: Text(
+                                                  vDir > 0 ? '$vDir' : '',
+                                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                                        color: corAnoMaior,
+                                                        fontWeight: FontWeight.w600,
+                                                        fontSize: 10,
+                                                      ),
+                                                ),
+                                              ),
+                                            ]
+                                          : [
+                                              Text(
+                                                vEsq > 0 ? '$vEsq' : '',
+                                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                                      color: corAnoMaior,
+                                                      fontWeight: FontWeight.w600,
+                                                      fontSize: 11,
+                                                    ),
+                                              ),
+                                            ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Container(
+                                        width: barWidth,
+                                        height: altEsq.clamp(6.0, barHeight),
+                                        decoration: BoxDecoration(
+                                          color: (temComp ? corAnoMenor : corAnoMaior).withValues(alpha: 0.8),
+                                          borderRadius: BorderRadius.circular(4),
                                         ),
                                       ),
-                                      const SizedBox(width: gap),
-                                      SizedBox(
-                                        width: barWidth,
-                                        child: Text(
-                                          vDir > 0 ? '$vDir' : '',
-                                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                                color: corAnoMaior,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 10,
-                                              ),
+                                      if (temComp) ...[
+                                        const SizedBox(width: gap),
+                                        Container(
+                                          width: barWidth,
+                                          height: altDir.clamp(6.0, barHeight),
+                                          decoration: BoxDecoration(
+                                            color: corAnoMaior.withValues(alpha: 0.8),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
                                         ),
-                                      ),
-                                    ]
-                                  : [
-                                      Text(
-                                        vEsq > 0 ? '$vEsq' : '',
-                                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                              color: corAnoMaior,
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 11,
-                                            ),
-                                      ),
+                                      ],
                                     ],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Container(
-                                width: barWidth,
-                                height: altEsq.clamp(6.0, barHeight),
-                                decoration: BoxDecoration(
-                                  color: (temComp ? corAnoMenor : corAnoMaior).withValues(alpha: 0.8),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _mesesNomes[mes] ?? mes,
+                                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          fontSize: 10,
+                                        ),
+                                  ),
+                                  if (temComp && (vEsq > 0 || vDir > 0)) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      variacaoTxt,
+                                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w600,
+                                            color: variacaoCor,
+                                          ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (temComp) ...[
-                                const SizedBox(width: gap),
-                                Container(
-                                  width: barWidth,
-                                  height: altDir.clamp(6.0, barHeight),
-                                  decoration: BoxDecoration(
-                                    color: corAnoMaior.withValues(alpha: 0.8),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _mesesNomes[mes] ?? mes,
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  fontSize: 10,
-                                ),
-                          ),
-                          if (temComp && (vEsq > 0 || vDir > 0)) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              vEsq == 0
-                                  ? (vDir > 0 ? '—' : '')
-                                  : (vDir >= vEsq
-                                      ? '+${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%'
-                                      : '${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%'),
-                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                    color: vEsq == 0
-                                        ? Theme.of(context).colorScheme.onSurfaceVariant
-                                        : (vDir >= vEsq ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed),
-                                  ),
                             ),
-                          ],
-                        ],
+                          );
+                        }).toList(),
                       ),
                     ),
-                  );
-                }).toList(),
+                  ),
+                ),
               ),
             ),
             if (temComp) ...[
@@ -1727,7 +1893,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               const Divider(height: 1),
               const SizedBox(height: 14),
               Text(
-                'Demonstrativo · variação % (${anoEsquerda} → $anoDireita)',
+                'Demonstrativo ? variacao % ($anoEsquerda -> $anoDireita)',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: const Color(0xFF111827),
@@ -1735,8 +1901,10 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Linha = variação percentual mês a mês (base ano $anoEsquerda). Veja a tabela para totais e arredondamentos.',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                'Linha = variacao percentual mes a mes (base ano $anoEsquerda). Veja a tabela para totais e arredondamentos.',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -1750,19 +1918,24 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Detalhamento mês a mês',
+                'Detalhamento mes a mes',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: _tabelaVariacaoMensal(
-                  listaMeses: listaMeses,
-                  valorMes: valorMes,
-                  tlEsq: tlEsquerda,
-                  tlDir: tlDireita,
-                  anoEsq: anoEsquerda,
-                  anoDir: anoDireita,
+              LayoutBuilder(
+                builder: (context, tb) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: tb.maxWidth),
+                    child: _tabelaVariacaoMensal(
+                      listaMeses: listaMeses,
+                      valorMes: valorMes,
+                      tlEsq: tlEsquerda,
+                      tlDir: tlDireita,
+                      anoEsq: anoEsquerda,
+                      anoDir: anoDireita,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1806,6 +1979,11 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
       maxY += pad;
     }
     final theme = Theme.of(context);
+    Color corVar(double y) {
+      if (y > 0.001) return PedidoCertoTheme.successGreen;
+      if (y < -0.001) return PedidoCertoTheme.errorRed;
+      return theme.colorScheme.onSurfaceVariant;
+    }
     return LineChart(
       LineChartData(
         minX: 0,
@@ -1817,6 +1995,16 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
           drawVerticalLine: false,
           horizontalInterval: (maxY - minY) > 40 ? 20 : 10,
           getDrawingHorizontalLine: (v) => FlLine(color: theme.dividerColor.withValues(alpha: 0.4), strokeWidth: 1),
+        ),
+        extraLinesData: ExtraLinesData(
+          horizontalLines: [
+            HorizontalLine(
+              y: 0,
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
+              strokeWidth: 1.2,
+              dashArray: const [4, 3],
+            ),
+          ],
         ),
         borderData: FlBorderData(show: true, border: Border.all(color: PedidoCertoTheme.borderGray)),
         titlesData: FlTitlesData(
@@ -1863,7 +2051,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               show: true,
               getDotPainter: (s, p, b, i) => FlDotCirclePainter(
                 radius: 4,
-                color: PedidoCertoTheme.primaryBlue,
+                color: corVar(s.y),
                 strokeWidth: 1,
                 strokeColor: Colors.white,
               ),
@@ -1882,7 +2070,11 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 final mes = listaMeses[i];
                 return LineTooltipItem(
                   '${_mesesNomes[mes] ?? mes}\n${t.y.toStringAsFixed(1)}%',
-                  const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
+                  TextStyle(
+                    color: corVar(t.y),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
                 );
               }).toList();
             },
@@ -1959,11 +2151,94 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
 
   Widget _buildPorTipoLeito() {
     final c = _consolidado;
+    final comp = _consolidadoComparacao;
     final porTipo = c?.porTipoLeito;
     if (porTipo == null || porTipo.isEmpty || c == null) return const SizedBox.shrink();
     final total = c.totalLeitos;
     if (total == 0) return const SizedBox.shrink();
     final detalhe = c.detalhePorTipoLeito;
+    final porTipoComp = comp?.porTipoLeito ?? const <String, int>{};
+    final detalheComp = comp?.detalhePorTipoLeito ?? const <String, List<EspecialidadeQtd>>{};
+    final anoPrincipalInt = int.tryParse(c.ano) ?? 0;
+    final anoCompInt = int.tryParse(comp?.ano ?? '') ?? 0;
+    final menorPrimeiro = comp != null && anoCompInt < anoPrincipalInt;
+    final anoMenor = menorPrimeiro ? comp.ano : c.ano;
+    final anoMaior = menorPrimeiro ? c.ano : (comp?.ano ?? c.ano);
+    final rowsAnoMenor = menorPrimeiro ? _cacheRowsAnoComparacao : _cacheRowsAnoPrincipal;
+    final rowsAnoMaior = menorPrimeiro ? _cacheRowsAnoPrincipal : _cacheRowsAnoComparacao;
+
+    final nomePorCnes = <String, String>{
+      for (final u in _unidadesComCnes)
+        if ((u.cnes ?? '').trim().isNotEmpty)
+          (u.cnes ?? '').trim():
+              ((u.sigla != null && u.sigla!.trim().isNotEmpty) ? u.sigla!.trim() : u.nome),
+    };
+
+    List<CnesLeitoRow> filtrarModoMes(List<CnesLeitoRow> rows) {
+      if (_mesFiltro == 'todos') return rows;
+      if (_mesFiltro != null && _mesFiltro!.isNotEmpty) {
+        final m = CnesLeitosRepository.normalizarMes(_mesFiltro) ?? _mesFiltro!;
+        return rows.where((r) => (CnesLeitosRepository.normalizarMes(r.mes) ?? '') == m).toList();
+      }
+      final meses = rows
+          .map((r) => CnesLeitosRepository.normalizarMes(r.mes))
+          .whereType<String>()
+          .toSet()
+          .toList()
+        ..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
+      if (meses.isEmpty) return rows;
+      final ultimo = meses.last;
+      return rows.where((r) => (CnesLeitosRepository.normalizarMes(r.mes) ?? '') == ultimo).toList();
+    }
+
+    String resumoUnidadesComparativo(String tipo, [String? especialidade]) {
+      Map<String, int> agrega(List<CnesLeitoRow> rowsBase) {
+        final rows = filtrarModoMes(rowsBase.where((r) {
+          final okTipo = _tipoLabel(r) == tipo;
+          if (!okTipo) return false;
+          if (especialidade == null) return true;
+          return _espLabel(r) == especialidade;
+        }).toList());
+        final out = <String, int>{};
+        for (final r in rows) {
+          final cnes = (r.codigoCnes ?? '').trim();
+          if (cnes.isEmpty) continue;
+          out[cnes] = (out[cnes] ?? 0) + r.qtdExistenteInt;
+        }
+        return out;
+      }
+
+      String linhaAno(String anoLabel, Map<String, int> m) {
+        if (m.isEmpty) return '[$anoLabel] sem unidades com dado';
+        final top = m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+        final total = m.values.fold<int>(0, (s, v) => s + v);
+        final topTxt = top.take(5).map((e) {
+          final nome = nomePorCnes[e.key] ?? e.key;
+          return '• $nome: ${e.value}';
+        }).join('\n');
+        return '[$anoLabel] ${m.length} unidade(s), total $total leitos\n$topTxt';
+      }
+
+      final mMenor = agrega(rowsAnoMenor);
+      final mMaior = comp != null ? agrega(rowsAnoMaior) : <String, int>{};
+      if (comp == null) return linhaAno(anoMenor, mMenor);
+      return '${linhaAno(anoMenor, mMenor)}\n${linhaAno(anoMaior, mMaior)}';
+    }
+
+    String varTexto(int anoMaisNovo, int anoMaisAntigo) {
+      if (anoMaisAntigo == 0) return anoMaisNovo == 0 ? '0%' : '—';
+      final pct = ((anoMaisNovo - anoMaisAntigo) / anoMaisAntigo) * 100;
+      final sinal = pct >= 0 ? '+' : '';
+      return '$sinal${pct.toStringAsFixed(1)}%';
+    }
+
+    Color varCor(int anoMaisNovo, int anoMaisAntigo) {
+      final d = anoMaisNovo - anoMaisAntigo;
+      if (d > 0) return PedidoCertoTheme.successGreen;
+      if (d < 0) return PedidoCertoTheme.errorRed;
+      return Theme.of(context).colorScheme.onSurfaceVariant;
+    }
+
     final tiposOrdenados = porTipo.keys.toList()..sort((a, b) => (porTipo[b] ?? 0).compareTo(porTipo[a] ?? 0));
     return Card(
       elevation: 0,
@@ -1987,15 +2262,32 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                 ),
+                if (comp != null) ...[
+                  const Spacer(),
+                  Text(
+                    '$anoMenor x $anoMaior',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 12),
             ...tiposOrdenados.map((tipo) {
               final qtd = porTipo[tipo] ?? 0;
+              final qtdComp = porTipoComp[tipo] ?? 0;
+              final qtdMenor = menorPrimeiro ? qtdComp : qtd;
+              final qtdMaior = menorPrimeiro ? qtd : qtdComp;
               final pct = total > 0 ? (qtd / total * 100) : 0.0;
               final itens = detalhe?[tipo];
+              final itensComp = detalheComp[tipo] ?? const <EspecialidadeQtd>[];
               final temExplosao = itens != null && itens.isNotEmpty;
               if (temExplosao) {
+                final mapCompEsp = <String, int>{
+                  for (final e in itensComp) e.especialidade: e.qtd,
+                };
                 return Theme(
                   data: Theme.of(context).copyWith(
                     dividerColor: Colors.transparent,
@@ -2004,7 +2296,10 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                       collapsedIconColor: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  child: ExpansionTile(
+                  child: Tooltip(
+                    message: resumoUnidadesComparativo(tipo),
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: ExpansionTile(
                     tilePadding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
                     childrenPadding: const EdgeInsets.only(left: 32, bottom: 10, top: 4),
                     leading: Icon(Icons.bed, size: 18, color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.8)),
@@ -2020,41 +2315,91 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        Text(
-                          '$qtd leitos (${pct.toStringAsFixed(1)}%)',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w500,
+                        if (comp == null)
+                          Text(
+                            '$qtd leitos (${pct.toStringAsFixed(1)}%)',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          )
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '$anoMenor: $qtdMenor  |  $anoMaior: $qtdMaior',
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
-                        ),
+                              Text(
+                                'Var: ${varTexto(qtdMaior, qtdMenor)}',
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      color: varCor(qtdMaior, qtdMenor),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                     children: itens.map((e) {
+                      final qtdEspComp = mapCompEsp[e.especialidade] ?? 0;
+                      final qtdEspMenor = menorPrimeiro ? qtdEspComp : e.qtd;
+                      final qtdEspMaior = menorPrimeiro ? e.qtd : qtdEspComp;
                       final pctEsp = qtd > 0 ? (e.qtd / qtd * 100) : 0.0;
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                e.especialidade,
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Theme.of(context).colorScheme.onSurface,
-                                    ),
-                                overflow: TextOverflow.ellipsis,
+                              child: Tooltip(
+                                message: resumoUnidadesComparativo(tipo, e.especialidade),
+                                waitDuration: const Duration(milliseconds: 300),
+                                child: Text(
+                                  e.especialidade,
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                        color: Theme.of(context).colorScheme.onSurface,
+                                      ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                            Text(
-                              '${e.qtd} (${pctEsp.toStringAsFixed(1)}%)',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w500,
+                            if (comp == null)
+                              Text(
+                                '${e.qtd} (${pctEsp.toStringAsFixed(1)}%)',
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                              )
+                            else
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '$anoMenor: $qtdEspMenor  |  $anoMaior: $qtdEspMaior',
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                   ),
-                            ),
+                                  Text(
+                                    'Var: ${varTexto(qtdEspMaior, qtdEspMenor)}',
+                                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                          color: varCor(qtdEspMaior, qtdEspMenor),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       );
                     }).toList(),
+                    ),
                   ),
                 );
               }
@@ -2065,22 +2410,47 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                     Icon(Icons.bed, size: 18, color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.8)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        tipo,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF111827),
-                            ),
-                        overflow: TextOverflow.ellipsis,
+                      child: Tooltip(
+                        message: resumoUnidadesComparativo(tipo),
+                        waitDuration: const Duration(milliseconds: 350),
+                        child: Text(
+                          tipo,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF111827),
+                              ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                    Text(
-                      '$qtd leitos (${pct.toStringAsFixed(1)}%)',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
+                    if (comp == null)
+                      Text(
+                        '$qtd leitos (${pct.toStringAsFixed(1)}%)',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                            ),
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$anoMenor: $qtdMenor  |  $anoMaior: $qtdMaior',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
-                    ),
+                          Text(
+                            'Var: ${varTexto(qtdMaior, qtdMenor)}',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: varCor(qtdMaior, qtdMenor),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               );
@@ -2413,4 +2783,16 @@ class _KpiCard extends StatelessWidget {
     }
     return card;
   }
+}
+
+class _DesktopDragScrollBehavior extends MaterialScrollBehavior {
+  const _DesktopDragScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
 }

@@ -479,83 +479,99 @@ class _CardBlocoGridItem extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
           children: [
-            // Barra superior por tipo
-            Container(
-              height: 1.5,
-              decoration: BoxDecoration(
-                color: isAssistencial
-                    ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.7)
-                    : PedidoCertoTheme.labelGray.withValues(alpha: 0.4),
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(6)),
+            Positioned(
+              right: -10,
+              bottom: -12,
+              child: Icon(
+                isAssistencial ? Icons.local_hospital : Icons.apartment,
+                size: 74,
+                color: (isAssistencial
+                        ? PedidoCertoTheme.primaryBlue
+                        : PedidoCertoTheme.labelGray)
+                    .withValues(alpha: 0.12),
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      bloco.nomeBloco,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF1F2937),
-                            fontSize: 11,
-                          ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        subtitle,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: PedidoCertoTheme.labelGray,
-                              fontSize: 9,
-                            ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    const SizedBox(height: 2),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Barra superior por tipo
+                Container(
+                  height: 1.5,
+                  decoration: BoxDecoration(
+                    color: isAssistencial
+                        ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.7)
+                        : PedidoCertoTheme.labelGray.withValues(alpha: 0.4),
+                    borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(6)),
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: PedidoCertoTheme.primaryBlue
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(
-                            '$qtdSalas ${qtdSalas == 1 ? "sala" : "salas"}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: PedidoCertoTheme.primaryBlue,
+                        Text(
+                          bloco.nomeBloco,
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1F2937),
+                                fontSize: 11,
+                              ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            subtitle,
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: PedidoCertoTheme.labelGray,
                                   fontSize: 9,
                                 ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          size: 14,
-                          color: Theme.of(context).colorScheme.outline,
+                        ],
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: PedidoCertoTheme.primaryBlue
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: Text(
+                                '$qtdSalas ${qtdSalas == 1 ? "sala" : "salas"}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: PedidoCertoTheme.primaryBlue,
+                                      fontSize: 9,
+                                    ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 14,
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),

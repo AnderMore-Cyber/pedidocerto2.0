@@ -112,6 +112,24 @@ class CnesLeitosRepository {
     }
   }
 
+  /// Busca leitos para múltiplos CNES em todos os anos (usado para popular filtros globais).
+  Future<List<CnesLeitoRow>> getPorCnesListaTodosAnos(List<String> codigosCnes) async {
+    final list = codigosCnes.map((c) => c.trim()).where((c) => c.isNotEmpty).toSet().toList();
+    if (list.isEmpty) return [];
+    try {
+      final res = await _supabase
+          .from('cnes_leitos')
+          .select('ano,mes,codigo_cnes,tipo_leito,especialidade,qtd_existente,qtd_sus')
+          .inFilter('codigo_cnes', list)
+          .order('ano', ascending: false)
+          .order('mes', ascending: false)
+          .limit(50000);
+      return (res as List).map((e) => CnesLeitoRow.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   /// Retorna resumo para ano e o último mês com dados: total leitos, total SUS, por tipo e detalhe por especialidade.
   static CnesLeitosResumo? resumoParaUltimoMes(List<CnesLeitoRow> rows, String ano) {
     if (rows.isEmpty) return null;

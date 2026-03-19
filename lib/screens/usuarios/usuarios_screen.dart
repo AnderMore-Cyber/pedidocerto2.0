@@ -10,6 +10,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/ultimos_acessos_repository.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
+import '../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../../modules/dfd/repositories/dfd_repository.dart';
 import '../../modules/atas/repositories/ata_repository.dart';
 import '../../modules/fornecedores/repositories/fornecedor_repository.dart';
@@ -118,6 +119,7 @@ class UsuariosScreen extends StatefulWidget {
 class _UsuariosScreenState extends State<UsuariosScreen> {
   final _repository = UsuarioRepository();
   final _unidadeRepo = UnidadeHospitalarRepository();
+  final _gabineteGestaoRepo = GabineteGestaoHospitalarRepository();
   final _acessosRepo = UltimosAcessosRepository();
   List<UsuarioModel> _usuarios = [];
   String? _erro;
@@ -184,7 +186,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   ];
 
   bool get _ehAdmin => widget.usuarioLogado?.isAdministrador ?? false;
-  String? get _meuId => widget.usuarioLogado?.id;
 
   String? _backgroundPath;
   Timer? _timerAcessosDashboard;
@@ -252,6 +253,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final futures = <Future>[
         _repository.getUsuarios(),
         _unidadeRepo.getAll(),
+        _gabineteGestaoRepo.getUnidadeIds(),
         DfdRepository().getDfds(),
         AtaRepository().getAtas(),
         FornecedorRepository().getAll(),
@@ -261,15 +263,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       ];
       final results = await Future.wait(futures);
       if (!mounted) return;
+      final unidades = results[1] as List;
+      final unidadeIdsGestao = (results[2] as List<String>).toSet();
+      final totalUnidadesGestao = unidades
+          .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
+          .length;
       setState(() {
         _usuarios = results[0] as List<UsuarioModel>;
-        _totalUnidades = (results[1] as List).length;
-        _totalDfd = (results[2] as List).length;
-        _totalAtas = (results[3] as List).length;
-        _totalFornecedores = (results[4] as List).length;
-        _totalMedicamentos = results[5] as int;
-        _totalEquipamentos = results[6] as int;
-        _totalProcedimentos = results[7] as int;
+        _totalUnidades = totalUnidadesGestao;
+        _totalDfd = (results[3] as List).length;
+        _totalAtas = (results[4] as List).length;
+        _totalFornecedores = (results[5] as List).length;
+        _totalMedicamentos = results[6] as int;
+        _totalEquipamentos = results[7] as int;
+        _totalProcedimentos = results[8] as int;
       });
     } catch (_) {
       // Falha silenciosa para não interromper a navegação do usuário.
@@ -290,6 +297,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final futures = <Future>[
         _repository.getUsuarios(),
         _unidadeRepo.getAll(),
+        _gabineteGestaoRepo.getUnidadeIds(),
         DfdRepository().getDfds(),
         AtaRepository().getAtas(),
         FornecedorRepository().getAll(),
@@ -300,12 +308,16 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final results = await Future.wait(futures);
       final lista = results[0] as List<UsuarioModel>;
       final unidades = results[1] as List;
-      final dfds = results[2] as List;
-      final atas = results[3] as List;
-      final fornecedores = results[4] as List;
-      final countCatmed = results[5] as int;
-      final countRenem = results[6] as int;
-      final countSigtap = results[7] as int;
+      final unidadeIdsGestao = (results[2] as List<String>).toSet();
+      final dfds = results[3] as List;
+      final atas = results[4] as List;
+      final fornecedores = results[5] as List;
+      final countCatmed = results[6] as int;
+      final countRenem = results[7] as int;
+      final countSigtap = results[8] as int;
+      final totalUnidadesGestao = unidades
+          .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
+          .length;
       int? onlineCount;
       List<String>? ultimosAcessos;
       List<String>? onlineTopNomes;
@@ -342,7 +354,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       if (mounted) {
         setState(() {
           _usuarios = lista;
-          _totalUnidades = unidades.length;
+          _totalUnidades = totalUnidadesGestao;
           _totalDfd = dfds.length;
           _totalAtas = atas.length;
           _totalFornecedores = fornecedores.length;
@@ -442,11 +454,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     }
   }
 
-  bool _podeEditar(UsuarioModel u) {
-    if (_meuId != null && u.id == _meuId) return true;
-    return _ehAdmin;
-  }
-
   /// Navegador da área de conteúdo (mantém o menu visível). Se null, usa o root.
   NavigatorState? get _contentNavigator => _contentNavKey.currentState;
 
@@ -461,25 +468,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onPerfilAtualizado: () {
             widget.onPerfilAtualizado?.call();
             nav.pop();
-          },
-        ),
-      ),
-    ).then((_) => setState(() {}));
-  }
-
-  void _abrirEditarOutro(UsuarioModel u) {
-    if (u.id == null) return;
-    final nav = _contentNavigator ?? Navigator.of(context);
-    nav.push(
-      MaterialPageRoute(
-        builder: (context) => AtualizarDadosScreen(
-          editingUserId: u.id,
-          podeAcessarPainel: true,
-          onIrParaPainel: () => nav.pop(),
-          onSair: widget.onSair,
-          onPerfilAtualizado: () {
-            widget.onPerfilAtualizado?.call();
-            _carregar();
           },
         ),
       ),
@@ -1190,7 +1178,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   Widget _buildCardUsuarioGrid(BuildContext context, UsuarioModel u) {
-    final podeEditar = _podeEditar(u);
     final online = _usuarioEstaOnline(u);
     final corStatus = online ? Colors.green.shade700 : Colors.red.shade700;
     final fundoStatus = online
