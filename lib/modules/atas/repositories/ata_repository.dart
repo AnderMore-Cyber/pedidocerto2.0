@@ -140,6 +140,10 @@ class AtaRepository {
           codigoItemPadrao: itemMap['codigoItemPadrao']?.toString(),
           tipoItemPadrao: itemMap['tipoItemPadrao']?.toString(),
           descricaoItemPadrao: itemMap['descricaoItemPadrao']?.toString(),
+          nomeItem: itemMap['nomeItem']?.toString(),
+          catmedConservacaoLabel: itemMap['catmedConservacaoLabel']?.toString(),
+          catmedAtencaoEspecialLabel: itemMap['catmedAtencaoEspecialLabel']?.toString(),
+          catmedClasseTerapeuticaLabel: itemMap['catmedClasseTerapeuticaLabel']?.toString(),
         );
         await _supabase.from('ata_credor_itens').insert(item.toJson());
       }
@@ -199,6 +203,9 @@ class AtaRepository {
                   'usuarioCadastrouNome': i.usuarioCadastrouNome,
                   'usuarioCadastrouMatricula': i.usuarioCadastrouMatricula,
                   'createdAt': i.createdAt?.toIso8601String(),
+                  'catmedConservacaoLabel': i.catmedConservacaoLabel,
+                  'catmedAtencaoEspecialLabel': i.catmedAtencaoEspecialLabel,
+                  'catmedClasseTerapeuticaLabel': i.catmedClasseTerapeuticaLabel,
                 })
             .toList(),
       });

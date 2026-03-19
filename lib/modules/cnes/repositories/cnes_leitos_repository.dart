@@ -64,6 +64,16 @@ class CnesLeitosResumo {
   final Map<String, List<EspecialidadeQtd>>? detalhePorTipoLeito;
 }
 
+/// Como o painel agrega leitos em relação ao filtro de mês.
+enum CnesLeitosModoMes {
+  /// KPI = último mês com registro no ano; gráfico = todos os meses que têm registro.
+  ultimoMesComDado,
+  /// KPI = soma de todos os registros do ano (todos os meses); gráfico = meses com registro.
+  somaAnoTodosMeses,
+  /// KPI e gráfico apenas no mês escolhido (barra 0 se não houver dado naquele mês).
+  mesFixo,
+}
+
 class CnesLeitosRepository {
   final _supabase = Supabase.instance.client;
 
@@ -136,22 +146,57 @@ class CnesLeitosRepository {
     );
   }
 
-  /// Agrega rows (vários CNES) por mês: retorna totais para [mesFiltro] ou último mês com dados.
+  /// Normaliza mês para "01".."12" (evita falha ao comparar "3" com "03" vindos do banco).
+  static String? normalizarMes(String? mes) {
+    if (mes == null) return null;
+    final t = mes.trim();
+    if (t.isEmpty) return null;
+    final i = int.tryParse(t);
+    if (i != null && i >= 1 && i <= 12) return i.toString().padLeft(2, '0');
+    return t;
+  }
+
+  /// Agrega rows (vários CNES) conforme [modoMes] e [mesFiltro] (para [CnesLeitosModoMes.mesFixo]).
   static CnesLeitosConsolidado? consolidadoParaMes(
     List<CnesLeitoRow> rows,
     String ano, {
     String? mesFiltro,
+    CnesLeitosModoMes modoMes = CnesLeitosModoMes.ultimoMesComDado,
     bool incluirTimeline = true,
   }) {
     if (rows.isEmpty) return null;
     final doAno = rows.where((r) => (r.ano ?? '') == ano).toList();
     if (doAno.isEmpty) return null;
-    final mesesOrdenados = doAno.map((r) => r.mes ?? '').where((m) => m.isNotEmpty).toSet().toList()..sort();
+    final mesesOrdenados = doAno
+        .map((r) => normalizarMes(r.mes))
+        .whereType<String>()
+        .toSet()
+        .toList()
+      ..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
     if (mesesOrdenados.isEmpty) return null;
-    final mesAlvo = mesFiltro != null && mesFiltro.isNotEmpty
-        ? mesFiltro
-        : mesesOrdenados.last;
-    final doMes = doAno.where((r) => (r.mes ?? '') == mesAlvo).toList();
+
+    final mesFiltroNorm =
+        mesFiltro != null && mesFiltro.isNotEmpty ? (normalizarMes(mesFiltro) ?? mesFiltro) : null;
+
+    late final String mesAlvo;
+    late final List<CnesLeitoRow> doMes;
+
+    switch (modoMes) {
+      case CnesLeitosModoMes.mesFixo:
+        final m = mesFiltroNorm ?? mesesOrdenados.last;
+        mesAlvo = m;
+        doMes = doAno.where((r) => (normalizarMes(r.mes) ?? '') == m).toList();
+        break;
+      case CnesLeitosModoMes.ultimoMesComDado:
+        mesAlvo = mesesOrdenados.last;
+        doMes = doAno.where((r) => (normalizarMes(r.mes) ?? '') == mesAlvo).toList();
+        break;
+      case CnesLeitosModoMes.somaAnoTodosMeses:
+        mesAlvo = '*';
+        doMes = doAno;
+        break;
+    }
+
     int total = 0, totalSus = 0;
     final porTipo = <String, int>{};
     final tipoParaEspecialidades = <String, Map<String, int>>{};
@@ -169,18 +214,27 @@ class CnesLeitosRepository {
       list.sort((a, b) => b.qtd.compareTo(a.qtd));
       detalhePorTipoLeito[e.key] = list;
     }
+
     List<CnesLeitosMesTimeline>? timeline;
-    if (incluirTimeline && mesesOrdenados.isNotEmpty) {
-      timeline = mesesOrdenados.map((mes) {
-        final doM = doAno.where((r) => (r.mes ?? '') == mes).toList();
-        int t = 0, s = 0;
-        for (final r in doM) {
-          t += r.qtdExistenteInt;
-          s += r.qtdSusInt;
-        }
-        return CnesLeitosMesTimeline(mes: mes, totalLeitos: t, totalLeitosSus: s);
-      }).toList();
+    if (incluirTimeline) {
+      final List<String> mesesGrafico = switch (modoMes) {
+        CnesLeitosModoMes.mesFixo => <String>[mesFiltroNorm ?? mesAlvo],
+        CnesLeitosModoMes.ultimoMesComDado => mesesOrdenados,
+        CnesLeitosModoMes.somaAnoTodosMeses => mesesOrdenados,
+      };
+      if (mesesGrafico.isNotEmpty) {
+        timeline = mesesGrafico.map((mes) {
+          final doM = doAno.where((r) => (normalizarMes(r.mes) ?? '') == mes).toList();
+          int t = 0, s = 0;
+          for (final r in doM) {
+            t += r.qtdExistenteInt;
+            s += r.qtdSusInt;
+          }
+          return CnesLeitosMesTimeline(mes: mes, totalLeitos: t, totalLeitosSus: s);
+        }).toList();
+      }
     }
+
     return CnesLeitosConsolidado(
       ano: ano,
       mes: mesAlvo,

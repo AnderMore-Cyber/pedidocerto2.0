@@ -26,6 +26,11 @@ class AtaCredorItemModel {
   final String? usuarioCadastrouMatricula;
   final DateTime? createdAt;
 
+  /// Snapshot das classificações externas CATMED no momento da inclusão na ata
+  final String? catmedConservacaoLabel;
+  final String? catmedAtencaoEspecialLabel;
+  final String? catmedClasseTerapeuticaLabel;
+
   AtaCredorItemModel({
     this.id,
     required this.ataCredorId,
@@ -44,6 +49,9 @@ class AtaCredorItemModel {
     this.usuarioCadastrouNome,
     this.usuarioCadastrouMatricula,
     this.createdAt,
+    this.catmedConservacaoLabel,
+    this.catmedAtencaoEspecialLabel,
+    this.catmedClasseTerapeuticaLabel,
   });
 
   bool get isCadastroManual => tipoItemPadrao == 'cadastro_manual';
@@ -69,6 +77,9 @@ class AtaCredorItemModel {
       usuarioCadastrouNome: json['usuario_cadastrou_nome'] as String?,
       usuarioCadastrouMatricula: json['usuario_cadastrou_matricula'] as String?,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
+      catmedConservacaoLabel: json['catmed_conservacao_label'] as String?,
+      catmedAtencaoEspecialLabel: json['catmed_atencao_especial_label'] as String?,
+      catmedClasseTerapeuticaLabel: json['catmed_classe_terapeutica_label'] as String?,
     );
   }
 
@@ -90,6 +101,9 @@ class AtaCredorItemModel {
       'unidade_medida_id': unidadeMedidaId,
       'usuario_cadastrou_nome': usuarioCadastrouNome,
       'usuario_cadastrou_matricula': usuarioCadastrouMatricula,
+      'catmed_conservacao_label': catmedConservacaoLabel,
+      'catmed_atencao_especial_label': catmedAtencaoEspecialLabel,
+      'catmed_classe_terapeutica_label': catmedClasseTerapeuticaLabel,
     };
   }
 }

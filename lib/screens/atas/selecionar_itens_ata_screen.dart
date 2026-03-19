@@ -75,6 +75,9 @@ class _SelecionarItensAtaScreenState extends State<SelecionarItensAtaScreen> {
               'codigo': m.codigoSiag,
               'descricao': m.descritivoTecnico ?? m.codigoSiag,
               'tipo_item_padrao': 'catmed',
+              'catmed_conservacao_label': m.conservacaoNome,
+              'catmed_atencao_especial_label': m.atencaoEspecialNome,
+              'catmed_classe_terapeutica_label': m.classeTerapeuticaNome,
             };
           }).toList();
           _carregando = false;

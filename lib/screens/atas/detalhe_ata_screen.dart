@@ -9,6 +9,7 @@ import '../../modules/marcas_fabricantes/models/marca_fabricante_model.dart';
 import '../../modules/marcas_fabricantes/repositories/marca_fabricante_repository.dart';
 import '../../modules/unidades_medida/models/unidade_medida_model.dart';
 import '../../modules/unidades_medida/repositories/unidade_medida_repository.dart';
+import '../../modules/catmed/models/catmed_opcao_model.dart';
 import '../../utils/input_formatters.dart';
 import 'adicionar_credor_ata_screen.dart';
 import 'editar_ata_screen.dart';
@@ -446,6 +447,9 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
       usuarioCadastrouNome: itemMap['usuarioCadastrouNome']?.toString(),
       usuarioCadastrouMatricula: itemMap['usuarioCadastrouMatricula']?.toString(),
       createdAt: itemMap['createdAt'] != null ? DateTime.tryParse(itemMap['createdAt'] as String) : null,
+      catmedConservacaoLabel: itemMap['catmedConservacaoLabel']?.toString(),
+      catmedAtencaoEspecialLabel: itemMap['catmedAtencaoEspecialLabel']?.toString(),
+      catmedClasseTerapeuticaLabel: itemMap['catmedClasseTerapeuticaLabel']?.toString(),
     );
     try {
       await _repository.updateItem(item);
@@ -744,6 +748,39 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                                             .textTheme
                                                             .bodySmall,
                                                       ),
+                                                      if (item['tipoItemPadrao'] == 'catmed' &&
+                                                          ((item['catmedConservacaoLabel'] as String?)?.isNotEmpty == true ||
+                                                              (item['catmedAtencaoEspecialLabel'] as String?)?.isNotEmpty == true ||
+                                                              (item['catmedClasseTerapeuticaLabel'] as String?)?.isNotEmpty == true)) ...[
+                                                        const SizedBox(height: 6),
+                                                        if ((item['catmedConservacaoLabel'] as String?)?.isNotEmpty == true)
+                                                          Row(
+                                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                                            children: [
+                                                              Expanded(
+                                                                child: Text(
+                                                                  'Conservação: ${item['catmedConservacaoLabel']}',
+                                                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.teal.shade800),
+                                                                ),
+                                                              ),
+                                                              if (catmedConservacaoEhTermolabil(item['catmedConservacaoLabel'] as String?))
+                                                                Tooltip(
+                                                                  message: 'Termolábil',
+                                                                  child: Icon(Icons.ac_unit, size: 16, color: Colors.lightBlue.shade700),
+                                                                ),
+                                                            ],
+                                                          ),
+                                                        if ((item['catmedAtencaoEspecialLabel'] as String?)?.isNotEmpty == true)
+                                                          Text(
+                                                            'Atenção especial: ${item['catmedAtencaoEspecialLabel']}',
+                                                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.teal.shade800),
+                                                          ),
+                                                        if ((item['catmedClasseTerapeuticaLabel'] as String?)?.isNotEmpty == true)
+                                                          Text(
+                                                            'Classe terapêutica: ${item['catmedClasseTerapeuticaLabel']}',
+                                                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.teal.shade800),
+                                                          ),
+                                                      ],
                                                       if (isManual && (nomeCadastrou != null || matriculaCadastrou != null || dataHoraStr != null))
                                                         Padding(
                                                           padding: const EdgeInsets.only(top: 4),

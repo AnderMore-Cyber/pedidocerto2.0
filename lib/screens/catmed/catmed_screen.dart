@@ -4,6 +4,7 @@ import '../../modules/catmed/models/catmed_model.dart';
 import '../../modules/catmed/repositories/catmed_repository.dart';
 import '../../widgets/constrained_content.dart';
 import 'importar_catmed_screen.dart';
+import 'medicamento_catmed_detalhes_dialog.dart';
 
 class CatmedScreen extends StatefulWidget {
   final bool isSelecting;
@@ -98,131 +99,14 @@ class _CatmedScreenState extends State<CatmedScreen> {
   void _mostrarDetalhes(CatmedModel m) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        child: Container(
-          width: 800,
-          padding: const EdgeInsets.all(24),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.medication, color: Colors.teal),
-                    const SizedBox(width: 8),
-                    const Text('Detalhes do Medicamento', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.teal)),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: m.status == 'ativo' ? Colors.green.withValues(alpha: 0.2) : Colors.red.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: m.status == 'ativo' ? Colors.green : Colors.red),
-                      ),
-                      child: Text(
-                        m.status.toUpperCase(),
-                        style: TextStyle(fontWeight: FontWeight.bold, color: m.status == 'ativo' ? Colors.green.shade800 : Colors.red.shade800, fontSize: 12),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
-                    )
-                  ],
-                ),
-                const Divider(),
-                Container(
-                  color: Colors.teal.withValues(alpha: 0.1),
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    '${m.codigoSiag} - ${m.descritivoTecnico}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _infoRowCustom('Unidade de Fornecimento:', m.unidade ?? '-'),
-                      _infoRowCustom('Embalagem:', m.embalagem ?? '-'),
-                      _infoRowCustom('Tipo:', m.tipo ?? '-'),
-                      _infoRowCustom('Exemplos Comerciais:', m.exemplos ?? '-'),
-                      const Divider(),
-                      _infoRowCustom('Classificação ATC:', '${m.codigoAtc ?? ''} ${m.atc != null ? '- ${m.atc}' : ''}'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _infoRowCustom('CAP:', m.cap ?? '-', textColor: Colors.teal),
-                            _infoRowCustom('CB:', m.cb ?? '-', textColor: Colors.teal),
-                            _infoRowCustom('CE:', m.ce ?? '-', textColor: Colors.teal),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _infoRowCustom('PE:', m.pe ?? '-', textColor: Colors.teal),
-                            _infoRowCustom('HOSP:', m.hosp ?? '-', textColor: Colors.teal),
-                            _infoRowCustom('EX:', m.ex ?? '-', textColor: Colors.teal),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (m.obs != null && m.obs!.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _infoRowCustom('Observações:', m.obs!),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _infoRowCustom(String label, String value, {Color textColor = Colors.black87}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 150,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.blueGrey, fontSize: 13)),
-          ),
-          Expanded(
-            child: Text(value, style: TextStyle(color: textColor, fontSize: 13)),
-          ),
-        ],
+      builder: (context) => MedicamentoCatmedDetalhesDialog(
+        medicamentoInicial: m,
+        onMedicamentoAtualizado: (atual) {
+          final i = _medicamentos.indexWhere((x) => x.codigoSiag == atual.codigoSiag);
+          if (i >= 0 && mounted) {
+            setState(() => _medicamentos[i] = atual);
+          }
+        },
       ),
     );
   }

@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../modules/cnes/repositories/cnes_leitos_repository.dart';
@@ -11,8 +14,64 @@ const _mesesNomes = {
   '07': 'Jul', '08': 'Ago', '09': 'Set', '10': 'Out', '11': 'Nov', '12': 'Dez',
 };
 
+/// Arredondamento ao inteiro mais próximo com indicação se foi p/ cima ou p/ baixo.
+class _Arred {
+  _Arred._(this.bruto, this.inteiro, this.direcao);
+  final double bruto;
+  final int inteiro;
+  /// 0 exato, 1 p/ cima, -1 p/ baixo
+  final int direcao;
+
+  factory _Arred.de(double x) {
+    if (x.isNaN || x.isInfinite) return _Arred._(x, 0, 0);
+    final a = x.round();
+    if ((x - a).abs() < 1e-6) return _Arred._(x, a, 0);
+    if (a > x) return _Arred._(x, a, 1);
+    return _Arred._(x, a, -1);
+  }
+
+  String get seta => direcao == 0 ? '=' : (direcao > 0 ? '↑' : '↓');
+  String get textoArred =>
+      direcao == 0 ? 'inteiro exato' : (direcao > 0 ? 'arredondado p/ cima' : 'arredondado p/ baixo');
+}
+
+class _MediasConsolidado {
+  _MediasConsolidado({required this.mediaLeitos, required this.mediaSus, required this.nMeses});
+  final double mediaLeitos;
+  final double mediaSus;
+  final int nMeses;
+}
+
+_MediasConsolidado _mediasDoConsolidado(CnesLeitosConsolidado c) {
+  final tl = c.timelineMeses;
+  if (tl == null || tl.isEmpty) {
+    return _MediasConsolidado(
+      mediaLeitos: c.totalLeitos.toDouble(),
+      mediaSus: c.totalLeitosSus.toDouble(),
+      nMeses: 1,
+    );
+  }
+  if (c.mes == '*') {
+    final n = tl.length;
+    if (n <= 0) {
+      return _MediasConsolidado(mediaLeitos: 0, mediaSus: 0, nMeses: 0);
+    }
+    var sL = 0, sS = 0;
+    for (final t in tl) {
+      sL += t.totalLeitos;
+      sS += t.totalLeitosSus;
+    }
+    return _MediasConsolidado(mediaLeitos: sL / n, mediaSus: sS / n, nMeses: n);
+  }
+  return _MediasConsolidado(
+    mediaLeitos: c.totalLeitos.toDouble(),
+    mediaSus: c.totalLeitosSus.toDouble(),
+    nMeses: 1,
+  );
+}
+
 /// Painel consolidado CNES (leitos + serviços/classificações) para a Visão geral.
-/// Usa todas as unidades com CNES cadastrado; filtros por unidade, ano e mês.
+/// Usa todas as unidades com CNES cadastrado; filtros por unidade, ano, mês, tipo de leito e especialidade.
 class PainelConsolidadoCnes extends StatefulWidget {
   const PainelConsolidadoCnes({super.key});
 
@@ -31,7 +90,15 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
   String _ano = '2026';
   String? _anoComparacao;
   String? _mesFiltro;
-  String? _unidadeFiltroId;
+  /// Vazio = todas as unidades com CNES.
+  final Set<String> _unidadeFiltroIds = {};
+  /// Filtros adicionais (aplicados sobre os leitos já carregados do ano). Vazio = todos.
+  final Set<String> _tiposLeitoFiltro = {};
+  final Set<String> _especialidadesFiltro = {};
+
+  /// Cache após filtro de unidade (sem tipo/especialidade) para recalcular sem novo fetch.
+  List<CnesLeitoRow> _cacheRowsAnoPrincipal = [];
+  List<CnesLeitoRow> _cacheRowsAnoComparacao = [];
 
   CnesLeitosConsolidado? _consolidado;
   CnesLeitosConsolidado? _consolidadoComparacao;
@@ -41,17 +108,704 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
   static const _anosDisponiveis = ['2026', '2025', '2024', '2023', '2022', '2021'];
 
   List<String> get _cnesLista {
-    List<UnidadeHospitalarModel> sel = _unidadesComCnes;
-    if (_unidadeFiltroId != null && _unidadeFiltroId!.isNotEmpty) {
-      final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
-        (x) => x?.id == _unidadeFiltroId,
-        orElse: () => null,
-      );
-      if (u != null && (u.cnes ?? '').trim().isNotEmpty) {
-        return [(u.cnes!).trim()];
-      }
+    if (_unidadeFiltroIds.isEmpty) {
+      return _unidadesComCnes.map((u) => (u.cnes ?? '').trim()).where((c) => c.isNotEmpty).toSet().toList();
     }
-    return sel.map((u) => (u.cnes!).trim()).toSet().toList();
+    final codes = <String>[];
+    for (final id in _unidadeFiltroIds) {
+      final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
+            (x) => x?.id == id,
+            orElse: () => null,
+          );
+      final c = (u?.cnes ?? '').trim();
+      if (c.isNotEmpty) codes.add(c);
+    }
+    return codes.toSet().toList();
+  }
+
+  static String _tipoLabel(CnesLeitoRow r) {
+    final t = (r.tipoLeito ?? '').trim();
+    return t.isEmpty ? 'Outros' : t;
+  }
+
+  static String _espLabel(CnesLeitoRow r) {
+    final e = (r.especialidade ?? '').trim();
+    return e.isEmpty ? 'Outros' : e;
+  }
+
+  List<CnesLeitoRow> _aplicarFiltroTipoEsp(List<CnesLeitoRow> rows) {
+    var out = rows;
+    if (_tiposLeitoFiltro.isNotEmpty) {
+      out = out.where((r) => _tiposLeitoFiltro.contains(_tipoLabel(r))).toList();
+    }
+    if (_especialidadesFiltro.isNotEmpty) {
+      out = out.where((r) => _especialidadesFiltro.contains(_espLabel(r))).toList();
+    }
+    return out;
+  }
+
+  void _recomputarConsolidadoLeitos() {
+    final CnesLeitosModoMes modoMes;
+    final String? mesPass;
+    if (_mesFiltro == 'todos') {
+      modoMes = CnesLeitosModoMes.somaAnoTodosMeses;
+      mesPass = null;
+    } else if (_mesFiltro == null) {
+      modoMes = CnesLeitosModoMes.ultimoMesComDado;
+      mesPass = null;
+    } else {
+      modoMes = CnesLeitosModoMes.mesFixo;
+      mesPass = _mesFiltro;
+    }
+
+    final r = _aplicarFiltroTipoEsp(_cacheRowsAnoPrincipal);
+    final cons = CnesLeitosRepository.consolidadoParaMes(
+      r,
+      _ano,
+      mesFiltro: mesPass,
+      modoMes: modoMes,
+      incluirTimeline: true,
+    );
+    CnesLeitosConsolidado? consComp;
+    if (_anoComparacao != null && _anoComparacao!.isNotEmpty && _cacheRowsAnoComparacao.isNotEmpty) {
+      final rC = _aplicarFiltroTipoEsp(_cacheRowsAnoComparacao);
+      consComp = CnesLeitosRepository.consolidadoParaMes(
+        rC,
+        _anoComparacao!,
+        mesFiltro: mesPass,
+        modoMes: modoMes,
+        incluirTimeline: true,
+      );
+    }
+    setState(() {
+      _consolidado = cons;
+      _consolidadoComparacao = consComp;
+    });
+  }
+
+  List<String> get _tiposDisponiveis {
+    final set = <String>{};
+    for (final row in _cacheRowsAnoPrincipal) {
+      if ((row.ano ?? '') != _ano) continue;
+      set.add(_tipoLabel(row));
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  List<String> get _especialidadesDisponiveis {
+    final set = <String>{};
+    for (final row in _cacheRowsAnoPrincipal) {
+      if ((row.ano ?? '') != _ano) continue;
+      if (_tiposLeitoFiltro.isNotEmpty && !_tiposLeitoFiltro.contains(_tipoLabel(row))) continue;
+      set.add(_espLabel(row));
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  /// Texto do escopo usado na Análise (unidade + tipo + especialidade).
+  String _rotuloEscopoAnalise() {
+    final unidade = _unidadeFiltroIds.isEmpty
+        ? 'Todas as unidades (${_cnesLista.length} CNES)'
+        : _unidadeFiltroIds.length == 1
+            ? () {
+                final id = _unidadeFiltroIds.first;
+                final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
+                      (x) => x?.id == id,
+                      orElse: () => null,
+                    );
+                if (u == null) return 'Unidade selecionada';
+                final nome = u.sigla != null && u.sigla!.isNotEmpty ? u.sigla! : u.nome;
+                return 'Unidade: $nome (CNES ${u.cnes ?? '—'})';
+              }()
+            : '${_unidadeFiltroIds.length} unidades selecionadas (${_cnesLista.length} CNES)';
+    final tipo = _tiposLeitoFiltro.isEmpty
+        ? 'Todos os tipos de leito'
+        : _tiposLeitoFiltro.length == 1
+            ? 'Tipo: ${_tiposLeitoFiltro.first}'
+            : '${_tiposLeitoFiltro.length} tipos de leito';
+    final esp = _especialidadesFiltro.isEmpty
+        ? 'Todas as especialidades'
+        : _especialidadesFiltro.length == 1
+            ? 'Especialidade: ${_especialidadesFiltro.first}'
+            : '${_especialidadesFiltro.length} especialidades';
+    return 'Escopo da análise: $unidade · $tipo · $esp.';
+  }
+
+  String _rotuloBotaoUnidades() {
+    if (_unidadeFiltroIds.isEmpty) return 'Todas';
+    if (_unidadeFiltroIds.length == 1) {
+      final id = _unidadeFiltroIds.first;
+      final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
+            (x) => x?.id == id,
+            orElse: () => null,
+          );
+      if (u == null) return '1 unidade';
+      return u.sigla != null && u.sigla!.isNotEmpty ? u.sigla! : u.nome;
+    }
+    return '${_unidadeFiltroIds.length} unidades';
+  }
+
+  String _rotuloBotaoTipos() {
+    if (_tiposLeitoFiltro.isEmpty) return 'Todos';
+    if (_tiposLeitoFiltro.length == 1) return _tiposLeitoFiltro.first;
+    return '${_tiposLeitoFiltro.length} tipos';
+  }
+
+  String _rotuloBotaoEspecialidades() {
+    if (_especialidadesFiltro.isEmpty) return 'Todas';
+    if (_especialidadesFiltro.length == 1) return _especialidadesFiltro.first;
+    return '${_especialidadesFiltro.length} especialidades';
+  }
+
+  /// Rótulo do filtro de mês (mesmo significado do dropdown).
+  String _rotuloMesFiltroDropdown() {
+    if (_mesFiltro == null) return 'Último mês';
+    if (_mesFiltro == 'todos') return 'Todos os meses';
+    final m = CnesLeitosRepository.normalizarMes(_mesFiltro) ?? _mesFiltro!;
+    return '$m — ${_mesesNomes[m] ?? m}';
+  }
+
+  /// Referência exibida no canto do cartão (média conforme filtro de mês).
+  String _referenciaKpiMedia(CnesLeitosConsolidado c, int nMeses) {
+    if (c.mes == '*') return nMeses > 0 ? 'Média · $nMeses meses' : 'Média';
+    final m = CnesLeitosRepository.normalizarMes(c.mes) ?? c.mes;
+    final abbr = _mesesNomes[m] ?? m;
+    return '$abbr/${c.ano}';
+  }
+
+  String _tooltipMediaLeitos(CnesLeitosConsolidado c, int nMeses) {
+    if (c.mes == '*') {
+      return 'Média mensal = soma dos leitos nos $nMeses meses com registro ÷ $nMeses. Setas ↑↓ indicam se o inteiro exibido foi arredondado para cima ou para baixo em relação ao valor bruto.';
+    }
+    if (_mesFiltro != null && _mesFiltro != 'todos') {
+      return 'Média no mês selecionado (equivale ao total daquele mês). Se não houver dado, mostra 0.';
+    }
+    return 'Média no último mês com registro no ano (equivale ao total desse mês).';
+  }
+
+  String _legendaRodapeMedias() {
+    if (_mesFiltro == 'todos') {
+      return '“Todos os meses”: média = média aritmética entre os meses que têm dado no ano. Mês fixo ou último mês: média = valor daquele mês. Compare com o gráfico abaixo.';
+    }
+    if (_mesFiltro != null && _mesFiltro != 'todos') {
+      return 'Mês fixo: KPIs e gráfico refletem só o mês escolhido (0 se não houver registro).';
+    }
+    return 'Último mês: KPIs no último mês com dado; gráfico com todos os meses com dado no ano.';
+  }
+
+  List<String> _listaMesesUniaoTimelines() {
+    final meses = _consolidado?.timelineMeses ?? [];
+    final mesesComp = _consolidadoComparacao?.timelineMeses ?? [];
+    final todos = <String>{};
+    for (final m in meses) {
+      todos.add(m.mes);
+    }
+    for (final m in mesesComp) {
+      todos.add(m.mes);
+    }
+    final lista = todos.toList()..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
+    return lista;
+  }
+
+  int _valorMesTimeline(String mes, List<CnesLeitosMesTimeline>? list) {
+    if (list == null) return 0;
+    for (final e in list) {
+      if (e.mes == mes) return e.totalLeitos;
+    }
+    return 0;
+  }
+
+  Widget _buildDiagnosticoLeitos() {
+    final theme = Theme.of(context);
+    final tipoLivre = _tiposLeitoFiltro.isEmpty;
+    final espLivre = _especialidadesFiltro.isEmpty;
+    late final String titulo;
+    late final String corpo;
+    if (tipoLivre && espLivre) {
+      titulo = 'Diagnóstico · visão ampla';
+      corpo =
+          'Nenhum filtro em tipo de leito ou especialidade: os números agregam todas as linhas CNES do escopo (unidades/ano/mês). Use os filtros para isolar perfis clínicos ou leitos específicos.';
+    } else if (!tipoLivre && espLivre) {
+      titulo = 'Diagnóstico · por tipo de leito';
+      corpo =
+          '${_tiposLeitoFiltro.length} tipo(s) selecionado(s); todas as especialidades dentro desses tipos entram nos totais. Compare com a visão ampla para medir o peso de cada tipo.';
+    } else if (tipoLivre && !espLivre) {
+      titulo = 'Diagnóstico · por especialidade';
+      corpo =
+          '${_especialidadesFiltro.length} especialidade(s) selecionada(s), sem restringir o tipo de leito. Verifique se o recorte reflete a prática assistencial desejada.';
+    } else {
+      titulo = 'Diagnóstico · tipo + especialidade';
+      corpo =
+          'Filtro cruzado: ${_tiposLeitoFiltro.length} tipo(s) e ${_especialidadesFiltro.length} especialidade(s). Os indicadores mostram apenas linhas que atendem aos dois critérios.';
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.medical_information_outlined, color: PedidoCertoTheme.primaryBlue, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titulo,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF111827),
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(corpo, style: theme.textTheme.bodySmall?.copyWith(height: 1.35, color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _limparFiltros() async {
+    setState(() {
+      _unidadeFiltroIds.clear();
+      _anoComparacao = null;
+      _mesFiltro = null;
+      _tiposLeitoFiltro.clear();
+      _especialidadesFiltro.clear();
+    });
+    await _carregarDados();
+  }
+
+  Widget _buildResumoFiltrosAplicados() {
+    final theme = Theme.of(context);
+    Widget chip(String texto) {
+      return Chip(
+        label: Text(texto, style: const TextStyle(fontSize: 12)),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+        side: BorderSide(color: PedidoCertoTheme.borderGray),
+        backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Filtros aplicados',
+            style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              chip('Unidade: ${_rotuloBotaoUnidades()}'),
+              chip('Ano: $_ano'),
+              chip('Comparar: ${(_anoComparacao == null || _anoComparacao!.isEmpty) ? '—' : _anoComparacao!}'),
+              chip('Mês: ${_rotuloMesFiltroDropdown()}'),
+              chip('Tipo de leito: ${_rotuloBotaoTipos()}'),
+              chip('Especialidade: ${_rotuloBotaoEspecialidades()}'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _dialogMultiselectMaxWidth = 360.0;
+  static const _dialogMultiselectMaxHeight = 260.0;
+
+  /// Botões compactos: marcar todos e limpar (nenhum marcado = ao aplicar vira “todos/todas”).
+  Widget _barraAcoesMultiselect({
+    required BuildContext ctx,
+    required VoidCallback onSelecionarTodas,
+    required VoidCallback onLimpar,
+    required String labelSelecionarTodas,
+  }) {
+    final style = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      minimumSize: Size.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 0,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            style: style,
+            icon: Icon(Icons.select_all, size: 16, color: Theme.of(ctx).colorScheme.primary),
+            label: Text(labelSelecionarTodas, style: const TextStyle(fontSize: 13)),
+            onPressed: onSelecionarTodas,
+          ),
+          TextButton.icon(
+            style: style,
+            icon: Icon(Icons.layers_clear, size: 16, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+            label: const Text('Limpar seleções', style: TextStyle(fontSize: 13)),
+            onPressed: onLimpar,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _abrirDialogoUnidades() async {
+    final sel = _unidadesComCnes.where((u) => (u.id ?? '').isNotEmpty).toList();
+    final allIds = sel.map((u) => u.id!).toSet();
+    if (allIds.isEmpty) return;
+    final box = <Set<String>>[
+      _unidadeFiltroIds.isEmpty ? Set<String>.from(allIds) : Set<String>.from(_unidadeFiltroIds),
+    ];
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          Set<String> t() => box[0];
+          return AlertDialog(
+            constraints: const BoxConstraints(maxWidth: _dialogMultiselectMaxWidth + 56),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+            title: const Text('Unidades', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: _dialogMultiselectMaxWidth,
+                maxHeight: _dialogMultiselectMaxHeight,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _barraAcoesMultiselect(
+                      ctx: ctx,
+                      labelSelecionarTodas: 'Selecionar todas',
+                      onSelecionarTodas: () {
+                        box[0] = Set<String>.from(allIds);
+                        setLocal(() {});
+                      },
+                      onLimpar: () {
+                        box[0] = <String>{};
+                        setLocal(() {});
+                      },
+                    ),
+                    ...sel.map((u) {
+                      final id = u.id!;
+                      return CheckboxListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: t().contains(id),
+                        onChanged: (checked) {
+                          if (checked == true) {
+                            t().add(id);
+                          } else {
+                            t().remove(id);
+                          }
+                          setLocal(() {});
+                        },
+                        title: Text(
+                          u.sigla != null && u.sigla!.isNotEmpty ? u.sigla! : u.nome,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                        subtitle: Text(
+                          'CNES ${u.cnes ?? '—'}',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(fontSize: 11),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Aplicar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      final chosen = box[0];
+      if (chosen.isEmpty || chosen.length >= allIds.length) {
+        _unidadeFiltroIds.clear();
+      } else {
+        _unidadeFiltroIds
+          ..clear()
+          ..addAll(chosen);
+      }
+    });
+    await _carregarDados();
+  }
+
+  Future<void> _abrirDialogoTiposLeito() async {
+    final tipos = _tiposDisponiveis;
+    if (tipos.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhum tipo de leito disponível para o ano selecionado.')),
+        );
+      }
+      return;
+    }
+    final all = tipos.toSet();
+    final box = <Set<String>>[
+      _tiposLeitoFiltro.isEmpty ? Set<String>.from(all) : Set<String>.from(_tiposLeitoFiltro),
+    ];
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          Set<String> t() => box[0];
+          return AlertDialog(
+            constraints: const BoxConstraints(maxWidth: _dialogMultiselectMaxWidth + 56),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+            title: const Text('Tipo de leito', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: _dialogMultiselectMaxWidth,
+                maxHeight: _dialogMultiselectMaxHeight,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _barraAcoesMultiselect(
+                      ctx: ctx,
+                      labelSelecionarTodas: 'Selecionar todos',
+                      onSelecionarTodas: () {
+                        box[0] = Set<String>.from(all);
+                        setLocal(() {});
+                      },
+                      onLimpar: () {
+                        box[0] = <String>{};
+                        setLocal(() {});
+                      },
+                    ),
+                    ...tipos.map(
+                      (tipo) => CheckboxListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: t().contains(tipo),
+                        onChanged: (checked) {
+                          if (checked == true) {
+                            t().add(tipo);
+                          } else {
+                            t().remove(tipo);
+                          }
+                          setLocal(() {});
+                        },
+                        title: Text(tipo, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Aplicar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      final chosen = box[0];
+      if (chosen.isEmpty || chosen.length >= all.length) {
+        _tiposLeitoFiltro.clear();
+      } else {
+        _tiposLeitoFiltro
+          ..clear()
+          ..addAll(chosen);
+      }
+      final ok = _especialidadesDisponiveis.toSet();
+      _especialidadesFiltro.removeWhere((e) => !ok.contains(e));
+    });
+    _recomputarConsolidadoLeitos();
+  }
+
+  Future<void> _abrirDialogoEspecialidades() async {
+    final esps = _especialidadesDisponiveis;
+    if (esps.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma especialidade disponível para os filtros atuais.')),
+        );
+      }
+      return;
+    }
+    final all = esps.toSet();
+    final box = <Set<String>>[
+      _especialidadesFiltro.isEmpty ? Set<String>.from(all) : Set<String>.from(_especialidadesFiltro),
+    ];
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          Set<String> t() => box[0];
+          return AlertDialog(
+            constraints: const BoxConstraints(maxWidth: _dialogMultiselectMaxWidth + 56),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+            title: const Text('Especialidade', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: _dialogMultiselectMaxWidth,
+                maxHeight: _dialogMultiselectMaxHeight,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _barraAcoesMultiselect(
+                      ctx: ctx,
+                      labelSelecionarTodas: 'Selecionar todas',
+                      onSelecionarTodas: () {
+                        box[0] = Set<String>.from(all);
+                        setLocal(() {});
+                      },
+                      onLimpar: () {
+                        box[0] = <String>{};
+                        setLocal(() {});
+                      },
+                    ),
+                    ...esps.map(
+                      (e) => CheckboxListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: t().contains(e),
+                        onChanged: (checked) {
+                          if (checked == true) {
+                            t().add(e);
+                          } else {
+                            t().remove(e);
+                          }
+                          setLocal(() {});
+                        },
+                        title: Text(e, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Aplicar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      final chosen = box[0];
+      if (chosen.isEmpty || chosen.length >= all.length) {
+        _especialidadesFiltro.clear();
+      } else {
+        _especialidadesFiltro
+          ..clear()
+          ..addAll(chosen);
+      }
+    });
+    _recomputarConsolidadoLeitos();
+  }
+
+  Widget _campoFiltroToque({
+    required String label,
+    required String textoExibido,
+    required VoidCallback onTap,
+    bool enabled = true,
+  }) {
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(4),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          suffixIcon: Icon(
+            Icons.arrow_drop_down,
+            color: enabled ? null : Theme.of(context).disabledColor,
+          ),
+        ),
+        child: Text(
+          textoExibido,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: enabled ? null : Theme.of(context).disabledColor,
+              ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -84,6 +838,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         _consolidado = null;
         _consolidadoComparacao = null;
         _resumoServicos = null;
+        _cacheRowsAnoPrincipal = [];
+        _cacheRowsAnoComparacao = [];
         _dadosCarregando = false;
       });
       return;
@@ -91,38 +847,16 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     setState(() => _dadosCarregando = true);
     try {
       final rowsLeitos = await _cnesLeitosRepo.getPorCnesListaAno(cnesLista, _ano);
-      List<CnesLeitoRow> rowsFiltradas = rowsLeitos;
-      if (_unidadeFiltroId != null && _unidadeFiltroId!.isNotEmpty) {
-        final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
-          (x) => x?.id == _unidadeFiltroId,
-          orElse: () => null,
-        );
-        final cnesUn = u?.cnes?.trim();
-        if (cnesUn != null && cnesUn.isNotEmpty) {
-          rowsFiltradas = rowsLeitos.where((r) => (r.codigoCnes ?? '').trim() == cnesUn).toList();
-        }
-      }
-      final mesFiltro = _mesFiltro == 'todos' ? null : _mesFiltro;
-      final cons = CnesLeitosRepository.consolidadoParaMes(
-        rowsFiltradas,
-        _ano,
-        mesFiltro: mesFiltro,
-        incluirTimeline: _mesFiltro == 'todos' || mesFiltro == null,
-      );
-      CnesLeitosConsolidado? consComp;
+      final allowedCnes = cnesLista.map((c) => c.trim()).where((c) => c.isNotEmpty).toSet();
+      List<CnesLeitoRow> rowsFiltradas = _unidadeFiltroIds.isEmpty
+          ? rowsLeitos
+          : rowsLeitos.where((r) => allowedCnes.contains((r.codigoCnes ?? '').trim())).toList();
+      List<CnesLeitoRow> rowsCompF = [];
       if (_anoComparacao != null && _anoComparacao!.isNotEmpty) {
         final rowsComp = await _cnesLeitosRepo.getPorCnesListaAno(cnesLista, _anoComparacao!);
-        final rowsCompF = _unidadeFiltroId != null && _unidadeFiltroId!.isNotEmpty
-            ? rowsComp.where((r) {
-                final u = _unidadesComCnes.cast<UnidadeHospitalarModel?>().firstWhere(
-                  (x) => x?.id == _unidadeFiltroId,
-                  orElse: () => null,
-                );
-                final cnesUn = u?.cnes?.trim();
-                return cnesUn != null && (r.codigoCnes ?? '').trim() == cnesUn;
-              }).toList()
-            : rowsComp;
-        consComp = CnesLeitosRepository.consolidadoParaMes(rowsCompF, _anoComparacao!, mesFiltro: mesFiltro, incluirTimeline: true);
+        rowsCompF = _unidadeFiltroIds.isEmpty
+            ? rowsComp
+            : rowsComp.where((r) => allowedCnes.contains((r.codigoCnes ?? '').trim())).toList();
       }
       // Serviços: respeita o filtro de ano; se não houver dados no ano selecionado, usa o ano mais recente com dados
       List<CnesServicoClassificacaoRow> rowsServicos = await _cnesServicoRepo.getPorCnesListaAno(cnesLista, _ano);
@@ -137,11 +871,12 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
           : CnesServicoClassificacaoRepository.resumo(rowsServicos, anoServicos);
       if (mounted) {
         setState(() {
-          _consolidado = cons;
-          _consolidadoComparacao = consComp;
+          _cacheRowsAnoPrincipal = rowsFiltradas;
+          _cacheRowsAnoComparacao = rowsCompF;
           _resumoServicos = resumoServ;
           _dadosCarregando = false;
         });
+        _recomputarConsolidadoLeitos();
       }
     } catch (_) {
       if (mounted) setState(() => _dadosCarregando = false);
@@ -183,7 +918,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
             ),
         const SizedBox(height: 4),
         Text(
-          'Leitos e serviços/classificações das unidades (dados CNES). Filtre por unidade, ano e mês.',
+          'Leitos e serviços/classificações das unidades (dados CNES). Filtre por unidade, ano, mês, tipo de leito e especialidade.',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 6),
@@ -196,7 +931,11 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         ),
         const SizedBox(height: 16),
             _buildFiltros(),
-            const SizedBox(height: 20),
+            if (!_dadosCarregando) ...[
+              const SizedBox(height: 10),
+              _buildResumoFiltrosAplicados(),
+            ],
+            const SizedBox(height: 16),
             if (_dadosCarregando)
               const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
             else if (twoCols)
@@ -210,11 +949,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _buildKpis(),
-                          if (_consolidadoComparacao != null) ...[
-                            const SizedBox(height: 16),
-                            _buildKpisComparacao(),
-                          ],
+                          _buildSecaoIndicadoresLeitos(),
                           if (_consolidado?.timelineMeses != null && _consolidado!.timelineMeses!.isNotEmpty) ...[
                             const SizedBox(height: 20),
                             _buildTimeline(),
@@ -242,11 +977,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildKpis(),
-                  if (_consolidadoComparacao != null) ...[
-                    const SizedBox(height: 16),
-                    _buildKpisComparacao(),
-                  ],
+                  _buildSecaoIndicadoresLeitos(),
                   if (_consolidado?.timelineMeses != null && _consolidado!.timelineMeses!.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     _buildTimeline(),
@@ -270,7 +1001,6 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
   }
 
   Widget _buildFiltros() {
-    final sel = _unidadesComCnes;
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -282,12 +1012,27 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Filtros',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: PedidoCertoTheme.primaryBlue,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Filtros',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: PedidoCertoTheme.primaryBlue,
+                        ),
                   ),
+                ),
+                TextButton.icon(
+                  onPressed: _unidadesComCnes.isEmpty ? null : _limparFiltros,
+                  icon: Icon(Icons.filter_alt_off, size: 18, color: PedidoCertoTheme.primaryBlue),
+                  label: const Text('Limpar filtros'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
@@ -299,34 +1044,16 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                   children: [
                     SizedBox(
                       width: narrow ? c.maxWidth : 220,
-                      child: DropdownButtonFormField<String?>(
-                    value: _unidadeFiltroId,
-                    decoration: const InputDecoration(
-                      labelText: 'Unidade',
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: _campoFiltroToque(
+                        label: 'Unidade',
+                        textoExibido: _rotuloBotaoUnidades(),
+                        onTap: _abrirDialogoUnidades,
+                      ),
                     ),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Todas')),
-                      ...sel.map((u) => DropdownMenuItem(
-                            value: u.id,
-                            child: Text(
-                              u.sigla != null && u.sigla!.isNotEmpty ? u.sigla! : u.nome,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          )),
-                    ],
-                    onChanged: (v) {
-                      setState(() {
-                        _unidadeFiltroId = v;
-                        _carregarDados();
-                      });
-                    },
-                  ),
-                ),
                 SizedBox(
                   width: narrow ? c.maxWidth * 0.45 : 100,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     value: _ano,
                     decoration: const InputDecoration(
                       labelText: 'Ano',
@@ -348,6 +1075,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 SizedBox(
                   width: narrow ? c.maxWidth * 0.45 : 140,
                   child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
                     value: _anoComparacao == _ano ? null : _anoComparacao,
                     decoration: const InputDecoration(
                       labelText: 'Comparar com ano',
@@ -369,6 +1097,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 SizedBox(
                   width: narrow ? c.maxWidth : 180,
                   child: DropdownButtonFormField<String?>(
+                    key: ValueKey<String>('mes_${_ano}_${_cacheRowsAnoPrincipal.length}'),
+                    isExpanded: true,
                     value: _mesFiltro,
                     decoration: const InputDecoration(
                       labelText: 'Mês',
@@ -386,9 +1116,27 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                     onChanged: (v) {
                       setState(() {
                         _mesFiltro = v;
-                        _carregarDados();
                       });
+                      _recomputarConsolidadoLeitos();
                     },
+                  ),
+                ),
+                SizedBox(
+                  width: narrow ? c.maxWidth : 200,
+                  child: _campoFiltroToque(
+                    label: 'Tipo de leito',
+                    textoExibido: _rotuloBotaoTipos(),
+                    onTap: _abrirDialogoTiposLeito,
+                    enabled: _cacheRowsAnoPrincipal.isNotEmpty,
+                  ),
+                ),
+                SizedBox(
+                  width: narrow ? c.maxWidth : 280,
+                  child: _campoFiltroToque(
+                    label: 'Especialidade',
+                    textoExibido: _rotuloBotaoEspecialidades(),
+                    onTap: _abrirDialogoEspecialidades,
+                    enabled: _cacheRowsAnoPrincipal.isNotEmpty,
                   ),
                 ),
                   ],
@@ -401,7 +1149,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     );
   }
 
-  Widget _buildKpis() {
+  Widget _buildSecaoIndicadoresLeitos() {
     final c = _consolidado;
     if (c == null) {
       return Card(
@@ -416,99 +1164,338 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         ),
       );
     }
-    final total = c.totalLeitos;
-    final sus = c.totalLeitosSus;
-    final pctSus = total > 0 ? (sus / total * 100).round() : 0;
-    final unidadesComCnes = _cnesLista.length;
-    final cons = c;
+    final comp = _consolidadoComparacao;
+    final med = _mediasDoConsolidado(c);
+    final arL = _Arred.de(med.mediaLeitos);
+    final arS = _Arred.de(med.mediaSus);
+    final pctRaw = med.mediaLeitos > 0 ? (med.mediaSus / med.mediaLeitos * 100) : 0.0;
+    final arPct = _Arred.de(pctRaw);
+    final unidades = _cnesLista.length;
+    final tip = _tooltipMediaLeitos(c, med.nMeses);
+    final tituloLeitos = c.mes == '*'
+        ? 'Média de leitos no ano (entre meses com dado)'
+        : 'Média de leitos no período filtrado';
+
     return LayoutBuilder(
       builder: (context, ctx) {
         final w = ctx.maxWidth;
         final count = w > 700 ? 4 : (w > 460 ? 3 : 2);
-        return GridView.count(
+        final theme = Theme.of(context);
+
+        final gridPrincipal = GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: count,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
-          childAspectRatio: count >= 4 ? 1.45 : 1.35,
+          // Largura/altura: valor < 1 = célula mais alta (evita overflow no _KpiCard).
+          childAspectRatio: count >= 4 ? 0.86 : 0.80,
           children: [
             _KpiCard(
-              titulo: 'Total de leitos',
-              valor: '$total',
-              subtitulo: 'Ano ${cons.ano} · Mês ${cons.mes}',
+              titulo: tituloLeitos,
+              valor: '${arL.inteiro}',
+              subtitulo: _referenciaKpiMedia(c, med.nMeses),
               icon: Icons.bed,
               cor: PedidoCertoTheme.primaryBlue,
+              tooltipMessage: tip,
+              linhaBruto: med.nMeses > 0 ? 'Bruto: ${med.mediaLeitos.toStringAsFixed(2)} leitos/mês' : null,
+              arred: arL,
             ),
             _KpiCard(
-              titulo: 'Leitos SUS',
-              valor: '$sus',
-              subtitulo: 'Conveniados',
+              titulo: 'Média Leitos SUS',
+              valor: '${arS.inteiro}',
+              subtitulo: _referenciaKpiMedia(c, med.nMeses),
               icon: Icons.medical_services,
               cor: PedidoCertoTheme.tealAccent,
+              tooltipMessage: tip,
+              linhaBruto: med.nMeses > 0 ? 'Bruto: ${med.mediaSus.toStringAsFixed(2)} leitos/mês' : null,
+              arred: arS,
             ),
             _KpiCard(
-              titulo: '% SUS',
-              valor: '$pctSus%',
-              subtitulo: 'Sobre total',
+              titulo: '% SUS (sobre média de leitos)',
+              valor: '${arPct.inteiro}%',
+              subtitulo: 'Proporção média',
               icon: Icons.percent,
               cor: PedidoCertoTheme.successGreen,
+              linhaBruto: 'Bruto: ${pctRaw.toStringAsFixed(2)}%',
+              arred: arPct,
             ),
             _KpiCard(
-              titulo: 'Unidades com dados',
-              valor: '$unidadesComCnes',
-              subtitulo: 'CNES no período',
+              titulo: 'Unidades no escopo',
+              valor: '$unidades',
+              subtitulo: 'CNES filtrados',
               icon: Icons.business,
               cor: PedidoCertoTheme.warningOrange,
             ),
           ],
         );
+
+        Widget? blocoComparacao;
+        if (comp != null) {
+          final mc = _mediasDoConsolidado(comp);
+          final arLC = _Arred.de(mc.mediaLeitos);
+          final arSC = _Arred.de(mc.mediaSus);
+          final pctCRaw = mc.mediaLeitos > 0 ? (mc.mediaSus / mc.mediaLeitos * 100) : 0.0;
+          final arPctC = _Arred.de(pctCRaw);
+          final countC = w > 520 ? 3 : 2;
+          final gridC = GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: countC,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: countC >= 3 ? 1.02 : 0.92,
+            children: [
+              _KpiCard(
+                titulo: 'Média leitos (${comp.ano})',
+                valor: '${arLC.inteiro}',
+                subtitulo: _referenciaKpiMedia(comp, mc.nMeses),
+                icon: Icons.bed,
+                cor: PedidoCertoTheme.tealAccent,
+                tooltipMessage: _tooltipMediaLeitos(comp, mc.nMeses),
+                linhaBruto: 'Bruto: ${mc.mediaLeitos.toStringAsFixed(2)} leitos/mês',
+                arred: arLC,
+              ),
+              _KpiCard(
+                titulo: 'Média SUS (${comp.ano})',
+                valor: '${arSC.inteiro}',
+                subtitulo: _referenciaKpiMedia(comp, mc.nMeses),
+                icon: Icons.medical_services,
+                cor: PedidoCertoTheme.tealAccent,
+                tooltipMessage: _tooltipMediaLeitos(comp, mc.nMeses),
+                linhaBruto: 'Bruto: ${mc.mediaSus.toStringAsFixed(2)} leitos/mês',
+                arred: arSC,
+              ),
+              _KpiCard(
+                titulo: '% SUS (${comp.ano})',
+                valor: '${arPctC.inteiro}%',
+                subtitulo: 'Proporção média',
+                icon: Icons.percent,
+                cor: PedidoCertoTheme.tealAccent,
+                linhaBruto: 'Bruto: ${pctCRaw.toStringAsFixed(2)}%',
+                arred: arPctC,
+              ),
+            ],
+          );
+
+          Widget? faixaAnalise;
+          final lista = _listaMesesUniaoTimelines();
+          final anoP = int.tryParse(c.ano);
+          final anoC = int.tryParse(comp.ano);
+          if (lista.isNotEmpty && anoP != null && anoC != null) {
+            final mesesTl = c.timelineMeses ?? [];
+            final mesesCompTl = comp.timelineMeses ?? [];
+            final menorPrimeiro = anoC < anoP;
+            final tlEsq = menorPrimeiro ? mesesCompTl : mesesTl;
+            final tlDir = menorPrimeiro ? mesesTl : mesesCompTl;
+            final anoEsq = menorPrimeiro ? comp.ano : c.ano;
+            final anoDir = menorPrimeiro ? c.ano : comp.ano;
+            final n = lista.length;
+            final sumE = lista.fold<int>(0, (s, mes) => s + _valorMesTimeline(mes, tlEsq));
+            final sumD = lista.fold<int>(0, (s, mes) => s + _valorMesTimeline(mes, tlDir));
+            final mediaE = n > 0 ? sumE / n : 0.0;
+            final mediaD = n > 0 ? sumD / n : 0.0;
+            final arME = _Arred.de(mediaE);
+            final arMD = _Arred.de(mediaD);
+            final diff = mediaD - mediaE;
+            final pctVar = mediaE > 0 ? (diff / mediaE * 100) : (mediaD > 0 ? 100.0 : 0.0);
+            final arDiff = _Arred.de(diff);
+            final arPctV = _Arred.de(pctVar);
+            final corVar = diff >= 0 ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed;
+            faixaAnalise = Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              margin: const EdgeInsets.only(top: 12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: PedidoCertoTheme.borderGray),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Análise comparativa (mesmos meses do gráfico · n = $n)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: const Color(0xFF111827)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _rotuloEscopoAnalise(),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontStyle: FontStyle.italic,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _miniAnaliseMedia('Média $anoEsq', arME, mediaE),
+                      _miniAnaliseMedia('Média $anoDir', arMD, mediaD),
+                      Tooltip(
+                        message:
+                            'Variação das médias: bruto Δ = ${diff.toStringAsFixed(2)} leitos/mês · bruto % = ${pctVar.toStringAsFixed(2)}%',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: corVar.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: corVar.withValues(alpha: 0.35)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Variação (média ${anoEsq} → ${anoDir})',
+                                style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${diff >= 0 ? '+' : ''}${arDiff.inteiro} leitos/mês',
+                                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: corVar),
+                                  ),
+                                  if (arDiff.direcao != 0) ...[
+                                    const SizedBox(width: 6),
+                                    Text(arDiff.seta, style: TextStyle(fontWeight: FontWeight.w900, color: corVar, fontSize: 18)),
+                                  ],
+                                ],
+                              ),
+                              Text(
+                                '${pctVar >= 0 ? '+' : ''}${arPctV.inteiro}% ${arPctV.direcao != 0 ? arPctV.seta : ''}  ·  bruto ${pctVar.toStringAsFixed(2)}%',
+                                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: corVar),
+                              ),
+                              Text(
+                                arDiff.textoArred,
+                                style: theme.textTheme.labelSmall?.copyWith(fontSize: 9, fontStyle: FontStyle.italic),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
+
+          blocoComparacao = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 18),
+              Text(
+                'Indicadores — ano de comparação (${comp.ano})',
+                style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: PedidoCertoTheme.tealAccent,
+                    ),
+              ),
+              const SizedBox(height: 10),
+              gridC,
+              if (faixaAnalise != null) faixaAnalise,
+            ],
+          );
+        }
+
+        return Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.22)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.analytics_outlined, color: PedidoCertoTheme.primaryBlue, size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Indicadores de leitos (médias)',
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF111827)),
+                          ),
+                          Text(
+                            'Ano principal $_ano · valores inteiros arredondados com indicação ↑↓',
+                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _buildDiagnosticoLeitos(),
+                Text(
+                  _rotuloEscopoAnalise(),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
+                      ),
+                ),
+                const SizedBox(height: 12),
+                gridPrincipal,
+                if (blocoComparacao != null) blocoComparacao,
+                const SizedBox(height: 10),
+                Text(
+                  _legendaRodapeMedias(),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
+                        height: 1.25,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }
 
-  Widget _buildKpisComparacao() {
-    final comp = _consolidadoComparacao;
-    if (comp == null) return const SizedBox.shrink();
-    final total = comp.totalLeitos;
-    final sus = comp.totalLeitosSus;
-    final pctSus = total > 0 ? (sus / total * 100).round() : 0;
-    return LayoutBuilder(
-      builder: (context, ctx) {
-        final w = ctx.maxWidth;
-        final count = w > 500 ? 3 : 2;
-        return GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: count,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: count >= 3 ? 1.6 : 1.4,
-          children: [
-            _KpiCard(
-              titulo: 'Total de leitos (${comp.ano})',
-              valor: '$total',
-              subtitulo: 'Ano comparação · Mês ${comp.mes}',
-              icon: Icons.bed,
-              cor: PedidoCertoTheme.tealAccent,
-            ),
-            _KpiCard(
-              titulo: 'Leitos SUS (${comp.ano})',
-              valor: '$sus',
-              subtitulo: 'Conveniados',
-              icon: Icons.medical_services,
-              cor: PedidoCertoTheme.tealAccent,
-            ),
-            _KpiCard(
-              titulo: '% SUS (${comp.ano})',
-              valor: '$pctSus%',
-              subtitulo: 'Sobre total',
-              icon: Icons.percent,
-              cor: PedidoCertoTheme.tealAccent,
-            ),
-          ],
-        );
-      },
+  Widget _miniAnaliseMedia(String titulo, _Arred ar, double bruto) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: PedidoCertoTheme.borderGray),
+        color: theme.colorScheme.surface,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(titulo, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${ar.inteiro} leitos/mês',
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              if (ar.direcao != 0) ...[
+                const SizedBox(width: 6),
+                Text(ar.seta, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: PedidoCertoTheme.primaryBlue)),
+              ],
+            ],
+          ),
+          Text('Bruto ${bruto.toStringAsFixed(2)}', style: theme.textTheme.labelSmall?.copyWith(fontSize: 10)),
+          Text(ar.textoArred, style: theme.textTheme.labelSmall?.copyWith(fontSize: 9, fontStyle: FontStyle.italic)),
+        ],
+      ),
     );
   }
 
@@ -531,10 +1518,29 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
       return 0;
     }
 
+    // Comparação: ano menor sempre à esquerda (teal), ano maior à direita (azul).
+    final int? anoPrincipal = int.tryParse(_consolidado?.ano ?? '');
+    final int? anoCompInt = comp != null ? int.tryParse(comp.ano) : null;
+    final bool temComp = comp != null && anoCompInt != null && anoPrincipal != null;
+    final bool menorAnoEhComparacao = temComp && anoCompInt < anoPrincipal;
+    final List<CnesLeitosMesTimeline> tlEsquerda = temComp
+        ? (menorAnoEhComparacao ? mesesComp : meses)
+        : meses;
+    final List<CnesLeitosMesTimeline> tlDireita =
+        temComp ? (menorAnoEhComparacao ? meses : mesesComp) : const <CnesLeitosMesTimeline>[];
+    final String anoEsquerda = temComp
+        ? (menorAnoEhComparacao ? comp.ano : _consolidado!.ano)
+        : (_consolidado?.ano ?? '');
+    final String anoDireita = temComp
+        ? (menorAnoEhComparacao ? _consolidado!.ano : comp.ano)
+        : '';
+    const corAnoMenor = PedidoCertoTheme.tealAccent;
+    const corAnoMaior = PedidoCertoTheme.primaryBlue;
+
     final maxVal = listaMeses.fold<int>(0, (acc, mes) {
-      final v = valorMes(mes, meses);
-      final vc = valorMes(mes, mesesComp);
-      final m = v > vc ? v : vc;
+      final vE = valorMes(mes, tlEsquerda);
+      final vD = temComp ? valorMes(mes, tlDireita) : 0;
+      final m = vE > vD ? vE : vD;
       return acc > m ? acc : m;
     });
     final maxY = (maxVal * 1.15).clamp(1.0, double.infinity);
@@ -558,7 +1564,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 Icon(Icons.timeline, color: PedidoCertoTheme.primaryBlue, size: 22),
                 const SizedBox(width: 8),
                 Text(
-                  'Linha do tempo – Leitos por mês (${_consolidado?.ano ?? ''}${comp != null ? ' vs ${comp.ano}' : ''})',
+                  temComp
+                      ? 'Linha do tempo – Leitos por mês ($anoEsquerda vs $anoDireita)'
+                      : 'Linha do tempo – Leitos por mês (${_consolidado?.ano ?? ''})',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF111827),
@@ -566,7 +1574,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 ),
               ],
             ),
-            if (comp != null) ...[
+            if (temComp) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 16,
@@ -575,19 +1583,19 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(width: 12, height: 12, decoration: BoxDecoration(color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
+                      Container(width: 12, height: 12, decoration: BoxDecoration(color: corAnoMenor.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
                       ),
                       const SizedBox(width: 6),
-                      Text('${_consolidado?.ano ?? ''}', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      Text(anoEsquerda, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                     ],
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(width: 12, height: 12, decoration: BoxDecoration(color: PedidoCertoTheme.tealAccent.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
+                      Container(width: 12, height: 12, decoration: BoxDecoration(color: corAnoMaior.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(2)),
                       ),
                       const SizedBox(width: 6),
-                      Text('${comp.ano}', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      Text(anoDireita, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                     ],
                   ),
                 ],
@@ -599,32 +1607,33 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: listaMeses.map<Widget>((mes) {
-                  final v = valorMes(mes, meses);
-                  final vc = valorMes(mes, mesesComp);
-                  final alt = maxY > 0 ? (v / maxY) * barHeight : 0.0;
-                  final altComp = maxY > 0 ? (vc / maxY) * barHeight : 0.0;
-                  final temComparacao = comp != null;
+                  final vEsq = valorMes(mes, tlEsquerda);
+                  final vDir = temComp ? valorMes(mes, tlDireita) : 0;
+                  final altEsq = maxY > 0 ? (vEsq / maxY) * barHeight : 0.0;
+                  final altDir = maxY > 0 ? (vDir / maxY) * barHeight : 0.0;
                   return Tooltip(
-                    message: '${_mesesNomes[mes] ?? mes}: ${_consolidado?.ano ?? ''} = $v leitos${temComparacao ? ' · ${comp.ano} = $vc leitos' : ''}',
+                    message: temComp
+                        ? '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos · $anoDireita = $vDir leitos'
+                        : '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos',
                     child: Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Valores expostos acima das barras
+                          // Valores expostos acima das barras (esquerda = ano menor, direita = ano maior)
                           SizedBox(
                             height: 22,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.end,
-                              children: temComparacao
+                              children: temComp
                                   ? [
                                       SizedBox(
                                         width: barWidth,
                                         child: Text(
-                                          v > 0 ? '$v' : '',
+                                          vEsq > 0 ? '$vEsq' : '',
                                           style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                                color: PedidoCertoTheme.primaryBlue,
+                                                color: corAnoMenor,
                                                 fontWeight: FontWeight.w600,
                                                 fontSize: 10,
                                               ),
@@ -634,9 +1643,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                                       SizedBox(
                                         width: barWidth,
                                         child: Text(
-                                          vc > 0 ? '$vc' : '',
+                                          vDir > 0 ? '$vDir' : '',
                                           style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                                color: PedidoCertoTheme.tealAccent,
+                                                color: corAnoMaior,
                                                 fontWeight: FontWeight.w600,
                                                 fontSize: 10,
                                               ),
@@ -645,9 +1654,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                                     ]
                                   : [
                                       Text(
-                                        v > 0 ? '$v' : '',
+                                        vEsq > 0 ? '$vEsq' : '',
                                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                              color: PedidoCertoTheme.primaryBlue,
+                                              color: corAnoMaior,
                                               fontWeight: FontWeight.w600,
                                               fontSize: 11,
                                             ),
@@ -662,19 +1671,19 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                             children: [
                               Container(
                                 width: barWidth,
-                                height: alt.clamp(6.0, barHeight),
+                                height: altEsq.clamp(6.0, barHeight),
                                 decoration: BoxDecoration(
-                                  color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.8),
+                                  color: (temComp ? corAnoMenor : corAnoMaior).withValues(alpha: 0.8),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),
-                              if (temComparacao) ...[
+                              if (temComp) ...[
                                 const SizedBox(width: gap),
                                 Container(
                                   width: barWidth,
-                                  height: altComp.clamp(6.0, barHeight),
+                                  height: altDir.clamp(6.0, barHeight),
                                   decoration: BoxDecoration(
-                                    color: PedidoCertoTheme.tealAccent.withValues(alpha: 0.8),
+                                    color: corAnoMaior.withValues(alpha: 0.8),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                 ),
@@ -689,16 +1698,20 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                                   fontSize: 10,
                                 ),
                           ),
-                          if (temComparacao && vc > 0) ...[
+                          if (temComp && (vEsq > 0 || vDir > 0)) ...[
                             const SizedBox(height: 2),
                             Text(
-                              v >= vc
-                                  ? '+${((v - vc) / vc * 100).toStringAsFixed(1)}%'
-                                  : '${((v - vc) / vc * 100).toStringAsFixed(1)}%',
+                              vEsq == 0
+                                  ? (vDir > 0 ? '—' : '')
+                                  : (vDir >= vEsq
+                                      ? '+${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%'
+                                      : '${((vDir - vEsq) / vEsq * 100).toStringAsFixed(1)}%'),
                               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                     fontSize: 9,
                                     fontWeight: FontWeight.w600,
-                                    color: v >= vc ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed,
+                                    color: vEsq == 0
+                                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                                        : (vDir >= vEsq ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed),
                                   ),
                             ),
                           ],
@@ -709,57 +1722,238 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 }).toList(),
               ),
             ),
-            if (comp != null && _consolidado != null) ...[
-              const SizedBox(height: 16),
+            if (temComp) ...[
+              const SizedBox(height: 20),
               const Divider(height: 1),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Text(
-                'Análise',
+                'Demonstrativo · variação % (${anoEsquerda} → $anoDireita)',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: const Color(0xFF111827),
                     ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                'Linha = variação percentual mês a mês (base ano $anoEsquerda). Veja a tabela para totais e arredondamentos.',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 200,
+                child: _graficoLinhaVariacao(
+                  listaMeses: listaMeses,
+                  valorMes: valorMes,
+                  tlEsq: tlEsquerda,
+                  tlDir: tlDireita,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Detalhamento mês a mês',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 8),
-              Builder(
-                builder: (context) {
-                  final totalAtual = meses.fold<int>(0, (s, m) => s + m.totalLeitos);
-                  final totalComp = mesesComp.fold<int>(0, (s, m) => s + m.totalLeitos);
-                  final diff = totalAtual - totalComp;
-                  final pct = totalComp > 0 ? ((diff / totalComp) * 100) : (totalAtual > 0 ? 100.0 : 0.0);
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      Text(
-                        'Total ${_consolidado!.ano}: $totalAtual leitos',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
-                            ),
-                      ),
-                      Text(
-                        'Total ${comp.ano}: $totalComp leitos',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
-                            ),
-                      ),
-                      Text(
-                        diff >= 0 ? 'Variação: +$diff (${pct.toStringAsFixed(1)}%)' : 'Variação: $diff (${pct.toStringAsFixed(1)}%)',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: diff >= 0 ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed,
-                            ),
-                      ),
-                    ],
-                  );
-                },
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: _tabelaVariacaoMensal(
+                  listaMeses: listaMeses,
+                  valorMes: valorMes,
+                  tlEsq: tlEsquerda,
+                  tlDir: tlDireita,
+                  anoEsq: anoEsquerda,
+                  anoDir: anoDireita,
+                ),
               ),
             ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _graficoLinhaVariacao({
+    required List<String> listaMeses,
+    required int Function(String mes, List<CnesLeitosMesTimeline>? list) valorMes,
+    required List<CnesLeitosMesTimeline> tlEsq,
+    required List<CnesLeitosMesTimeline> tlDir,
+  }) {
+    final spots = <FlSpot>[];
+    for (var i = 0; i < listaMeses.length; i++) {
+      final mes = listaMeses[i];
+      final ve = valorMes(mes, tlEsq);
+      final vd = valorMes(mes, tlDir);
+      double y;
+      if (ve <= 0) {
+        y = vd > 0 ? 100.0 : 0.0;
+      } else {
+        y = (vd - ve) / ve * 100.0;
+      }
+      y = y.clamp(-200.0, 200.0);
+      spots.add(FlSpot(i.toDouble(), y));
+    }
+    if (spots.isEmpty) {
+      return const Center(child: Text('Sem pontos para o gráfico.'));
+    }
+    var minY = spots.map((s) => s.y).reduce(math.min);
+    var maxY = spots.map((s) => s.y).reduce(math.max);
+    if (minY == maxY) {
+      minY -= 5;
+      maxY += 5;
+    } else {
+      final pad = (maxY - minY) * 0.12;
+      minY -= pad;
+      maxY += pad;
+    }
+    final theme = Theme.of(context);
+    return LineChart(
+      LineChartData(
+        minX: 0,
+        maxX: (listaMeses.length - 1).toDouble().clamp(0, double.infinity),
+        minY: minY,
+        maxY: maxY,
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: (maxY - minY) > 40 ? 20 : 10,
+          getDrawingHorizontalLine: (v) => FlLine(color: theme.dividerColor.withValues(alpha: 0.4), strokeWidth: 1),
+        ),
+        borderData: FlBorderData(show: true, border: Border.all(color: PedidoCertoTheme.borderGray)),
+        titlesData: FlTitlesData(
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 40,
+              getTitlesWidget: (v, m) => Text(
+                '${v.toInt()}%',
+                style: theme.textTheme.labelSmall?.copyWith(fontSize: 9),
+              ),
+            ),
+          ),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 28,
+              interval: 1,
+              getTitlesWidget: (v, m) {
+                final i = v.round();
+                if (i < 0 || i >= listaMeses.length) return const SizedBox.shrink();
+                final mes = listaMeses[i];
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _mesesNomes[mes] ?? mes,
+                    style: theme.textTheme.labelSmall?.copyWith(fontSize: 9),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        lineBarsData: [
+          LineChartBarData(
+            spots: spots,
+            isCurved: true,
+            curveSmoothness: 0.22,
+            color: PedidoCertoTheme.primaryBlue,
+            barWidth: 3,
+            dotData: FlDotData(
+              show: true,
+              getDotPainter: (s, p, b, i) => FlDotCirclePainter(
+                radius: 4,
+                color: PedidoCertoTheme.primaryBlue,
+                strokeWidth: 1,
+                strokeColor: Colors.white,
+              ),
+            ),
+            belowBarData: BarAreaData(
+              show: true,
+              color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.08),
+            ),
+          ),
+        ],
+        lineTouchData: LineTouchData(
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipItems: (touched) {
+              return touched.map((t) {
+                final i = t.x.round().clamp(0, listaMeses.length - 1);
+                final mes = listaMeses[i];
+                return LineTooltipItem(
+                  '${_mesesNomes[mes] ?? mes}\n${t.y.toStringAsFixed(1)}%',
+                  const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
+                );
+              }).toList();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabelaVariacaoMensal({
+    required List<String> listaMeses,
+    required int Function(String mes, List<CnesLeitosMesTimeline>? list) valorMes,
+    required List<CnesLeitosMesTimeline> tlEsq,
+    required List<CnesLeitosMesTimeline> tlDir,
+    required String anoEsq,
+    required String anoDir,
+  }) {
+    final theme = Theme.of(context);
+    return DataTable(
+      headingRowHeight: 40,
+      dataRowMinHeight: 36,
+      dataRowMaxHeight: 48,
+      columnSpacing: 16,
+      headingTextStyle: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800),
+      columns: [
+        DataColumn(label: Text('Mês', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+        DataColumn(label: Text('Leitos $anoEsq', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+        DataColumn(label: Text('Leitos $anoDir', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+        DataColumn(label: Text('Var. %', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+        DataColumn(label: Text('Δ leitos', style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+      ],
+      rows: listaMeses.map((mes) {
+        final ve = valorMes(mes, tlEsq);
+        final vd = valorMes(mes, tlDir);
+        final delta = vd - ve;
+        final arD = _Arred.de(delta.toDouble());
+        double? pct;
+        if (ve > 0) {
+          pct = (vd - ve) / ve * 100;
+        }
+        final arPct = pct != null ? _Arred.de(pct) : null;
+        final pctStr = pct == null ? '—' : '${pct >= 0 ? '+' : ''}${arPct!.inteiro}% ${arPct.direcao != 0 ? arPct.seta : ''}';
+        final cor = delta >= 0 ? PedidoCertoTheme.successGreen : PedidoCertoTheme.errorRed;
+        return DataRow(
+          cells: [
+            DataCell(Text('${_mesesNomes[mes] ?? mes} ($mes)', style: theme.textTheme.bodySmall)),
+            DataCell(Text('$ve')),
+            DataCell(Text('$vd')),
+            DataCell(
+              Text(
+                pctStr,
+                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: pct == null ? null : cor),
+              ),
+            ),
+            DataCell(
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${delta >= 0 ? '+' : ''}${arD.inteiro} ${arD.direcao != 0 ? arD.seta : ''}',
+                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: cor),
+                  ),
+                  Text('bruto $delta', style: theme.textTheme.labelSmall?.copyWith(fontSize: 9)),
+                ],
+              ),
+            ),
+          ],
+        );
+      }).toList(),
     );
   }
 
@@ -1039,63 +2233,170 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
 }
 
 class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.titulo, required this.valor, required this.subtitulo, required this.icon, required this.cor});
+  const _KpiCard({
+    required this.titulo,
+    required this.valor,
+    required this.subtitulo,
+    required this.icon,
+    required this.cor,
+    this.tooltipMessage,
+    this.linhaBruto,
+    this.arred,
+  });
+
   final String titulo;
   final String valor;
   final String subtitulo;
   final IconData icon;
   final Color cor;
+  final String? tooltipMessage;
+  final String? linhaBruto;
+  final _Arred? arred;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    final theme = Theme.of(context);
+    final card = Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PedidoCertoTheme.radiusCard),
-        side: BorderSide(color: cor.withValues(alpha: 0.3)),
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: cor.withValues(alpha: 0.28)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(color: cor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(color: cor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
                   child: Icon(icon, size: 18, color: cor),
                 ),
                 const Spacer(),
                 Flexible(
                   child: Text(
                     subtitulo,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 10),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
                     overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                    maxLines: 2,
+                    textAlign: TextAlign.end,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                valor,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF111827),
-                      fontSize: 22,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      valor,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF111827),
+                            fontSize: 24,
+                            height: 1.0,
+                          ),
                     ),
-              ),
+                  ),
+                ),
+                if (arred != null && arred!.direcao != 0) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: '${arred!.textoArred} em relação a ${arred!.bruto.toStringAsFixed(2)}',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        arred!.seta,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: PedidoCertoTheme.primaryBlue,
+                              fontSize: 14,
+                            ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 2),
+            // Uma linha quando bruto + arred exato (economiza altura no GridView).
+            if (linhaBruto != null && arred != null && arred!.direcao == 0) ...[
+              const SizedBox(height: 3),
+              Text(
+                '${linhaBruto!} · ${arred!.textoArred}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 9.5,
+                      height: 1.15,
+                      fontStyle: FontStyle.italic,
+                    ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ] else ...[
+              if (linhaBruto != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  linhaBruto!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 9.5,
+                        height: 1.15,
+                      ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (arred != null && arred!.direcao != 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  arred!.textoArred,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 9,
+                        fontStyle: FontStyle.italic,
+                        color: theme.colorScheme.outline,
+                        height: 1.1,
+                      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (arred != null && arred!.direcao == 0 && linhaBruto == null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  arred!.textoArred,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 9,
+                        fontStyle: FontStyle.italic,
+                        color: theme.colorScheme.outline,
+                        height: 1.1,
+                      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+            const SizedBox(height: 4),
             Text(
               titulo,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF374151), fontSize: 12),
+              style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF374151), fontSize: 12, height: 1.15),
               overflow: TextOverflow.ellipsis,
               maxLines: 2,
             ),
@@ -1103,5 +2404,13 @@ class _KpiCard extends StatelessWidget {
         ),
       ),
     );
+    if (tooltipMessage != null && tooltipMessage!.isNotEmpty) {
+      return Tooltip(
+        message: tooltipMessage!,
+        waitDuration: const Duration(milliseconds: 400),
+        child: card,
+      );
+    }
+    return card;
   }
 }

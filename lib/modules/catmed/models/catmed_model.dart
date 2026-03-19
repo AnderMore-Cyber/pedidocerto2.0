@@ -17,6 +17,14 @@ class CatmedModel {
   final String status;
   final DateTime? dataAtualizacao;
 
+  /// Classificações externas (domínio próprio; FK opcional)
+  final String? conservacaoId;
+  final String? conservacaoNome;
+  final String? atencaoEspecialId;
+  final String? atencaoEspecialNome;
+  final String? classeTerapeuticaId;
+  final String? classeTerapeuticaNome;
+
   CatmedModel({
     required this.codigoSiag,
     this.descritivoTecnico,
@@ -35,29 +43,51 @@ class CatmedModel {
     this.obs,
     this.status = 'ativo',
     this.dataAtualizacao,
+    this.conservacaoId,
+    this.conservacaoNome,
+    this.atencaoEspecialId,
+    this.atencaoEspecialNome,
+    this.classeTerapeuticaId,
+    this.classeTerapeuticaNome,
   });
 
+  static Map<String, dynamic>? _asMap(dynamic v) {
+    if (v is Map<String, dynamic>) return v;
+    if (v is Map) return Map<String, dynamic>.from(v);
+    return null;
+  }
+
   factory CatmedModel.fromJson(Map<String, dynamic> json) {
+    final cons = _asMap(json['catmed_opcoes_conservacao']);
+    final aten = _asMap(json['catmed_opcoes_atencao_especial']);
+    final clas = _asMap(json['catmed_opcoes_classe_terapeutica']);
+
     return CatmedModel(
-      codigoSiag: json['codigo_siag'],
-      descritivoTecnico: json['descritivo_tecnico'],
-      unidade: json['unidade'],
-      exemplos: json['exemplos'],
-      embalagem: json['embalagem'],
-      cap: json['cap'],
-      tipo: json['tipo'],
-      cb: json['cb'],
-      ce: json['ce'],
-      pe: json['pe'],
-      hosp: json['hosp'],
-      ex: json['ex'],
-      codigoAtc: json['codigo_atc'],
-      atc: json['atc'],
-      obs: json['obs'],
-      status: json['status'] ?? 'ativo',
+      codigoSiag: json['codigo_siag'] as String,
+      descritivoTecnico: json['descritivo_tecnico'] as String?,
+      unidade: json['unidade'] as String?,
+      exemplos: json['exemplos'] as String?,
+      embalagem: json['embalagem'] as String?,
+      cap: json['cap'] as String?,
+      tipo: json['tipo'] as String?,
+      cb: json['cb'] as String?,
+      ce: json['ce'] as String?,
+      pe: json['pe'] as String?,
+      hosp: json['hosp'] as String?,
+      ex: json['ex'] as String?,
+      codigoAtc: json['codigo_atc'] as String?,
+      atc: json['atc'] as String?,
+      obs: json['obs'] as String?,
+      status: json['status'] as String? ?? 'ativo',
       dataAtualizacao: json['data_atualizacao'] != null
-          ? DateTime.parse(json['data_atualizacao'])
+          ? DateTime.tryParse(json['data_atualizacao'].toString())
           : null,
+      conservacaoId: cons?['id'] as String? ?? json['conservacao_id'] as String?,
+      conservacaoNome: cons?['nome'] as String?,
+      atencaoEspecialId: aten?['id'] as String? ?? json['atencao_especial_id'] as String?,
+      atencaoEspecialNome: aten?['nome'] as String?,
+      classeTerapeuticaId: clas?['id'] as String? ?? json['classe_terapeutica_id'] as String?,
+      classeTerapeuticaNome: clas?['nome'] as String?,
     );
   }
 
@@ -81,6 +111,64 @@ class CatmedModel {
       'status': status,
       if (dataAtualizacao != null)
         'data_atualizacao': dataAtualizacao!.toIso8601String(),
+      'conservacao_id': conservacaoId,
+      'atencao_especial_id': atencaoEspecialId,
+      'classe_terapeutica_id': classeTerapeuticaId,
     };
+  }
+
+  CatmedModel copyWith({
+    String? codigoSiag,
+    String? descritivoTecnico,
+    String? unidade,
+    String? exemplos,
+    String? embalagem,
+    String? cap,
+    String? tipo,
+    String? cb,
+    String? ce,
+    String? pe,
+    String? hosp,
+    String? ex,
+    String? codigoAtc,
+    String? atc,
+    String? obs,
+    String? status,
+    DateTime? dataAtualizacao,
+    String? conservacaoId,
+    String? conservacaoNome,
+    String? atencaoEspecialId,
+    String? atencaoEspecialNome,
+    String? classeTerapeuticaId,
+    String? classeTerapeuticaNome,
+    bool clearConservacao = false,
+    bool clearAtencao = false,
+    bool clearClasse = false,
+  }) {
+    return CatmedModel(
+      codigoSiag: codigoSiag ?? this.codigoSiag,
+      descritivoTecnico: descritivoTecnico ?? this.descritivoTecnico,
+      unidade: unidade ?? this.unidade,
+      exemplos: exemplos ?? this.exemplos,
+      embalagem: embalagem ?? this.embalagem,
+      cap: cap ?? this.cap,
+      tipo: tipo ?? this.tipo,
+      cb: cb ?? this.cb,
+      ce: ce ?? this.ce,
+      pe: pe ?? this.pe,
+      hosp: hosp ?? this.hosp,
+      ex: ex ?? this.ex,
+      codigoAtc: codigoAtc ?? this.codigoAtc,
+      atc: atc ?? this.atc,
+      obs: obs ?? this.obs,
+      status: status ?? this.status,
+      dataAtualizacao: dataAtualizacao ?? this.dataAtualizacao,
+      conservacaoId: clearConservacao ? null : (conservacaoId ?? this.conservacaoId),
+      conservacaoNome: clearConservacao ? null : (conservacaoNome ?? this.conservacaoNome),
+      atencaoEspecialId: clearAtencao ? null : (atencaoEspecialId ?? this.atencaoEspecialId),
+      atencaoEspecialNome: clearAtencao ? null : (atencaoEspecialNome ?? this.atencaoEspecialNome),
+      classeTerapeuticaId: clearClasse ? null : (classeTerapeuticaId ?? this.classeTerapeuticaId),
+      classeTerapeuticaNome: clearClasse ? null : (classeTerapeuticaNome ?? this.classeTerapeuticaNome),
+    );
   }
 }

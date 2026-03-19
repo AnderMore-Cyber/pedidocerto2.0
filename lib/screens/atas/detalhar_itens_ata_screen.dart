@@ -8,6 +8,7 @@ import '../../modules/marcas_fabricantes/models/marca_fabricante_model.dart';
 import '../../modules/marcas_fabricantes/repositories/marca_fabricante_repository.dart';
 import '../../modules/unidades_medida/models/unidade_medida_model.dart';
 import '../../modules/unidades_medida/repositories/unidade_medida_repository.dart';
+import '../../modules/catmed/models/catmed_opcao_model.dart';
 import '../../utils/input_formatters.dart';
 
 /// Dados de um item na etapa de detalhamento (antes de salvar).
@@ -23,6 +24,11 @@ class _ItemDetalhe {
   String? marcaFabricanteId;
   String? unidadeMedidaId;
 
+  /// Snapshot CATMED (somente leitura nesta etapa)
+  final String? catmedConservacaoLabel;
+  final String? catmedAtencaoEspecialLabel;
+  final String? catmedClasseTerapeuticaLabel;
+
   bool get isCadastroManual => tipoItemPadrao == 'cadastro_manual';
 
   _ItemDetalhe({
@@ -30,6 +36,9 @@ class _ItemDetalhe {
     required this.codigo,
     required this.descricaoInicial,
     required this.tipoItemPadrao,
+    this.catmedConservacaoLabel,
+    this.catmedAtencaoEspecialLabel,
+    this.catmedClasseTerapeuticaLabel,
   }) {
     nomeItem.text = descricaoInicial;
     quantidade.text = isCadastroManual ? '' : '0';
@@ -93,11 +102,15 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     super.initState();
     int num = 1;
     for (final row in widget.itensSelecionados) {
+      final r = Map<String, dynamic>.from(row);
       _itens.add(_ItemDetalhe(
         numeroItem: num++,
-        codigo: row['codigo'] as String? ?? '',
-        descricaoInicial: row['descricao'] as String? ?? '',
-        tipoItemPadrao: row['tipo_item_padrao'] as String? ?? '',
+        codigo: r['codigo'] as String? ?? '',
+        descricaoInicial: r['descricao'] as String? ?? '',
+        tipoItemPadrao: r['tipo_item_padrao'] as String? ?? '',
+        catmedConservacaoLabel: r['catmed_conservacao_label'] as String? ?? r['catmedConservacaoLabel'] as String?,
+        catmedAtencaoEspecialLabel: r['catmed_atencao_especial_label'] as String? ?? r['catmedAtencaoEspecialLabel'] as String?,
+        catmedClasseTerapeuticaLabel: r['catmed_classe_terapeutica_label'] as String? ?? r['catmedClasseTerapeuticaLabel'] as String?,
       ));
     }
     _carregarMarcasEUnidades();
@@ -339,6 +352,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           descricaoItemPadrao: row.descricaoInicial.isEmpty ? null : row.descricaoInicial,
           usuarioCadastrouNome: row.isCadastroManual ? nomeUsuario : null,
           usuarioCadastrouMatricula: row.isCadastroManual ? matriculaUsuario : null,
+          catmedConservacaoLabel: row.tipoItemPadrao == 'catmed' ? row.catmedConservacaoLabel : null,
+          catmedAtencaoEspecialLabel: row.tipoItemPadrao == 'catmed' ? row.catmedAtencaoEspecialLabel : null,
+          catmedClasseTerapeuticaLabel: row.tipoItemPadrao == 'catmed' ? row.catmedClasseTerapeuticaLabel : null,
         ));
       }
       await _ataRepo.adicionarItensAta(widget.credorId, itens);
@@ -418,6 +434,55 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                             ],
                           ],
                         ),
+                        if (row.tipoItemPadrao == 'catmed' &&
+                            (row.catmedConservacaoLabel != null ||
+                                row.catmedAtencaoEspecialLabel != null ||
+                                row.catmedClasseTerapeuticaLabel != null)) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.teal.shade100),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Classificações externas (CATMED)',
+                                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                        color: Colors.teal.shade800,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                                const SizedBox(height: 6),
+                                if (row.catmedConservacaoLabel != null && row.catmedConservacaoLabel!.isNotEmpty)
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Conservação: ${row.catmedConservacaoLabel}',
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                      ),
+                                      if (catmedConservacaoEhTermolabil(row.catmedConservacaoLabel))
+                                        Tooltip(
+                                          message: 'Termolábil — cadeia de frio',
+                                          child: Icon(Icons.ac_unit, size: 18, color: Colors.lightBlue.shade700),
+                                        ),
+                                    ],
+                                  ),
+                                if (row.catmedAtencaoEspecialLabel != null && row.catmedAtencaoEspecialLabel!.isNotEmpty)
+                                  Text('Atenção especial: ${row.catmedAtencaoEspecialLabel}', style: const TextStyle(fontSize: 12)),
+                                if (row.catmedClasseTerapeuticaLabel != null && row.catmedClasseTerapeuticaLabel!.isNotEmpty)
+                                  Text('Classe terapêutica: ${row.catmedClasseTerapeuticaLabel}', style: const TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         TextField(
                           controller: row.nomeItem,

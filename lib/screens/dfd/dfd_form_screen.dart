@@ -1455,6 +1455,9 @@ class _DfdFormScreenState extends State<DfdFormScreen> {
           'quantidade': 1,
           'valor_ref': null,
           'valor_unitario': null,
+          'catmed_conservacao': itemSelecionado.conservacaoNome,
+          'catmed_atencao_especial': itemSelecionado.atencaoEspecialNome,
+          'catmed_classe_terapeutica': itemSelecionado.classeTerapeuticaNome,
         };
       }
 
@@ -1590,6 +1593,23 @@ class _DfdFormScreenState extends State<DfdFormScreen> {
                                 Text('${item['codigo']} - ${item['descricao']}',
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold)),
+                                if (_categoriaItens == 'CATMED') ...[
+                                  if ((item['catmed_conservacao']?.toString() ?? '').trim().isNotEmpty)
+                                    Text(
+                                      'Conservação: ${item['catmed_conservacao']}',
+                                      style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade700),
+                                    ),
+                                  if ((item['catmed_atencao_especial']?.toString() ?? '').trim().isNotEmpty)
+                                    Text(
+                                      'Atenção especial: ${item['catmed_atencao_especial']}',
+                                      style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade700),
+                                    ),
+                                  if ((item['catmed_classe_terapeutica']?.toString() ?? '').trim().isNotEmpty)
+                                    Text(
+                                      'Classe terapêutica: ${item['catmed_classe_terapeutica']}',
+                                      style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade700),
+                                    ),
+                                ],
                                 if (item['valor_ref'] != null ||
                                     item['valor_estimado'] != null)
                                   Text(
