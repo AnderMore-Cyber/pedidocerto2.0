@@ -80,6 +80,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     'Efetivo',
     'Comissionado',
     'Contrato',
+    'Estagiário',
     'Efetivo + Comissionado',
     'Terceirizado'
   ];

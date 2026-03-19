@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../theme/pedido_certo_theme.dart';
@@ -53,6 +56,7 @@ class _ContentScope extends InheritedWidget {
     required this.totalProcedimentos,
     this.onlineCount,
     this.ultimosAcessos,
+    this.onlineTopNomes,
     required super.child,
   });
 
@@ -68,6 +72,7 @@ class _ContentScope extends InheritedWidget {
   final int totalProcedimentos;
   final int? onlineCount;
   final List<String>? ultimosAcessos;
+  final List<String>? onlineTopNomes;
 
   static _ContentScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_ContentScope>();
@@ -88,7 +93,8 @@ class _ContentScope extends InheritedWidget {
       totalMedicamentos != old.totalMedicamentos ||
       totalProcedimentos != old.totalProcedimentos ||
       onlineCount != old.onlineCount ||
-      ultimosAcessos != old.ultimosAcessos;
+      ultimosAcessos != old.ultimosAcessos ||
+      onlineTopNomes != old.onlineTopNomes;
 }
 
 /// Tela de usuários: menu próprio, filtro por categoria, sem exclusão.
@@ -151,6 +157,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int _totalProcedimentos = 0;
   int? _onlineCount;
   List<String>? _ultimosAcessos;
+  List<String>? _onlineTopNomes;
+  Set<String> _usuariosOnlineIds = <String>{};
+  Map<String, DateTime> _ultimoAcessoPorUsuarioId = <String, DateTime>{};
+  bool _destacarStatusOnline = false;
   /// Menu lateral expandido (true) ou recolhido (false, só ícones).
   bool _sidebarExpanded = true;
 
@@ -177,20 +187,93 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   String? get _meuId => widget.usuarioLogado?.id;
 
   String? _backgroundPath;
+  Timer? _timerAcessosDashboard;
+  Timer? _timerTotaisDashboard;
 
   @override
   void initState() {
     super.initState();
     _carregar();
     _loadBackground();
+    _iniciarAtualizacaoDashboardTempoReal();
   }
 
   @override
   void dispose() {
+    _timerAcessosDashboard?.cancel();
+    _timerTotaisDashboard?.cancel();
     _controllerMatricula.dispose();
     _controllerNome.dispose();
     _controllerCargo.dispose();
     super.dispose();
+  }
+
+  void _iniciarAtualizacaoDashboardTempoReal() {
+    _timerAcessosDashboard?.cancel();
+    _timerTotaisDashboard?.cancel();
+    // Online e últimos acessos em atualização contínua.
+    _timerAcessosDashboard =
+        Timer.periodic(const Duration(seconds: 8), (_) => _atualizarAcessosKpi());
+    // Totais reais das bases atualizados periodicamente.
+    _timerTotaisDashboard =
+        Timer.periodic(const Duration(seconds: 45), (_) => _atualizarTotaisKpi());
+  }
+
+  Future<void> _atualizarAcessosKpi() async {
+    if (!mounted) return;
+    try {
+      final usuarioLogado = widget.usuarioLogado;
+      final online = await _acessosRepo.getOnlineCount();
+      final ultimos = await _acessosRepo.getUltimosAcessos(limit: 10);
+      final onlineTop = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
+      final onlineIds = await _acessosRepo.getUsuariosOnlineIds();
+      final ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
+      final onlineAjustado =
+          (usuarioLogado != null && online < 1) ? 1 : online;
+      if (usuarioLogado?.id != null) {
+        onlineIds.add(usuarioLogado!.id!);
+      }
+      if (!mounted) return;
+      setState(() {
+        _onlineCount = onlineAjustado;
+        _ultimosAcessos = ultimos;
+        _onlineTopNomes = onlineTop;
+        _usuariosOnlineIds = onlineIds;
+        _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
+      });
+    } catch (_) {
+      // Falha silenciosa: evita ruído visual quando tabela de acessos não existir.
+    }
+  }
+
+  Future<void> _atualizarTotaisKpi() async {
+    if (!mounted) return;
+    try {
+      final futures = <Future>[
+        _repository.getUsuarios(),
+        _unidadeRepo.getAll(),
+        DfdRepository().getDfds(),
+        AtaRepository().getAtas(),
+        FornecedorRepository().getAll(),
+        CatmedRepository().getCount(),
+        RenemRepository().getCount(),
+        ProcedimentoRepository().getCount(),
+      ];
+      final results = await Future.wait(futures);
+      if (!mounted) return;
+      setState(() {
+        _usuarios = results[0] as List<UsuarioModel>;
+        _totalUnidades = (results[1] as List).length;
+        _totalDfd = (results[2] as List).length;
+        _totalAtas = (results[3] as List).length;
+        _totalFornecedores = (results[4] as List).length;
+        _totalMedicamentos = results[5] as int;
+        _totalEquipamentos = results[6] as int;
+        _totalProcedimentos = results[7] as int;
+      });
+    } catch (_) {
+      // Falha silenciosa para não interromper a navegação do usuário.
+    }
   }
 
   Future<void> _loadBackground() async {
@@ -225,6 +308,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final countSigtap = results[7] as int;
       int? onlineCount;
       List<String>? ultimosAcessos;
+      List<String>? onlineTopNomes;
+      Set<String> onlineIds = <String>{};
+      Map<String, DateTime> ultimoAcessoPorUsuario = <String, DateTime>{};
       final usuarioLogado = widget.usuarioLogado;
       try {
         if (usuarioLogado?.id != null) {
@@ -236,14 +322,22 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         }
         onlineCount = await _acessosRepo.getOnlineCount();
         ultimosAcessos = await _acessosRepo.getUltimosAcessos(limit: 10);
+        onlineTopNomes = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
+        onlineIds = await _acessosRepo.getUsuariosOnlineIds();
+        ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
         // Quem está vendo o dashboard está online: mostrar pelo menos 1.
         if (usuarioLogado != null && onlineCount < 1) {
           onlineCount = 1;
+        }
+        if (usuarioLogado?.id != null) {
+          onlineIds.add(usuarioLogado!.id!);
         }
       } catch (e) {
         // Tabela ultimos_acessos pode não existir: rode docs/supabase_criar_tabela_ultimos_acessos.sql
         onlineCount = usuarioLogado != null ? 1 : 0;
         ultimosAcessos = usuarioLogado != null ? [usuarioLogado.nome] : [];
+        onlineTopNomes = usuarioLogado != null ? [usuarioLogado.nome] : [];
+        if (usuarioLogado?.id != null) onlineIds.add(usuarioLogado!.id!);
       }
       if (mounted) {
         setState(() {
@@ -257,6 +351,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _totalProcedimentos = countSigtap;
           _onlineCount = onlineCount;
           _ultimosAcessos = ultimosAcessos;
+          _onlineTopNomes = onlineTopNomes;
+          _usuariosOnlineIds = onlineIds;
+          _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
           _carregando = false;
         });
       }
@@ -510,6 +607,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalUsuarios: scope.totalUsuarios,
                         onlineCount: scope.onlineCount,
                         ultimosAcessos: scope.ultimosAcessos,
+                        onlineTopNomes: scope.onlineTopNomes,
                         loading: scope.carregando,
                         totalDfd: scope.totalDfd,
                         totalAtas: scope.totalAtas,
@@ -518,6 +616,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalMedicamentos: scope.totalMedicamentos,
                         totalProcedimentos: scope.totalProcedimentos,
                         onKpiTap: (routeId) {
+                          if (routeId == 'usuarios-online') {
+                            setState(() => _destacarStatusOnline = true);
+                            _navigateTo('usuarios');
+                            return;
+                          }
+                          if (routeId == 'usuarios') {
+                            setState(() => _destacarStatusOnline = false);
+                          }
                           if (routeId != null) _navigateTo(routeId);
                         },
                       ),
@@ -738,6 +844,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalProcedimentos: _totalProcedimentos,
                         onlineCount: _onlineCount,
                         ultimosAcessos: _ultimosAcessos,
+                        onlineTopNomes: _onlineTopNomes,
                         child: Navigator(
                           key: _contentNavKey,
                           initialRoute: '/',
@@ -781,6 +888,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (_destacarStatusOnline)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        'Online/Offline ativo',
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: Colors.green.shade800,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.settings),
                     tooltip: 'Configurações',
@@ -877,18 +1001,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, c) {
-                return SizedBox(
-                  width: c.maxWidth,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: IntrinsicHeight(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
+                final isNarrow = c.maxWidth < 980;
+                final fieldWidth = isNarrow ? (c.maxWidth / 2) - 10 : 180.0;
+                final textWidth = isNarrow ? (c.maxWidth / 2) - 10 : 160.0;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  children: [
                 SizedBox(
-                  width: 140,
+                  width: isNarrow ? fieldWidth : 170,
                   child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
                     value: _filtroCategoria,
                     decoration: const InputDecoration(
                       labelText: 'Categoria',
@@ -905,10 +1029,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     onChanged: (v) => setState(() => _filtroCategoria = v),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 160,
+                  width: fieldWidth,
                   child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
                     value: _filtroUnidadeLotacao,
                     decoration: const InputDecoration(
                       labelText: 'Unidade lotação',
@@ -923,10 +1047,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     onChanged: (v) => setState(() => _filtroUnidadeLotacao = v),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 160,
+                  width: fieldWidth,
                   child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
                     value: _filtroSetorLotacao,
                     decoration: const InputDecoration(
                       labelText: 'Setor lotação',
@@ -941,9 +1065,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     onChanged: (v) => setState(() => _filtroSetorLotacao = v),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 110,
+                  width: isNarrow ? textWidth : 110,
                   child: TextFormField(
                     controller: _controllerMatricula,
                     onChanged: (_) => setState(() {}),
@@ -955,9 +1078,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 140,
+                  width: textWidth,
                   child: TextFormField(
                     controller: _controllerNome,
                     onChanged: (_) => setState(() {}),
@@ -969,9 +1091,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 120,
+                  width: isNarrow ? textWidth : 120,
                   child: TextFormField(
                     controller: _controllerCargo,
                     onChanged: (_) => setState(() {}),
@@ -983,25 +1104,23 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
                 SizedBox(
-                  width: 200,
+                  width: isNarrow ? c.maxWidth : 280,
                   child: CheckboxListTile(
                     value: _mostrarApenasPendentesAtivacao,
                     onChanged: (v) => setState(() => _mostrarApenasPendentesAtivacao = v ?? false),
                     title: Text(
                       'Apenas pendentes de ativação',
                       style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 2),
                     dense: true,
                   ),
                 ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  ],
                 );
               },
             ),
@@ -1039,7 +1158,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           crossAxisCount: crossAxisCount,
           mainAxisSpacing: 8,
           crossAxisSpacing: 8,
-          childAspectRatio: 1.45,
+          childAspectRatio:
+              width > 1200 ? 2.95 : width > 1000 ? 2.7 : width > 800 ? 2.35 : width > 640 ? 2.05 : 1.6,
           padding: EdgeInsets.zero,
           children: lista.map((u) => _buildCardUsuarioGrid(context, u)).toList(),
         );
@@ -1047,29 +1167,54 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     );
   }
 
+  bool _usuarioEstaOnline(UsuarioModel u) {
+    final id = u.id;
+    if (id == null || id.isEmpty) return false;
+    return _usuariosOnlineIds.contains(id);
+  }
+
+  String _formatarUltimoAcesso(UsuarioModel u) {
+    final id = u.id;
+    if (id == null || id.isEmpty) return 'sem registro';
+    final dt = _ultimoAcessoPorUsuarioId[id];
+    if (dt == null) return 'sem registro';
+    final local = dt.toLocal();
+    final hoje = DateTime.now();
+    final mesmoDia = local.year == hoje.year &&
+        local.month == hoje.month &&
+        local.day == hoje.day;
+    if (mesmoDia) {
+      return 'hoje ${DateFormat('HH:mm').format(local)}';
+    }
+    return DateFormat('dd/MM HH:mm').format(local);
+  }
+
   Widget _buildCardUsuarioGrid(BuildContext context, UsuarioModel u) {
     final podeEditar = _podeEditar(u);
+    final online = _usuarioEstaOnline(u);
+    final corStatus = online ? Colors.green.shade700 : Colors.red.shade700;
+    final fundoStatus = online
+        ? Colors.green.withValues(alpha: 0.08)
+        : Colors.red.withValues(alpha: 0.07);
+    final corBorda = _destacarStatusOnline
+        ? (online
+            ? Colors.green.withValues(alpha: 0.65)
+            : Colors.red.withValues(alpha: 0.65))
+        : Theme.of(context).colorScheme.outline.withValues(alpha: 0.25);
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      color: fundoStatus,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.25)),
+        side: BorderSide(color: corBorda, width: _destacarStatusOnline ? 1.2 : 1),
       ),
       child: InkWell(
-        onTap: podeEditar
-            ? () {
-                if (u.id == _meuId) {
-                  _abrirMeusDados();
-                } else {
-                  _abrirEditarOutro(u);
-                }
-              }
-            : null,
+        onTap: null,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -1078,14 +1223,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
-                    radius: 14,
-                    backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2),
+                    radius: 12,
+                    backgroundColor: fundoStatus,
                     child: Text(
                       u.nome.isNotEmpty ? u.nome[0].toUpperCase() : '?',
                       style: TextStyle(
-                        color: PedidoCertoTheme.primaryBlue,
+                        color: corStatus,
                         fontWeight: FontWeight.w600,
-                        fontSize: 11,
+                        fontSize: 10,
                       ),
                     ),
                   ),
@@ -1097,7 +1242,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         u.nome,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
-                              fontSize: 11,
+                              fontSize: 10,
                             ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -1111,15 +1256,51 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                 Text(
                   u.email!,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                        fontSize: 9,
+                        color: Colors.black,
+                        fontSize: 9.5,
                       ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Row(
                 children: [
+                  Icon(Icons.schedule, size: 11, color: Colors.blueGrey.shade600),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: Text(
+                      'Último acesso: ${_formatarUltimoAcesso(u)}',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Colors.blueGrey.shade700,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 1),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: fundoStatus,
+                      borderRadius: BorderRadius.circular(3),
+                      border: Border.all(color: corStatus.withValues(alpha: 0.25)),
+                    ),
+                    child: Text(
+                      online ? 'Online' : 'Offline',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: corStatus,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 9,
+                          ),
+                    ),
+                  ),
+                  const SizedBox(width: 3),
                   Flexible(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
@@ -1131,12 +1312,22 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         _labelCategoria(u.perfilSistema),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w600,
-                              fontSize: 9,
+                              fontSize: 8.5,
                             ),
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 3),
+                  Icon(
+                    u.isAdministrador
+                        ? Icons.admin_panel_settings
+                        : Icons.person,
+                    size: 13,
+                    color: u.isAdministrador
+                        ? Colors.blueGrey.shade700
+                        : Colors.indigo.shade700,
                   ),
                   if (u.isPendenteAprovacao && _ehAdmin) ...[
                     const Spacer(),
@@ -1147,21 +1338,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       style: FilledButton.styleFrom(
                         minimumSize: Size.zero,
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ] else if (podeEditar) ...[
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        if (u.id == _meuId) _abrirMeusDados();
-                        else _abrirEditarOutro(u);
-                      },
-                      icon: const Icon(Icons.edit_outlined, size: 14),
-                      label: const Text('Editar'),
-                      style: TextButton.styleFrom(
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
