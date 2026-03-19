@@ -1538,6 +1538,10 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         .toList()
       ..sort((a, b) => b.total.compareTo(a.total));
 
+    final somaLeitos = linhas.fold<int>(0, (s, l) => s + l.total);
+    final mediaLeitosPorUnidade =
+        linhas.isEmpty ? 0.0 : somaLeitos / linhas.length;
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
@@ -1610,6 +1614,33 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                       },
                     ),
             ),
+            if (linhas.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Divider(height: 1, color: Theme.of(context).dividerColor.withValues(alpha: 0.5)),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Icons.functions, size: 16, color: PedidoCertoTheme.warningOrange.withValues(alpha: 0.9)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Média: ${mediaLeitosPorUnidade.toStringAsFixed(1)} leitos/unidade',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF111827),
+                          ),
+                    ),
+                  ),
+                  Text(
+                    'Total $somaLeitos',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
