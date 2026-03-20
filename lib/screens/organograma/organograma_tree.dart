@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../modules/unidades_lotacao/models/galpao_model.dart';
 import '../../modules/unidades_lotacao/models/governo_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_adjunta_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_model.dart';
@@ -20,6 +21,7 @@ class OrganogramaData {
     required this.unidadesBySecretaria,
     required this.setoresByAdjunta,
     required this.setoresByUnidade,
+    required this.galpoesBySecretaria,
   });
 
   final GovernoModel governo;
@@ -28,6 +30,8 @@ class OrganogramaData {
   final Map<String, List<UnidadeHospitalarModel>> unidadesBySecretaria;
   final Map<String, List<SetorModel>> setoresByAdjunta;
   final Map<String, List<SetorModel>> setoresByUnidade;
+  /// Galpões do centro logístico, por `secretaria_id` do próprio centro.
+  final Map<String, List<GalpaoModel>> galpoesBySecretaria;
 }
 
 // ---------------------------------------------------------------------------

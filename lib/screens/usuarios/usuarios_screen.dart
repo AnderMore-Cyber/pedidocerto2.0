@@ -41,6 +41,7 @@ import '../admin/logs_auditoria_screen.dart';
 import '../admin/permissoes_screen.dart';
 import '../../modules/audit/services/audit_log_service.dart';
 import '../../modules/unidade_patrimonio/repositories/unidade_patrimonio_equipamento_repository.dart';
+import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../unidades/patrimonio_consolidado_screen.dart';
 import 'duplicados_screen.dart';
 
@@ -60,6 +61,8 @@ class _ContentScope extends InheritedWidget {
     this.onlineCount,
     this.onlineTopNomes,
     required this.totalPatrimonio,
+    this.totalPatrimonioEmGalpoes = 0,
+    this.totalPatrimonioTransferencia = 0,
     required super.child,
   });
 
@@ -74,6 +77,8 @@ class _ContentScope extends InheritedWidget {
   final int totalMedicamentos;
   final int totalProcedimentos;
   final int totalPatrimonio;
+  final int totalPatrimonioEmGalpoes;
+  final int totalPatrimonioTransferencia;
   final int? onlineCount;
   final List<String>? onlineTopNomes;
 
@@ -96,6 +101,8 @@ class _ContentScope extends InheritedWidget {
       totalMedicamentos != old.totalMedicamentos ||
       totalProcedimentos != old.totalProcedimentos ||
       totalPatrimonio != old.totalPatrimonio ||
+      totalPatrimonioEmGalpoes != old.totalPatrimonioEmGalpoes ||
+      totalPatrimonioTransferencia != old.totalPatrimonioTransferencia ||
       onlineCount != old.onlineCount ||
       onlineTopNomes != old.onlineTopNomes;
 }
@@ -163,6 +170,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int? _onlineCount;
   List<String>? _onlineTopNomes;
   int _totalPatrimonio = 0;
+  int _totalPatrimonioEmGalpoes = 0;
+  int _totalPatrimonioTransferencia = 0;
   Set<String> _usuariosOnlineIds = <String>{};
   Map<String, DateTime> _ultimoAcessoPorUsuarioId = <String, DateTime>{};
   bool _destacarStatusOnline = false;
@@ -262,6 +271,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         RenemRepository().getCount(),
         ProcedimentoRepository().getCount(),
         _patrimonioRepo.getCount(),
+        _patrimonioRepo.countComGalpao(),
       ];
       final results = await Future.wait(futures);
       if (!mounted) return;
@@ -270,6 +280,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final totalUnidadesGestao = unidades
           .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
           .length;
+      final mapSiglaCnes = _mapSiglaParaCnes(unidades);
+      final countPatrimonioTransferencia = await _patrimonioRepo
+          .countPatrimonioEmTransferenciaUnidade(mapSiglaCnes);
+      if (!mounted) return;
       setState(() {
         _usuarios = results[0] as List<UsuarioModel>;
         _totalUnidades = totalUnidadesGestao;
@@ -280,6 +294,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         _totalEquipamentos = results[7] as int;
         _totalProcedimentos = results[8] as int;
         _totalPatrimonio = results[9] as int;
+        _totalPatrimonioEmGalpoes = results[10] as int;
+        _totalPatrimonioTransferencia = countPatrimonioTransferencia;
       });
     } catch (_) {
       // Falha silenciosa para não interromper a navegação do usuário.
@@ -289,6 +305,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   Future<void> _loadBackground() async {
     final path = await BackgroundPreferenceService.getBackgroundPath();
     if (mounted) setState(() => _backgroundPath = path);
+  }
+
+  /// SIGLA (minúscula) → CNES para cruzar localização com destino no patrimônio.
+  Map<String, String> _mapSiglaParaCnes(List<dynamic> unidades) {
+    final m = <String, String>{};
+    for (final u in unidades) {
+      final uh = u as UnidadeHospitalarModel;
+      final s = uh.sigla?.trim().toLowerCase();
+      final c = uh.cnes?.trim();
+      if (s != null && s.isNotEmpty && c != null && c.isNotEmpty) {
+        m[s] = c;
+      }
+    }
+    return m;
   }
 
   Future<void> _carregar() async {
@@ -308,6 +338,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         RenemRepository().getCount(),
         ProcedimentoRepository().getCount(),
         _patrimonioRepo.getCount(),
+        _patrimonioRepo.countComGalpao(),
       ];
       final results = await Future.wait(futures);
       final lista = results[0] as List<UsuarioModel>;
@@ -320,6 +351,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final countRenem = results[7] as int;
       final countSigtap = results[8] as int;
       final countPatrimonio = results[9] as int;
+      final countPatrimonioGalpao = results[10] as int;
+      final mapSiglaCnes = _mapSiglaParaCnes(unidades);
+      final countPatrimonioTransferencia = await _patrimonioRepo
+          .countPatrimonioEmTransferenciaUnidade(mapSiglaCnes);
       final totalUnidadesGestao = unidades
           .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
           .length;
@@ -364,6 +399,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _totalMedicamentos = countCatmed;
           _totalProcedimentos = countSigtap;
           _totalPatrimonio = countPatrimonio;
+          _totalPatrimonioEmGalpoes = countPatrimonioGalpao;
+          _totalPatrimonioTransferencia = countPatrimonioTransferencia;
           _onlineCount = onlineCount;
           _onlineTopNomes = onlineTopNomes;
           _usuariosOnlineIds = onlineIds;
@@ -598,6 +635,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         onlineCount: scope.onlineCount,
                         onlineTopNomes: scope.onlineTopNomes,
                         totalPatrimonio: scope.totalPatrimonio,
+                        totalPatrimonioEmGalpoes: scope.totalPatrimonioEmGalpoes,
+                        totalPatrimonioTransferencia: scope.totalPatrimonioTransferencia,
                         loading: scope.carregando,
                         totalDfd: scope.totalDfd,
                         totalAtas: scope.totalAtas,
@@ -674,6 +713,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             if (mounted) _atualizarTotaisKpi();
           },
         );
+      case 'patrimonio-transferencias':
+        return PatrimonioConsolidadoScreen(
+          inicialTransferenciaUnidade: true,
+          onBack: _voltarParaDashboard,
+          onImportConcluido: () {
+            if (mounted) _atualizarTotaisKpi();
+          },
+        );
       case 'admin-area':
         return AreaAdministradoresScreen(
           onBack: _voltarParaDashboard,
@@ -733,6 +780,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'patrimonio-consolidado':
         return PatrimonioConsolidadoScreen(
+          onBack: _voltarParaDashboard,
+          onImportConcluido: () {
+            if (mounted) _atualizarTotaisKpi();
+          },
+        );
+      case 'patrimonio-transferencias':
+        return PatrimonioConsolidadoScreen(
+          inicialTransferenciaUnidade: true,
           onBack: _voltarParaDashboard,
           onImportConcluido: () {
             if (mounted) _atualizarTotaisKpi();
@@ -849,6 +904,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalMedicamentos: _totalMedicamentos,
                         totalProcedimentos: _totalProcedimentos,
                         totalPatrimonio: _totalPatrimonio,
+                        totalPatrimonioEmGalpoes: _totalPatrimonioEmGalpoes,
+                        totalPatrimonioTransferencia: _totalPatrimonioTransferencia,
                         onlineCount: _onlineCount,
                         onlineTopNomes: _onlineTopNomes,
                         child: Navigator(
@@ -1019,7 +1076,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   width: isNarrow ? fieldWidth : 170,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
-                    value: _filtroCategoria,
+                    initialValue: _filtroCategoria,
                     decoration: const InputDecoration(
                       labelText: 'Categoria',
                       border: OutlineInputBorder(),
@@ -1039,7 +1096,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   width: fieldWidth,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
-                    value: _filtroUnidadeLotacao,
+                    initialValue: _filtroUnidadeLotacao,
                     decoration: const InputDecoration(
                       labelText: 'Unidade lotação',
                       border: OutlineInputBorder(),
@@ -1057,7 +1114,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   width: fieldWidth,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
-                    value: _filtroSetorLotacao,
+                    initialValue: _filtroSetorLotacao,
                     decoration: const InputDecoration(
                       labelText: 'Setor lotação',
                       border: OutlineInputBorder(),

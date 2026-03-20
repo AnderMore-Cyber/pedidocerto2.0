@@ -232,7 +232,7 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: selectedMarcaId?.isEmpty == true ? null : selectedMarcaId,
+                            initialValue: selectedMarcaId?.isEmpty == true ? null : selectedMarcaId,
                             decoration: const InputDecoration(labelText: 'Marca / Fabricante', border: OutlineInputBorder()),
                             items: marcas.map((m) => DropdownMenuItem(value: m.id, child: Text(m.nome))).toList(),
                             onChanged: (v) => setDialogState(() => selectedMarcaId = v),
@@ -295,7 +295,7 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: selectedUnidadeId?.isEmpty == true ? null : selectedUnidadeId,
+                            initialValue: selectedUnidadeId?.isEmpty == true ? null : selectedUnidadeId,
                             decoration: const InputDecoration(labelText: 'Unidade de medida', border: OutlineInputBorder()),
                             items: unidades.map((u) => DropdownMenuItem(value: u.id, child: Text(u.exibicao))).toList(),
                             onChanged: (v) => setDialogState(() => selectedUnidadeId = v),
@@ -709,8 +709,9 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                           final createdAt = item['createdAt'];
                                           DateTime? dt;
                                           if (createdAt != null) {
-                                            if (createdAt is DateTime) dt = createdAt;
-                                            else if (createdAt is String) dt = DateTime.tryParse(createdAt);
+                                            if (createdAt is DateTime) {
+                                              dt = createdAt;
+                                            } else if (createdAt is String) dt = DateTime.tryParse(createdAt);
                                           }
                                           final dataHoraStr = dt != null
                                               ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
@@ -812,7 +813,7 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                             ),
                                           );
                                         })
-                                        .toList(),
+                                        ,
                                     ],
                                   ),
                                 ),

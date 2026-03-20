@@ -84,7 +84,8 @@ class _MedicamentoCatmedDetalhesDialogState
     }
   }
 
-  Future<void> _aplicarClassificacao(_CampoClassCatmed campo, String? novoId) async {
+  Future<void> _aplicarClassificacao(
+      _CampoClassCatmed campo, String? novoId) async {
     if (!_classificacoesOk) return;
     setState(() => _salvando = true);
     try {
@@ -114,7 +115,8 @@ class _MedicamentoCatmedDetalhesDialogState
       if (mounted) {
         setState(() => _salvando = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao salvar: $e'), backgroundColor: Colors.red),
+          SnackBar(
+              content: Text('Erro ao salvar: $e'), backgroundColor: Colors.red),
         );
       }
     }
@@ -141,7 +143,9 @@ class _MedicamentoCatmedDetalhesDialogState
           onSubmitted: (_) => Navigator.pop(ctx, ctrl.text.trim()),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
             child: const Text('Salvar'),
@@ -182,7 +186,8 @@ class _MedicamentoCatmedDetalhesDialogState
     }
   }
 
-  Widget _infoRowCustom(String label, String value, {Color textColor = Colors.black87}) {
+  Widget _infoRowCustom(String label, String value,
+      {Color textColor = Colors.black87}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -190,10 +195,15 @@ class _MedicamentoCatmedDetalhesDialogState
         children: [
           SizedBox(
             width: 150,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.blueGrey, fontSize: 13)),
+            child: Text(label,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.blueGrey,
+                    fontSize: 13)),
           ),
           Expanded(
-            child: Text(value, style: TextStyle(color: textColor, fontSize: 13)),
+            child:
+                Text(value, style: TextStyle(color: textColor, fontSize: 13)),
           ),
         ],
       ),
@@ -224,13 +234,18 @@ class _MedicamentoCatmedDetalhesDialogState
                     Expanded(
                       child: Text(
                         label,
-                        style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.blueGrey, fontSize: 13),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.blueGrey,
+                            fontSize: 13),
                       ),
                     ),
                     if (termolabil)
                       Tooltip(
-                        message: 'Medicamento termolábil — requer cadeia de frio',
-                        child: Icon(Icons.ac_unit, color: Colors.lightBlue.shade700, size: 22),
+                        message:
+                            'Medicamento termolábil — requer cadeia de frio',
+                        child: Icon(Icons.ac_unit,
+                            color: Colors.lightBlue.shade700, size: 22),
                       ),
                   ],
                 ),
@@ -243,19 +258,25 @@ class _MedicamentoCatmedDetalhesDialogState
                         decoration: const InputDecoration(
                           border: OutlineInputBorder(),
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
-                        value: valorId != null && opcoes.any((o) => o.id == valorId) ? valorId : null,
+                        initialValue: valorId != null &&
+                                opcoes.any((o) => o.id == valorId)
+                            ? valorId
+                            : null,
                         hint: const Text('Selecione…'),
                         items: [
                           const DropdownMenuItem<String>(
                             value: null,
-                            child: Text('(Nenhum)', style: TextStyle(fontStyle: FontStyle.italic)),
+                            child: Text('(Nenhum)',
+                                style: TextStyle(fontStyle: FontStyle.italic)),
                           ),
                           ...opcoes.map(
                             (o) => DropdownMenuItem<String>(
                               value: o.id,
-                              child: Text(o.nome, overflow: TextOverflow.ellipsis),
+                              child:
+                                  Text(o.nome, overflow: TextOverflow.ellipsis),
                             ),
                           ),
                         ],
@@ -304,20 +325,30 @@ class _MedicamentoCatmedDetalhesDialogState
                   const Icon(Icons.medication, color: Colors.teal),
                   const SizedBox(width: 8),
                   const Text('Detalhes do Medicamento',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.teal)),
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.teal)),
                   const Spacer(),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: m.status == 'ativo' ? Colors.green.withValues(alpha: 0.2) : Colors.red.withValues(alpha: 0.2),
+                      color: m.status == 'ativo'
+                          ? Colors.green.withValues(alpha: 0.2)
+                          : Colors.red.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: m.status == 'ativo' ? Colors.green : Colors.red),
+                      border: Border.all(
+                          color:
+                              m.status == 'ativo' ? Colors.green : Colors.red),
                     ),
                     child: Text(
                       m.status.toUpperCase(),
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: m.status == 'ativo' ? Colors.green.shade800 : Colors.red.shade800,
+                        color: m.status == 'ativo'
+                            ? Colors.green.shade800
+                            : Colors.red.shade800,
                         fontSize: 12,
                       ),
                     ),
@@ -329,30 +360,33 @@ class _MedicamentoCatmedDetalhesDialogState
                   ),
                 ],
               ),
-              if (_salvando)
-                const LinearProgressIndicator(minHeight: 2),
+              if (_salvando) const LinearProgressIndicator(minHeight: 2),
               const Divider(),
               Container(
                 color: Colors.teal.withValues(alpha: 0.1),
                 padding: const EdgeInsets.all(12),
                 child: Text(
                   '${m.codigoSiag} - ${m.descritivoTecnico}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
                 ),
               ),
               const SizedBox(height: 16),
               Container(
-                decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
+                decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey.shade300)),
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _infoRowCustom('Unidade de Fornecimento:', m.unidade ?? '-'),
+                    _infoRowCustom(
+                        'Unidade de Fornecimento:', m.unidade ?? '-'),
                     _infoRowCustom('Embalagem:', m.embalagem ?? '-'),
                     _infoRowCustom('Tipo:', m.tipo ?? '-'),
                     _infoRowCustom('Exemplos Comerciais:', m.exemplos ?? '-'),
                     const Divider(),
-                    _infoRowCustom('Classificação ATC:', '${m.codigoAtc ?? ''} ${m.atc != null ? '- ${m.atc}' : ''}'),
+                    _infoRowCustom('Classificação ATC:',
+                        '${m.codigoAtc ?? ''} ${m.atc != null ? '- ${m.atc}' : ''}'),
                   ],
                 ),
               ),
@@ -368,7 +402,8 @@ class _MedicamentoCatmedDetalhesDialogState
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.category_outlined, color: Colors.teal.shade700, size: 20),
+                        Icon(Icons.category_outlined,
+                            color: Colors.teal.shade700, size: 20),
                         const SizedBox(width: 8),
                         Text(
                           'Classificações externas (cadastro local)',
@@ -387,7 +422,9 @@ class _MedicamentoCatmedDetalhesDialogState
                         child: Center(child: CircularProgressIndicator()),
                       )
                     else if (_erroOpcoes != null)
-                      Text(_erroOpcoes!, style: const TextStyle(color: Colors.orange, fontSize: 12))
+                      Text(_erroOpcoes!,
+                          style: const TextStyle(
+                              color: Colors.orange, fontSize: 12))
                     else ...[
                       _dropdownClassificacao(
                         label: 'Conservação ou armazenamento',
@@ -420,7 +457,8 @@ class _MedicamentoCatmedDetalhesDialogState
               ),
               const SizedBox(height: 16),
               Container(
-                decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
+                decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey.shade300)),
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -429,9 +467,12 @@ class _MedicamentoCatmedDetalhesDialogState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _infoRowCustom('CAP:', m.cap ?? '-', textColor: Colors.teal),
-                          _infoRowCustom('CB:', m.cb ?? '-', textColor: Colors.teal),
-                          _infoRowCustom('CE:', m.ce ?? '-', textColor: Colors.teal),
+                          _infoRowCustom('CAP:', m.cap ?? '-',
+                              textColor: Colors.teal),
+                          _infoRowCustom('CB:', m.cb ?? '-',
+                              textColor: Colors.teal),
+                          _infoRowCustom('CE:', m.ce ?? '-',
+                              textColor: Colors.teal),
                         ],
                       ),
                     ),
@@ -439,9 +480,12 @@ class _MedicamentoCatmedDetalhesDialogState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _infoRowCustom('PE:', m.pe ?? '-', textColor: Colors.teal),
-                          _infoRowCustom('HOSP:', m.hosp ?? '-', textColor: Colors.teal),
-                          _infoRowCustom('EX:', m.ex ?? '-', textColor: Colors.teal),
+                          _infoRowCustom('PE:', m.pe ?? '-',
+                              textColor: Colors.teal),
+                          _infoRowCustom('HOSP:', m.hosp ?? '-',
+                              textColor: Colors.teal),
+                          _infoRowCustom('EX:', m.ex ?? '-',
+                              textColor: Colors.teal),
                         ],
                       ),
                     ),
@@ -451,7 +495,8 @@ class _MedicamentoCatmedDetalhesDialogState
               if (m.obs != null && m.obs!.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Container(
-                  decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300)),
+                  decoration: BoxDecoration(
+                      border: Border.all(color: Colors.grey.shade300)),
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

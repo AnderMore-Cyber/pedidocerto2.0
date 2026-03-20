@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../modules/unidades_lotacao/models/galpao_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_adjunta_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_model.dart';
 import '../../modules/unidades_lotacao/models/setor_model.dart';
@@ -34,6 +35,8 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
     this.onAlterarVinculoAdjunta,
     this.onAlterarVinculoUnidade,
     this.onAlterarVinculoSetor,
+    this.onGalpaoEdit,
+    this.onGalpaoDelete,
   });
 
   final OrganogramaData data;
@@ -53,11 +56,17 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
   final void Function(SecretariaAdjuntaModel)? onAlterarVinculoAdjunta;
   final void Function(UnidadeHospitalarModel)? onAlterarVinculoUnidade;
   final void Function(SetorModel)? onAlterarVinculoSetor;
+  final void Function(GalpaoModel)? onGalpaoEdit;
+  final void Function(GalpaoModel)? onGalpaoDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final gov = data.governo;
+    final nomeSecretariaPorId = <String, String>{
+      for (final s in data.secretarias)
+        if (s.id != null) s.id!: s.nome,
+    };
     final govLogo = gov.logoUrl != null && gov.logoUrl!.isNotEmpty
         ? governoRepo.logoPublicUrl(gov.logoUrl)
         : null;
@@ -164,6 +173,8 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                           secretaria: s,
                           adjuntas: data.adjuntasBySecretaria[s.id] ?? [],
                           unidades: data.unidadesBySecretaria[s.id] ?? [],
+                          galpoes: data.galpoesBySecretaria[s.id] ?? [],
+                          nomeSecretariaPorId: nomeSecretariaPorId,
                           setoresByAdjunta: data.setoresByAdjunta,
                           setoresByUnidade: data.setoresByUnidade,
                           governoNome: gov.nome,
@@ -178,6 +189,8 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                           onAlterarVinculoAdjunta: onAlterarVinculoAdjunta,
                           onAlterarVinculoUnidade: onAlterarVinculoUnidade,
                           onAlterarVinculoSetor: onAlterarVinculoSetor,
+                          onGalpaoEdit: onGalpaoEdit,
+                          onGalpaoDelete: onGalpaoDelete,
                         ))
                     .toList(),
           ),
@@ -193,6 +206,8 @@ class _SecretariaTile extends StatelessWidget {
     required this.secretaria,
     required this.adjuntas,
     required this.unidades,
+    required this.galpoes,
+    required this.nomeSecretariaPorId,
     required this.setoresByAdjunta,
     required this.setoresByUnidade,
     required this.governoNome,
@@ -207,11 +222,15 @@ class _SecretariaTile extends StatelessWidget {
     this.onAlterarVinculoAdjunta,
     this.onAlterarVinculoUnidade,
     this.onAlterarVinculoSetor,
+    this.onGalpaoEdit,
+    this.onGalpaoDelete,
   });
 
   final SecretariaModel secretaria;
   final List<SecretariaAdjuntaModel> adjuntas;
   final List<UnidadeHospitalarModel> unidades;
+  final List<GalpaoModel> galpoes;
+  final Map<String, String> nomeSecretariaPorId;
   final Map<String, List<SetorModel>> setoresByAdjunta;
   final Map<String, List<SetorModel>> setoresByUnidade;
   final String governoNome;
@@ -226,10 +245,15 @@ class _SecretariaTile extends StatelessWidget {
   final void Function(SecretariaAdjuntaModel)? onAlterarVinculoAdjunta;
   final void Function(UnidadeHospitalarModel)? onAlterarVinculoUnidade;
   final void Function(SetorModel)? onAlterarVinculoSetor;
+  final void Function(GalpaoModel)? onGalpaoEdit;
+  final void Function(GalpaoModel)? onGalpaoDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (secretaria.isCentroLogisticoOrganograma) {
+      return _buildCentroLogistico(context, theme);
+    }
     final filhos = <Widget>[
       ...adjuntas.map((a) => _FilhoTile(
             tipo: 'Secretaria Adjunta',
@@ -343,6 +367,238 @@ class _SecretariaTile extends StatelessWidget {
             ]),
           children: filhos,
         ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCentroLogistico(BuildContext context, ThemeData theme) {
+    final filhosGalpao = <Widget>[
+      ...galpoes.map(
+        (g) => _GalpaoTile(
+          galpao: g,
+          nomeSecretariaPorId: nomeSecretariaPorId,
+          onEdit: onGalpaoEdit != null ? () => onGalpaoEdit!(g) : null,
+          onDelete: onGalpaoDelete != null ? () => onGalpaoDelete!(g) : null,
+        ),
+      ),
+    ];
+    if (filhosGalpao.isEmpty) {
+      filhosGalpao.add(ListTile(
+        dense: true,
+        title: Text(
+          'Nenhum galpão cadastrado',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: theme.colorScheme.outline),
+        ),
+      ));
+    }
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(left: 8, right: 0, bottom: 6),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0.5,
+          clipBehavior: Clip.antiAlias,
+          color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.25),
+          child: ExpansionTile(
+            controlAffinity: ListTileControlAffinity.leading,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            childrenPadding: const EdgeInsets.only(bottom: 4),
+            leading: Icon(Icons.warehouse_outlined,
+                color: theme.colorScheme.secondary, size: 28),
+            title: Text(
+              secretaria.nome,
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
+            ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Centro logístico — filhos: galpões (não adjuntas/unidades)',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.link,
+                          size: 16,
+                          color: theme.colorScheme.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Vinculado a: $governoNome',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            trailing: _rowAcoesOrganograma([
+              if (onAddFilho != null)
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline, size: 22),
+                  onPressed: () => onAddFilho!(secretaria),
+                  tooltip: 'Adicionar galpão',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 40, minHeight: 40),
+                ),
+              if (onEdit != null)
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 22),
+                  onPressed: () => onEdit!(secretaria),
+                  tooltip: 'Editar',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 40, minHeight: 40),
+                ),
+              if (onAlterarVinculo != null)
+                IconButton(
+                  icon: const Icon(Icons.swap_horiz, size: 22),
+                  onPressed: () => onAlterarVinculo!(secretaria),
+                  tooltip: 'Alterar vínculo',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 40, minHeight: 40),
+                ),
+            ]),
+            children: filhosGalpao,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GalpaoTile extends StatelessWidget {
+  const _GalpaoTile({
+    required this.galpao,
+    required this.nomeSecretariaPorId,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  final GalpaoModel galpao;
+  final Map<String, String> nomeSecretariaPorId;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final vNome = galpao.vinculoSecretariaId != null
+        ? nomeSecretariaPorId[galpao.vinculoSecretariaId!]
+        : null;
+    final superTxt = galpao.vinculoSuperintendencia?.trim();
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, right: 4, bottom: 6),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        child: ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          leading: Icon(Icons.inventory_2_outlined,
+              color: theme.colorScheme.primary, size: 26),
+          title: Text(
+            'Galpão ${galpao.numero}',
+            style: theme.textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text(
+                'Tipo de armazenamento: ${galpao.tipoArmazenamento}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (vNome != null && vNome.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.account_balance,
+                        size: 15, color: theme.colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Vinculado à secretaria: $vNome',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (superTxt != null && superTxt.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.apartment,
+                        size: 15, color: theme.colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Superintendência / setor: $superTxt',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          isThreeLine: true,
+          trailing: _rowAcoesOrganograma([
+            if (onEdit != null)
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 22),
+                onPressed: onEdit,
+                tooltip: 'Editar galpão',
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 38, minHeight: 38),
+              ),
+            if (onDelete != null)
+              IconButton(
+                icon: Icon(Icons.delete_outline,
+                    size: 22, color: theme.colorScheme.error),
+                onPressed: onDelete,
+                tooltip: 'Excluir galpão',
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 38, minHeight: 38),
+              ),
+          ]),
         ),
       ),
     );

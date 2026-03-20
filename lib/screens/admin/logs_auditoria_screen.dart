@@ -22,6 +22,7 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
   final _usuarioRepo = UsuarioRepository();
 
   List<AuditLogModel> _logs = [];
+
   /// userId -> 'Nome (Matrícula)' para exibição na lista e no detalhe
   Map<String, String> _userDisplayCache = {};
   bool _carregando = true;
@@ -68,7 +69,8 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
         try {
           final u = await _usuarioRepo.getUsuarioById(id);
           if (u != null) {
-            final mat = u.matricula?.trim().isNotEmpty == true ? u.matricula : null;
+            final mat =
+                u.matricula?.trim().isNotEmpty == true ? u.matricula : null;
             cache[id] = mat != null ? '${u.nome} (Mat. $mat)' : u.nome;
           }
         } catch (_) {}
@@ -102,8 +104,12 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
           'Esta ação pode sobrescrever dados atuais. Confirme apenas se tiver certeza.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sim, restaurar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sim, restaurar')),
         ],
       ),
     );
@@ -117,7 +123,9 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
           'Restauração é uma ação crítica. Tem certeza absoluta?',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Não')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Não')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
@@ -132,14 +140,18 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
       await _repo.restore(log);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Restauração concluída.'), backgroundColor: Colors.green),
+          const SnackBar(
+              content: Text('Restauração concluída.'),
+              backgroundColor: Colors.green),
         );
         _carregar();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao restaurar: $e'), backgroundColor: Colors.red),
+          SnackBar(
+              content: Text('Erro ao restaurar: $e'),
+              backgroundColor: Colors.red),
         );
       }
     }
@@ -150,11 +162,15 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: widget.onBack != null
-            ? IconButton(icon: const Icon(Icons.arrow_back), onPressed: widget.onBack)
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back), onPressed: widget.onBack)
             : null,
         title: const Text('Trilha de auditoria'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _carregando ? null : _carregar, tooltip: 'Atualizar'),
+          IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: _carregando ? null : _carregar,
+              tooltip: 'Atualizar'),
         ],
       ),
       body: ConstrainedContent(
@@ -167,13 +183,19 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String?>(
-                      value: _filtroEntidade?.isEmpty == true ? null : _filtroEntidade,
+                      initialValue: _filtroEntidade?.isEmpty == true
+                          ? null
+                          : _filtroEntidade,
                       decoration: const InputDecoration(
                         labelText: 'Entidade',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: _entidades.map((e) => DropdownMenuItem(value: e.$1.isEmpty ? null : e.$1, child: Text(e.$2))).toList(),
+                      items: _entidades
+                          .map((e) => DropdownMenuItem(
+                              value: e.$1.isEmpty ? null : e.$1,
+                              child: Text(e.$2)))
+                          .toList(),
                       onChanged: (v) {
                         setState(() {
                           _filtroEntidade = v ?? '';
@@ -186,13 +208,18 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<String?>(
-                      value: _filtroAcao?.isEmpty == true ? null : _filtroAcao,
+                      initialValue:
+                          _filtroAcao?.isEmpty == true ? null : _filtroAcao,
                       decoration: const InputDecoration(
                         labelText: 'Ação',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: _acoes.map((e) => DropdownMenuItem(value: e.$1.isEmpty ? null : e.$1, child: Text(e.$2))).toList(),
+                      items: _acoes
+                          .map((e) => DropdownMenuItem(
+                              value: e.$1.isEmpty ? null : e.$1,
+                              child: Text(e.$2)))
+                          .toList(),
                       onChanged: (v) {
                         setState(() {
                           _filtroAcao = v ?? '';
@@ -214,7 +241,8 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
               child: _carregando
                   ? const Center(child: CircularProgressIndicator())
                   : _logs.isEmpty
-                      ? const Center(child: Text('Nenhum registro de auditoria.'))
+                      ? const Center(
+                          child: Text('Nenhum registro de auditoria.'))
                       : ListView.builder(
                           padding: const EdgeInsets.all(16),
                           itemCount: _logs.length,
@@ -241,12 +269,15 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
                                 ),
                                 title: Text(
                                   '${AuditLogModel.actionLabel(log.action)} · ${log.entityName}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 subtitle: Text(
                                   '${_userDisplayCache[log.userId] ?? log.userId ?? '—'}\n'
                                   '${log.createdAt != null ? DateFormat('dd/MM/yyyy HH:mm').format(log.createdAt!.toLocal()) : ''} · ID: ${log.entityId ?? '—'}',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey.shade700),
                                 ),
                                 isThreeLine: true,
                                 trailing: Row(
@@ -300,34 +331,48 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
               _linha('Entidade', log.entityName),
               _linha('ID do registro', log.entityId ?? '—'),
               _linha('Quem fez', nomeMatricula),
-              _linha('Data/hora', log.createdAt != null ? DateFormat('dd/MM/yyyy HH:mm:ss').format(log.createdAt!.toLocal()) : '—'),
+              _linha(
+                  'Data/hora',
+                  log.createdAt != null
+                      ? DateFormat('dd/MM/yyyy HH:mm:ss')
+                          .format(log.createdAt!.toLocal())
+                      : '—'),
               if (log.oldValue != null && log.oldValue!.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                const Text('Valor anterior (old_value):', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Valor anterior (old_value):',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.maxFinite,
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(8)),
-                  child: SelectableText(log.oldValue.toString(), style: const TextStyle(fontSize: 11)),
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade200,
+                      borderRadius: BorderRadius.circular(8)),
+                  child: SelectableText(log.oldValue.toString(),
+                      style: const TextStyle(fontSize: 11)),
                 ),
               ],
               if (log.newValue != null && log.newValue!.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                const Text('Valor novo (new_value):', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Valor novo (new_value):',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.maxFinite,
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(8)),
-                  child: SelectableText(log.newValue.toString(), style: const TextStyle(fontSize: 11)),
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade200,
+                      borderRadius: BorderRadius.circular(8)),
+                  child: SelectableText(log.newValue.toString(),
+                      style: const TextStyle(fontSize: 11)),
                 ),
               ],
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
         ],
       ),
     );
@@ -340,7 +385,9 @@ class _LogsAuditoriaScreenState extends State<LogsAuditoriaScreen> {
         text: TextSpan(
           style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           children: [
-            TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
+            TextSpan(
+                text: '$label: ',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
             TextSpan(text: value),
           ],
         ),

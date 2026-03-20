@@ -68,7 +68,10 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
   static String _csvCampo(String? valor) {
     if (valor == null) return '';
     final s = valor.replaceAll('"', '""');
-    if (s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r')) {
+    if (s.contains(';') ||
+        s.contains('"') ||
+        s.contains('\n') ||
+        s.contains('\r')) {
       return '"$s"';
     }
     return s;
@@ -77,10 +80,21 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
   String _gerarCsvBlocos() {
     const sep = ';';
     final header = [
-      'id', 'nome_bloco', 'classificacao', 'tipo_risco', 'complexidade',
-      'porte_sugerido', 'qde_leitos_min', 'blocos_dependentes',
-      'descricao_tecnica', 'motivo_inclusao', 'especialidades_indicadas',
-      'fonte_normativa', 'acesso_restrito', 'climatizacao_especial', 'gases_medicinais',
+      'id',
+      'nome_bloco',
+      'classificacao',
+      'tipo_risco',
+      'complexidade',
+      'porte_sugerido',
+      'qde_leitos_min',
+      'blocos_dependentes',
+      'descricao_tecnica',
+      'motivo_inclusao',
+      'especialidades_indicadas',
+      'fonte_normativa',
+      'acesso_restrito',
+      'climatizacao_especial',
+      'gases_medicinais',
     ].join(sep);
     final linhas = <String>[header];
     for (final b in _lista) {
@@ -111,14 +125,22 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
       salas = await _repoSalas.getAll();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao carregar salas: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erro ao carregar salas: $e')));
       }
       return;
     }
     const sep = ';';
     final header = [
-      'id', 'id_bloco', 'nome_sala', 'tipo_risco', 'dependencia_direta',
-      'area_min_m2', 'gases_medicinais', 'exigencia_sanitaria', 'fonte_normativa',
+      'id',
+      'id_bloco',
+      'nome_sala',
+      'tipo_risco',
+      'dependencia_direta',
+      'area_min_m2',
+      'gases_medicinais',
+      'exigencia_sanitaria',
+      'fonte_normativa',
     ].join(sep);
     final linhas = <String>[header];
     for (final s in salas) {
@@ -139,12 +161,14 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
       downloadCsv('salas_hospitalares.csv', content);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('CSV das salas baixado: salas_hospitalares.csv')),
+          const SnackBar(
+              content: Text('CSV das salas baixado: salas_hospitalares.csv')),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao exportar: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro ao exportar: $e')));
       }
     }
   }
@@ -155,12 +179,14 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
       downloadCsv('blocos_hospitalares.csv', content);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('CSV dos blocos baixado: blocos_hospitalares.csv')),
+          const SnackBar(
+              content: Text('CSV dos blocos baixado: blocos_hospitalares.csv')),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao exportar: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro ao exportar: $e')));
       }
     }
   }
@@ -204,8 +230,10 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
               if (value == 'salas') _exportarCsvSalas();
             },
             itemBuilder: (context) => [
-              const PopupMenuItem(value: 'blocos', child: Text('Exportar CSV dos blocos')),
-              const PopupMenuItem(value: 'salas', child: Text('Exportar CSV das salas')),
+              const PopupMenuItem(
+                  value: 'blocos', child: Text('Exportar CSV dos blocos')),
+              const PopupMenuItem(
+                  value: 'salas', child: Text('Exportar CSV das salas')),
             ],
           ),
           IconButton(
@@ -463,9 +491,8 @@ class _CardBlocoGridItem extends StatelessWidget {
       if (bloco.tipoRisco != null && bloco.tipoRisco!.isNotEmpty)
         bloco.tipoRisco!,
     ].join(' · ');
-    final isAssistencial = (bloco.classificacao ?? '')
-        .toLowerCase()
-        .contains('assistencial');
+    final isAssistencial =
+        (bloco.classificacao ?? '').toLowerCase().contains('assistencial');
 
     return Card(
       elevation: 0,
@@ -503,8 +530,8 @@ class _CardBlocoGridItem extends StatelessWidget {
                     color: isAssistencial
                         ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.7)
                         : PedidoCertoTheme.labelGray.withValues(alpha: 0.4),
-                    borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(6)),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(6)),
                   ),
                 ),
                 Expanded(
@@ -516,11 +543,12 @@ class _CardBlocoGridItem extends StatelessWidget {
                       children: [
                         Text(
                           bloco.nomeBloco,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF1F2937),
-                                fontSize: 11,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF1F2937),
+                                    fontSize: 11,
+                                  ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -528,7 +556,10 @@ class _CardBlocoGridItem extends StatelessWidget {
                           const SizedBox(height: 1),
                           Text(
                             subtitle,
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
                                   color: PedidoCertoTheme.labelGray,
                                   fontSize: 9,
                                 ),
@@ -611,10 +642,12 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
     setState(() => _carregandoSalas = true);
     try {
       final list = await _repoSalas.getByBlocoId(widget.bloco.id);
-      if (mounted) setState(() {
-        _salas = list;
-        _carregandoSalas = false;
-      });
+      if (mounted) {
+        setState(() {
+          _salas = list;
+          _carregandoSalas = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _carregandoSalas = false);
     }
@@ -659,7 +692,10 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
   String _blocosDependentesComNomes() {
     final raw = widget.bloco.blocosDependentes?.trim();
     if (raw == null || raw.isEmpty) return '';
-    final codigos = raw.split(RegExp(r'[,;]')).map((s) => s.trim()).where((s) => s.isNotEmpty);
+    final codigos = raw
+        .split(RegExp(r'[,;]'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty);
     final nomes = codigos.map((cod) {
       BlocoHospitalarModel? bloco;
       for (final x in widget.listaBlocos) {
@@ -688,7 +724,10 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.5),
+                color: Theme.of(context)
+                    .colorScheme
+                    .outline
+                    .withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -714,9 +753,14 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
           _LinhaDetalhe(label: 'Complexidade', value: b.complexidade),
           _LinhaDetalhe(label: 'Porte sugerido', value: b.porteSugerido),
           _LinhaDetalhe(label: 'Qde. leitos mín.', value: b.qdeLeitosMin),
-          _LinhaDetalhe(label: 'Blocos dependentes', value: _blocosDependentesComNomes().isEmpty ? b.blocosDependentes : _blocosDependentesComNomes()),
+          _LinhaDetalhe(
+              label: 'Blocos dependentes',
+              value: _blocosDependentesComNomes().isEmpty
+                  ? b.blocosDependentes
+                  : _blocosDependentesComNomes()),
           _LinhaDetalhe(label: 'Acesso restrito', value: b.acessoRestrito),
-          _LinhaDetalhe(label: 'Climatização especial', value: b.climatizacaoEspecial),
+          _LinhaDetalhe(
+              label: 'Climatização especial', value: b.climatizacaoEspecial),
           _LinhaDetalhe(label: 'Gases medicinais', value: b.gasesMedicinais),
           _LinhaDetalhe(label: 'Fonte normativa', value: b.fonteNormativa),
           if (b.descricaoTecnica != null && b.descricaoTecnica!.isNotEmpty) ...[
@@ -741,7 +785,8 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
             const SizedBox(height: 4),
             Text(b.motivoInclusao!),
           ],
-          if (b.especialidadesIndicadas != null && b.especialidadesIndicadas!.isNotEmpty) ...[
+          if (b.especialidadesIndicadas != null &&
+              b.especialidadesIndicadas!.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
               'Especialidades indicadas',
@@ -789,7 +834,8 @@ class _DetalheBlocoContentState extends State<_DetalheBlocoContent> {
             ..._salas.map((s) => Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
-                    title: Text(s.nomeSala, style: const TextStyle(fontWeight: FontWeight.w500)),
+                    title: Text(s.nomeSala,
+                        style: const TextStyle(fontWeight: FontWeight.w500)),
                     subtitle: Text(
                       [s.tipoRisco, s.areaMinM2, s.gasesMedicinais]
                           .whereType<String>()

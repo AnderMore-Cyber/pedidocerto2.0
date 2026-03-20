@@ -227,7 +227,9 @@ class _UnidadeBlocosSalasScreenState extends State<UnidadeBlocosSalasScreen> {
       final cods = padroes.map((p) => p.codItemRenem).toSet().toList();
       final renemList = await Future.wait(cods.map((cod) => _repoRenem.getByCodItem(cod)));
       final renemPorCod = <String, RenemModel?>{};
-      for (var i = 0; i < cods.length; i++) renemPorCod[cods[i]] = renemList[i];
+      for (var i = 0; i < cods.length; i++) {
+        renemPorCod[cods[i]] = renemList[i];
+      }
       for (final p in padroes) {
         final qtd = p.isFixo ? p.quantidade : (p.quantidade * leitos);
         final renem = renemPorCod[p.codItemRenem];
@@ -238,7 +240,9 @@ class _UnidadeBlocosSalasScreenState extends State<UnidadeBlocosSalasScreen> {
         final codsC = custom.map((c) => c.codItemRenem).toSet().toList();
         final renemC = await Future.wait(codsC.map((cod) => _repoRenem.getByCodItem(cod)));
         final renemCPorCod = <String, RenemModel?>{};
-        for (var i = 0; i < codsC.length; i++) renemCPorCod[codsC[i]] = renemC[i];
+        for (var i = 0; i < codsC.length; i++) {
+          renemCPorCod[codsC[i]] = renemC[i];
+        }
         for (final c in custom) {
           final qtd = c.isFixo ? c.quantidade : (c.quantidade * leitos);
           final renem = renemCPorCod[c.codItemRenem];
@@ -835,7 +839,9 @@ class _DialogLeitosPorCopiaState extends State<_DialogLeitosPorCopia> {
 
   @override
   void dispose() {
-    for (final c in _controllers) c.dispose();
+    for (final c in _controllers) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -1071,7 +1077,9 @@ class _DialogSelecionarBlocosState extends State<_DialogSelecionarBlocos> {
                         TextButton.icon(
                           onPressed: () {
                             setState(() {
-                              for (final b in dependentesFaltando) _selecionados.add(b.id);
+                              for (final b in dependentesFaltando) {
+                                _selecionados.add(b.id);
+                              }
                             });
                           },
                           icon: const Icon(Icons.add_circle_outline, size: 18),

@@ -26,17 +26,69 @@ class UnidadePatrimonioEquipamentoRepository {
     return (res as List).length;
   }
 
-  Future<List<UnidadePatrimonioEquipamentoModel>> getConsolidado(
-      {int limite = 2000}) async {
+  /// Itens vinculados a um galpão CELAD (`galpao_id` preenchido).
+  Future<int> countComGalpao() async {
+    final res =
+        await _supabase.from(_table).select('id').not('galpao_id', 'is', null);
+    return (res as List).length;
+  }
+
+  /// Patrimônio com **destino (CNES)** definido e diferente do CNES da unidade atual
+  /// (cruzando [localizacao_sigla] com [siglaLowerParaCnes] do cadastro de unidades).
+  /// SIGLA sem CNES no cadastro: conta como em transferência se houver destino.
+  Future<int> countPatrimonioEmTransferenciaUnidade(
+    Map<String, String> siglaLowerParaCnes,
+  ) async {
     final res = await _supabase
         .from(_table)
-        .select()
-        .order('created_at', ascending: false)
-        .limit(limite);
-    return (res as List)
-        .map((e) => UnidadePatrimonioEquipamentoModel.fromJson(
-            Map<String, dynamic>.from(e as Map)))
-        .toList();
+        .select('localizacao_sigla, destino_cnes');
+    var c = 0;
+    for (final row in res as List) {
+      final m = Map<String, dynamic>.from(row as Map);
+      final dest = m['destino_cnes']?.toString().trim();
+      if (dest == null || dest.isEmpty) continue;
+      final sigla = m['localizacao_sigla']?.toString().trim().toLowerCase();
+      final destN = _normCnesPatrimonio(dest);
+      if (sigla == null || sigla.isEmpty) {
+        c++;
+        continue;
+      }
+      final cnesOrig = siglaLowerParaCnes[sigla];
+      if (cnesOrig == null || cnesOrig.trim().isEmpty) {
+        c++;
+      } else if (_normCnesPatrimonio(cnesOrig) != destN) {
+        c++;
+      }
+    }
+    return c;
+  }
+
+  String _normCnesPatrimonio(String s) =>
+      s.trim().replaceAll(RegExp(r'\s+'), '');
+
+  Future<List<UnidadePatrimonioEquipamentoModel>> getConsolidado(
+      {int limite = 5000}) async {
+    try {
+      final res = await _supabase
+          .from(_table)
+          .select('*, galpoes(numero, tipo_armazenamento)')
+          .order('created_at', ascending: false)
+          .limit(limite);
+      return (res as List)
+          .map((e) => UnidadePatrimonioEquipamentoModel.fromJson(
+              Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      final res = await _supabase
+          .from(_table)
+          .select()
+          .order('created_at', ascending: false)
+          .limit(limite);
+      return (res as List)
+          .map((e) => UnidadePatrimonioEquipamentoModel.fromJson(
+              Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
   }
 
   /// Insere em lotes para não estourar limite de payload / tempo do PostgREST.
@@ -67,9 +119,11 @@ class UnidadePatrimonioEquipamentoRepository {
   Future<UnidadePatrimonioEquipamentoModel> update(
       UnidadePatrimonioEquipamentoModel m) async {
     if (m.id == null) throw Exception('ID obrigatório para atualizar');
+    final json = Map<String, dynamic>.from(m.toJson());
+    json.remove('id');
     final res = await _supabase
         .from(_table)
-        .update(m.toJson())
+        .update(json)
         .eq('id', m.id!)
         .select()
         .single();

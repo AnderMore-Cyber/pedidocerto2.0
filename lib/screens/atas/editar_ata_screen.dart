@@ -98,10 +98,12 @@ class _EditarAtaScreenState extends State<EditarAtaScreen> {
       if (!mounted) return;
       Navigator.of(context).pop(ataAtualizada);
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _salvando = false;
         _erro = e.toString();
       });
+      }
     }
   }
 
@@ -193,7 +195,7 @@ class _EditarAtaScreenState extends State<EditarAtaScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DropdownButtonFormField<String>(
-        value: value?.isEmpty == true ? null : value,
+        initialValue: value?.isEmpty == true ? null : value,
         decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
         items: opcoes.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
         onChanged: onChanged,
@@ -205,7 +207,7 @@ class _EditarAtaScreenState extends State<EditarAtaScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        title: Text(value == null ? label : '${label}: ${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}'),
+        title: Text(value == null ? label : '$label: ${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}'),
         trailing: const Icon(Icons.calendar_today),
         onTap: () async {
           final d = await showDatePicker(

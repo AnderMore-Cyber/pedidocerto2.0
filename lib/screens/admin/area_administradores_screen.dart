@@ -17,7 +17,8 @@ class AreaAdministradoresScreen extends StatefulWidget {
   final void Function(String routeId) onAbrirFuncao;
 
   @override
-  State<AreaAdministradoresScreen> createState() => _AreaAdministradoresScreenState();
+  State<AreaAdministradoresScreen> createState() =>
+      _AreaAdministradoresScreenState();
 }
 
 class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
@@ -35,10 +36,12 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
     setState(() => _ultimosAcessosLoading = true);
     try {
       final list = await _ultimosAcessosRepo.getUltimosAcessos(limit: 10);
-      if (mounted) setState(() {
-        _ultimosAcessos = list;
-        _ultimosAcessosLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _ultimosAcessos = list;
+          _ultimosAcessosLoading = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _ultimosAcessosLoading = false);
     }
@@ -176,7 +179,8 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
     );
   }
 
-  Widget _secao(BuildContext context, String titulo, List<_AdminTileData> itens) {
+  Widget _secao(
+      BuildContext context, String titulo, List<_AdminTileData> itens) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -216,16 +220,19 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
                   child: InkWell(
                     onTap: () => widget.onAbrirFuncao(t.id),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
                       child: Row(
                         children: [
                           Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.08),
+                              color: PedidoCertoTheme.primaryBlue
+                                  .withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: Icon(t.icon, color: PedidoCertoTheme.primaryBlue, size: 26),
+                            child: Icon(t.icon,
+                                color: PedidoCertoTheme.primaryBlue, size: 26),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -255,7 +262,8 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
                               ],
                             ),
                           ),
-                          Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                          Icon(Icons.chevron_right,
+                              color: Colors.grey.shade400),
                         ],
                       ),
                     ),

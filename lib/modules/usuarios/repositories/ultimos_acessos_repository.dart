@@ -49,8 +49,8 @@ class UltimosAcessosRepository {
       final map = e as Map;
       final nomeRaw = map['nome']?.toString();
       final emailRaw = map['email']?.toString();
-      final nome = nomeRaw != null ? nomeRaw.trim() : null;
-      final email = emailRaw != null ? emailRaw.trim() : null;
+      final nome = nomeRaw?.trim();
+      final email = emailRaw?.trim();
       if (nome != null && nome.isNotEmpty) return nome;
       if (email != null && email.isNotEmpty) return email;
       return '—';

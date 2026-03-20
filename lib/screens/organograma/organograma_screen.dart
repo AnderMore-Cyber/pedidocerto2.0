@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../widgets/constrained_content.dart';
+import '../../modules/unidades_lotacao/models/galpao_model.dart';
 import '../../modules/unidades_lotacao/models/governo_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_adjunta_model.dart';
 import '../../modules/unidades_lotacao/models/secretaria_model.dart';
 import '../../modules/unidades_lotacao/models/setor_model.dart';
 import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
+import '../../modules/unidades_lotacao/repositories/galpao_repository.dart';
 import '../../modules/unidades_lotacao/repositories/governo_repository.dart';
 import '../../modules/unidades_lotacao/repositories/secretaria_adjunta_repository.dart';
 import '../../modules/unidades_lotacao/repositories/secretaria_repository.dart';
@@ -17,6 +19,80 @@ import '../unidades/unidade_hospitalar_form_screen.dart';
 import 'governo_form_screen.dart';
 import 'organograma_tree.dart'; // OrganogramaData
 import 'organograma_tree_expansivel.dart';
+
+/// Valor interno do dropdown “Outro (digitar)”.
+const String _kVinculoSuperOutro = '__galpao_super_outro__';
+
+/// Lista adjuntas, unidades e setores cadastrados sob a secretaria (organograma).
+List<DropdownMenuItem<String?>> _itensVinculosSecretaria(
+  OrganogramaData data,
+  String secretariaId,
+) {
+  final out = <DropdownMenuItem<String?>>[
+    const DropdownMenuItem<String?>(
+      value: null,
+      child: Text('Nenhum'),
+    ),
+  ];
+  final adjuntas = data.adjuntasBySecretaria[secretariaId] ?? [];
+  final unidades = data.unidadesBySecretaria[secretariaId] ?? [];
+
+  for (final a in adjuntas) {
+    if (a.id == null) continue;
+    out.add(
+      DropdownMenuItem<String?>(
+        value: 'Secretaria Adjunta: ${a.nome}',
+        child: Text(
+          'Adjunta: ${a.nome}',
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+    for (final st in data.setoresByAdjunta[a.id!] ?? <SetorModel>[]) {
+      out.add(
+        DropdownMenuItem<String?>(
+          value: '${a.nome} › ${st.nome}',
+          child: Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: Text(
+              'Setor: ${st.nome}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  for (final u in unidades) {
+    if (u.id == null) continue;
+    out.add(
+      DropdownMenuItem<String?>(
+        value: 'Unidade Hospitalar: ${u.nome}',
+        child: Text(
+          'Unidade: ${u.nome}',
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+    for (final st in data.setoresByUnidade[u.id!] ?? <SetorModel>[]) {
+      out.add(
+        DropdownMenuItem<String?>(
+          value: '${u.nome} › ${st.nome}',
+          child: Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: Text(
+              'Setor: ${st.nome}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  return out;
+}
 
 class OrganogramaScreen extends StatefulWidget {
   const OrganogramaScreen({
@@ -47,6 +123,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
   final _adjuntaRepo = SecretariaAdjuntaRepository();
   final _unidadeRepo = UnidadeHospitalarRepository();
   final _setorRepo = SetorRepository();
+  final _galpaoRepo = GalpaoRepository();
 
   GovernoModel? _governo;
   OrganogramaData? _data;
@@ -103,6 +180,17 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           }
         }
       }
+      final galpoesBySecretaria = <String, List<GalpaoModel>>{};
+      for (final s in secretarias) {
+        if (s.id != null && s.isCentroLogisticoOrganograma) {
+          try {
+            galpoesBySecretaria[s.id!] =
+                await _galpaoRepo.getBySecretariaId(s.id!);
+          } catch (_) {
+            galpoesBySecretaria[s.id!] = [];
+          }
+        }
+      }
       setState(() {
         _governo = gov;
         _data = OrganogramaData(
@@ -112,6 +200,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           unidadesBySecretaria: unidadesBySecretaria,
           setoresByAdjunta: setoresByAdjunta,
           setoresByUnidade: setoresByUnidade,
+          galpoesBySecretaria: galpoesBySecretaria,
         );
         _carregando = false;
       });
@@ -191,6 +280,14 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     }
   }
 
+  Future<void> _onAddFilhoSecretaria(SecretariaModel secretaria) async {
+    if (secretaria.isCentroLogisticoOrganograma) {
+      await _dialogGalpao(centro: secretaria);
+      return;
+    }
+    await _escolherAdjuntaOuUnidade(secretaria);
+  }
+
   Future<void> _escolherAdjuntaOuUnidade(SecretariaModel secretaria) async {
     final escolha = await showDialog<String>(
       context: context,
@@ -213,6 +310,324 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     );
     if (escolha == 'adjunta' && mounted) _adicionarAdjunta(secretaria.id!);
     if (escolha == 'unidade' && mounted) _adicionarUnidade(secretaria);
+  }
+
+  Future<void> _dialogGalpao({
+    required SecretariaModel centro,
+    GalpaoModel? existente,
+  }) async {
+    if (_data == null || !mounted) return;
+    final numCtrl = TextEditingController(text: existente?.numero ?? '');
+    final tipoCtrl =
+        TextEditingController(text: existente?.tipoArmazenamento ?? '');
+    final superOutroCtrl = TextEditingController();
+    final opcoesVinculo = _data!.secretarias
+        .where((s) => s.id != null && s.id != centro.id)
+        .toList();
+
+    String? vinculoSecretariaId = existente?.vinculoSecretariaId;
+    String? selSuper;
+
+    if (existente != null) {
+      final sid = existente.vinculoSecretariaId;
+      final sup = existente.vinculoSuperintendencia?.trim();
+      if (sid != null && sup != null && sup.isNotEmpty) {
+        final itens = _itensVinculosSecretaria(_data!, sid);
+        final permitidos = <String>{
+          for (final i in itens)
+            if (i.value != null) i.value!,
+        };
+        if (permitidos.contains(sup)) {
+          selSuper = sup;
+        } else {
+          selSuper = _kVinculoSuperOutro;
+          superOutroCtrl.text = sup;
+        }
+      }
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final itensSuper = vinculoSecretariaId != null
+                ? _itensVinculosSecretaria(_data!, vinculoSecretariaId!)
+                : <DropdownMenuItem<String?>>[];
+            var itensSuperComOutro = <DropdownMenuItem<String?>>[
+              ...itensSuper,
+              const DropdownMenuItem<String?>(
+                value: _kVinculoSuperOutro,
+                child: Text('Outro (digitar…)'),
+              ),
+            ];
+            if (selSuper != null &&
+                selSuper != _kVinculoSuperOutro &&
+                !itensSuperComOutro.any((e) => e.value == selSuper)) {
+              itensSuperComOutro = [
+                itensSuperComOutro.first,
+                DropdownMenuItem<String?>(
+                  value: selSuper,
+                  child: Text(
+                    '(salvo) $selSuper',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                ...itensSuperComOutro.skip(1),
+              ];
+            }
+
+            return AlertDialog(
+              title: Text(existente == null
+                  ? 'Novo galpão — ${centro.nome}'
+                  : 'Editar galpão'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: numCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Número / identificação do galpão',
+                        hintText: 'Ex.: 6 ou Galpão 6',
+                      ),
+                      autofocus: existente == null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: tipoCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Tipo de armazenamento',
+                        hintText: 'Ex.: Medicamentos, Equipamentos hospitalares',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      // ignore: deprecated_member_use — valor controlado pelo StatefulBuilder
+                      value: vinculoSecretariaId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Vincular à secretaria (ex.: Saúde)',
+                        helperText:
+                            'Opcional: define a qual secretaria este armazenamento atende',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Nenhuma'),
+                        ),
+                        ...opcoesVinculo.map(
+                          (s) => DropdownMenuItem<String?>(
+                            value: s.id,
+                            child: Text(
+                              s.nome,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setLocal(() {
+                        vinculoSecretariaId = v;
+                        selSuper = null;
+                        superOutroCtrl.clear();
+                      }),
+                    ),
+                    if (vinculoSecretariaId != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Vínculo na secretaria selecionada',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Adjuntas, unidades e setores já cadastrados no organograma dessa secretaria.',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.outline,
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (itensSuper.length <= 1)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Nenhuma adjunta, unidade ou setor encontrado sob esta secretaria no organograma. '
+                            'Cadastre-os no organograma ou use “Outro (digitar…)”.',
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                  color: Theme.of(ctx).colorScheme.error,
+                                ),
+                          ),
+                        ),
+                      DropdownButtonFormField<String?>(
+                        // ignore: deprecated_member_use
+                        value: selSuper,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Superintendência / setor (opcional)',
+                          helperText:
+                              'Escolha um vínculo ou “Outro” para texto livre',
+                        ),
+                        items: itensSuperComOutro,
+                        onChanged: (v) => setLocal(() {
+                          selSuper = v;
+                          if (v != _kVinculoSuperOutro) {
+                            superOutroCtrl.clear();
+                          }
+                        }),
+                      ),
+                      if (selSuper == _kVinculoSuperOutro) ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: superOutroCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Descreva o vínculo',
+                            hintText:
+                                'Ex.: Superintendência de Gestão Hospitalar',
+                          ),
+                          maxLines: 2,
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (numCtrl.text.trim().isEmpty ||
+                        tipoCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    if (vinculoSecretariaId != null &&
+                        selSuper == _kVinculoSuperOutro &&
+                        superOutroCtrl.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Preencha o vínculo ou escolha outra opção.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  child: Text(existente == null ? 'Cadastrar' : 'Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (ok != true || !mounted) return;
+
+    String? supFinal;
+    if (vinculoSecretariaId == null) {
+      supFinal = null;
+    } else if (selSuper == null || selSuper == '') {
+      supFinal = null;
+    } else if (selSuper == _kVinculoSuperOutro) {
+      supFinal = superOutroCtrl.text.trim().isEmpty
+          ? null
+          : superOutroCtrl.text.trim();
+    } else {
+      supFinal = selSuper;
+    }
+
+    try {
+      if (existente == null) {
+        await _galpaoRepo.insert(GalpaoModel(
+          secretariaId: centro.id!,
+          numero: numCtrl.text.trim(),
+          tipoArmazenamento: tipoCtrl.text.trim(),
+          vinculoSecretariaId: vinculoSecretariaId,
+          vinculoSuperintendencia: supFinal,
+        ));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Galpão cadastrado')));
+        }
+      } else {
+        await _galpaoRepo.update(GalpaoModel(
+          id: existente.id,
+          secretariaId: existente.secretariaId,
+          numero: numCtrl.text.trim(),
+          tipoArmazenamento: tipoCtrl.text.trim(),
+          vinculoSecretariaId: vinculoSecretariaId,
+          vinculoSuperintendencia: supFinal,
+        ));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Galpão atualizado')));
+        }
+      }
+      _carregar();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erro ao salvar galpão: $e')));
+      }
+    }
+  }
+
+  Future<void> _editarGalpao(GalpaoModel g) async {
+    if (_data == null) return;
+    SecretariaModel? centro;
+    for (final s in _data!.secretarias) {
+      if (s.id == g.secretariaId) {
+        centro = s;
+        break;
+      }
+    }
+    if (centro?.id == null) return;
+    await _dialogGalpao(centro: centro!, existente: g);
+  }
+
+  Future<void> _excluirGalpao(GalpaoModel g) async {
+    if (g.id == null) return;
+    final conf = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir galpão?'),
+        content: Text(
+            'Remover o galpão ${g.numero} (${g.tipoArmazenamento})?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (conf != true || !mounted) return;
+    try {
+      await _galpaoRepo.delete(g.id!);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Galpão removido')));
+        _carregar();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro: $e')));
+      }
+    }
   }
 
   Future<void> _adicionarAdjunta(String secretariaId) async {
@@ -378,7 +793,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           governoId: s.governoId,
           nome: nomeCtrl.text.trim(),
           sigla: siglaCtrl.text.trim().isEmpty ? null : siglaCtrl.text.trim(),
-          descricao: s.descricao));
+          descricao: s.descricao,
+          organogramaModo: s.organogramaModo));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Secretaria atualizada')));
@@ -540,7 +956,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           governoId: g.id,
           nome: s.nome,
           sigla: s.sigla,
-          descricao: s.descricao));
+          descricao: s.descricao,
+          organogramaModo: s.organogramaModo));
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Vínculo atualizado')));
@@ -810,9 +1227,10 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                                 : null,
                             onAddSecretaria:
                                 _podeEditar ? _adicionarSecretaria : null,
-                            onAddFilhoSecretaria: _podeEditar
-                                ? _escolherAdjuntaOuUnidade
-                                : null,
+                            onAddFilhoSecretaria:
+                                _podeEditar ? _onAddFilhoSecretaria : null,
+                            onGalpaoEdit: _podeEditar ? _editarGalpao : null,
+                            onGalpaoDelete: _podeEditar ? _excluirGalpao : null,
                             onSecretariaEdit:
                                 _podeEditar ? _editarSecretaria : null,
                             onAdjuntaEdit: _podeEditar ? _editarAdjunta : null,

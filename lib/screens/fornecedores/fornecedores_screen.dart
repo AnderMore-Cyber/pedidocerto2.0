@@ -32,15 +32,19 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
     });
     try {
       final list = await _repo.getAll();
-      if (mounted) setState(() {
-        _lista = list;
-        _carregando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _lista = list;
+          _carregando = false;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() {
-        _erro = e.toString();
-        _carregando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _erro = e.toString();
+          _carregando = false;
+        });
+      }
     }
   }
 
@@ -83,7 +87,8 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                        const Icon(Icons.error_outline,
+                            size: 48, color: Colors.red),
                         const SizedBox(height: 16),
                         Text(_erro!, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
@@ -103,7 +108,12 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.business, size: 64, color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.7)),
+                            Icon(Icons.business,
+                                size: 64,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outline
+                                    .withValues(alpha: 0.7)),
                             const SizedBox(height: 16),
                             Text(
                               'Nenhum fornecedor cadastrado',
@@ -134,7 +144,8 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
                           child: ListTile(
                             title: Text(
                               f.razaoSocial ?? f.nomeFantasia ?? f.cnpj,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(f.cnpj),
                             trailing: const Icon(Icons.chevron_right),
@@ -145,8 +156,8 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
                     ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _abrirFormulario(),
-        child: const Icon(Icons.add),
         backgroundColor: const Color(0xFF1E1E1E),
+        child: const Icon(Icons.add),
       ),
     );
   }

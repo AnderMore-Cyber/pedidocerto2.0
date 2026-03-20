@@ -4,6 +4,8 @@ class SecretariaModel {
   final String nome;
   final String? sigla;
   final String? descricao;
+  /// `padrao` = adjuntas + unidades; `centro_logistico` = filhos são galpões.
+  final String? organogramaModo;
 
   SecretariaModel({
     this.id,
@@ -11,6 +13,7 @@ class SecretariaModel {
     required this.nome,
     this.sigla,
     this.descricao,
+    this.organogramaModo,
   });
 
   factory SecretariaModel.fromJson(Map<String, dynamic> json) {
@@ -20,6 +23,7 @@ class SecretariaModel {
       nome: json['nome'] as String,
       sigla: json['sigla'] as String?,
       descricao: json['descricao'] as String?,
+      organogramaModo: json['organograma_modo'] as String?,
     );
   }
 
@@ -29,5 +33,14 @@ class SecretariaModel {
         'nome': nome,
         'sigla': sigla,
         'descricao': descricao,
+        'organograma_modo': organogramaModo ?? 'padrao',
       };
+
+  /// Centro logístico: organograma com **galpões** em vez de adjunta/unidade.
+  bool get isCentroLogisticoOrganograma {
+    if (organogramaModo == 'centro_logistico') return true;
+    final n = nome.toLowerCase();
+    return n.contains('centro log') &&
+        (n.contains('armazenamento') || n.contains('distribui'));
+  }
 }

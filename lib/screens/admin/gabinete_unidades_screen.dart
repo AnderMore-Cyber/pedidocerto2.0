@@ -110,13 +110,18 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
                             padding: const EdgeInsets.all(16),
                             child: Row(
                               children: [
-                                Icon(Icons.info_outline, color: PedidoCertoTheme.primaryBlue, size: 22),
+                                const Icon(Icons.info_outline,
+                                    color: PedidoCertoTheme.primaryBlue,
+                                    size: 22),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
                                     'O painel consolidado (leitos e serviços CNES) está na tela Início (Visão geral). '
                                     'Aqui você apenas define quais unidades fazem parte do Gabinete.',
-                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
                                           color: PedidoCertoTheme.labelGray,
                                         ),
                                   ),
@@ -129,9 +134,12 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
                         Text(
                           'Selecione as unidades sob gestão do Gabinete do Secretário Adjunto de Gestão Hospitalar. '
                           'Usuários desse gabinete verão apenas estas unidades em Unidades Hospitalares.',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                         ),
                         const SizedBox(height: 16),
                         ListView.builder(
@@ -155,7 +163,9 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
                               },
                               title: Text(u.nome),
                               subtitle: u.sigla != null && u.sigla!.isNotEmpty
-                                  ? Text(u.sigla!, style: Theme.of(context).textTheme.bodySmall)
+                                  ? Text(u.sigla!,
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall)
                                   : null,
                             );
                           },
@@ -167,10 +177,12 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.save),
-                          label: Text(_salvando ? 'Salvando...' : 'Salvar seleção'),
+                          label: Text(
+                              _salvando ? 'Salvando...' : 'Salvar seleção'),
                         ),
                         const SizedBox(height: 24),
                       ],
@@ -188,11 +200,13 @@ class _GabineteUnidadesScreenState extends State<GabineteUnidadesScreen> {
         children: [
           const Icon(Icons.error_outline, size: 48, color: Colors.red),
           const SizedBox(height: 16),
-          Text('Erro ao carregar', style: Theme.of(context).textTheme.titleLarge),
+          Text('Erro ao carregar',
+              style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           Expanded(
             child: SingleChildScrollView(
-              child: SelectableText(_erro!, style: const TextStyle(fontSize: 12)),
+              child:
+                  SelectableText(_erro!, style: const TextStyle(fontSize: 12)),
             ),
           ),
           FilledButton.icon(

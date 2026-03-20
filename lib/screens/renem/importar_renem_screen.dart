@@ -233,8 +233,9 @@ class _ImportarRenemScreenState extends State<ImportarRenemScreen> {
                 } else {
                   String valStr = row[4].toString().trim();
                   // Se o valor parece ser um texto descritivo enorme com "R$" no meio do texto, significa q a linha quebrou
-                  if (valStr.length > 30)
+                  if (valStr.length > 30) {
                     continue; // Descarta se o campo valor for um textão
+                  }
 
                   // Tenta extrair apenas os números e vírgulas para evitar lixo
                   valStr = valStr.replaceAll('R\$', '').replaceAll(' ', '');

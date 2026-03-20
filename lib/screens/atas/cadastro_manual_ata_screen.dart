@@ -25,7 +25,8 @@ class CadastroManualAtaScreen extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
 
   @override
-  State<CadastroManualAtaScreen> createState() => _CadastroManualAtaScreenState();
+  State<CadastroManualAtaScreen> createState() =>
+      _CadastroManualAtaScreenState();
 }
 
 class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
@@ -106,7 +107,8 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
   Future<void> _buscarCnpjAta() async {
     final cnpj = cnpjApenasDigitos(_cnpj.text);
     if (cnpj.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe o CNPJ.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Informe o CNPJ.')));
       return;
     }
     setState(() {
@@ -129,30 +131,40 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         _cnpj.text = formatarCnpjParaExibicao(existente.cnpj);
         _empresaSomenteLeitura = true;
         final reps = await _representanteRepo.getByFornecedorId(existente.id!);
-        if (mounted) setState(() {
-          _representantesFornecedor = reps;
-          _buscandoCnpj = false;
-        });
+        if (mounted) {
+          setState(() {
+            _representantesFornecedor = reps;
+            _buscandoCnpj = false;
+          });
+        }
         return;
       }
       final dados = await BrasilApiCnpjService.buscarPorCnpj(cnpj);
-      if (mounted) setState(() {
-        _buscandoCnpj = false;
-        _cnpj.text = formatarCnpjParaExibicao(dados['cnpj'] ?? _cnpj.text);
-        _razaoSocial.text = dados['razao_social'] ?? '';
-        _nomeFantasia.text = dados['nome_fantasia'] ?? '';
-        _endereco.text = dados['endereco'] ?? '';
-        _contato.text = formatarTelefoneParaExibicao(dados['contato']);
-        _situacao.text = dados['situacao'] ?? '';
-        _empresaSomenteLeitura = true;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dados preenchidos. Salve a ata para registrar o fornecedor.'), backgroundColor: Colors.green));
+      if (mounted) {
+        setState(() {
+          _buscandoCnpj = false;
+          _cnpj.text = formatarCnpjParaExibicao(dados['cnpj'] ?? _cnpj.text);
+          _razaoSocial.text = dados['razao_social'] ?? '';
+          _nomeFantasia.text = dados['nome_fantasia'] ?? '';
+          _endereco.text = dados['endereco'] ?? '';
+          _contato.text = formatarTelefoneParaExibicao(dados['contato']);
+          _situacao.text = dados['situacao'] ?? '';
+          _empresaSomenteLeitura = true;
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Dados preenchidos. Salve a ata para registrar o fornecedor.'),
+          backgroundColor: Colors.green));
     } catch (e) {
-      if (mounted) setState(() {
-        _buscandoCnpj = false;
-        _erro = e.toString();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'), backgroundColor: Colors.red));
+      if (mounted) {
+        setState(() {
+          _buscandoCnpj = false;
+          _erro = e.toString();
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: Colors.red));
     }
   }
 
@@ -161,13 +173,17 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
     final nome = _representanteNome.text.trim();
     final cpf = _representanteCpf.text.trim();
     if (nome.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nome do representante obrigatório.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nome do representante obrigatório.')));
       return;
     }
     if (cpf.isNotEmpty) {
-      final duplicado = await _representanteRepo.existeCpfNoFornecedor(_fornecedorCarregado!.id!, cpf);
+      final duplicado = await _representanteRepo.existeCpfNoFornecedor(
+          _fornecedorCarregado!.id!, cpf);
       if (duplicado && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Já existe representante com este CPF.'), backgroundColor: Colors.orange));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Já existe representante com este CPF.'),
+            backgroundColor: Colors.orange));
         return;
       }
     }
@@ -176,24 +192,37 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         fornecedorId: _fornecedorCarregado!.id!,
         nome: nome,
         cpf: cpf.isEmpty ? null : cpf,
-        rg: _representanteRg.text.trim().isEmpty ? null : _representanteRg.text.trim(),
-        contato: _representanteContato.text.trim().isEmpty ? null : _representanteContato.text.trim(),
-        email: _representanteEmail.text.trim().isEmpty ? null : _representanteEmail.text.trim(),
+        rg: _representanteRg.text.trim().isEmpty
+            ? null
+            : _representanteRg.text.trim(),
+        contato: _representanteContato.text.trim().isEmpty
+            ? null
+            : _representanteContato.text.trim(),
+        email: _representanteEmail.text.trim().isEmpty
+            ? null
+            : _representanteEmail.text.trim(),
       );
       final inserido = await _representanteRepo.insert(rep);
-      final lista = await _representanteRepo.getByFornecedorId(_fornecedorCarregado!.id!);
-      if (mounted) setState(() {
-        _representantesFornecedor = lista;
-        _representanteSelecionado = inserido;
-        _representanteNome.clear();
-        _representanteCpf.clear();
-        _representanteRg.clear();
-        _representanteContato.clear();
-        _representanteEmail.clear();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Representante adicionado.'), backgroundColor: Colors.green));
+      final lista =
+          await _representanteRepo.getByFornecedorId(_fornecedorCarregado!.id!);
+      if (mounted) {
+        setState(() {
+          _representantesFornecedor = lista;
+          _representanteSelecionado = inserido;
+          _representanteNome.clear();
+          _representanteCpf.clear();
+          _representanteRg.clear();
+          _representanteContato.clear();
+          _representanteEmail.clear();
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Representante adicionado.'),
+          backgroundColor: Colors.green));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -208,20 +237,25 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
     }
     if (_tipoAta == null || _tipoAta!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selecione o tipo da ata (medicamento, material ou opme).')),
+        const SnackBar(
+            content: Text(
+                'Selecione o tipo da ata (medicamento, material ou opme).')),
       );
       return;
     }
     if (!_empresaSomenteLeitura) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('O fornecedor é obrigatório. Informe o CNPJ e clique em Buscar para carregar os dados da empresa.')),
+        const SnackBar(
+            content: Text(
+                'O fornecedor é obrigatório. Informe o CNPJ e clique em Buscar para carregar os dados da empresa.')),
       );
       return;
     }
 
     final cnpjLimpo = cnpjApenasDigitos(_cnpj.text);
     if (cnpjLimpo.length != 14) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('CNPJ da empresa deve ter 14 dígitos.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('CNPJ da empresa deve ter 14 dígitos.')));
       return;
     }
     if (_representanteSelecionado == null &&
@@ -231,7 +265,9 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
             _representanteContato.text.trim().isEmpty ||
             _representanteEmail.text.trim().isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Preencha todos os dados do representante ou selecione um da lista.')),
+        const SnackBar(
+            content: Text(
+                'Preencha todos os dados do representante ou selecione um da lista.')),
       );
       return;
     }
@@ -246,16 +282,28 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         final existente = await _fornecedorRepo.getByCnpj(cnpjLimpo);
         if (existente != null) {
           fornecedorId = existente.id;
-          if (_representanteSelecionado == null && _representanteNome.text.trim().isNotEmpty) {
+          if (_representanteSelecionado == null &&
+              _representanteNome.text.trim().isNotEmpty) {
             final rep = FornecedorRepresentanteModel(
               fornecedorId: existente.id!,
               nome: _representanteNome.text.trim(),
-              cpf: _representanteCpf.text.trim().isEmpty ? null : _representanteCpf.text.trim(),
-              rg: _representanteRg.text.trim().isEmpty ? null : _representanteRg.text.trim(),
-              contato: _representanteContato.text.trim().isEmpty ? null : _representanteContato.text.trim(),
-              email: _representanteEmail.text.trim().isEmpty ? null : _representanteEmail.text.trim(),
+              cpf: _representanteCpf.text.trim().isEmpty
+                  ? null
+                  : _representanteCpf.text.trim(),
+              rg: _representanteRg.text.trim().isEmpty
+                  ? null
+                  : _representanteRg.text.trim(),
+              contato: _representanteContato.text.trim().isEmpty
+                  ? null
+                  : _representanteContato.text.trim(),
+              email: _representanteEmail.text.trim().isEmpty
+                  ? null
+                  : _representanteEmail.text.trim(),
             );
-            final duplicado = rep.cpf != null ? await _representanteRepo.existeCpfNoFornecedor(existente.id!, rep.cpf!) : false;
+            final duplicado = rep.cpf != null
+                ? await _representanteRepo.existeCpfNoFornecedor(
+                    existente.id!, rep.cpf!)
+                : false;
             if (!duplicado) {
               final inserido = await _representanteRepo.insert(rep);
               representanteId = inserido.id;
@@ -264,11 +312,17 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         } else {
           final f = FornecedorModel(
             cnpj: cnpjLimpo,
-            razaoSocial: _razaoSocial.text.trim().isEmpty ? null : _razaoSocial.text.trim(),
-            nomeFantasia: _nomeFantasia.text.trim().isEmpty ? null : _nomeFantasia.text.trim(),
-            endereco: _endereco.text.trim().isEmpty ? null : _endereco.text.trim(),
+            razaoSocial: _razaoSocial.text.trim().isEmpty
+                ? null
+                : _razaoSocial.text.trim(),
+            nomeFantasia: _nomeFantasia.text.trim().isEmpty
+                ? null
+                : _nomeFantasia.text.trim(),
+            endereco:
+                _endereco.text.trim().isEmpty ? null : _endereco.text.trim(),
             contato: _contato.text.trim().isEmpty ? null : _contato.text.trim(),
-            situacao: _situacao.text.trim().isEmpty ? null : _situacao.text.trim(),
+            situacao:
+                _situacao.text.trim().isEmpty ? null : _situacao.text.trim(),
           );
           final inserido = await _fornecedorRepo.insert(f);
           fornecedorId = inserido.id;
@@ -276,10 +330,18 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
             final rep = FornecedorRepresentanteModel(
               fornecedorId: inserido.id!,
               nome: _representanteNome.text.trim(),
-              cpf: _representanteCpf.text.trim().isEmpty ? null : _representanteCpf.text.trim(),
-              rg: _representanteRg.text.trim().isEmpty ? null : _representanteRg.text.trim(),
-              contato: _representanteContato.text.trim().isEmpty ? null : _representanteContato.text.trim(),
-              email: _representanteEmail.text.trim().isEmpty ? null : _representanteEmail.text.trim(),
+              cpf: _representanteCpf.text.trim().isEmpty
+                  ? null
+                  : _representanteCpf.text.trim(),
+              rg: _representanteRg.text.trim().isEmpty
+                  ? null
+                  : _representanteRg.text.trim(),
+              contato: _representanteContato.text.trim().isEmpty
+                  ? null
+                  : _representanteContato.text.trim(),
+              email: _representanteEmail.text.trim().isEmpty
+                  ? null
+                  : _representanteEmail.text.trim(),
             );
             final r = await _representanteRepo.insert(rep);
             representanteId = r.id;
@@ -295,17 +357,30 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
     } else {
       representanteId = _representanteSelecionado?.id;
     }
-    if (fornecedorId != null && representanteId == null && _representanteNome.text.trim().isNotEmpty) {
+    if (fornecedorId != null &&
+        representanteId == null &&
+        _representanteNome.text.trim().isNotEmpty) {
       try {
         final rep = FornecedorRepresentanteModel(
           fornecedorId: fornecedorId,
           nome: _representanteNome.text.trim(),
-          cpf: _representanteCpf.text.trim().isEmpty ? null : _representanteCpf.text.trim(),
-          rg: _representanteRg.text.trim().isEmpty ? null : _representanteRg.text.trim(),
-          contato: _representanteContato.text.trim().isEmpty ? null : _representanteContato.text.trim(),
-          email: _representanteEmail.text.trim().isEmpty ? null : _representanteEmail.text.trim(),
+          cpf: _representanteCpf.text.trim().isEmpty
+              ? null
+              : _representanteCpf.text.trim(),
+          rg: _representanteRg.text.trim().isEmpty
+              ? null
+              : _representanteRg.text.trim(),
+          contato: _representanteContato.text.trim().isEmpty
+              ? null
+              : _representanteContato.text.trim(),
+          email: _representanteEmail.text.trim().isEmpty
+              ? null
+              : _representanteEmail.text.trim(),
         );
-        final duplicado = rep.cpf != null ? await _representanteRepo.existeCpfNoFornecedor(fornecedorId, rep.cpf!) : false;
+        final duplicado = rep.cpf != null
+            ? await _representanteRepo.existeCpfNoFornecedor(
+                fornecedorId, rep.cpf!)
+            : false;
         if (!duplicado) {
           final inserido = await _representanteRepo.insert(rep);
           representanteId = inserido.id;
@@ -314,7 +389,8 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
     }
 
     final user = Supabase.instance.client.auth.currentUser;
-    String? nomeCadastrou = widget.usuarioLogado?.nome ?? user?.userMetadata?['nome'] as String?;
+    String? nomeCadastrou =
+        widget.usuarioLogado?.nome ?? user?.userMetadata?['nome'] as String?;
     String? matriculaCadastrou = widget.usuarioLogado?.matricula;
 
     final dataHoraRegistro = DateTime.now();
@@ -325,14 +401,22 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
       dataHoraRegistro: dataHoraRegistro,
       numeroAta: _numeroAta.text.trim(),
       modalidade: _modalidade,
-      numeroModalidade: _numeroModalidade.text.trim().isEmpty ? null : _numeroModalidade.text.trim(),
+      numeroModalidade: _numeroModalidade.text.trim().isEmpty
+          ? null
+          : _numeroModalidade.text.trim(),
       vigenciaInicio: _vigenciaInicio,
       vigenciaFim: _vigenciaFim,
-      statusVigencia: _statusVigencia.text.trim().isEmpty ? null : _statusVigencia.text.trim(),
-      detalhamento: _detalhamento.text.trim().isEmpty ? null : _detalhamento.text.trim(),
+      statusVigencia: _statusVigencia.text.trim().isEmpty
+          ? null
+          : _statusVigencia.text.trim(),
+      detalhamento:
+          _detalhamento.text.trim().isEmpty ? null : _detalhamento.text.trim(),
       anoCompetencia: int.tryParse(_anoCompetencia.text.trim()),
-      numeroProcessoAdministrativo: _numeroProcesso.text.trim().isEmpty ? null : _numeroProcesso.text.trim(),
-      linkProcessoAdministrativo: _linkProcesso.text.trim().isEmpty ? null : _linkProcesso.text.trim(),
+      numeroProcessoAdministrativo: _numeroProcesso.text.trim().isEmpty
+          ? null
+          : _numeroProcesso.text.trim(),
+      linkProcessoAdministrativo:
+          _linkProcesso.text.trim().isEmpty ? null : _linkProcesso.text.trim(),
       tipoAta: _tipoAta,
     );
 
@@ -342,16 +426,33 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
       fornecedorId: fornecedorId,
       representanteId: representanteId,
       cnpj: cnpjLimpo,
-      razaoSocial: _razaoSocial.text.trim().isEmpty ? null : _razaoSocial.text.trim(),
-      nomeFantasia: _nomeFantasia.text.trim().isEmpty ? null : _nomeFantasia.text.trim(),
+      razaoSocial:
+          _razaoSocial.text.trim().isEmpty ? null : _razaoSocial.text.trim(),
+      nomeFantasia:
+          _nomeFantasia.text.trim().isEmpty ? null : _nomeFantasia.text.trim(),
       endereco: _endereco.text.trim().isEmpty ? null : _endereco.text.trim(),
       contato: _contato.text.trim().isEmpty ? null : _contato.text.trim(),
       situacao: _situacao.text.trim().isEmpty ? null : _situacao.text.trim(),
-      representanteNome: repSel?.nome ?? (_representanteNome.text.trim().isEmpty ? null : _representanteNome.text.trim()),
-      representanteCpf: repSel?.cpf ?? (_representanteCpf.text.trim().isEmpty ? null : _representanteCpf.text.trim()),
-      representanteRg: repSel?.rg ?? (_representanteRg.text.trim().isEmpty ? null : _representanteRg.text.trim()),
-      representanteContato: repSel?.contato ?? (_representanteContato.text.trim().isEmpty ? null : _representanteContato.text.trim()),
-      representanteEmail: repSel?.email ?? (_representanteEmail.text.trim().isEmpty ? null : _representanteEmail.text.trim()),
+      representanteNome: repSel?.nome ??
+          (_representanteNome.text.trim().isEmpty
+              ? null
+              : _representanteNome.text.trim()),
+      representanteCpf: repSel?.cpf ??
+          (_representanteCpf.text.trim().isEmpty
+              ? null
+              : _representanteCpf.text.trim()),
+      representanteRg: repSel?.rg ??
+          (_representanteRg.text.trim().isEmpty
+              ? null
+              : _representanteRg.text.trim()),
+      representanteContato: repSel?.contato ??
+          (_representanteContato.text.trim().isEmpty
+              ? null
+              : _representanteContato.text.trim()),
+      representanteEmail: repSel?.email ??
+          (_representanteEmail.text.trim().isEmpty
+              ? null
+              : _representanteEmail.text.trim()),
     );
 
     try {
@@ -396,24 +497,34 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
                 child: Text(_erro!, style: const TextStyle(color: Colors.red)),
               ),
             _section('Registro', [
-              _readOnly('Nome do usuário que cadastrou',
-                  widget.usuarioLogado?.nome ?? Supabase.instance.client.auth.currentUser?.userMetadata?['nome']?.toString() ?? '—'),
+              _readOnly(
+                  'Nome do usuário que cadastrou',
+                  widget.usuarioLogado?.nome ??
+                      Supabase.instance.client.auth.currentUser
+                          ?.userMetadata?['nome']
+                          ?.toString() ??
+                      '—'),
               _readOnly('Matrícula', widget.usuarioLogado?.matricula ?? '—'),
-              _readOnly('Data e hora do registro', _formatDataHora(DateTime.now())),
+              _readOnly(
+                  'Data e hora do registro', _formatDataHora(DateTime.now())),
             ]),
             _section('Identificação da ata', [
               _textField(_numeroAta, 'Número da ata', obrigatorio: true),
-              _dropdown('Modalidade', _modalidade, AtaModel.modalidades, (v) => setState(() => _modalidade = v)),
+              _dropdown('Modalidade', _modalidade, AtaModel.modalidades,
+                  (v) => setState(() => _modalidade = v)),
               _textField(_numeroModalidade, 'Número da modalidade'),
             ]),
             _section('Vigência', [
-              _dateField('Data início vigência', _vigenciaInicio, (d) => setState(() => _vigenciaInicio = d)),
-              _dateField('Data fim vigência', _vigenciaFim, (d) => setState(() => _vigenciaFim = d)),
+              _dateField('Data início vigência', _vigenciaInicio,
+                  (d) => setState(() => _vigenciaInicio = d)),
+              _dateField('Data fim vigência', _vigenciaFim,
+                  (d) => setState(() => _vigenciaFim = d)),
               _textField(_statusVigencia, 'Status da vigência'),
             ]),
             _section('Detalhamento', [
               _textField(_detalhamento, 'Detalhamento', maxLines: 3),
-              _textField(_anoCompetencia, 'Ano competência', keyboardType: TextInputType.number),
+              _textField(_anoCompetencia, 'Ano competência',
+                  keyboardType: TextInputType.number),
               _textField(_numeroProcesso, 'Número do processo administrativo'),
               _textField(_linkProcesso, 'Link do processo administrativo'),
             ]),
@@ -423,10 +534,12 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _cnpj,
-                      decoration: const InputDecoration(labelText: 'CNPJ', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                          labelText: 'CNPJ', border: OutlineInputBorder()),
                       inputFormatters: [CnpjInputFormatter()],
                       validator: (v) {
-                        if (v == null || cnpjApenasDigitos(v).length != 14) return 'CNPJ deve ter 14 dígitos';
+                        if (v == null || cnpjApenasDigitos(v).length != 14)
+                          return 'CNPJ deve ter 14 dígitos';
                         return null;
                       },
                     ),
@@ -434,82 +547,139 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _buscandoCnpj ? null : _buscarCnpjAta,
-                    child: _buscandoCnpj ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Buscar'),
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E1E1E)),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E1E1E)),
+                    child: _buscandoCnpj
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('Buscar'),
                   ),
                 ],
               ),
               if (!_empresaSomenteLeitura)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text('Informe o CNPJ e clique em Buscar para carregar os dados da empresa.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700)),
+                  child: Text(
+                      'Informe o CNPJ e clique em Buscar para carregar os dados da empresa.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: Colors.grey.shade700)),
                 )
               else ...[
                 _textField(_razaoSocial, 'Razão social', readOnly: true),
                 _textField(_nomeFantasia, 'Nome fantasia', readOnly: true),
                 _textField(_endereco, 'Endereço', maxLines: 2, readOnly: true),
-                _textField(_contato, 'Contato', readOnly: true, inputFormatters: [TelefoneInputFormatter()]),
-                if (_contato.text.trim().isNotEmpty && tipoTelefoneBR(_contato.text) != null)
+                _textField(_contato, 'Contato',
+                    readOnly: true,
+                    inputFormatters: [TelefoneInputFormatter()]),
+                if (_contato.text.trim().isNotEmpty &&
+                    tipoTelefoneBR(_contato.text) != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(tipoTelefoneBR(_contato.text)!, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                    child: Text(tipoTelefoneBR(_contato.text)!,
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600)),
                   ),
                 _textField(_situacao, 'Situação', readOnly: true),
               ],
             ]),
             if (_empresaSomenteLeitura)
               _section('Representante', [
-                if (_fornecedorCarregado != null && _representantesFornecedor.isNotEmpty) ...[
+                if (_fornecedorCarregado != null &&
+                    _representantesFornecedor.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: DropdownButtonFormField<FornecedorRepresentanteModel>(
-                      value: _representantesFornecedor.where((r) => r.id == _representanteSelecionado?.id).firstOrNull,
-                      decoration: const InputDecoration(labelText: 'Selecione o representante', border: OutlineInputBorder()),
-                      items: _representantesFornecedor.map((r) => DropdownMenuItem(value: r, child: Text('${r.nome ?? "—"}${r.cpf != null && r.cpf!.isNotEmpty ? " (${mascararCpf(r.cpf)})" : ""}'))).toList(),
-                      onChanged: (v) => setState(() => _representanteSelecionado = v),
+                    child:
+                        DropdownButtonFormField<FornecedorRepresentanteModel>(
+                      initialValue: _representantesFornecedor
+                          .where((r) => r.id == _representanteSelecionado?.id)
+                          .firstOrNull,
+                      decoration: const InputDecoration(
+                          labelText: 'Selecione o representante',
+                          border: OutlineInputBorder()),
+                      items: _representantesFornecedor
+                          .map((r) => DropdownMenuItem(
+                              value: r,
+                              child: Text(
+                                  '${r.nome ?? "—"}${r.cpf != null && r.cpf!.isNotEmpty ? " (${mascararCpf(r.cpf)})" : ""}')))
+                          .toList(),
+                      onChanged: (v) =>
+                          setState(() => _representanteSelecionado = v),
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('Ou cadastre um novo representante:', style: Theme.of(context).textTheme.bodySmall),
+                    child: Text('Ou cadastre um novo representante:',
+                        style: Theme.of(context).textTheme.bodySmall),
                   ),
                 ] else
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
                       'Não há representante cadastrado para este fornecedor. Cadastre o representante abaixo.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.orange.shade800),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: Colors.orange.shade800),
                     ),
                   ),
-                _textField(_representanteNome, 'Nome do representante', obrigatorio: _representanteSelecionado == null, inputFormatters: [NomeTitleCaseInputFormatter()]),
-                _textField(_representanteCpf, 'CPF', obrigatorio: _representanteSelecionado == null, inputFormatters: [CpfInputFormatter()], obscureText: true),
-                _textField(_representanteRg, 'RG', obrigatorio: _representanteSelecionado == null, inputFormatters: [RgInputFormatter()], obscureText: true),
-                _textField(_representanteContato, 'Contato', obrigatorio: _representanteSelecionado == null, inputFormatters: [TelefoneInputFormatter()]),
-                if (_representanteContato.text.trim().isNotEmpty && tipoTelefoneBR(_representanteContato.text) != null)
+                _textField(_representanteNome, 'Nome do representante',
+                    obrigatorio: _representanteSelecionado == null,
+                    inputFormatters: [NomeTitleCaseInputFormatter()]),
+                _textField(_representanteCpf, 'CPF',
+                    obrigatorio: _representanteSelecionado == null,
+                    inputFormatters: [CpfInputFormatter()],
+                    obscureText: true),
+                _textField(_representanteRg, 'RG',
+                    obrigatorio: _representanteSelecionado == null,
+                    inputFormatters: [RgInputFormatter()],
+                    obscureText: true),
+                _textField(_representanteContato, 'Contato',
+                    obrigatorio: _representanteSelecionado == null,
+                    inputFormatters: [TelefoneInputFormatter()]),
+                if (_representanteContato.text.trim().isNotEmpty &&
+                    tipoTelefoneBR(_representanteContato.text) != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(tipoTelefoneBR(_representanteContato.text)!, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                    child: Text(tipoTelefoneBR(_representanteContato.text)!,
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600)),
                   ),
-                _textField(_representanteEmail, 'E-mail do representante', obrigatorio: _representanteSelecionado == null, keyboardType: TextInputType.emailAddress, inputFormatters: [LowercaseInputFormatter()]),
+                _textField(_representanteEmail, 'E-mail do representante',
+                    obrigatorio: _representanteSelecionado == null,
+                    keyboardType: TextInputType.emailAddress,
+                    inputFormatters: [LowercaseInputFormatter()]),
                 if (_fornecedorCarregado != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: FilledButton.icon(
                       onPressed: _adicionarRepresentanteNaAta,
                       icon: const Icon(Icons.person_add),
-                      label: const Text('Adicionar este representante ao fornecedor'),
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E1E1E)),
+                      label: const Text(
+                          'Adicionar este representante ao fornecedor'),
+                      style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E1E1E)),
                     ),
                   ),
               ]),
             _section('Tipo da ata', [
-              _dropdown('Tipo (medicamento / material / opme)', _tipoAta, AtaModel.tiposAta, (v) => setState(() => _tipoAta = v)),
+              _dropdown('Tipo (medicamento / material / opme)', _tipoAta,
+                  AtaModel.tiposAta, (v) => setState(() => _tipoAta = v)),
             ]),
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: _salvando ? null : _salvar,
-              icon: _salvando ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save),
-              label: Text(_salvando ? 'Salvando...' : 'Salvar e selecionar itens'),
+              icon: _salvando
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save),
+              label:
+                  Text(_salvando ? 'Salvando...' : 'Salvar e selecionar itens'),
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF1E1E1E),
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -529,7 +699,11 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+            Text(title,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             ...children,
           ],
@@ -544,7 +718,8 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          Text(label,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 4),
           Text(value, style: const TextStyle(fontSize: 16)),
         ],
@@ -552,7 +727,14 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
     );
   }
 
-  Widget _textField(TextEditingController controller, String label, {bool obrigatorio = false, int maxLines = 1, TextInputType? keyboardType, void Function(String)? onChanged, bool readOnly = false, List<TextInputFormatter>? inputFormatters, bool obscureText = false}) {
+  Widget _textField(TextEditingController controller, String label,
+      {bool obrigatorio = false,
+      int maxLines = 1,
+      TextInputType? keyboardType,
+      void Function(String)? onChanged,
+      bool readOnly = false,
+      List<TextInputFormatter>? inputFormatters,
+      bool obscureText = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
@@ -567,28 +749,37 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
         obscureText: obscureText,
         inputFormatters: inputFormatters,
         onChanged: onChanged,
-        validator: obrigatorio ? (v) => (v == null || v.trim().isEmpty) ? 'Obrigatório' : null : null,
+        validator: obrigatorio
+            ? (v) => (v == null || v.trim().isEmpty) ? 'Obrigatório' : null
+            : null,
       ),
     );
   }
 
-  Widget _dropdown(String label, String? value, List<String> opcoes, void Function(String?) onChanged) {
+  Widget _dropdown(String label, String? value, List<String> opcoes,
+      void Function(String?) onChanged) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DropdownButtonFormField<String>(
-        value: value?.isEmpty == true ? null : value,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-        items: opcoes.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
+        initialValue: value?.isEmpty == true ? null : value,
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
+        items: opcoes
+            .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+            .toList(),
         onChanged: onChanged,
       ),
     );
   }
 
-  Widget _dateField(String label, DateTime? value, void Function(DateTime?) onChanged) {
+  Widget _dateField(
+      String label, DateTime? value, void Function(DateTime?) onChanged) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        title: Text(value == null ? label : '${label}: ${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}'),
+        title: Text(value == null
+            ? label
+            : '$label: ${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}'),
         trailing: const Icon(Icons.calendar_today),
         onTap: () async {
           final d = await showDatePicker(

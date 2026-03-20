@@ -13,6 +13,8 @@ class DashboardKpis extends StatelessWidget {
     this.onlineCount,
     this.onlineTopNomes,
     this.totalPatrimonio = 0,
+    this.totalPatrimonioEmGalpoes = 0,
+    this.totalPatrimonioTransferencia = 0,
     this.loading = false,
     this.totalDfd = 0,
     this.totalAtas = 0,
@@ -29,6 +31,10 @@ class DashboardKpis extends StatelessWidget {
   final List<String>? onlineTopNomes;
   /// Itens em patrimônio (importação consolidada + manuais por unidade).
   final int totalPatrimonio;
+  /// Subconjunto em galpão CELAD (`galpao_id` preenchido).
+  final int totalPatrimonioEmGalpoes;
+  /// Itens com destino CNES diferente da unidade da localização (SIGLA).
+  final int totalPatrimonioTransferencia;
   final bool loading;
   final int totalDfd;
   final int totalAtas;
@@ -143,10 +149,25 @@ class DashboardKpis extends StatelessWidget {
                     title: 'Patrimônio',
                     value: n(totalPatrimonio),
                     subtitle: 'planilha consolidada',
-                    detail: 'toque para subir CSV/XLSX',
+                    detail: totalPatrimonioEmGalpoes > 0
+                        ? '${n(totalPatrimonioEmGalpoes)} em CELAD / galpões · toque para CSV/XLSX'
+                        : 'toque para subir CSV/XLSX',
                     icon: Icons.inventory_2_outlined,
                     color: PedidoCertoTheme.warningOrange,
                     onTap: onKpiTap != null ? () => onKpiTap!('patrimonio-consolidado') : null,
+                  ),
+                  _KpiCard(
+                    title: 'Em transferência entre unidades',
+                    value: n(totalPatrimonioTransferencia),
+                    subtitle: 'planilha consolidada',
+                    detail: totalPatrimonio > 0
+                        ? '${p(totalPatrimonioTransferencia, totalPatrimonio)} do patrimônio · toque para filtrar'
+                        : 'destino CNES ≠ unidade da localização',
+                    icon: Icons.swap_horiz,
+                    color: const Color(0xFF1565C0),
+                    onTap: onKpiTap != null
+                        ? () => onKpiTap!('patrimonio-transferencias')
+                        : null,
                   ),
                   _KpiCard(
                     title: 'DFD',

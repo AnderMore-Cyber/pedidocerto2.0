@@ -52,7 +52,8 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
           final res = await _supabase.from(table).select('id').limit(500);
           final list = res as List;
           if (list.isEmpty) break;
-          final ids = list.map((e) => (e as Map)['id']).whereType<int>().toList();
+          final ids =
+              list.map((e) => (e as Map)['id']).whereType<int>().toList();
           if (ids.isEmpty) break;
           await _supabase.from(table).delete().inFilter('id', ids);
           deleted += ids.length;
@@ -82,14 +83,16 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
         _progresso = 0;
         _logs.clear();
       });
-      _log('Lendo planilha (pode levar 1–3 min em arquivo grande; na Web fica na mesma aba)...');
+      _log(
+          'Lendo planilha (pode levar 1–3 min em arquivo grande; na Web fica na mesma aba)...');
 
       final u8 = Uint8List.fromList(bytes);
       final parsed = await parseCnesXlsxAsync(u8);
       if (!mounted) return;
 
       if (parsed.isEmpty) {
-        _log('Erro: nenhuma aba CNES encontrada. Nomes exatos: ${cnesSheetColumns.keys.join(", ")}');
+        _log(
+            'Erro: nenhuma aba CNES encontrada. Nomes exatos: ${cnesSheetColumns.keys.join(", ")}');
         setState(() => _processando = false);
         return;
       }
@@ -129,9 +132,11 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
         int inserted = 0;
         int failed = 0;
 
-        Future<void> insertChunk(List<Map<String, String>> chunk, {int depth = 0}) async {
+        Future<void> insertChunk(List<Map<String, String>> chunk,
+            {int depth = 0}) async {
           if (chunk.isEmpty) return;
-          final payload = chunk.map((m) => Map<String, dynamic>.from(m)).toList();
+          final payload =
+              chunk.map((m) => Map<String, dynamic>.from(m)).toList();
           try {
             await _supabase.from(table).insert(payload);
             inserted += chunk.length;
@@ -168,12 +173,16 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
 
       if (mounted && !_cancelar) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Importação CNES finalizada. Veja o log se houver falhas.')),
+          const SnackBar(
+              content: Text(
+                  'Importação CNES finalizada. Veja o log se houver falhas.')),
         );
       }
     } catch (e, st) {
       _log('Erro: $e');
-      _log(st.toString().length > 500 ? st.toString().substring(0, 500) : st.toString());
+      _log(st.toString().length > 500
+          ? st.toString().substring(0, 500)
+          : st.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red),
@@ -190,7 +199,10 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
       backgroundColor: const Color(0xFFF5F5F5),
       appBar: AppBar(
         leading: widget.onBack != null
-            ? IconButton(icon: const Icon(Icons.arrow_back), onPressed: widget.onBack, tooltip: 'Voltar')
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: widget.onBack,
+                tooltip: 'Voltar')
             : null,
         title: const Text('Atualização dados do CNES em XLSX'),
         backgroundColor: PedidoCertoTheme.white,
@@ -212,7 +224,10 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
                       Text(
                         'Arquivos grandes (100k+ linhas): no computador a leitura roda em segundo plano. '
                         'No navegador pode demorar vários minutos sem atualizar a tela — prefira rodar o app no Windows/Android.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.orange.shade900),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: Colors.orange.shade900),
                       ),
                       const SizedBox(height: 12),
                       Text(
@@ -230,13 +245,15 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
                     child: FilledButton.icon(
                       onPressed: _processando ? null : _processarArquivo,
                       icon: _processando
-                          ? SizedBox(
+                          ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
                           : const Icon(Icons.upload_file),
-                      label: Text(_processando ? 'Importando...' : 'Selecionar .XLSX'),
+                      label: Text(
+                          _processando ? 'Importando...' : 'Selecionar .XLSX'),
                       style: FilledButton.styleFrom(
                         backgroundColor: PedidoCertoTheme.primaryBlue,
                         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -254,8 +271,10 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
               ),
               if (_processando) ...[
                 const SizedBox(height: 12),
-                LinearProgressIndicator(value: _progresso > 0.01 ? _progresso : null),
-                Text('${(_progresso * 100).toStringAsFixed(1)}%', textAlign: TextAlign.end),
+                LinearProgressIndicator(
+                    value: _progresso > 0.01 ? _progresso : null),
+                Text('${(_progresso * 100).toStringAsFixed(1)}%',
+                    textAlign: TextAlign.end),
               ],
               if (_logs.isNotEmpty) ...[
                 const SizedBox(height: 24),
@@ -277,7 +296,10 @@ class _CnesXlsxScreenState extends State<CnesXlsxScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: SelectableText(
                         _logs[i],
-                        style: TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.grey.shade800),
+                        style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: Colors.grey.shade800),
                       ),
                     ),
                   ),

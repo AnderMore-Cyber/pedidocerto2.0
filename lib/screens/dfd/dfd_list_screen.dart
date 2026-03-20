@@ -9,6 +9,7 @@ import 'dfd_form_screen.dart';
 
 class DfdListScreen extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
+
   /// Quando preenchido, o botão voltar da AppBar chama este callback (ex.: tela embarcada no dashboard).
   final VoidCallback? onBack;
 
@@ -35,14 +36,19 @@ class _DfdListScreenState extends State<DfdListScreen> {
   }
 
   Future<void> _carregarPermissoes() async {
-    final add = await PermissaoService.canAdicionar(widget.usuarioLogado, ModulosPermissao.dfd);
-    final edit = await PermissaoService.canEditar(widget.usuarioLogado, ModulosPermissao.dfd);
-    final excl = await PermissaoService.canExcluir(widget.usuarioLogado, ModulosPermissao.dfd);
-    if (mounted) setState(() {
-      _podeAdicionar = add;
-      _podeEditar = edit;
-      _podeExcluir = excl;
-    });
+    final add = await PermissaoService.canAdicionar(
+        widget.usuarioLogado, ModulosPermissao.dfd);
+    final edit = await PermissaoService.canEditar(
+        widget.usuarioLogado, ModulosPermissao.dfd);
+    final excl = await PermissaoService.canExcluir(
+        widget.usuarioLogado, ModulosPermissao.dfd);
+    if (mounted) {
+      setState(() {
+        _podeAdicionar = add;
+        _podeEditar = edit;
+        _podeExcluir = excl;
+      });
+    }
   }
 
   Future<void> _carregar() async {
@@ -157,13 +163,15 @@ class _DfdListScreenState extends State<DfdListScreen> {
                                     children: [
                                       if (_podeEditar)
                                         IconButton(
-                                          icon: const Icon(Icons.edit, color: Colors.blue),
+                                          icon: const Icon(Icons.edit,
+                                              color: Colors.blue),
                                           onPressed: () => _abrirForm(d),
                                           tooltip: 'Editar',
                                         ),
                                       if (_podeExcluir)
                                         IconButton(
-                                          icon: const Icon(Icons.delete, color: Colors.red),
+                                          icon: const Icon(Icons.delete,
+                                              color: Colors.red),
                                           onPressed: () => _excluir(d),
                                           tooltip: 'Excluir',
                                         ),

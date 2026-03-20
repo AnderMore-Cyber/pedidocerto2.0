@@ -23,6 +23,7 @@ class UnidadesHospitalaresScreen extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
   final VoidCallback? onAbrirMeusDados;
   final VoidCallback? onSair;
+
   /// Quando preenchido, o botão voltar chama este callback (ex.: tela embarcada no dashboard).
   final VoidCallback? onBack;
 
@@ -38,6 +39,7 @@ class _UnidadesHospitalaresScreenState
   List<UnidadeHospitalarModel> _lista = [];
   String? _erro;
   bool _carregando = true;
+
   /// true = grid, false = lista (toggle como na referência).
   bool _useGridView = true;
 
@@ -68,7 +70,8 @@ class _UnidadesHospitalaresScreenState
       if (usuario != null && usuario.ehDoGabineteGestaoHospitalar) {
         final ids = await _gabineteRepo.getUnidadeIds();
         final idSet = ids.toSet();
-        lista = lista.where((u) => u.id != null && idSet.contains(u.id)).toList();
+        lista =
+            lista.where((u) => u.id != null && idSet.contains(u.id)).toList();
       }
       setState(() {
         _lista = lista;
@@ -193,11 +196,13 @@ class _UnidadesHospitalaresScreenState
             mainAxisSize: MainAxisSize.min,
             children: [
               CircleAvatar(
-                backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12),
+                backgroundColor:
+                    PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12),
                 child: Text(
                   _nomeUsuario.isNotEmpty ? _nomeUsuario[0].toUpperCase() : '?',
                   style: const TextStyle(
-                      color: PedidoCertoTheme.primaryBlue, fontWeight: FontWeight.w600),
+                      color: PedidoCertoTheme.primaryBlue,
+                      fontWeight: FontWeight.w600),
                 ),
               ),
               const SizedBox(width: 12),
@@ -215,9 +220,9 @@ class _UnidadesHospitalaresScreenState
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Text(
+                    const Text(
                       _nomePagina,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: Color(0xFF6B7280),
                         fontSize: 12,
                       ),
@@ -319,10 +324,13 @@ class _UnidadesHospitalaresScreenState
                                   final width = constraints.maxWidth;
                                   final crossAxisCount = width > 1200
                                       ? 4
-                                      : (width > 800 ? 3 : (width > 500 ? 2 : 1));
+                                      : (width > 800
+                                          ? 3
+                                          : (width > 500 ? 2 : 1));
                                   return GridView.builder(
                                     shrinkWrap: true,
-                                    physics: const NeverScrollableScrollPhysics(),
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
                                     gridDelegate:
                                         SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: crossAxisCount,
@@ -333,15 +341,16 @@ class _UnidadesHospitalaresScreenState
                                     itemCount: _lista.length,
                                     itemBuilder: (context, i) {
                                       final u = _lista[i];
-                                      final logoUrl =
-                                          u.logoUrl != null && u.logoUrl!.isNotEmpty
-                                              ? _repo.logoPublicUrl(u.logoUrl)
-                                              : null;
+                                      final logoUrl = u.logoUrl != null &&
+                                              u.logoUrl!.isNotEmpty
+                                          ? _repo.logoPublicUrl(u.logoUrl)
+                                          : null;
                                       return _GridUnidadeCard(
                                         unidade: u,
                                         logoUrl: logoUrl,
                                         onTap: () => _abrirDetalhe(u),
-                                        onLongPress: () => _mostrarMenuUnidade(u),
+                                        onLongPress: () =>
+                                            _mostrarMenuUnidade(u),
                                       );
                                     },
                                   );
@@ -351,7 +360,8 @@ class _UnidadesHospitalaresScreenState
                           : ListView.separated(
                               padding: const EdgeInsets.all(24),
                               itemCount: _lista.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 8),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
                               itemBuilder: (context, i) {
                                 final u = _lista[i];
                                 final logoUrl =
@@ -415,13 +425,12 @@ class _ListUnidadeTile extends StatelessWidget {
                       ? Image.network(
                           logoUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              Icon(Icons.business,
-                                  size: 32,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .outline
-                                      .withValues(alpha: 0.6)),
+                          errorBuilder: (_, __, ___) => Icon(Icons.business,
+                              size: 32,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outline
+                                  .withValues(alpha: 0.6)),
                         )
                       : Icon(Icons.business,
                           size: 32,

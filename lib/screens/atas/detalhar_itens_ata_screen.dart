@@ -78,6 +78,7 @@ class DetalharItensAtaScreen extends StatefulWidget {
   final String numeroAta;
   final List<Map<String, dynamic>> itensSelecionados;
   final dynamic usuarioLogado;
+
   /// Quando true, após salvar volta para a tela de detalhe da ata (pop 2x).
   final bool voltarParaDetalheAta;
 
@@ -90,7 +91,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
   final _marcaRepo = MarcaFabricanteRepository();
   final _unidadeRepo = UnidadeMedidaRepository();
 
-  List<_ItemDetalhe> _itens = [];
+  final List<_ItemDetalhe> _itens = [];
   List<MarcaFabricanteModel> _marcas = [];
   List<UnidadeMedidaModel> _unidades = [];
   bool _carregando = true;
@@ -108,9 +109,14 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
         codigo: r['codigo'] as String? ?? '',
         descricaoInicial: r['descricao'] as String? ?? '',
         tipoItemPadrao: r['tipo_item_padrao'] as String? ?? '',
-        catmedConservacaoLabel: r['catmed_conservacao_label'] as String? ?? r['catmedConservacaoLabel'] as String?,
-        catmedAtencaoEspecialLabel: r['catmed_atencao_especial_label'] as String? ?? r['catmedAtencaoEspecialLabel'] as String?,
-        catmedClasseTerapeuticaLabel: r['catmed_classe_terapeutica_label'] as String? ?? r['catmedClasseTerapeuticaLabel'] as String?,
+        catmedConservacaoLabel: r['catmed_conservacao_label'] as String? ??
+            r['catmedConservacaoLabel'] as String?,
+        catmedAtencaoEspecialLabel:
+            r['catmed_atencao_especial_label'] as String? ??
+                r['catmedAtencaoEspecialLabel'] as String?,
+        catmedClasseTerapeuticaLabel:
+            r['catmed_classe_terapeutica_label'] as String? ??
+                r['catmedClasseTerapeuticaLabel'] as String?,
       ));
     }
     _carregarMarcasEUnidades();
@@ -118,7 +124,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
 
   @override
   void dispose() {
-    for (final i in _itens) i.dispose();
+    for (final i in _itens) {
+      i.dispose();
+    }
     super.dispose();
   }
 
@@ -130,16 +138,20 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     try {
       final marcas = await _marcaRepo.getAll();
       final unidades = await _unidadeRepo.getAll();
-      if (mounted) setState(() {
-        _marcas = marcas;
-        _unidades = unidades;
-        _carregando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _marcas = marcas;
+          _unidades = unidades;
+          _carregando = false;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() {
-        _erro = e.toString();
-        _carregando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _erro = e.toString();
+          _carregando = false;
+        });
+      }
     }
   }
 
@@ -169,28 +181,39 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'Já existe marca registrada compatível com esta:',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.orange.shade800),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: Colors.orange.shade800),
                     ),
-                    ...similares.take(3).map((m) => ListTile(dense: true, title: Text(m.nome))),
+                    ...similares
+                        .take(3)
+                        .map((m) => ListTile(dense: true, title: Text(m.nome))),
                     const SizedBox(height: 4),
-                    const Text('Deseja usar uma das acima (selecione no dropdown) ou cadastrar mesmo assim?'),
+                    const Text(
+                        'Deseja usar uma das acima (selecione no dropdown) ou cadastrar mesmo assim?'),
                   ],
                 ],
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+              TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancelar')),
               if (similares.isEmpty)
                 FilledButton(
                   onPressed: () async {
                     final nome = nomeCtrl.text.trim();
                     if (nome.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe o nome.')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Informe o nome.')));
                       return;
                     }
                     final exato = await _marcaRepo.getPorNomeExato(nome);
                     if (exato != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esta marca já está cadastrada.'), backgroundColor: Colors.orange));
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content: Text('Esta marca já está cadastrada.'),
+                          backgroundColor: Colors.orange));
                       return;
                     }
                     final sim = await _marcaRepo.getSimilares(nome);
@@ -226,7 +249,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     final user = Supabase.instance.client.auth.currentUser;
     final marca = MarcaFabricanteModel(
       nome: nome,
-      usuarioCadastrouNome: widget.usuarioLogado?.nome ?? user?.userMetadata?['nome']?.toString(),
+      usuarioCadastrouNome:
+          widget.usuarioLogado?.nome ?? user?.userMetadata?['nome']?.toString(),
       usuarioCadastrouMatricula: widget.usuarioLogado?.matricula?.toString(),
       dataHoraRegistro: DateTime.now(),
     );
@@ -246,38 +270,64 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: siglaCtrl, decoration: const InputDecoration(labelText: 'Sigla (ex.: UN, GAL)', border: OutlineInputBorder())),
+              TextField(
+                  controller: siglaCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Sigla (ex.: UN, GAL)',
+                      border: OutlineInputBorder())),
               const SizedBox(height: 12),
-              TextField(controller: nomeCtrl, decoration: const InputDecoration(labelText: 'Nome', border: OutlineInputBorder())),
+              TextField(
+                  controller: nomeCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Nome', border: OutlineInputBorder())),
               const SizedBox(height: 12),
-              TextField(controller: detalhesCtrl, decoration: const InputDecoration(labelText: 'Detalhes', border: OutlineInputBorder()), maxLines: 2),
+              TextField(
+                  controller: detalhesCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Detalhes', border: OutlineInputBorder()),
+                  maxLines: 2),
               const SizedBox(height: 12),
-              TextField(controller: categoriaCtrl, decoration: const InputDecoration(labelText: 'Categoria', border: OutlineInputBorder())),
+              TextField(
+                  controller: categoriaCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Categoria', border: OutlineInputBorder())),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar')),
           FilledButton(
             onPressed: () async {
               final sigla = siglaCtrl.text.trim();
               if (sigla.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe a sigla.')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Informe a sigla.')));
                 return;
               }
               final existente = await _unidadeRepo.getPorSigla(sigla);
               if (existente != null) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Já existe unidade com esta sigla.'), backgroundColor: Colors.orange));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Já existe unidade com esta sigla.'),
+                    backgroundColor: Colors.orange));
                 return;
               }
               final user = Supabase.instance.client.auth.currentUser;
               final u = UnidadeMedidaModel(
                 sigla: sigla,
-                nome: nomeCtrl.text.trim().isEmpty ? null : nomeCtrl.text.trim(),
-                detalhes: detalhesCtrl.text.trim().isEmpty ? null : detalhesCtrl.text.trim(),
-                categoria: categoriaCtrl.text.trim().isEmpty ? null : categoriaCtrl.text.trim(),
-                usuarioCadastrouNome: widget.usuarioLogado?.nome ?? user?.userMetadata?['nome']?.toString(),
-                usuarioCadastrouMatricula: widget.usuarioLogado?.matricula?.toString(),
+                nome:
+                    nomeCtrl.text.trim().isEmpty ? null : nomeCtrl.text.trim(),
+                detalhes: detalhesCtrl.text.trim().isEmpty
+                    ? null
+                    : detalhesCtrl.text.trim(),
+                categoria: categoriaCtrl.text.trim().isEmpty
+                    ? null
+                    : categoriaCtrl.text.trim(),
+                usuarioCadastrouNome: widget.usuarioLogado?.nome ??
+                    user?.userMetadata?['nome']?.toString(),
+                usuarioCadastrouMatricula:
+                    widget.usuarioLogado?.matricula?.toString(),
                 dataHoraRegistro: DateTime.now(),
               );
               await _unidadeRepo.insert(u);
@@ -295,35 +345,51 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     if (result == true && mounted) await _carregarMarcasEUnidades();
   }
 
-  String? _obterNomeUsuario() => widget.usuarioLogado?.nome ?? Supabase.instance.client.auth.currentUser?.userMetadata?['nome']?.toString();
-  String? _obterMatriculaUsuario() => widget.usuarioLogado?.matricula?.toString();
+  String? _obterNomeUsuario() =>
+      widget.usuarioLogado?.nome ??
+      Supabase.instance.client.auth.currentUser?.userMetadata?['nome']
+          ?.toString();
+  String? _obterMatriculaUsuario() =>
+      widget.usuarioLogado?.matricula?.toString();
 
   Future<void> _salvar() async {
     if (_itens.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adicione ao menos um item (do banco ou cadastro manual).')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Adicione ao menos um item (do banco ou cadastro manual).')));
       return;
     }
     for (final row in _itens) {
       if (row.isCadastroManual) {
         if (row.nomeItem.text.trim().isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Item ${row.numeroItem}: Nome do item é obrigatório no cadastro manual.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Item ${row.numeroItem}: Nome do item é obrigatório no cadastro manual.')));
           return;
         }
         if (row.marcaFabricanteId == null || row.marcaFabricanteId!.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Item ${row.numeroItem}: Marca/Fabricante é obrigatório no cadastro manual.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Item ${row.numeroItem}: Marca/Fabricante é obrigatório no cadastro manual.')));
           return;
         }
         if (row.unidadeMedidaId == null || row.unidadeMedidaId!.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Item ${row.numeroItem}: Unidade de medida é obrigatória no cadastro manual.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Item ${row.numeroItem}: Unidade de medida é obrigatória no cadastro manual.')));
           return;
         }
         final q = double.tryParse(row.quantidade.text.replaceAll(',', '.'));
         if (q == null || q <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Item ${row.numeroItem}: Quantidade é obrigatória no cadastro manual.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Item ${row.numeroItem}: Quantidade é obrigatória no cadastro manual.')));
           return;
         }
         if (moedaBrParaDouble(row.valorUnitario.text) <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Item ${row.numeroItem}: Valor unitário é obrigatório no cadastro manual.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Item ${row.numeroItem}: Valor unitário é obrigatório no cadastro manual.')));
           return;
         }
       }
@@ -334,14 +400,21 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
       final nomeUsuario = _obterNomeUsuario();
       final matriculaUsuario = _obterMatriculaUsuario();
       for (final row in _itens) {
-        final qtd = double.tryParse(row.quantidade.text.replaceAll(',', '.')) ?? 0;
+        final qtd =
+            double.tryParse(row.quantidade.text.replaceAll(',', '.')) ?? 0;
         final vUnit = moedaBrParaDouble(row.valorUnitario.text);
         itens.add(AtaCredorItemModel(
           ataCredorId: widget.credorId,
           numeroItem: row.numeroItem,
-          descricao: row.nomeItem.text.trim().isEmpty ? null : row.nomeItem.text.trim(),
-          nomeItem: row.nomeItem.text.trim().isEmpty ? null : row.nomeItem.text.trim(),
-          especificacao: row.especificacao.text.trim().isEmpty ? null : row.especificacao.text.trim(),
+          descricao: row.nomeItem.text.trim().isEmpty
+              ? null
+              : row.nomeItem.text.trim(),
+          nomeItem: row.nomeItem.text.trim().isEmpty
+              ? null
+              : row.nomeItem.text.trim(),
+          especificacao: row.especificacao.text.trim().isEmpty
+              ? null
+              : row.especificacao.text.trim(),
           marcaFabricanteId: row.marcaFabricanteId,
           unidadeMedidaId: row.unidadeMedidaId,
           quantidade: qtd,
@@ -349,17 +422,27 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           valorTotal: row.valorTotal,
           codigoItemPadrao: row.codigo.isEmpty ? null : row.codigo,
           tipoItemPadrao: row.tipoItemPadrao,
-          descricaoItemPadrao: row.descricaoInicial.isEmpty ? null : row.descricaoInicial,
+          descricaoItemPadrao:
+              row.descricaoInicial.isEmpty ? null : row.descricaoInicial,
           usuarioCadastrouNome: row.isCadastroManual ? nomeUsuario : null,
-          usuarioCadastrouMatricula: row.isCadastroManual ? matriculaUsuario : null,
-          catmedConservacaoLabel: row.tipoItemPadrao == 'catmed' ? row.catmedConservacaoLabel : null,
-          catmedAtencaoEspecialLabel: row.tipoItemPadrao == 'catmed' ? row.catmedAtencaoEspecialLabel : null,
-          catmedClasseTerapeuticaLabel: row.tipoItemPadrao == 'catmed' ? row.catmedClasseTerapeuticaLabel : null,
+          usuarioCadastrouMatricula:
+              row.isCadastroManual ? matriculaUsuario : null,
+          catmedConservacaoLabel: row.tipoItemPadrao == 'catmed'
+              ? row.catmedConservacaoLabel
+              : null,
+          catmedAtencaoEspecialLabel: row.tipoItemPadrao == 'catmed'
+              ? row.catmedAtencaoEspecialLabel
+              : null,
+          catmedClasseTerapeuticaLabel: row.tipoItemPadrao == 'catmed'
+              ? row.catmedClasseTerapeuticaLabel
+              : null,
         ));
       }
       await _ataRepo.adicionarItensAta(widget.credorId, itens);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Itens adicionados à ata.'), backgroundColor: Colors.green));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Itens adicionados à ata.'),
+          backgroundColor: Colors.green));
       if (widget.voltarParaDetalheAta) {
         Navigator.of(context).pop();
         Navigator.of(context).pop();
@@ -369,7 +452,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _salvando = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
       }
     }
   }
@@ -388,7 +472,10 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
       ),
       body: Column(
         children: [
-          if (_erro != null) Padding(padding: const EdgeInsets.all(16), child: Text(_erro!, style: const TextStyle(color: Colors.red))),
+          if (_erro != null)
+            Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_erro!, style: const TextStyle(color: Colors.red))),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: FilledButton.icon(
@@ -404,7 +491,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
               },
               icon: const Icon(Icons.add),
               label: const Text('Adicionar item manual (não está no banco)'),
-              style: FilledButton.styleFrom(backgroundColor: Colors.orange.shade700),
+              style: FilledButton.styleFrom(
+                  backgroundColor: Colors.orange.shade700),
             ),
           ),
           const SizedBox(height: 8),
@@ -423,11 +511,16 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                       children: [
                         Row(
                           children: [
-                            Text('Item ${row.numeroItem}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                            Text('Item ${row.numeroItem}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold)),
                             if (row.isCadastroManual) ...[
                               const SizedBox(width: 8),
                               Chip(
-                                label: const Text('Cadastro manual', style: TextStyle(fontSize: 11)),
+                                label: const Text('Cadastro manual',
+                                    style: TextStyle(fontSize: 11)),
                                 backgroundColor: Colors.orange.shade100,
                                 padding: EdgeInsets.zero,
                               ),
@@ -452,15 +545,20 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                               children: [
                                 Text(
                                   'Classificações externas (CATMED)',
-                                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(
                                         color: Colors.teal.shade800,
                                         fontWeight: FontWeight.w600,
                                       ),
                                 ),
                                 const SizedBox(height: 6),
-                                if (row.catmedConservacaoLabel != null && row.catmedConservacaoLabel!.isNotEmpty)
+                                if (row.catmedConservacaoLabel != null &&
+                                    row.catmedConservacaoLabel!.isNotEmpty)
                                   Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Expanded(
                                         child: Text(
@@ -468,17 +566,28 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                                           style: const TextStyle(fontSize: 12),
                                         ),
                                       ),
-                                      if (catmedConservacaoEhTermolabil(row.catmedConservacaoLabel))
+                                      if (catmedConservacaoEhTermolabil(
+                                          row.catmedConservacaoLabel))
                                         Tooltip(
-                                          message: 'Termolábil — cadeia de frio',
-                                          child: Icon(Icons.ac_unit, size: 18, color: Colors.lightBlue.shade700),
+                                          message:
+                                              'Termolábil — cadeia de frio',
+                                          child: Icon(Icons.ac_unit,
+                                              size: 18,
+                                              color: Colors.lightBlue.shade700),
                                         ),
                                     ],
                                   ),
-                                if (row.catmedAtencaoEspecialLabel != null && row.catmedAtencaoEspecialLabel!.isNotEmpty)
-                                  Text('Atenção especial: ${row.catmedAtencaoEspecialLabel}', style: const TextStyle(fontSize: 12)),
-                                if (row.catmedClasseTerapeuticaLabel != null && row.catmedClasseTerapeuticaLabel!.isNotEmpty)
-                                  Text('Classe terapêutica: ${row.catmedClasseTerapeuticaLabel}', style: const TextStyle(fontSize: 12)),
+                                if (row.catmedAtencaoEspecialLabel != null &&
+                                    row.catmedAtencaoEspecialLabel!.isNotEmpty)
+                                  Text(
+                                      'Atenção especial: ${row.catmedAtencaoEspecialLabel}',
+                                      style: const TextStyle(fontSize: 12)),
+                                if (row.catmedClasseTerapeuticaLabel != null &&
+                                    row.catmedClasseTerapeuticaLabel!
+                                        .isNotEmpty)
+                                  Text(
+                                      'Classe terapêutica: ${row.catmedClasseTerapeuticaLabel}',
+                                      style: const TextStyle(fontSize: 12)),
                               ],
                             ),
                           ),
@@ -487,7 +596,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                         TextField(
                           controller: row.nomeItem,
                           decoration: InputDecoration(
-                            labelText: 'Nome do item${row.isCadastroManual ? ' *' : ''}',
+                            labelText:
+                                'Nome do item${row.isCadastroManual ? ' *' : ''}',
                             border: const OutlineInputBorder(),
                           ),
                           maxLines: 2,
@@ -495,7 +605,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                         const SizedBox(height: 8),
                         TextField(
                           controller: row.especificacao,
-                          decoration: const InputDecoration(labelText: 'Especificação (se houver)', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                              labelText: 'Especificação (se houver)',
+                              border: OutlineInputBorder()),
                           maxLines: 2,
                         ),
                         const SizedBox(height: 8),
@@ -504,13 +616,18 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                             Expanded(
                               flex: 2,
                               child: DropdownButtonFormField<String>(
-                                value: row.marcaFabricanteId,
+                                initialValue: row.marcaFabricanteId,
                                 decoration: InputDecoration(
-                                  labelText: 'Marca/Fabricante${row.isCadastroManual ? ' *' : ''}',
+                                  labelText:
+                                      'Marca/Fabricante${row.isCadastroManual ? ' *' : ''}',
                                   border: const OutlineInputBorder(),
                                 ),
-                                items: _marcas.map((m) => DropdownMenuItem(value: m.id, child: Text(m.nome))).toList(),
-                                onChanged: (v) => setState(() => row.marcaFabricanteId = v),
+                                items: _marcas
+                                    .map((m) => DropdownMenuItem(
+                                        value: m.id, child: Text(m.nome)))
+                                    .toList(),
+                                onChanged: (v) =>
+                                    setState(() => row.marcaFabricanteId = v),
                               ),
                             ),
                             IconButton(
@@ -529,13 +646,18 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                             Expanded(
                               flex: 2,
                               child: DropdownButtonFormField<String>(
-                                value: row.unidadeMedidaId,
+                                initialValue: row.unidadeMedidaId,
                                 decoration: InputDecoration(
-                                  labelText: 'Unidade de medida${row.isCadastroManual ? ' *' : ''}',
+                                  labelText:
+                                      'Unidade de medida${row.isCadastroManual ? ' *' : ''}',
                                   border: const OutlineInputBorder(),
                                 ),
-                                items: _unidades.map((u) => DropdownMenuItem(value: u.id, child: Text(u.exibicao))).toList(),
-                                onChanged: (v) => setState(() => row.unidadeMedidaId = v),
+                                items: _unidades
+                                    .map((u) => DropdownMenuItem(
+                                        value: u.id, child: Text(u.exibicao)))
+                                    .toList(),
+                                onChanged: (v) =>
+                                    setState(() => row.unidadeMedidaId = v),
                               ),
                             ),
                             IconButton(
@@ -555,12 +677,16 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                               child: TextField(
                                 controller: row.quantidade,
                                 decoration: InputDecoration(
-                                  labelText: 'Quantidade${row.isCadastroManual ? ' *' : ''}',
+                                  labelText:
+                                      'Quantidade${row.isCadastroManual ? ' *' : ''}',
                                   border: const OutlineInputBorder(),
                                 ),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
                                 inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[\d,]')),
+                                  FilteringTextInputFormatter.allow(
+                                      RegExp(r'[\d,]')),
                                   QuantidadeInputFormatter(),
                                 ],
                                 onChanged: (_) => setState(() {}),
@@ -571,7 +697,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                               child: TextField(
                                 controller: row.valorUnitario,
                                 decoration: InputDecoration(
-                                  labelText: 'Valor unitário R\$${row.isCadastroManual ? ' *' : ''}',
+                                  labelText:
+                                      'Valor unitário R\$${row.isCadastroManual ? ' *' : ''}',
                                   border: const OutlineInputBorder(),
                                 ),
                                 keyboardType: TextInputType.number,
@@ -582,7 +709,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text('Valor total: R\$ ${formatarMoedaBr(row.valorTotal)}', style: Theme.of(context).textTheme.titleSmall),
+                        Text(
+                            'Valor total: R\$ ${formatarMoedaBr(row.valorTotal)}',
+                            style: Theme.of(context).textTheme.titleSmall),
                       ],
                     ),
                   ),
@@ -594,9 +723,16 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
             padding: const EdgeInsets.all(16),
             child: FilledButton.icon(
               onPressed: _salvando ? null : _salvar,
-              icon: _salvando ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save),
+              icon: _salvando
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save),
               label: Text(_salvando ? 'Salvando...' : 'Salvar itens na ata'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E1E1E), padding: const EdgeInsets.symmetric(vertical: 14)),
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E1E1E),
+                  padding: const EdgeInsets.symmetric(vertical: 14)),
             ),
           ),
         ],

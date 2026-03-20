@@ -4,6 +4,8 @@ import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../renem/repositories/renem_repository.dart';
+import '../../unidades_lotacao/models/galpao_model.dart';
+import '../../unidades_lotacao/repositories/galpao_repository.dart';
 import '../../unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../models/unidade_patrimonio_equipamento_model.dart';
 import '../repositories/unidade_patrimonio_equipamento_repository.dart';
@@ -29,14 +31,21 @@ class PatrimonioListaImportService {
     RenemRepository? renemRepo,
     UnidadeHospitalarRepository? unidadeRepo,
     UnidadePatrimonioEquipamentoRepository? patrimonioRepo,
+    GalpaoRepository? galpaoRepo,
   })  : _renem = renemRepo ?? RenemRepository(),
         _unidades = unidadeRepo ?? UnidadeHospitalarRepository(),
-        _patrimonio = patrimonioRepo ?? UnidadePatrimonioEquipamentoRepository();
+        _patrimonio = patrimonioRepo ?? UnidadePatrimonioEquipamentoRepository(),
+        _galpoes = galpaoRepo ?? GalpaoRepository();
 
   final RenemRepository _renem;
   final UnidadeHospitalarRepository _unidades;
   final UnidadePatrimonioEquipamentoRepository _patrimonio;
+  final GalpaoRepository _galpoes;
   final _uuid = const Uuid();
+
+  /// SIGLAs de setores do CELAD/galpão (não são unidades hospitalares na base).
+  /// Ex.: gabinetes — não geram aviso de “SIGLA não encontrada”.
+  static const Set<String> _siglasCeladGalpao = {'gbsagh'};
 
   String _normHeader(String? s) {
     if (s == null) return '';
@@ -91,6 +100,9 @@ class PatrimonioListaImportService {
     onProgressStatus?.call('Carregando unidades (SIGLA)...');
     onLog?.call('Carregando unidades (SIGLA)...');
     final todasUnidades = await _unidades.getAll();
+    onProgressStatus?.call('Carregando galpões (CELAD)...');
+    final listaGalpoes = await _galpoes.getAll();
+    onLog?.call('Galpões: ${listaGalpoes.length} cadastrados.');
     final siglaParaId = <String, String>{};
     for (final u in todasUnidades) {
       final sig = u.sigla?.trim().toLowerCase();
@@ -140,18 +152,25 @@ class PatrimonioListaImportService {
 
       final loc = row['localizacao']?.trim();
       final dest = row['destino']?.trim();
+      final pat = row['patrimonio']?.trim();
+      final serie = row['serie']?.trim();
 
       final match = renemIndex.melhorMatch(equip);
       final pct = match.percentual;
       final renem = match.melhor;
 
+      final celad = _linhaCelad(loc, equip);
+
       String? unidadeId;
-      if (loc != null && loc.isNotEmpty) {
+      if (loc != null && loc.isNotEmpty && !celad) {
         unidadeId = siglaParaId[loc.toLowerCase()];
         if (unidadeId == null) {
           erros.add('Linha ${i + 2}: SIGLA "$loc" não encontrada no cadastro.');
         }
       }
+
+      final galpaoId =
+          celad ? _resolverGalpaoId(loc, equip, listaGalpoes) : null;
 
       inserir.add(UnidadePatrimonioEquipamentoModel(
         unidadeId: unidadeId,
@@ -163,6 +182,9 @@ class PatrimonioListaImportService {
         destinoCnes: dest,
         importBatchId: batchId,
         origem: 'importacao_lista',
+        galpaoId: galpaoId,
+        numeroPatrimonio: pat != null && pat.isNotEmpty ? pat : null,
+        numeroSerie: serie != null && serie.isNotEmpty ? serie : null,
       ));
     }
 
@@ -188,6 +210,8 @@ class PatrimonioListaImportService {
     final idxLoc = _findCol(headerLine, ['localizacao']) ??
         _findCol(headerLine, ['local']);
     final idxDest = _findCol(headerLine, ['destino']);
+    final idxPat = _findColPatrimonio(headerLine);
+    final idxSerie = _findColSerie(headerLine);
     if (idxEquip == null) {
       throw Exception(
           'Cabeçalho não encontrado: coluna EQUIPAMENTO. Cabeçalhos: ${headerLine.join(" | ")}');
@@ -207,9 +231,66 @@ class PatrimonioListaImportService {
         'equipamento': cell(idxEquip),
         'localizacao': cell(idxLoc),
         'destino': cell(idxDest),
+        'patrimonio': cell(idxPat),
+        'serie': cell(idxSerie),
       });
     }
     return out;
+  }
+
+  bool _linhaCelad(String? loc, String equip) {
+    if (_textoIndicaCelad(loc) || _textoIndicaCelad(equip)) return true;
+    final sl = loc?.trim().toLowerCase();
+    if (sl != null && sl.isNotEmpty && _siglasCeladGalpao.contains(sl)) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _textoIndicaCelad(String? s) {
+    if (s == null) return false;
+    return s.toLowerCase().contains('celad');
+  }
+
+  /// Define o [galpao_id] a partir do texto de localização/equipamento.
+  String? _resolverGalpaoId(
+    String? loc,
+    String equip,
+    List<GalpaoModel> galpoes,
+  ) {
+    if (galpoes.isEmpty) return null;
+    final combined = '${loc ?? ''} $equip';
+
+    final reGalpao = RegExp(r'galp[aã]o\s*(\d+)', caseSensitive: false);
+    var m = reGalpao.firstMatch(combined);
+    if (m != null) {
+      final n = m.group(1)!.trim();
+      final found = galpoes.where((g) => g.numero.trim() == n).toList();
+      if (found.isNotEmpty) return found.first.id;
+    }
+
+    final reCeladNum =
+        RegExp(r'celad[^\d]{0,24}(\d{1,3})\b', caseSensitive: false);
+    m = reCeladNum.firstMatch(combined);
+    if (m != null) {
+      final n = m.group(1)!.trim();
+      final found = galpoes.where((g) => g.numero.trim() == n).toList();
+      if (found.isNotEmpty) return found.first.id;
+    }
+
+    final hosp = galpoes
+        .where(
+          (g) =>
+              g.tipoArmazenamento.toLowerCase().contains('hospital') ||
+              g.tipoArmazenamento.toLowerCase().contains('equipamento'),
+        )
+        .toList();
+    if (hosp.length == 1) return hosp.first.id;
+
+    final g7 = galpoes.where((g) => g.numero.trim() == '7').toList();
+    if (g7.length == 1) return g7.first.id;
+
+    return galpoes.length == 1 ? galpoes.first.id : null;
   }
 
   /// Converte célula do [spreadsheet_decoder] para texto (evita o pacote `excel`,
@@ -249,6 +330,8 @@ class PatrimonioListaImportService {
     final idxLoc = _findCol(headers, ['localizacao']) ??
         _findCol(headers, ['local']);
     final idxDest = _findCol(headers, ['destino']);
+    final idxPat = _findColPatrimonio(headers);
+    final idxSerie = _findColSerie(headers);
     if (idxEquip == null) {
       throw Exception(
           'Coluna EQUIPAMENTO não encontrada. Cabeçalhos: ${headers.join(" | ")}');
@@ -266,8 +349,25 @@ class PatrimonioListaImportService {
         'equipamento': cell(idxEquip),
         'localizacao': cell(idxLoc),
         'destino': cell(idxDest),
+        'patrimonio': cell(idxPat),
+        'serie': cell(idxSerie),
       });
     }
     return out;
+  }
+
+  int? _findColPatrimonio(List<String> headers) {
+    return _findCol(headers, ['patrimonio']) ??
+        _findCol(headers, ['tombamento']) ??
+        _findCol(headers, ['numero patrim']) ??
+        _findCol(headers, ['n patrim']) ??
+        _findCol(headers, ['n.patrim']);
+  }
+
+  int? _findColSerie(List<String> headers) {
+    return _findCol(headers, ['serie']) ??
+        _findCol(headers, ['serial']) ??
+        _findCol(headers, ['numero serie']) ??
+        _findCol(headers, ['n serie']);
   }
 }

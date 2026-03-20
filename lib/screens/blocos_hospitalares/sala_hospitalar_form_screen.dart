@@ -107,8 +107,8 @@ class _SalaHospitalarFormScreenState extends State<SalaHospitalarFormScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final idBloco = _idBlocoSelecionado;
     if (idBloco == null || idBloco.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Selecione o bloco.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Selecione o bloco.')));
       return;
     }
     setState(() {
@@ -120,17 +120,22 @@ class _SalaHospitalarFormScreenState extends State<SalaHospitalarFormScreen> {
         id: _id.text.trim(),
         idBloco: idBloco,
         nomeSala: _nomeSala.text.trim(),
-        tipoRisco: _tipoRisco.text.trim().isEmpty ? null : _tipoRisco.text.trim(),
-        dependenciaDireta:
-            _dependenciaDireta.text.trim().isEmpty ? null : _dependenciaDireta.text.trim(),
-        areaMinM2: _areaMinM2.text.trim().isEmpty ? null : _areaMinM2.text.trim(),
-        gasesMedicinais:
-            _gasesMedicinais.text.trim().isEmpty ? null : _gasesMedicinais.text.trim(),
+        tipoRisco:
+            _tipoRisco.text.trim().isEmpty ? null : _tipoRisco.text.trim(),
+        dependenciaDireta: _dependenciaDireta.text.trim().isEmpty
+            ? null
+            : _dependenciaDireta.text.trim(),
+        areaMinM2:
+            _areaMinM2.text.trim().isEmpty ? null : _areaMinM2.text.trim(),
+        gasesMedicinais: _gasesMedicinais.text.trim().isEmpty
+            ? null
+            : _gasesMedicinais.text.trim(),
         exigenciaSanitaria: _exigenciaSanitaria.text.trim().isEmpty
             ? null
             : _exigenciaSanitaria.text.trim(),
-        fonteNormativa:
-            _fonteNormativa.text.trim().isEmpty ? null : _fonteNormativa.text.trim(),
+        fonteNormativa: _fonteNormativa.text.trim().isEmpty
+            ? null
+            : _fonteNormativa.text.trim(),
       );
       if (_ehEdicao) {
         await _repoSala.update(s);
@@ -138,8 +143,9 @@ class _SalaHospitalarFormScreenState extends State<SalaHospitalarFormScreen> {
         await _repoSala.insert(s);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(_ehEdicao ? 'Sala atualizada.' : 'Sala cadastrada.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content:
+                Text(_ehEdicao ? 'Sala atualizada.' : 'Sala cadastrada.')));
         widget.onSalvo?.call();
         Navigator.of(context).pop();
       }
@@ -149,8 +155,8 @@ class _SalaHospitalarFormScreenState extends State<SalaHospitalarFormScreen> {
           _salvando = false;
           _erro = e.toString();
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro: $e')));
       }
     }
   }
@@ -171,11 +177,13 @@ class _SalaHospitalarFormScreenState extends State<SalaHospitalarFormScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_erro != null) ...[
-                      Text(_erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      Text(_erro!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 16),
                     ],
                     DropdownButtonFormField<String>(
-                      value: _idBlocoSelecionado,
+                      initialValue: _idBlocoSelecionado,
                       decoration: const InputDecoration(
                         labelText: 'Bloco *',
                         border: OutlineInputBorder(),
