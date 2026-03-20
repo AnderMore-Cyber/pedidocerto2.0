@@ -11,8 +11,8 @@ class DashboardKpis extends StatelessWidget {
     required this.totalUnidades,
     required this.totalUsuarios,
     this.onlineCount,
-    this.ultimosAcessos,
     this.onlineTopNomes,
+    this.totalPatrimonio = 0,
     this.loading = false,
     this.totalDfd = 0,
     this.totalAtas = 0,
@@ -26,8 +26,9 @@ class DashboardKpis extends StatelessWidget {
   final int totalUnidades;
   final int totalUsuarios;
   final int? onlineCount;
-  final List<String>? ultimosAcessos;
   final List<String>? onlineTopNomes;
+  /// Itens em patrimônio (importação consolidada + manuais por unidade).
+  final int totalPatrimonio;
   final bool loading;
   final int totalDfd;
   final int totalAtas;
@@ -139,18 +140,13 @@ class DashboardKpis extends StatelessWidget {
                     onTap: onKpiTap != null ? () => onKpiTap!('usuarios-online') : null,
                   ),
                   _KpiCard(
-                    title: 'Últimos acessos',
-                    value: ultimosAcessos != null
-                        ? n(ultimosAcessos!.length > 10 ? 10 : ultimosAcessos!.length)
-                        : '—',
-                    subtitle: ultimosAcessos != null ? 'janela recente' : 'sincronizando',
-                    detail: ultimosAcessos != null && ultimosAcessos!.isNotEmpty
-                        ? 'último: ${ultimosAcessos!.first}'
-                        : null,
-                    icon: Icons.history,
+                    title: 'Patrimônio',
+                    value: n(totalPatrimonio),
+                    subtitle: 'planilha consolidada',
+                    detail: 'toque para subir CSV/XLSX',
+                    icon: Icons.inventory_2_outlined,
                     color: PedidoCertoTheme.warningOrange,
-                    isPlaceholder: ultimosAcessos == null,
-                    onTap: onKpiTap != null ? () => onKpiTap!('usuarios') : null,
+                    onTap: onKpiTap != null ? () => onKpiTap!('patrimonio-consolidado') : null,
                   ),
                   _KpiCard(
                     title: 'DFD',

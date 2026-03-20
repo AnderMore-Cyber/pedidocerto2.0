@@ -11,6 +11,7 @@ import '../../theme/pedido_certo_theme.dart';
 import 'custo_unidade/dados_unidade_screen.dart';
 import 'unidade_blocos_salas_screen.dart';
 import 'unidade_hospitalar_form_screen.dart';
+import 'unidade_patrimonio_equipamentos_screen.dart';
 
 const _mesesLeitos = {
   '01': 'Jan', '02': 'Fev', '03': 'Mar', '04': 'Abr', '05': 'Mai', '06': 'Jun',
@@ -290,6 +291,24 @@ class _UnidadeHospitalarDetalheScreenState
                         icon: const Icon(Icons.domain, size: 20),
                         label: const Text('Blocos e salas'),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: u.id != null
+                            ? () async {
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        UnidadePatrimonioEquipamentosScreen(
+                                      unidade: u,
+                                      onAlterado: widget.onAtualizado,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) _carregarDados();
+                              }
+                            : null,
+                        icon: const Icon(Icons.inventory_2_outlined, size: 20),
+                        label: const Text('Patrimônio'),
+                      ),
                       FilledButton.icon(
                         onPressed: _abrirEdicao,
                         icon: const Icon(Icons.edit, size: 20),
@@ -389,6 +408,24 @@ class _UnidadeHospitalarDetalheScreenState
                     : null,
                 icon: const Icon(Icons.domain, size: 20),
                 label: const Text('Blocos e salas'),
+              ),
+              OutlinedButton.icon(
+                onPressed: u.id != null
+                    ? () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                UnidadePatrimonioEquipamentosScreen(
+                              unidade: u,
+                              onAlterado: widget.onAtualizado,
+                            ),
+                          ),
+                        );
+                        if (mounted) _carregarDados();
+                      }
+                    : null,
+                icon: const Icon(Icons.inventory_2_outlined, size: 20),
+                label: const Text('Patrimônio'),
               ),
               FilledButton.icon(
                 onPressed: _abrirEdicao,

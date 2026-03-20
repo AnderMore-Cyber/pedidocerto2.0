@@ -342,6 +342,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (context) => OrganogramaScreen(
+                    usuarioLogado: widget.usuarioLogado,
                     onAbrirMeusDados: widget.onAbrirMeusDados,
                     onSair: widget.onSair,
                   ),
@@ -535,6 +536,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (context) => OrganogramaScreen(
+                                usuarioLogado: widget.usuarioLogado,
                                 onAbrirMeusDados: widget.onAbrirMeusDados,
                                 onSair: widget.onSair,
                               ),

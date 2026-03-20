@@ -12,6 +12,7 @@ import '../../modules/unidades_lotacao/repositories/secretaria_adjunta_repositor
 import '../../modules/unidades_lotacao/repositories/secretaria_repository.dart';
 import '../../modules/unidades_lotacao/repositories/setor_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
+import '../../modules/usuarios/models/usuario_model.dart';
 import '../unidades/unidade_hospitalar_form_screen.dart';
 import 'governo_form_screen.dart';
 import 'organograma_tree.dart'; // OrganogramaData
@@ -20,11 +21,14 @@ import 'organograma_tree_expansivel.dart';
 class OrganogramaScreen extends StatefulWidget {
   const OrganogramaScreen({
     super.key,
+    this.usuarioLogado,
     this.onAbrirMeusDados,
     this.onSair,
     this.onBack,
   });
 
+  /// Usado para permitir edição do organograma apenas a administradores.
+  final UsuarioModel? usuarioLogado;
   final VoidCallback? onAbrirMeusDados;
   final VoidCallback? onSair;
   /// Quando preenchido, o botão voltar chama este callback (ex.: tela embarcada no dashboard).
@@ -35,6 +39,9 @@ class OrganogramaScreen extends StatefulWidget {
 }
 
 class _OrganogramaScreenState extends State<OrganogramaScreen> {
+  /// Só administradores podem alterar o organograma (inclui vínculos e alterações).
+  bool get _podeEditar => widget.usuarioLogado?.isAdministrador ?? false;
+
   final _governoRepo = GovernoRepository();
   final _secretariaRepo = SecretariaRepository();
   final _adjuntaRepo = SecretariaAdjuntaRepository();
@@ -796,20 +803,34 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                             data: _data!,
                             governoRepo: _governoRepo,
                             unidadeRepo: _unidadeRepo,
-                            onGovernoEdit: () =>
-                                _cadastrarOuEditarGoverno(gov: _governo),
-                            onAddSecretaria: _adicionarSecretaria,
-                            onAddFilhoSecretaria: _escolherAdjuntaOuUnidade,
-                            onSecretariaEdit: _editarSecretaria,
-                            onAdjuntaEdit: _editarAdjunta,
-                            onUnidadeEdit: _editarUnidade,
-                            onSetorAdd: _adicionarSetor,
-                            onSetorEdit: _editarSetor,
-                            onAlterarVinculoSecretaria:
-                                _alterarVinculoSecretaria,
-                            onAlterarVinculoAdjunta: _alterarVinculoAdjunta,
-                            onAlterarVinculoUnidade: _alterarVinculoUnidade,
-                            onAlterarVinculoSetor: _alterarVinculoSetor,
+                            somenteLeitura: !_podeEditar,
+                            onGovernoEdit: _podeEditar
+                                ? () =>
+                                    _cadastrarOuEditarGoverno(gov: _governo)
+                                : null,
+                            onAddSecretaria:
+                                _podeEditar ? _adicionarSecretaria : null,
+                            onAddFilhoSecretaria: _podeEditar
+                                ? _escolherAdjuntaOuUnidade
+                                : null,
+                            onSecretariaEdit:
+                                _podeEditar ? _editarSecretaria : null,
+                            onAdjuntaEdit: _podeEditar ? _editarAdjunta : null,
+                            onUnidadeEdit: _podeEditar ? _editarUnidade : null,
+                            onSetorAdd: _podeEditar ? _adicionarSetor : null,
+                            onSetorEdit: _podeEditar ? _editarSetor : null,
+                            onAlterarVinculoSecretaria: _podeEditar
+                                ? _alterarVinculoSecretaria
+                                : null,
+                            onAlterarVinculoAdjunta: _podeEditar
+                                ? _alterarVinculoAdjunta
+                                : null,
+                            onAlterarVinculoUnidade: _podeEditar
+                                ? _alterarVinculoUnidade
+                                : null,
+                            onAlterarVinculoSetor: _podeEditar
+                                ? _alterarVinculoSetor
+                                : null,
                           ),
                         ),
     );
@@ -841,11 +862,35 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                   ?.copyWith(color: Colors.grey[700]),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 32),
-            FilledButton.icon(
-                onPressed: () => _cadastrarOuEditarGoverno(),
-                icon: const Icon(Icons.add),
-                label: const Text('Cadastrar Governo')),
+            if (!_podeEditar) ...[
+              const SizedBox(height: 20),
+              Card(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Icon(Icons.lock_outline,
+                          color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Somente administradores podem cadastrar o Governo e editar o organograma.',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            if (_podeEditar) ...[
+              const SizedBox(height: 32),
+              FilledButton.icon(
+                  onPressed: () => _cadastrarOuEditarGoverno(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Cadastrar Governo')),
+            ],
           ],
         ),
       ),

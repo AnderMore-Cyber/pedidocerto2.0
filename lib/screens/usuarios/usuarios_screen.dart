@@ -40,6 +40,8 @@ import '../admin/gabinete_unidades_screen.dart';
 import '../admin/logs_auditoria_screen.dart';
 import '../admin/permissoes_screen.dart';
 import '../../modules/audit/services/audit_log_service.dart';
+import '../../modules/unidade_patrimonio/repositories/unidade_patrimonio_equipamento_repository.dart';
+import '../unidades/patrimonio_consolidado_screen.dart';
 import 'duplicados_screen.dart';
 
 /// Dados do painel expostos para as rotas do Navigator de conteúdo (dashboard/usuários atualizam).
@@ -56,8 +58,8 @@ class _ContentScope extends InheritedWidget {
     required this.totalMedicamentos,
     required this.totalProcedimentos,
     this.onlineCount,
-    this.ultimosAcessos,
     this.onlineTopNomes,
+    required this.totalPatrimonio,
     required super.child,
   });
 
@@ -71,8 +73,8 @@ class _ContentScope extends InheritedWidget {
   final int totalEquipamentos;
   final int totalMedicamentos;
   final int totalProcedimentos;
+  final int totalPatrimonio;
   final int? onlineCount;
-  final List<String>? ultimosAcessos;
   final List<String>? onlineTopNomes;
 
   static _ContentScope of(BuildContext context) {
@@ -93,8 +95,8 @@ class _ContentScope extends InheritedWidget {
       totalEquipamentos != old.totalEquipamentos ||
       totalMedicamentos != old.totalMedicamentos ||
       totalProcedimentos != old.totalProcedimentos ||
+      totalPatrimonio != old.totalPatrimonio ||
       onlineCount != old.onlineCount ||
-      ultimosAcessos != old.ultimosAcessos ||
       onlineTopNomes != old.onlineTopNomes;
 }
 
@@ -121,6 +123,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   final _unidadeRepo = UnidadeHospitalarRepository();
   final _gabineteGestaoRepo = GabineteGestaoHospitalarRepository();
   final _acessosRepo = UltimosAcessosRepository();
+  final _patrimonioRepo = UnidadePatrimonioEquipamentoRepository();
   List<UsuarioModel> _usuarios = [];
   String? _erro;
   bool _carregando = true;
@@ -158,8 +161,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int _totalMedicamentos = 0;
   int _totalProcedimentos = 0;
   int? _onlineCount;
-  List<String>? _ultimosAcessos;
   List<String>? _onlineTopNomes;
+  int _totalPatrimonio = 0;
   Set<String> _usuariosOnlineIds = <String>{};
   Map<String, DateTime> _ultimoAcessoPorUsuarioId = <String, DateTime>{};
   bool _destacarStatusOnline = false;
@@ -225,7 +228,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     try {
       final usuarioLogado = widget.usuarioLogado;
       final online = await _acessosRepo.getOnlineCount();
-      final ultimos = await _acessosRepo.getUltimosAcessos(limit: 10);
       final onlineTop = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
       final onlineIds = await _acessosRepo.getUsuariosOnlineIds();
       final ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
@@ -237,7 +239,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       if (!mounted) return;
       setState(() {
         _onlineCount = onlineAjustado;
-        _ultimosAcessos = ultimos;
         _onlineTopNomes = onlineTop;
         _usuariosOnlineIds = onlineIds;
         _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
@@ -260,6 +261,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         CatmedRepository().getCount(),
         RenemRepository().getCount(),
         ProcedimentoRepository().getCount(),
+        _patrimonioRepo.getCount(),
       ];
       final results = await Future.wait(futures);
       if (!mounted) return;
@@ -277,6 +279,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         _totalMedicamentos = results[6] as int;
         _totalEquipamentos = results[7] as int;
         _totalProcedimentos = results[8] as int;
+        _totalPatrimonio = results[9] as int;
       });
     } catch (_) {
       // Falha silenciosa para não interromper a navegação do usuário.
@@ -304,6 +307,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         CatmedRepository().getCount(),
         RenemRepository().getCount(),
         ProcedimentoRepository().getCount(),
+        _patrimonioRepo.getCount(),
       ];
       final results = await Future.wait(futures);
       final lista = results[0] as List<UsuarioModel>;
@@ -315,11 +319,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final countCatmed = results[6] as int;
       final countRenem = results[7] as int;
       final countSigtap = results[8] as int;
+      final countPatrimonio = results[9] as int;
       final totalUnidadesGestao = unidades
           .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
           .length;
       int? onlineCount;
-      List<String>? ultimosAcessos;
       List<String>? onlineTopNomes;
       Set<String> onlineIds = <String>{};
       Map<String, DateTime> ultimoAcessoPorUsuario = <String, DateTime>{};
@@ -333,7 +337,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           );
         }
         onlineCount = await _acessosRepo.getOnlineCount();
-        ultimosAcessos = await _acessosRepo.getUltimosAcessos(limit: 10);
         onlineTopNomes = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
         onlineIds = await _acessosRepo.getUsuariosOnlineIds();
         ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
@@ -347,7 +350,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       } catch (e) {
         // Tabela ultimos_acessos pode não existir: rode docs/supabase_criar_tabela_ultimos_acessos.sql
         onlineCount = usuarioLogado != null ? 1 : 0;
-        ultimosAcessos = usuarioLogado != null ? [usuarioLogado.nome] : [];
         onlineTopNomes = usuarioLogado != null ? [usuarioLogado.nome] : [];
         if (usuarioLogado?.id != null) onlineIds.add(usuarioLogado!.id!);
       }
@@ -361,8 +363,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _totalEquipamentos = countRenem;
           _totalMedicamentos = countCatmed;
           _totalProcedimentos = countSigtap;
+          _totalPatrimonio = countPatrimonio;
           _onlineCount = onlineCount;
-          _ultimosAcessos = ultimosAcessos;
           _onlineTopNomes = onlineTopNomes;
           _usuariosOnlineIds = onlineIds;
           _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
@@ -594,8 +596,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalUnidades: scope.totalUnidades,
                         totalUsuarios: scope.totalUsuarios,
                         onlineCount: scope.onlineCount,
-                        ultimosAcessos: scope.ultimosAcessos,
                         onlineTopNomes: scope.onlineTopNomes,
+                        totalPatrimonio: scope.totalPatrimonio,
                         loading: scope.carregando,
                         totalDfd: scope.totalDfd,
                         totalAtas: scope.totalAtas,
@@ -635,6 +637,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     switch (id) {
       case 'organograma':
         return OrganogramaScreen(
+          usuarioLogado: widget.usuarioLogado,
           onAbrirMeusDados: _abrirMeusDados,
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
@@ -663,6 +666,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onAbrirMeusDados: _abrirMeusDados,
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
+        );
+      case 'patrimonio-consolidado':
+        return PatrimonioConsolidadoScreen(
+          onBack: _voltarParaDashboard,
+          onImportConcluido: () {
+            if (mounted) _atualizarTotaisKpi();
+          },
         );
       case 'admin-area':
         return AreaAdministradoresScreen(
@@ -691,6 +701,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     switch (_selectedMenuId) {
       case 'organograma':
         return OrganogramaScreen(
+          usuarioLogado: widget.usuarioLogado,
           onAbrirMeusDados: _abrirMeusDados,
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
@@ -719,6 +730,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onAbrirMeusDados: _abrirMeusDados,
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
+        );
+      case 'patrimonio-consolidado':
+        return PatrimonioConsolidadoScreen(
+          onBack: _voltarParaDashboard,
+          onImportConcluido: () {
+            if (mounted) _atualizarTotaisKpi();
+          },
         );
       case 'blocos':
         return BlocosHospitalaresScreen(onBack: _voltarParaDashboard);
@@ -830,8 +848,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalEquipamentos: _totalEquipamentos,
                         totalMedicamentos: _totalMedicamentos,
                         totalProcedimentos: _totalProcedimentos,
+                        totalPatrimonio: _totalPatrimonio,
                         onlineCount: _onlineCount,
-                        ultimosAcessos: _ultimosAcessos,
                         onlineTopNomes: _onlineTopNomes,
                         child: Navigator(
                           key: _contentNavKey,

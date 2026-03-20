@@ -100,6 +100,18 @@ class UnidadeHospitalarRepository {
         Map<String, dynamic>.from(res as Map));
   }
 
+  /// Busca unidade pela sigla (case insensitive, trim). Compara com `sigla` no cadastro.
+  Future<UnidadeHospitalarModel?> getBySigla(String sigla) async {
+    final s = sigla.trim().toLowerCase();
+    if (s.isEmpty) return null;
+    final list = await getAll();
+    for (final u in list) {
+      final us = u.sigla?.trim().toLowerCase();
+      if (us != null && us.isNotEmpty && us == s) return u;
+    }
+    return null;
+  }
+
   /// Remove a unidade e, se existir, a logo no bucket.
   Future<void> delete(String id) async {
     final unidade = await getById(id);

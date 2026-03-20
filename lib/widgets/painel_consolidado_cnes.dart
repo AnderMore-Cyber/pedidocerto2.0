@@ -1518,11 +1518,16 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         ? rowsBase
         : rowsBase.where((r) => (CnesLeitosRepository.normalizarMes(r.mes) ?? '') == mesAlvo).toList();
 
-    final totalPorCnes = <String, int>{};
+    /// Por unidade: soma leitos em cada mês; a exibição usa média entre meses com dado (não soma no ano).
+    final leitosPorCnesMes = <String, Map<String, int>>{};
     for (final r in rowsPeriodo) {
       final cnes = (r.codigoCnes ?? '').trim();
       if (cnes.isEmpty) continue;
-      totalPorCnes[cnes] = (totalPorCnes[cnes] ?? 0) + r.qtdExistenteInt;
+      final mes = CnesLeitosRepository.normalizarMes(r.mes) ?? '';
+      if (mes.isEmpty) continue;
+      leitosPorCnesMes.putIfAbsent(cnes, () => {});
+      final porMes = leitosPorCnesMes[cnes]!;
+      porMes[mes] = (porMes[mes] ?? 0) + r.qtdExistenteInt;
     }
 
     final nomes = <String, String>{};
@@ -1533,14 +1538,15 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
       nomes[cnes] = nome;
     }
 
-    final linhas = totalPorCnes.entries
-        .map((e) => (cnes: e.key, nome: nomes[e.key] ?? e.key, total: e.value))
+    final linhas = leitosPorCnesMes.entries
+        .map((e) {
+          final porMes = e.value;
+          final somaMeses = porMes.values.fold<int>(0, (a, b) => a + b);
+          final media = porMes.isEmpty ? 0.0 : somaMeses / porMes.length;
+          return (cnes: e.key, nome: nomes[e.key] ?? e.key, media: media);
+        })
         .toList()
-      ..sort((a, b) => b.total.compareTo(a.total));
-
-    final somaLeitos = linhas.fold<int>(0, (s, l) => s + l.total);
-    final mediaLeitosPorUnidade =
-        linhas.isEmpty ? 0.0 : somaLeitos / linhas.length;
+      ..sort((a, b) => b.media.compareTo(a.media));
 
     return Container(
       decoration: BoxDecoration(
@@ -1603,7 +1609,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              '${l.total} leitos',
+                              '${l.media.toStringAsFixed(1)} leitos',
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                                     fontWeight: FontWeight.w700,
@@ -1614,33 +1620,6 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                       },
                     ),
             ),
-            if (linhas.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Divider(height: 1, color: Theme.of(context).dividerColor.withValues(alpha: 0.5)),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Icon(Icons.functions, size: 16, color: PedidoCertoTheme.warningOrange.withValues(alpha: 0.9)),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Média: ${mediaLeitosPorUnidade.toStringAsFixed(1)} leitos/unidade',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF111827),
-                          ),
-                    ),
-                  ),
-                  Text(
-                    'Total $somaLeitos',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

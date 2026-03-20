@@ -8,6 +8,12 @@ import '../../modules/unidades_lotacao/repositories/governo_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import 'organograma_tree.dart';
 
+/// Agrupa ícones de ação junto ao título (ExpansionTile usa expand à esquerda).
+Widget _rowAcoesOrganograma(List<Widget> children) {
+  if (children.isEmpty) return const SizedBox.shrink();
+  return Row(mainAxisSize: MainAxisSize.min, children: children);
+}
+
 /// Organograma em formato de conjuntos e subconjuntos expansíveis (lista vertical que "explode" ao clicar).
 class OrganogramaTreeExpansivel extends StatelessWidget {
   const OrganogramaTreeExpansivel({
@@ -15,6 +21,7 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
     required this.data,
     required this.governoRepo,
     required this.unidadeRepo,
+    this.somenteLeitura = false,
     this.onGovernoEdit,
     this.onAddSecretaria,
     this.onAddFilhoSecretaria,
@@ -32,6 +39,8 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
   final OrganogramaData data;
   final GovernoRepository governoRepo;
   final UnidadeHospitalarRepository unidadeRepo;
+  /// Quando true, exibe aviso e oculta ações (callbacks devem ser null).
+  final bool somenteLeitura;
   final VoidCallback? onGovernoEdit;
   final VoidCallback? onAddSecretaria;
   final void Function(SecretariaModel)? onAddFilhoSecretaria;
@@ -56,11 +65,46 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
     return ListView(
       addRepaintBoundaries: true,
       addAutomaticKeepAlives: false,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       children: [
+        if (somenteLeitura)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.visibility_outlined,
+                        color: theme.colorScheme.primary, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Modo visualização. Inclusões, edições e alteração de vínculos são permitidas apenas para administradores.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.35,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         RepaintBoundary(
-          child: ExpansionTile(
+          child: Card(
+            margin: EdgeInsets.zero,
+            elevation: 1,
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
             initiallyExpanded: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            childrenPadding: const EdgeInsets.only(bottom: 8),
             leading: CircleAvatar(
               backgroundColor: theme.colorScheme.primaryContainer,
               child: govLogo != null && govLogo.isNotEmpty
@@ -79,25 +123,35 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
             ),
             title: Text(gov.nome,
                 style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+                    ?.copyWith(fontWeight: FontWeight.bold, height: 1.25)),
             subtitle: gov.sigla != null && gov.sigla!.isNotEmpty
-                ? Text('${gov.sigla}', style: theme.textTheme.bodySmall)
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      gov.sigla!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  )
                 : null,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+            trailing: _rowAcoesOrganograma([
                 if (onAddSecretaria != null)
                   IconButton(
                       icon: const Icon(Icons.add_circle_outline),
                       onPressed: onAddSecretaria,
-                      tooltip: 'Adicionar Secretaria'),
+                      tooltip: 'Adicionar Secretaria',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40)),
                 if (onGovernoEdit != null)
                   IconButton(
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: onGovernoEdit,
-                      tooltip: 'Editar'),
-              ],
-            ),
+                      tooltip: 'Editar',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40)),
+              ]),
             children: data.secretarias.isEmpty
                 ? [
                     ListTile(
@@ -126,6 +180,7 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                           onAlterarVinculoSetor: onAlterarVinculoSetor,
                         ))
                     .toList(),
+          ),
           ),
         ),
       ],
@@ -224,45 +279,70 @@ class _SecretariaTile extends StatelessWidget {
 
     return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.only(left: 24),
-        child: ExpansionTile(
-          leading:
-              Icon(Icons.business_center, color: theme.colorScheme.primary),
+        padding: const EdgeInsets.only(left: 8, right: 0, bottom: 6),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0.5,
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+          controlAffinity: ListTileControlAffinity.leading,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          childrenPadding: const EdgeInsets.only(bottom: 4),
+          leading: Icon(Icons.business_center,
+              color: theme.colorScheme.primary, size: 26),
           title: Text(secretaria.nome,
               style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600)),
-          subtitle: Row(
-            children: [
-              Icon(Icons.link, size: 14, color: theme.colorScheme.outline),
-              const SizedBox(width: 4),
-              Expanded(
-                  child: Text('Vinculado a: $governoNome',
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis)),
-            ],
+                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25)),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.link,
+                    size: 16, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Expanded(
+                    child: Text(
+                  'Vinculado a: $governoNome',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                    height: 1.3,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                )),
+              ],
+            ),
           ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          trailing: _rowAcoesOrganograma([
               if (onAddFilho != null)
                 IconButton(
                     icon: const Icon(Icons.add_circle_outline, size: 22),
                     onPressed: () => onAddFilho!(secretaria),
-                    tooltip: 'Adicionar Adjunta ou Unidade'),
+                    tooltip: 'Adicionar Adjunta ou Unidade',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40)),
               if (onEdit != null)
                 IconButton(
                     icon: const Icon(Icons.edit_outlined, size: 22),
                     onPressed: () => onEdit!(secretaria),
-                    tooltip: 'Editar'),
+                    tooltip: 'Editar',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40)),
               if (onAlterarVinculo != null)
                 IconButton(
                     icon: const Icon(Icons.swap_horiz, size: 22),
                     onPressed: () => onAlterarVinculo!(secretaria),
-                    tooltip: 'Alterar vínculo'),
-            ],
-          ),
+                    tooltip: 'Alterar vínculo',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40)),
+            ]),
           children: filhos,
+        ),
         ),
       ),
     );
@@ -304,29 +384,51 @@ class _FilhoTile extends StatelessWidget {
             padding: const EdgeInsets.only(left: 48),
             child: ListTile(
               dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               leading: Icon(Icons.folder_outlined,
-                  size: 20, color: theme.colorScheme.outline),
-              title: Text(s.nome, style: theme.textTheme.bodyMedium),
-              subtitle: Text('Vinculado a: $titulo',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.outline),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+                  size: 22, color: theme.colorScheme.primary),
+              title: Text(s.nome,
+                  style: theme.textTheme.bodyLarge
+                      ?.copyWith(fontWeight: FontWeight.w500)),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.link,
+                        size: 14, color: theme.colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Vinculado a: $titulo',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              trailing: _rowAcoesOrganograma([
                   if (onSetorEdit != null)
                     IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        icon: const Icon(Icons.edit_outlined, size: 22),
                         onPressed: () => onSetorEdit!(s),
-                        tooltip: 'Editar'),
+                        tooltip: 'Editar',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                            minWidth: 38, minHeight: 38)),
                   if (onAlterarVinculoSetor != null)
                     IconButton(
-                        icon: const Icon(Icons.swap_horiz, size: 20),
+                        icon: const Icon(Icons.swap_horiz, size: 22),
                         onPressed: () => onAlterarVinculoSetor!(s),
-                        tooltip: 'Alterar vínculo'),
-                ],
-              ),
+                        tooltip: 'Alterar vínculo',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                            minWidth: 38, minHeight: 38)),
+                ]),
             ),
           ))
     ];
@@ -362,11 +464,18 @@ class _FilhoTile extends StatelessWidget {
 
     return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.only(left: 24),
-        child: ExpansionTile(
+        padding: const EdgeInsets.only(left: 12, right: 0, bottom: 4),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: theme.colorScheme.surfaceContainerLow.withValues(alpha: 0.65),
+          child: ExpansionTile(
+          controlAffinity: ListTileControlAffinity.leading,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+          childrenPadding: const EdgeInsets.only(bottom: 4),
           leading: logoUrl != null && logoUrl!.isNotEmpty
               ? CircleAvatar(
-                  radius: 16,
+                  radius: 18,
                   backgroundImage: NetworkImage(logoUrl!),
                   onBackgroundImageError: (_, __) {},
                   child: Icon(Icons.business,
@@ -376,35 +485,68 @@ class _FilhoTile extends StatelessWidget {
                       ? Icons.folder_special
                       : Icons.local_hospital,
                   color: theme.colorScheme.secondary,
-                  size: 28),
-          title: Text(titulo, style: theme.textTheme.titleSmall),
-          subtitle: Row(
-            children: [
-              Icon(Icons.link, size: 12, color: theme.colorScheme.outline),
-              const SizedBox(width: 4),
-              Expanded(
-                  child: Text('Vinculado a: $vinculadoA',
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis)),
-            ],
-          ),
-          trailing: Row(
+                  size: 26),
+          title: Text(titulo,
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25)),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (onEdit != null)
-                IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    onPressed: onEdit,
-                    tooltip: 'Editar'),
-              if (onAlterarVinculo != null)
-                IconButton(
-                    icon: const Icon(Icons.swap_horiz, size: 20),
-                    onPressed: onAlterarVinculo,
-                    tooltip: 'Alterar vínculo'),
+              if (subtitulo != null && subtitulo!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    subtitulo!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.link,
+                      size: 15, color: theme.colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Expanded(
+                      child: Text(
+                    'Vinculado a: $vinculadoA',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  )),
+                ],
+              ),
             ],
           ),
+          trailing: _rowAcoesOrganograma([
+              if (onEdit != null)
+                IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 22),
+                    onPressed: onEdit,
+                    tooltip: 'Editar',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 38, minHeight: 38)),
+              if (onAlterarVinculo != null)
+                IconButton(
+                    icon: const Icon(Icons.swap_horiz, size: 22),
+                    onPressed: onAlterarVinculo,
+                    tooltip: 'Alterar vínculo',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 38, minHeight: 38)),
+            ]),
           children: setorTiles,
+        ),
         ),
       ),
     );

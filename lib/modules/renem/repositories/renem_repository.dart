@@ -41,6 +41,28 @@ class RenemRepository {
     return (response as List).map((json) => RenemModel.fromJson(json)).toList();
   }
 
+  /// Carrega todos os equipamentos (em páginas) para cálculo de compatibilidade com texto livre.
+  Future<List<RenemModel>> getTodosParaCompatibilidade() async {
+    const page = 800;
+    final out = <RenemModel>[];
+    var offset = 0;
+    while (true) {
+      final response = await _supabase
+          .from('renem_equipamentos')
+          .select()
+          .order('cod_item', ascending: true)
+          .range(offset, offset + page - 1);
+      final list = (response as List)
+          .map((json) => RenemModel.fromJson(Map<String, dynamic>.from(json as Map)))
+          .toList();
+      if (list.isEmpty) break;
+      out.addAll(list);
+      if (list.length < page) break;
+      offset += page;
+    }
+    return out;
+  }
+
   Future<RenemModel?> getByCodItem(String codItem) async {
     final res = await _supabase
         .from('renem_equipamentos')
