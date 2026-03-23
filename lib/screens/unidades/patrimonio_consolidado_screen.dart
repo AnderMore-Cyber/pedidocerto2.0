@@ -51,7 +51,8 @@ const double _kPatrimonioTableMinWidth = 1760;
 /// Opções de quantidade de linhas por página (lista filtrada).
 const List<int> _kOpcoesItensPorPagina = [50, 100, 200, 300, 400, 500];
 
-class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScreen> {
+class _PatrimonioConsolidadoScreenState
+    extends State<PatrimonioConsolidadoScreen> {
   final _repo = UnidadePatrimonioEquipamentoRepository();
   final _importService = PatrimonioListaImportService();
   final _buscaController = TextEditingController();
@@ -151,7 +152,8 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
         if (!_itemEmTransferenciaUnidade(m)) return false;
       }
       if (_filtroDestino == _FiltroDestino.comDestino) {
-        if (m.destinoCnes == null || m.destinoCnes!.trim().isEmpty) return false;
+        if (m.destinoCnes == null || m.destinoCnes!.trim().isEmpty)
+          return false;
       }
       if (_filtroDestino == _FiltroDestino.semDestino) {
         if (m.destinoCnes != null && m.destinoCnes!.trim().isNotEmpty) {
@@ -185,7 +187,8 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
           break;
       }
       if (q.isEmpty) return true;
-      final equip = (m.equipamentoTextoOrigem ?? m.equipamentoNome ?? '').toLowerCase();
+      final equip =
+          (m.equipamentoTextoOrigem ?? m.equipamentoNome ?? '').toLowerCase();
       final renem = (m.codItemRenem ?? '').toLowerCase();
       final nomeRenem = (m.equipamentoNome ?? '').toLowerCase();
       final loc = (m.localizacaoSigla ?? '').toLowerCase();
@@ -460,7 +463,8 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
         comDestino++;
       }
       if (m.galpaoId != null) celad++;
-      final temCod = m.codItemRenem != null && m.codItemRenem!.trim().isNotEmpty;
+      final temCod =
+          m.codItemRenem != null && m.codItemRenem!.trim().isNotEmpty;
       if (!temCod) {
         semCod++;
         continue;
@@ -577,10 +581,12 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Inseridos: ${r.inseridos} · Ignorados (vazios): ${r.ignorados}'),
+                Text(
+                    'Inseridos: ${r.inseridos} · Ignorados (vazios): ${r.ignorados}'),
                 if (r.erros.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Text('Avisos:', style: Theme.of(context).textTheme.titleSmall),
+                  Text('Avisos:',
+                      style: Theme.of(context).textTheme.titleSmall),
                   ...r.erros.take(12).map((e) => Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(e, style: const TextStyle(fontSize: 12)),
@@ -603,8 +609,8 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
         _importando = false;
         _importStatus = '';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Erro: $e')));
     }
   }
 
@@ -669,9 +675,11 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
                                 ),
                                 const SizedBox(height: 8),
                                 FilledButton.icon(
-                                  onPressed: _importando ? null : _importarPlanilha,
+                                  onPressed:
+                                      _importando ? null : _importarPlanilha,
                                   icon: const Icon(Icons.upload_file),
-                                  label: const Text('Subir planilha consolidada'),
+                                  label:
+                                      const Text('Subir planilha consolidada'),
                                 ),
                               ],
                             ),
@@ -685,8 +693,12 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
                               child: Text(
                                 'LISTA ACOMPANHAMENTO: EQUIPAMENTO · LOCALIZAÇÃO (SIGLA) · DESTINO (CNES). '
                                 'Padronização = aderência ao item oficial da tabela RENEM.',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Theme.of(context).colorScheme.outline,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color:
+                                          Theme.of(context).colorScheme.outline,
                                     ),
                               ),
                             ),
@@ -701,9 +713,8 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
                                     avatar: Icon(
                                       Icons.swap_horiz,
                                       size: 18,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
                                     ),
                                     label: const Text(
                                       'Em transferência entre unidades (destino CNES ≠ unidade atual)',
@@ -805,8 +816,9 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
                                               child: Scrollbar(
                                                 thumbVisibility: true,
                                                 child: ListView.builder(
-                                                  padding: const EdgeInsets
-                                                      .only(bottom: 8),
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                          bottom: 8),
                                                   itemCount: pag.length + 1,
                                                   itemBuilder:
                                                       (context, index) {
@@ -826,9 +838,9 @@ class _PatrimonioConsolidadoScreenState extends State<PatrimonioConsolidadoScree
                                                     final sel = m.id != null &&
                                                         _selecionadosIds
                                                             .contains(m.id!);
-                                                    final linhaGlobal = pSeg *
-                                                            _itensPorPagina +
-                                                        (index - 1);
+                                                    final linhaGlobal =
+                                                        pSeg * _itensPorPagina +
+                                                            (index - 1);
                                                     return Column(
                                                       mainAxisSize:
                                                           MainAxisSize.min,
@@ -949,7 +961,10 @@ class _ToolbarPadronizacao extends StatelessWidget {
       child: Material(
         elevation: 1,
         borderRadius: BorderRadius.circular(8),
-        color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35),
+        color: Theme.of(context)
+            .colorScheme
+            .primaryContainer
+            .withValues(alpha: 0.35),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Wrap(
@@ -957,7 +972,8 @@ class _ToolbarPadronizacao extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(Icons.checklist_rtl, color: Theme.of(context).colorScheme.primary),
+              Icon(Icons.checklist_rtl,
+                  color: Theme.of(context).colorScheme.primary),
               Text(
                 '$selecionados selecionado(s) (despadronizados)',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -1015,54 +1031,54 @@ class _KpiBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              _MiniKpi(
-                icon: Icons.inventory_2_outlined,
-                label: 'Total de itens',
-                value: nf.format(kpi.total),
-                color: cs.primary,
-              ),
-              _MiniKpi(
-                icon: Icons.flag_outlined,
-                label: 'Com destino (CNES)',
-                value: nf.format(kpi.comDestino),
-                subtitle: '${kpi.semDestino} sem destino',
-                color: Colors.teal.shade700,
-              ),
-              _MiniKpi(
-                icon: Icons.warehouse_outlined,
-                label: 'CELAD / galpão',
-                value: nf.format(kpi.celadGalpao),
-                color: Colors.indigo.shade700,
-              ),
-              _MiniKpi(
-                icon: Icons.check_circle_outline,
-                label: 'RENEM ≥ 90% (alta)',
-                value: nf.format(kpi.padronAlta),
-                color: Colors.green.shade800,
-              ),
-              _MiniKpi(
-                icon: Icons.warning_amber_outlined,
-                label: 'RENEM 70–89%',
-                value: nf.format(kpi.padronMedia),
-                color: Colors.orange.shade800,
-              ),
-              _MiniKpi(
-                icon: Icons.error_outline,
-                label: 'RENEM < 70% ou incerto',
-                value: nf.format(kpi.padronBaixa),
-                color: Colors.red.shade800,
-              ),
-              _MiniKpi(
-                icon: Icons.help_outline,
-                label: 'Sem código RENEM',
-                value: nf.format(kpi.semCodigoRenem),
-                color: cs.outline,
-              ),
-            ],
+        spacing: 8,
+        runSpacing: 8,
+        children: <Widget>[
+          _MiniKpi(
+            icon: Icons.inventory_2_outlined,
+            label: 'Total de itens',
+            value: nf.format(kpi.total),
+            color: cs.primary,
           ),
+          _MiniKpi(
+            icon: Icons.flag_outlined,
+            label: 'Com destino (CNES)',
+            value: nf.format(kpi.comDestino),
+            subtitle: '${kpi.semDestino} sem destino',
+            color: Colors.teal.shade700,
+          ),
+          _MiniKpi(
+            icon: Icons.warehouse_outlined,
+            label: 'CELAD / galpão',
+            value: nf.format(kpi.celadGalpao),
+            color: Colors.indigo.shade700,
+          ),
+          _MiniKpi(
+            icon: Icons.check_circle_outline,
+            label: 'RENEM ≥ 90% (alta)',
+            value: nf.format(kpi.padronAlta),
+            color: Colors.green.shade800,
+          ),
+          _MiniKpi(
+            icon: Icons.warning_amber_outlined,
+            label: 'RENEM 70–89%',
+            value: nf.format(kpi.padronMedia),
+            color: Colors.orange.shade800,
+          ),
+          _MiniKpi(
+            icon: Icons.error_outline,
+            label: 'RENEM < 70% ou incerto',
+            value: nf.format(kpi.padronBaixa),
+            color: Colors.red.shade800,
+          ),
+          _MiniKpi(
+            icon: Icons.help_outline,
+            label: 'Sem código RENEM',
+            value: nf.format(kpi.semCodigoRenem),
+            color: cs.outline,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1108,7 +1124,8 @@ class _MiniKpi extends StatelessWidget {
                     child: Text(
                       label,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.w600,
                           ),
                       maxLines: 2,
@@ -1227,7 +1244,7 @@ class _FiltrosBar extends StatelessWidget {
               SizedBox(
                 width: 200,
                 child: DropdownButtonFormField<_FiltroDestino>(
-                  value: filtroDestino,
+                  initialValue: filtroDestino,
                   decoration: const InputDecoration(
                     labelText: 'Destino',
                     isDense: true,
@@ -1255,7 +1272,7 @@ class _FiltrosBar extends StatelessWidget {
               SizedBox(
                 width: 240,
                 child: DropdownButtonFormField<String?>(
-                  value: filtroCnes,
+                  initialValue: filtroCnes,
                   decoration: const InputDecoration(
                     labelText: 'Para onde vão (CNES)',
                     isDense: true,
@@ -1279,7 +1296,7 @@ class _FiltrosBar extends StatelessWidget {
               SizedBox(
                 width: 180,
                 child: DropdownButtonFormField<String?>(
-                  value: filtroSigla,
+                  initialValue: filtroSigla,
                   decoration: const InputDecoration(
                     labelText: 'Localização (SIGLA)',
                     isDense: true,
@@ -1303,7 +1320,7 @@ class _FiltrosBar extends StatelessWidget {
               SizedBox(
                 width: 260,
                 child: DropdownButtonFormField<_FiltroPadronizacao>(
-                  value: filtroPadronizacao,
+                  initialValue: filtroPadronizacao,
                   decoration: const InputDecoration(
                     labelText: 'Padronização RENEM',
                     isDense: true,
@@ -1349,7 +1366,8 @@ class _FiltrosBar extends StatelessWidget {
                   totalFiltrado == 0
                       ? 'Nenhum resultado nos filtros (total cadastrado: $totalLista)'
                       : 'Linhas $inicioExibicao–$fimExibicao de $totalFiltrado filtrados · total cadastrado: $totalLista',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 12),
                 ),
               ),
               const Text('Por página:', style: TextStyle(fontSize: 12)),
@@ -1372,11 +1390,13 @@ class _FiltrosBar extends StatelessWidget {
                 totalPaginas <= 0
                     ? '—'
                     : 'Página ${paginaAtual + 1} / $totalPaginas',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
               IconButton(
                 tooltip: 'Próxima página',
-                onPressed: paginaAtual >= totalPaginas - 1 ? null : onPaginaProxima,
+                onPressed:
+                    paginaAtual >= totalPaginas - 1 ? null : onPaginaProxima,
                 icon: const Icon(Icons.chevron_right),
               ),
             ],
@@ -1549,10 +1569,8 @@ class _PatrimonioTableRow extends StatelessWidget {
     final zebra = indexLinha.isEven
         ? cs.surfaceContainerLow.withValues(alpha: 0.35)
         : null;
-    final equip = m.equipamentoTextoOrigem ??
-        m.equipamentoNome ??
-        m.codItemRenem ??
-        '—';
+    final equip =
+        m.equipamentoTextoOrigem ?? m.equipamentoNome ?? m.codItemRenem ?? '—';
     final celad = m.labelCeladGalpao;
     final pct = m.compatibilidadePercentual;
     final temDestino =
@@ -1580,7 +1598,8 @@ class _PatrimonioTableRow extends StatelessWidget {
               flex: 3,
               child: Text(
                 equip,
-                style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 12),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w500, fontSize: 12),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1665,7 +1684,8 @@ class _PatrimonioTableRow extends StatelessWidget {
                       backgroundColor: cs.primaryContainer,
                     )
                   : Chip(
-                      label: const Text('Não informado', style: TextStyle(fontSize: 10)),
+                      label: const Text('Não informado',
+                          style: TextStyle(fontSize: 10)),
                       padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1682,7 +1702,8 @@ class _PatrimonioTableRow extends StatelessWidget {
                         minimumSize: Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Padronizar', style: TextStyle(fontSize: 11)),
+                      child: const Text('Padronizar',
+                          style: TextStyle(fontSize: 11)),
                     )
                   : const Text('—', style: _fontPeq),
             ),
@@ -1692,7 +1713,8 @@ class _PatrimonioTableRow extends StatelessWidget {
     );
   }
 
-  Widget _padronizacaoChip(BuildContext context, UnidadePatrimonioEquipamentoModel m) {
+  Widget _padronizacaoChip(
+      BuildContext context, UnidadePatrimonioEquipamentoModel m) {
     final cs = Theme.of(context).colorScheme;
     final temCod = m.codItemRenem != null && m.codItemRenem!.trim().isNotEmpty;
     if (!temCod) {

@@ -297,8 +297,9 @@ class _FornecedorFormScreenState extends State<FornecedorFormScreen> {
                             inputFormatters: [CnpjInputFormatter()],
                             validator: (v) {
                               if (v == null ||
-                                  cnpjApenasDigitos(v).length != 14)
+                                  cnpjApenasDigitos(v).length != 14) {
                                 return 'CNPJ deve ter 14 dígitos';
+                              }
                               return null;
                             },
                           ),

@@ -220,9 +220,10 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
           content: Text('Representante adicionado.'),
           backgroundColor: Colors.green));
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
+      }
     }
   }
 
@@ -538,8 +539,9 @@ class _CadastroManualAtaScreenState extends State<CadastroManualAtaScreen> {
                           labelText: 'CNPJ', border: OutlineInputBorder()),
                       inputFormatters: [CnpjInputFormatter()],
                       validator: (v) {
-                        if (v == null || cnpjApenasDigitos(v).length != 14)
+                        if (v == null || cnpjApenasDigitos(v).length != 14) {
                           return 'CNPJ deve ter 14 dígitos';
+                        }
                         return null;
                       },
                     ),

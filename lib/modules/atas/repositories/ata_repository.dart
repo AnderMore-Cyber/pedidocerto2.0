@@ -331,4 +331,29 @@ class AtaRepository {
       await _supabase.from('ata_credor_itens').insert(json);
     }
   }
+
+  /// Números de item já usados nesta ata (todos os fornecedores). [excludeItemId] ignora um item ao editar.
+  Future<Set<int>> getNumerosItemUsadosNaAta(String ataId, {String? excludeItemId}) async {
+    final credores =
+        await _supabase.from('ata_credores').select('id').eq('ata_id', ataId) as List;
+    if (credores.isEmpty) return {};
+    final credorIds = credores
+        .map((e) => (e as Map)['id'] as String?)
+        .whereType<String>()
+        .toList();
+    if (credorIds.isEmpty) return {};
+    final itens = await _supabase
+        .from('ata_credor_itens')
+        .select('id, numero_item')
+        .inFilter('ata_credor_id', credorIds) as List;
+    final used = <int>{};
+    for (final i in itens) {
+      final m = i as Map;
+      if (excludeItemId != null && m['id'] == excludeItemId) continue;
+      final n = m['numero_item'];
+      final v = n is int ? n : int.tryParse(n?.toString() ?? '') ?? 0;
+      if (v > 0) used.add(v);
+    }
+    return used;
+  }
 }

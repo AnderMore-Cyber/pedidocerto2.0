@@ -13,6 +13,7 @@ import '../../modules/catmed/models/catmed_opcao_model.dart';
 import '../../utils/input_formatters.dart';
 import 'adicionar_credor_ata_screen.dart';
 import 'editar_ata_screen.dart';
+import 'lista_consolidada_itens_ata_screen.dart';
 import 'selecionar_itens_ata_screen.dart';
 
 /// Exibe os detalhes de uma ata já registrada: credores e itens de cada credor.
@@ -193,6 +194,11 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
   Future<void> _editarItem(Map<String, dynamic> itemMap) async {
     final id = itemMap['id'] as String?;
     if (id == null) return;
+    final numInicial = itemMap['numeroItem'] is int
+        ? itemMap['numeroItem'] as int
+        : int.tryParse(itemMap['numeroItem']?.toString() ?? '') ?? 1;
+    final numeroItemController =
+        TextEditingController(text: '$numInicial');
     final nomeController = TextEditingController(text: itemMap['nomeItem']?.toString() ?? itemMap['descricao']?.toString() ?? '');
     final qtdController = TextEditingController(text: (itemMap['quantidade'] as num?)?.toString() ?? '0');
     final valorController = TextEditingController(text: formatarMoedaBr((itemMap['valorUnitario'] as num?)?.toDouble() ?? 0));
@@ -221,6 +227,19 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    TextField(
+                      controller: numeroItemController,
+                      decoration: const InputDecoration(
+                        labelText: 'Número do item na ata *',
+                        hintText: 'Único em toda a ata',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                    ),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: nomeController,
                       decoration: const InputDecoration(labelText: 'Nome / Descrição', border: OutlineInputBorder()),
@@ -426,13 +445,39 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
       },
     );
     if (salvo != true || !mounted) return;
+    final nItem = int.tryParse(numeroItemController.text.trim());
+    if (nItem == null || nItem < 1) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Informe o número do item na ata (inteiro ≥ 1).')),
+        );
+      }
+      return;
+    }
+    if (_ata.id != null) {
+      final ocupados =
+          await _repository.getNumerosItemUsadosNaAta(_ata.id!, excludeItemId: id);
+      if (!mounted) return;
+      if (ocupados.contains(nItem)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'O número $nItem já está em uso nesta ata em outro fornecedor ou item.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        return;
+      }
+    }
     final qtd = double.tryParse(qtdController.text.replaceAll(',', '.')) ?? 0;
     final vUnit = moedaBrParaDouble(valorController.text);
     final vTotal = qtd * vUnit;
     final item = AtaCredorItemModel(
       id: id,
       ataCredorId: itemMap['ataCredorId'] as String? ?? '',
-      numeroItem: itemMap['numeroItem'] is int ? itemMap['numeroItem'] as int : int.tryParse(itemMap['numeroItem']?.toString() ?? '0') ?? 0,
+      numeroItem: nItem,
       descricao: nomeController.text.trim().isEmpty ? null : nomeController.text.trim(),
       nomeItem: nomeController.text.trim().isEmpty ? null : nomeController.text.trim(),
       especificacao: especController.text.trim().isEmpty ? null : especController.text.trim(),
@@ -565,6 +610,28 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 8),
+                      if (_credoresComItens.isNotEmpty) ...[
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.view_list),
+                          label: const Text('Lista consolidada de itens'),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    ListaConsolidadaItensAtaScreen(
+                                  tituloAta: ata.numeroExibicao,
+                                  credoresComItens: _credoresComItens,
+                                ),
+                              ),
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF1E1E1E),
+                            side: const BorderSide(color: Color(0xFF1E1E1E)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       OutlinedButton.icon(
                         icon: const Icon(Icons.add_business),
                         label: const Text('Cadastrar mais credores'),
@@ -698,7 +765,10 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                         .map<Widget>((e) {
                                           final item = Map<String, dynamic>.from(
                                               e is Map ? e : <String, dynamic>{});
-                                          final desc = item['descricao']?.toString() ?? item['nomeItem']?.toString() ?? 'Item ${item['numeroItem']}';
+                                          final numAta = item['numeroItem'] is int
+                                              ? item['numeroItem'] as int
+                                              : int.tryParse(item['numeroItem']?.toString() ?? '') ?? 0;
+                                          final desc = item['descricao']?.toString() ?? item['nomeItem']?.toString() ?? 'Item $numAta';
                                           final qtd = (item['quantidade'] as num?)?.toDouble() ?? 0.0;
                                           final vUnit = (item['valorUnitario'] as num?)?.toDouble() ?? 0.0;
                                           final vTotal = (item['valorTotal'] as num?)?.toDouble() ?? 0.0;
@@ -711,7 +781,9 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                           if (createdAt != null) {
                                             if (createdAt is DateTime) {
                                               dt = createdAt;
-                                            } else if (createdAt is String) dt = DateTime.tryParse(createdAt);
+                                            } else if (createdAt is String) {
+                                              dt = DateTime.tryParse(createdAt);
+                                            }
                                           }
                                           final dataHoraStr = dt != null
                                               ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
@@ -737,6 +809,17 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                                             padding: EdgeInsets.zero,
                                                           ),
                                                         ),
+                                                      if (numAta > 0)
+                                                        Text(
+                                                          'Nº na ata: $numAta',
+                                                          style: Theme.of(context)
+                                                              .textTheme
+                                                              .labelMedium
+                                                              ?.copyWith(
+                                                                fontWeight: FontWeight.w600,
+                                                                color: Theme.of(context).colorScheme.primary,
+                                                              ),
+                                                        ),
                                                       Text(
                                                         desc,
                                                         style: const TextStyle(
@@ -749,10 +832,9 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                                             .textTheme
                                                             .bodySmall,
                                                       ),
-                                                      if (item['tipoItemPadrao'] == 'catmed' &&
-                                                          ((item['catmedConservacaoLabel'] as String?)?.isNotEmpty == true ||
-                                                              (item['catmedAtencaoEspecialLabel'] as String?)?.isNotEmpty == true ||
-                                                              (item['catmedClasseTerapeuticaLabel'] as String?)?.isNotEmpty == true)) ...[
+                                                      if ((item['catmedConservacaoLabel'] as String?)?.isNotEmpty == true ||
+                                                          (item['catmedAtencaoEspecialLabel'] as String?)?.isNotEmpty == true ||
+                                                          (item['catmedClasseTerapeuticaLabel'] as String?)?.isNotEmpty == true) ...[
                                                         const SizedBox(height: 6),
                                                         if ((item['catmedConservacaoLabel'] as String?)?.isNotEmpty == true)
                                                           Row(

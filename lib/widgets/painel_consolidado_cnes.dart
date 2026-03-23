@@ -240,7 +240,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     final set = <String>{};
     for (final row in _cacheRowsTodosAnos) {
       if (_tiposLeitoFiltro.isNotEmpty &&
-          !_tiposLeitoFiltro.contains(_tipoLabel(row))) continue;
+          !_tiposLeitoFiltro.contains(_tipoLabel(row))) {
+        continue;
+      }
       set.add(_espLabel(row));
     }
     final list = set.toList()..sort();
@@ -2283,8 +2285,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               interval: 1,
               getTitlesWidget: (v, m) {
                 final i = v.round();
-                if (i < 0 || i >= listaMeses.length)
+                if (i < 0 || i >= listaMeses.length) {
                   return const SizedBox.shrink();
+                }
                 final mes = listaMeses[i];
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -2436,8 +2439,9 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
     final c = _consolidado;
     final comp = _consolidadoComparacao;
     final porTipo = c?.porTipoLeito;
-    if (porTipo == null || porTipo.isEmpty || c == null)
+    if (porTipo == null || porTipo.isEmpty || c == null) {
       return const SizedBox.shrink();
+    }
     final total = c.totalLeitos;
     if (total == 0) return const SizedBox.shrink();
     final detalhe = c.detalhePorTipoLeito;
