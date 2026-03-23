@@ -21,6 +21,7 @@ import '../../services/background_preference_service.dart';
 import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/dashboard_kpis.dart';
+import '../../widgets/painel_consolidado_custo_sgs.dart';
 import '../../widgets/painel_consolidado_cnes.dart';
 import '../configuracoes/configuracoes_screen.dart';
 import '../atas/atas_screen.dart';
@@ -657,6 +658,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         },
                       ),
                       const SizedBox(height: 32),
+                      PainelConsolidadoCustoSgs(
+                        onDadosAtualizados: () {
+                          if (mounted) _atualizarTotaisKpi();
+                        },
+                      ),
+                      const SizedBox(height: 24),
                       const PainelConsolidadoCnes(),
                     ],
                   ),

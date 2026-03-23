@@ -20,6 +20,17 @@ class CustoUnidadeImportacaoRepository {
         .toList();
   }
 
+  Future<List<CustoUnidadeImportacaoModel>> getAll() async {
+    final res = await _supabase
+        .from(_table)
+        .select()
+        .order('ano_competencia', ascending: false);
+    return (res as List)
+        .map((e) => CustoUnidadeImportacaoModel.fromJson(
+            Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   Future<CustoUnidadeImportacaoModel?> getById(String id) async {
     final res =
         await _supabase.from(_table).select().eq('id', id).maybeSingle();

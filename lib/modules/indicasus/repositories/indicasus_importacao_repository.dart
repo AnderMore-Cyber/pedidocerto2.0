@@ -20,6 +20,17 @@ class IndicasusImportacaoRepository {
         .toList();
   }
 
+  Future<List<IndicasusImportacaoModel>> getAll() async {
+    final res = await _supabase
+        .from(_table)
+        .select()
+        .order('ano_referencia', ascending: false);
+    return (res as List)
+        .map((e) => IndicasusImportacaoModel.fromJson(
+            Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   /// Busca importação existente pela unidade e ano (para sobrescrever na reimportação).
   Future<IndicasusImportacaoModel?> getByUnidadeIdAndAno(
       String unidadeId, int anoReferencia) async {
