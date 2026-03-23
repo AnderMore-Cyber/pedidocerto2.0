@@ -11,8 +11,6 @@ import '../modules/indicasus/repositories/indicasus_importacao_repository.dart';
 import '../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
-import '../screens/unidades/custo_unidade/importar_custo_screen.dart';
-import '../screens/unidades/custo_unidade/importar_indicasus_screen.dart';
 
 /// Painel consolidado de custos (Apurasus) e indicadores (SGS) para unidades sob gestão hospitalar.
 class PainelConsolidadoCustoSgs extends StatefulWidget {
@@ -41,7 +39,6 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
   List<IndicasusImportacaoModel> _sgs = [];
   int? _anoSelecionado;
   bool _compararAnoAnterior = true;
-  String? _unidadeSelecionadaParaLancamento;
 
   /// Vazio = visualizar todas as unidades (gestão). Com IDs = filtrar gráficos/KPI.
   final Set<String> _filtroUnidadesIds = <String>{};
@@ -84,8 +81,6 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
         _custo = custoGestao;
         _sgs = sgsGestao;
         _anoSelecionado = anos.isNotEmpty ? anos.first : null;
-        _unidadeSelecionadaParaLancamento =
-            unidades.isNotEmpty ? unidades.first.id : null;
         _carregando = false;
       });
     } catch (e) {
@@ -302,42 +297,6 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     return comValor.length;
   }
 
-  Future<void> _abrirLancamentoApurasus() async {
-    final id = _unidadeSelecionadaParaLancamento;
-    if (id == null) return;
-    final unidade = _unidades.firstWhere((u) => u.id == id);
-    final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => ImportarCustoScreen(
-          unidade: unidade,
-          onImportado: () {},
-        ),
-      ),
-    );
-    if (ok == true) {
-      widget.onDadosAtualizados?.call();
-      await _carregar();
-    }
-  }
-
-  Future<void> _abrirLancamentoSgs() async {
-    final id = _unidadeSelecionadaParaLancamento;
-    if (id == null) return;
-    final unidade = _unidades.firstWhere((u) => u.id == id);
-    final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => ImportarIndicasusScreen(
-          unidade: unidade,
-          onImportado: () {},
-        ),
-      ),
-    );
-    if (ok == true) {
-      widget.onDadosAtualizados?.call();
-      await _carregar();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final ano = _anoSelecionado;
@@ -409,7 +368,6 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
               200.0,
               math.min(320.0, maxW < 360 ? maxW : (maxW - 12) / 2),
             );
-            final campoDropW = math.max(200.0, math.min(420.0, maxW));
             final anoDropW = math.max(160.0, math.min(220.0, maxW));
 
             return Column(
@@ -463,65 +421,6 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                       cor: Colors.teal,
                     ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: campoDropW,
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          menuMaxHeight: 280,
-                          initialValue: _unidadeSelecionadaParaLancamento,
-                          decoration: const InputDecoration(
-                            labelText: 'Lançar dados para unidade (gestão hospitalar)',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: _unidades
-                              .where((u) => u.id != null)
-                              .map((u) => DropdownMenuItem(
-                                    value: u.id,
-                                    child: Text(
-                                      u.nome,
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                    ),
-                                  ))
-                              .toList(),
-                          onChanged: (v) => setState(
-                              () => _unidadeSelecionadaParaLancamento = v),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: _abrirLancamentoApurasus,
-                            icon: const Icon(Icons.upload_file),
-                            label: const Text('Lançar Apurasus'),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: _abrirLancamentoSgs,
-                            icon: const Icon(Icons.upload_file),
-                            label: const Text('Lançar SGS'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
                 ),
                 const SizedBox(height: 14),
                 Wrap(
