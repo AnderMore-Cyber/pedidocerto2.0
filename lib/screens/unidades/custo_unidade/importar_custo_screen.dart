@@ -16,10 +16,14 @@ class ImportarCustoScreen extends StatefulWidget {
     super.key,
     required this.unidade,
     required this.onImportado,
+    this.substituirImportacao,
   });
 
   final UnidadeHospitalarModel unidade;
   final VoidCallback onImportado;
+
+  /// Se informado, o salvamento atualiza este registro (sobrescreve) em vez de criar outro.
+  final CustoUnidadeImportacaoModel? substituirImportacao;
 
   @override
   State<ImportarCustoScreen> createState() => _ImportarCustoScreenState();
@@ -92,18 +96,43 @@ class _ImportarCustoScreenState extends State<ImportarCustoScreen> {
       _erro = null;
     });
     try {
-      await _repo.insert(CustoUnidadeImportacaoModel(
-        unidadeId: widget.unidade.id!,
-        anoCompetencia: _anoDetectado!,
-        nomeUnidadePlanilha: _nomeUnidadePlanilha,
-        linhas: _linhas,
-      ));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content:
-                  Text('Dados do ano $_anoDetectado importados com sucesso.')),
+      final sub = widget.substituirImportacao;
+      if (sub != null && sub.id != null) {
+        await _repo.update(
+          CustoUnidadeImportacaoModel(
+            id: sub.id,
+            unidadeId: widget.unidade.id!,
+            anoCompetencia: _anoDetectado!,
+            nomeUnidadePlanilha: _nomeUnidadePlanilha,
+            linhas: _linhas,
+            createdAt: sub.createdAt,
+          ),
+          tipoHistorico: 'reimportacao',
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Importação do ano ${sub.anoCompetencia} foi substituída pelos dados do ano $_anoDetectado.'),
+            ),
+          );
+        }
+      } else {
+        await _repo.insert(CustoUnidadeImportacaoModel(
+          unidadeId: widget.unidade.id!,
+          anoCompetencia: _anoDetectado!,
+          nomeUnidadePlanilha: _nomeUnidadePlanilha,
+          linhas: _linhas,
+        ));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+                content:
+                    Text('Dados do ano $_anoDetectado importados com sucesso.')),
+          );
+        }
+      }
+      if (mounted) {
         widget.onImportado();
         Navigator.of(context).pop(true);
       }
@@ -118,7 +147,9 @@ class _ImportarCustoScreenState extends State<ImportarCustoScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Importar planilha de custo'),
+        title: Text(widget.substituirImportacao != null
+            ? 'Sobrescrever importação Apurasus'
+            : 'Importar planilha de custo'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -130,6 +161,32 @@ class _ImportarCustoScreenState extends State<ImportarCustoScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.substituirImportacao != null) ...[
+                Card(
+                  color: Colors.orange.shade50,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            color: Colors.orange.shade800),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Modo substituição: o registro da importação do ano '
+                            '${widget.substituirImportacao!.anoCompetencia} será '
+                            'totalmente substituído pelos dados do novo arquivo CSV '
+                            '(ano e valores passam a ser os da planilha escolhida).',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -228,7 +285,9 @@ class _ImportarCustoScreenState extends State<ImportarCustoScreen> {
                       : const Icon(Icons.save),
                   label: Text(_salvando
                       ? 'Salvando...'
-                      : 'Importar dados do ano $_anoDetectado'),
+                      : widget.substituirImportacao != null
+                          ? 'Substituir dados pelo ano $_anoDetectado'
+                          : 'Importar dados do ano $_anoDetectado'),
                   style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14)),
                 ),

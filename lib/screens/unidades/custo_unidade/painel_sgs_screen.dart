@@ -14,7 +14,7 @@ const _kOpacidadeLogoFundo = 0.12;
 /// Opacidade dos painéis (cards).
 const _kOpacidadePainel = 0.97;
 
-/// Painel SGS: dashboard profissional dos dados Indicasus (indicadores por ano de competência).
+/// Painel SGS: dashboard dos indicadores por ano de competência.
 /// Layout: logo da unidade como fundo, filtro por ano competência, filtros de colunas, tabela.
 class PainelSgsScreen extends StatefulWidget {
   const PainelSgsScreen({
@@ -823,13 +823,13 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                 color: Theme.of(context).colorScheme.outline),
                             const SizedBox(height: 24),
                             Text(
-                              'Nenhum dado SGS (Indicasus) importado',
+                              'Nenhum dado SGS importado',
                               style: Theme.of(context).textTheme.titleMedium,
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Importe uma planilha Indicasus em "Dados da unidade" para visualizar aqui.',
+                              'Importe uma planilha SGS em "Dados da unidade" para visualizar aqui.',
                               style: Theme.of(context)
                                   .textTheme
                                   .bodyMedium
@@ -869,7 +869,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        'Indicadores SGS (Indicasus)',
+                                        'Indicadores SGS',
                                         style: Theme.of(context)
                                             .textTheme
                                             .titleLarge

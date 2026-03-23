@@ -20,10 +20,14 @@ class ImportarIndicasusScreen extends StatefulWidget {
     super.key,
     required this.unidade,
     required this.onImportado,
+    this.substituirImportacao,
   });
 
   final UnidadeHospitalarModel unidade;
   final VoidCallback onImportado;
+
+  /// Se informado, o salvamento atualiza este registro (sobrescreve) em vez de inserir outro.
+  final IndicasusImportacaoModel? substituirImportacao;
 
   @override
   State<ImportarIndicasusScreen> createState() =>
@@ -71,7 +75,7 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
         _linhas = parsed.linhas;
         if (parsed.linhas.isEmpty) {
           _erro =
-              'Nenhuma linha de dados encontrada. Verifique se a planilha segue o formato Indicasus (ex.: Relatorio - Alta Floresta 2018.xlsx).';
+              'Nenhuma linha de dados encontrada. Verifique se a planilha segue o formato esperado pelo SGS (ex.: Relatorio - Alta Floresta 2018.xlsx).';
         }
       });
     } on FormatException catch (e) {
@@ -89,32 +93,59 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
 
   Future<void> _salvar() async {
     if (widget.unidade.id == null || _linhas.isEmpty) return;
-    final ano = _anoDetectado ?? DateTime.now().year;
+    final ano = _anoDetectado ??
+        widget.substituirImportacao?.anoReferencia ??
+        DateTime.now().year;
     final anoFoiDetectadoNaPlanilha = _anoDetectado != null;
     setState(() {
       _salvando = true;
       _erro = null;
     });
     try {
-      await _repo.saveOrUpdate(
-        IndicasusImportacaoModel(
-          unidadeId: widget.unidade.id!,
-          anoReferencia: ano,
-          nomeUnidadePlanilha: _nomeUnidadePlanilha,
-          linhas: _linhas,
-        ),
-        sobrescreverSeMesmoAno: anoFoiDetectadoNaPlanilha,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              anoFoiDetectadoNaPlanilha
-                  ? 'Dados do ano $ano salvos. Só sobrescreve quando já existir importação do mesmo ano de competência.'
-                  : 'Novo registro criado (ano $ano). O ano não foi detectado na planilha; nunca sobrescreve por ano diferente.',
-            ),
+      final sub = widget.substituirImportacao;
+      if (sub != null && sub.id != null) {
+        await _repo.update(
+          IndicasusImportacaoModel(
+            id: sub.id,
+            unidadeId: widget.unidade.id!,
+            anoReferencia: ano,
+            nomeUnidadePlanilha: _nomeUnidadePlanilha,
+            linhas: _linhas,
+            createdAt: sub.createdAt,
           ),
+          tipoHistorico: 'reimportacao',
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Importação SGS (ano competência ${sub.anoReferencia}) foi substituída; ano de referência atual: $ano.'),
+            ),
+          );
+        }
+      } else {
+        await _repo.saveOrUpdate(
+          IndicasusImportacaoModel(
+            unidadeId: widget.unidade.id!,
+            anoReferencia: ano,
+            nomeUnidadePlanilha: _nomeUnidadePlanilha,
+            linhas: _linhas,
+          ),
+          sobrescreverSeMesmoAno: anoFoiDetectadoNaPlanilha,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                anoFoiDetectadoNaPlanilha
+                    ? 'Dados do ano $ano salvos. Se já existia importação do mesmo ano, ela foi sobrescrita.'
+                    : 'Novo registro criado (ano $ano). O ano não foi detectado na planilha; não sobrescreve registro existente por ano diferente.',
+              ),
+            ),
+          );
+        }
+      }
+      if (mounted) {
         widget.onImportado();
         Navigator.of(context).pop(true);
       }
@@ -129,7 +160,9 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Importar planilha Indicasus'),
+        title: Text(widget.substituirImportacao != null
+            ? 'Sobrescrever importação SGS'
+            : 'Importar planilha SGS'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -141,6 +174,31 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.substituirImportacao != null) ...[
+                Card(
+                  color: Colors.orange.shade50,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            color: Colors.orange.shade800),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Modo substituição: o registro do ano competência '
+                            '${widget.substituirImportacao!.anoReferencia} será '
+                            'totalmente substituído pelos dados do novo arquivo.',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -148,13 +206,13 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Relatório Indicasus (XLS/XLSX)',
+                        'Relatório SGS (XLS/XLSX)',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Selecione a planilha no formato Indicasus. Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
-                        'Ex.: Relatorio - Alta Floresta 2018.xlsx. O ano de referência é detectado automaticamente.',
+                        'Selecione a planilha de indicadores no formato padrão SGS. Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
+                        'O ano de referência é detectado automaticamente quando possível.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -242,7 +300,9 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                   label: Text(
                     _salvando
                         ? 'Salvando...'
-                        : 'Importar dados Indicasus ${_anoDetectado != null ? "do ano $_anoDetectado" : ""}',
+                        : widget.substituirImportacao != null
+                            ? 'Substituir dados SGS${_anoDetectado != null ? " (ano $_anoDetectado)" : ""}'
+                            : 'Importar dados SGS${_anoDetectado != null ? " do ano $_anoDetectado" : ""}',
                   ),
                   style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14)),

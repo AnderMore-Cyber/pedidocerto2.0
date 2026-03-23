@@ -66,7 +66,9 @@ class CustoUnidadeImportacaoRepository {
   }
 
   Future<CustoUnidadeImportacaoModel> update(
-      CustoUnidadeImportacaoModel m) async {
+    CustoUnidadeImportacaoModel m, {
+    String tipoHistorico = 'edicao',
+  }) async {
     if (m.id == null) throw StateError('Importação sem id');
     final payload = {
       'ano_competencia': m.anoCompetencia,
@@ -83,10 +85,13 @@ class CustoUnidadeImportacaoRepository {
     final updated = CustoUnidadeImportacaoModel.fromJson(
         Map<String, dynamic>.from(res as Map));
     final email = _supabase.auth.currentUser?.email;
+    final descricao = tipoHistorico == 'reimportacao'
+        ? 'Reimportação — ano ${m.anoCompetencia} sobrescrito com novo arquivo'
+        : 'Dados atualizados';
     await _supabase.from(_tableHistorico).insert({
       'importacao_id': m.id,
-      'tipo': 'edicao',
-      'descricao': 'Dados atualizados',
+      'tipo': tipoHistorico,
+      'descricao': descricao,
       'usuario_email': email,
     });
     return updated;

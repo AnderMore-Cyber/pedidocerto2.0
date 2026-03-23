@@ -77,6 +77,19 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
     if (ok == true && mounted) _carregar();
   }
 
+  Future<void> _abrirSubstituirCusto(CustoUnidadeImportacaoModel imp) async {
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ImportarCustoScreen(
+          unidade: widget.unidade,
+          onImportado: _carregar,
+          substituirImportacao: imp,
+        ),
+      ),
+    );
+    if (ok == true && mounted) _carregar();
+  }
+
   Future<void> _abrirImportarIndicasus() async {
     final ok = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -87,6 +100,119 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
       ),
     );
     if (ok == true && mounted) _carregar();
+  }
+
+  Future<void> _abrirSubstituirSgs(IndicasusImportacaoModel imp) async {
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ImportarIndicasusScreen(
+          unidade: widget.unidade,
+          onImportado: _carregar,
+          substituirImportacao: imp,
+        ),
+      ),
+    );
+    if (ok == true && mounted) _carregar();
+  }
+
+  Future<void> _excluirImportacaoCusto(CustoUnidadeImportacaoModel imp) async {
+    if (imp.id == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir importação Apurasus'),
+        content: Text(
+          'Remover permanentemente a importação do ano ${imp.anoCompetencia}'
+          '${imp.nomeUnidadePlanilha != null && imp.nomeUnidadePlanilha!.isNotEmpty ? ' (${imp.nomeUnidadePlanilha})' : ''}? '
+          'O histórico vinculado também será apagado. Esta ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await _repo.delete(imp.id!);
+      if (!mounted) return;
+      widget.onAtualizado?.call();
+      await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Importação Apurasus do ano ${imp.anoCompetencia} excluída.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao excluir: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _excluirImportacaoSgs(IndicasusImportacaoModel imp) async {
+    if (imp.id == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir importação SGS'),
+        content: Text(
+          'Remover permanentemente a importação do ano competência ${imp.anoReferencia}'
+          '${imp.nomeUnidadePlanilha != null && imp.nomeUnidadePlanilha!.isNotEmpty ? ' (${imp.nomeUnidadePlanilha})' : ''}? '
+          'O histórico vinculado também será apagado. Esta ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await _repoIndicasus.delete(imp.id!);
+      if (!mounted) return;
+      widget.onAtualizado?.call();
+      await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Importação SGS do ano ${imp.anoReferencia} excluída.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao excluir: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _abrirRelatorio(CustoUnidadeImportacaoModel imp) async {
@@ -133,7 +259,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'Histórico - Ano competência ${imp.anoReferencia} (SGS)',
+                'Histórico SGS — ano competência ${imp.anoReferencia}',
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -221,12 +347,19 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                         final h = historico[i];
                         final tipoLabel = h.tipo == 'criacao'
                             ? 'Importação'
-                            : (h.tipo == 'edicao' ? 'Edição' : 'Reimportação');
+                            : (h.tipo == 'reimportacao'
+                                ? 'Substituição (novo arquivo)'
+                                : 'Edição');
                         return ListTile(
                           leading: CircleAvatar(
                             child: Icon(
-                                h.tipo == 'criacao' ? Icons.upload : Icons.edit,
-                                size: 20),
+                              h.tipo == 'criacao'
+                                  ? Icons.upload
+                                  : (h.tipo == 'reimportacao'
+                                      ? Icons.refresh
+                                      : Icons.edit),
+                              size: 20,
+                            ),
                           ),
                           title: Text(tipoLabel),
                           subtitle: Text(
@@ -287,6 +420,51 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(24),
                     children: [
+                      Card(
+                        elevation: 0,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Unidade',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.unidade.nome,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              if (widget.unidade.cnes != null &&
+                                  widget.unidade.cnes!.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'CNES ${widget.unidade.cnes}',
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
                       // ——— APURASUS ———
                       Row(
                         children: [
@@ -413,9 +591,22 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     IconButton(
+                                      icon: const Icon(Icons.refresh),
+                                      tooltip:
+                                          'Sobrescrever com novo arquivo CSV',
+                                      onPressed: () => _abrirSubstituirCusto(imp),
+                                    ),
+                                    IconButton(
                                       icon: const Icon(Icons.history),
                                       tooltip: 'Histórico de modificações',
                                       onPressed: () => _mostrarHistorico(imp),
+                                    ),
+                                    IconButton(
+                                      icon: Icon(Icons.delete_outline,
+                                          color: Colors.red.shade700),
+                                      tooltip: 'Excluir importação',
+                                      onPressed: () =>
+                                          _excluirImportacaoCusto(imp),
                                     ),
                                     const Icon(Icons.arrow_forward_ios,
                                         size: 16),
@@ -429,7 +620,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                       const SizedBox(height: 28),
                       const Divider(height: 1),
                       const SizedBox(height: 20),
-                      // ——— SGS (Indicasus) ———
+                      // ——— SGS ———
                       Row(
                         children: [
                           Icon(Icons.analytics,
@@ -437,7 +628,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               color: Theme.of(context).colorScheme.secondary),
                           const SizedBox(width: 8),
                           Text(
-                            'SGS (Indicasus)',
+                            'SGS',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -456,7 +647,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               child: Icon(Icons.dashboard_customize)),
                           title: const Text('Painel SGS'),
                           subtitle: const Text(
-                            'Dashboard dos indicadores Indicasus por ano',
+                            'Dashboard dos indicadores SGS por ano de competência',
                           ),
                           trailing:
                               const Icon(Icons.arrow_forward_ios, size: 16),
@@ -468,10 +659,9 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                         child: ListTile(
                           leading: const CircleAvatar(
                               child: Icon(Icons.upload_file)),
-                          title:
-                              const Text('Importar relatório Indicasus (XLS)'),
+                          title: const Text('Importar relatório SGS (XLS/XLSX)'),
                           subtitle: const Text(
-                            'Planilha Indicasus da unidade - ano de referência detectado (ex.: Relatorio - Alta Floresta 2018.xlsx)',
+                            'Planilha de indicadores da unidade — ano de referência detectado quando possível',
                           ),
                           trailing:
                               const Icon(Icons.arrow_forward_ios, size: 16),
@@ -509,8 +699,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                   FilledButton.icon(
                                     onPressed: _abrirImportarIndicasus,
                                     icon: const Icon(Icons.upload_file),
-                                    label: const Text(
-                                        'Importar planilha Indicasus'),
+                                    label: const Text('Importar planilha SGS'),
                                   ),
                                 ],
                               ),
@@ -579,10 +768,24 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     IconButton(
+                                      icon: const Icon(Icons.refresh),
+                                      tooltip:
+                                          'Sobrescrever com nova planilha SGS',
+                                      onPressed: () =>
+                                          _abrirSubstituirSgs(imp),
+                                    ),
+                                    IconButton(
                                       icon: const Icon(Icons.history),
                                       tooltip: 'Histórico de modificações',
                                       onPressed: () =>
                                           _mostrarHistoricoIndicasus(imp),
+                                    ),
+                                    IconButton(
+                                      icon: Icon(Icons.delete_outline,
+                                          color: Colors.red.shade700),
+                                      tooltip: 'Excluir importação',
+                                      onPressed: () =>
+                                          _excluirImportacaoSgs(imp),
                                     ),
                                     const Icon(Icons.arrow_forward_ios,
                                         size: 16),
