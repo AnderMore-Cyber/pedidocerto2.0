@@ -1,0 +1,583 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
+
+import '../../../modules/custo_unidade/models/custo_unidade_importacao_model.dart';
+import '../../../modules/custo_unidade/repositories/custo_unidade_importacao_repository.dart';
+import '../../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
+import '../../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
+import '../../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
+import '../../../services/relatorio_consolidado_pdf_service.dart';
+import '../../../widgets/constrained_content.dart';
+import 'painel_tatico_consolidado_logic.dart';
+
+/// Painel Tático consolidado: unidades sob gestão hospitalar, filtro todas/uma e exportação PDF.
+class PainelTaticoConsolidadoScreen extends StatefulWidget {
+  const PainelTaticoConsolidadoScreen({super.key, required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  State<PainelTaticoConsolidadoScreen> createState() =>
+      _PainelTaticoConsolidadoScreenState();
+}
+
+class _PainelTaticoConsolidadoScreenState
+    extends State<PainelTaticoConsolidadoScreen> {
+  final _repoCusto = CustoUnidadeImportacaoRepository();
+  final _repoUnidades = UnidadeHospitalarRepository();
+  final _repoGestao = GabineteGestaoHospitalarRepository();
+
+  bool _carregando = true;
+  String? _erro;
+  List<UnidadeHospitalarModel> _unidades = [];
+  List<CustoUnidadeImportacaoModel> _custo = [];
+
+  /// null = todas as unidades da gestão.
+  String? _filtroUnidadeId;
+  int? _ano;
+  bool _comRh = true;
+
+  static final _fmtMoeda =
+      NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
+
+  static const _mesesLabel = [
+    'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+    'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
+  ];
+
+  static const _coresGrafico = [
+    Color(0xFF1B4965),
+    Color(0xFF2E6B8A),
+    Color(0xFF5FA8D3),
+    Color(0xFF78B6D4),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _carregando = true;
+      _erro = null;
+    });
+    try {
+      final results = await Future.wait([
+        _repoUnidades.getAll(),
+        _repoGestao.getUnidadeIds(),
+        _repoCusto.getAll(),
+      ]);
+      final todas = results[0] as List<UnidadeHospitalarModel>;
+      final idsGestao = (results[1] as List<String>).toSet();
+      final custo = results[2] as List<CustoUnidadeImportacaoModel>;
+      final unidades = todas
+          .where((u) => u.id != null && idsGestao.contains(u.id!))
+          .toList()
+        ..sort((a, b) => a.nome.compareTo(b.nome));
+      final custoF = custo.where((e) => idsGestao.contains(e.unidadeId)).toList();
+      final anos = custoF.map((e) => e.anoCompetencia).toSet().toList()
+        ..sort((a, b) => b.compareTo(a));
+      if (!mounted) return;
+      setState(() {
+        _unidades = unidades;
+        _custo = custoF;
+        _ano = anos.isNotEmpty ? anos.first : null;
+        _carregando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _erro = e.toString();
+        _carregando = false;
+      });
+    }
+  }
+
+  Set<String> get _idsEscopo {
+    if (_filtroUnidadeId != null) return {_filtroUnidadeId!};
+    return _unidades.map((u) => u.id!).toSet();
+  }
+
+  List<UnidadeHospitalarModel> get _unidadesNoRelatorio {
+    final ids = _idsEscopo;
+    return _unidades.where((u) => u.id != null && ids.contains(u.id!)).toList();
+  }
+
+  List<CustoUnidadeImportacaoModel> _importacoesEscopo() {
+    final ano = _ano;
+    if (ano == null) return [];
+    final ids = _idsEscopo;
+    return _custo
+        .where((e) => e.anoCompetencia == ano && ids.contains(e.unidadeId))
+        .toList();
+  }
+
+  String _sigla(UnidadeHospitalarModel u) {
+    final s = u.sigla?.trim();
+    if (s != null && s.isNotEmpty) return s.toUpperCase();
+    if (u.nome.length <= 10) return u.nome.toUpperCase();
+    return '${u.nome.substring(0, 8).trim()}…';
+  }
+
+  List<int> get _anosDisponiveis {
+    final a = _custo.map((e) => e.anoCompetencia).toSet().toList()
+      ..sort((x, y) => y.compareTo(x));
+    return a;
+  }
+
+  List<({String nome, double valor})> _dadosCategoriasAgg(
+      List<CustoUnidadeImportacaoModel> imps) {
+    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final m = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Material de Consumo', _comRh);
+    final s = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Serviços de Terceiros', _comRh);
+    final d = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Despesas Gerais', _comRh);
+    final out = <({String nome, double valor})>[];
+    if (p > 0) out.add((nome: 'Pessoal', valor: p));
+    if (m > 0) out.add((nome: 'Material de Consumo', valor: m));
+    if (s > 0) out.add((nome: 'Serviços de Terceiros', valor: s));
+    if (d > 0) out.add((nome: 'Despesas Gerais', valor: d));
+    return out;
+  }
+
+  Future<void> _exportarPdf() async {
+    final imps = _importacoesEscopo();
+    final ano = _ano;
+    if (ano == null || imps.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sem dados para o ano e unidades selecionados.')),
+      );
+      return;
+    }
+    final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
+    final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
+    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final m = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Material de Consumo', _comRh);
+    final s = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Serviços de Terceiros', _comRh);
+    final d = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Despesas Gerais', _comRh);
+
+    final unidadesPdf = _unidadesNoRelatorio
+        .map((u) => UnidadeEscopoPdf(nome: u.nome, sigla: _sigla(u)))
+        .toList();
+
+    final dados = DadosTaticoConsolidadoPdf(
+      unidades: unidadesPdf,
+      ano: ano,
+      comRh: _comRh,
+      totalGeral: total,
+      pessoal: p,
+      material: m,
+      servicos: s,
+      despesas: d,
+      mensais: mensais,
+      observacao: imps.length > _unidadesNoRelatorio.length
+          ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
+          : null,
+    );
+
+    try {
+      final bytes =
+          await RelatorioConsolidadoPdfService.gerarTaticoConsolidado(dados);
+      if (!mounted) return;
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'painel-tatico-consolidado-$ano.pdf',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao gerar PDF: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Painel Tático consolidado'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: widget.onBack,
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Exportar PDF',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _exportarPdf,
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _carregar,
+            tooltip: 'Atualizar',
+          ),
+        ],
+      ),
+      body: _carregando
+          ? const Center(child: CircularProgressIndicator())
+          : _erro != null
+              ? Center(child: SelectableText(_erro!))
+              : _unidades.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Nenhuma unidade na gestão hospitalar.',
+                      ),
+                    )
+                  : _buildConteudo(context),
+    );
+  }
+
+  Widget _buildConteudo(BuildContext context) {
+    final imps = _importacoesEscopo();
+    final ano = _ano ?? 0;
+    final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
+    final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
+    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final mat = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Material de Consumo', _comRh);
+    final serv = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Serviços de Terceiros', _comRh);
+    final desp = PainelTaticoConsolidadoLogic.somarCategoria(
+        imps, 'Despesas Gerais', _comRh);
+    final dadosCat = _dadosCategoriasAgg(imps);
+    final maxY = mensais.isEmpty
+        ? 1.0
+        : (mensais.reduce((a, b) => a > b ? a : b) * 1.1).clamp(1.0, double.infinity);
+
+    return ConstrainedContent(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Consolidado das unidades sob gestão hospitalar (Gabinete). '
+              'Escolha uma unidade ou todas; o PDF replica o escopo selecionado.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 280,
+                  child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Unidades no relatório',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    value: _filtroUnidadeId,
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Todas as unidades (gestão)'),
+                      ),
+                      ..._unidades.map(
+                        (u) => DropdownMenuItem<String?>(
+                          value: u.id,
+                          child: Text(
+                            '${_sigla(u)} — ${u.nome}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => _filtroUnidadeId = v),
+                  ),
+                ),
+                SizedBox(
+                  width: 160,
+                  child: DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Ano competência',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    value: _ano,
+                    items: _anosDisponiveis
+                        .map((a) => DropdownMenuItem(value: a, child: Text('$a')))
+                        .toList(),
+                    onChanged: (v) => setState(() => _ano = v),
+                  ),
+                ),
+                FilterChip(
+                  selected: _comRh,
+                  label: const Text('Com RH'),
+                  onSelected: (v) => setState(() => _comRh = v),
+                ),
+                FilterChip(
+                  selected: !_comRh,
+                  label: const Text('Sem RH'),
+                  onSelected: (v) => setState(() => _comRh = !v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            if (imps.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Não há importações Apurasus para o ano $ano nas unidades selecionadas.',
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                ),
+              )
+            else ...[
+              Text(
+                'KPIs consolidados — Ano $ano',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final n = c.maxWidth > 900 ? 5 : (c.maxWidth > 600 ? 3 : 2);
+                  return GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: n,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 2.2,
+                    children: [
+                      _kpi(context, 'Total Geral', total, Icons.account_balance_wallet),
+                      _kpi(context, 'Pessoal', p, Icons.people),
+                      _kpi(context, 'Material', mat, Icons.inventory_2),
+                      _kpi(context, 'Serviços de Terceiros', serv, Icons.build),
+                      _kpi(context, 'Despesas Gerais', desp, Icons.receipt_long),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Custo mensal (consolidado)',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 260,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: BarChart(
+                      BarChartData(
+                        alignment: BarChartAlignment.spaceAround,
+                        maxY: maxY,
+                        titlesData: FlTitlesData(
+                          bottomTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 28,
+                              getTitlesWidget: (v, _) {
+                                final i = v.toInt();
+                                if (i >= 0 && i < 12) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(_mesesLabel[i],
+                                        style: const TextStyle(fontSize: 10)),
+                                  );
+                                }
+                                return const SizedBox.shrink();
+                              },
+                            ),
+                          ),
+                          leftTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 72,
+                              getTitlesWidget: (v, _) => Text(
+                                _fmtMoeda.format(v),
+                                style: const TextStyle(fontSize: 9),
+                              ),
+                            ),
+                          ),
+                          topTitles: const AxisTitles(
+                              sideTitles: SideTitles(showTitles: false)),
+                          rightTitles: const AxisTitles(
+                              sideTitles: SideTitles(showTitles: false)),
+                        ),
+                        gridData: const FlGridData(
+                            show: true, drawVerticalLine: false),
+                        borderData: FlBorderData(show: false),
+                        barGroups: List.generate(12, (i) {
+                          return BarChartGroupData(
+                            x: i,
+                            barRods: [
+                              BarChartRodData(
+                                toY: mensais[i],
+                                color: Theme.of(context).colorScheme.primary,
+                                width: 16,
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(4)),
+                              ),
+                            ],
+                          );
+                        }),
+                        barTouchData: BarTouchData(
+                          touchTooltipData: BarTouchTooltipData(
+                            getTooltipItem: (g, gi, rod, ri) => BarTooltipItem(
+                              _fmtMoeda.format(rod.toY),
+                              TextStyle(
+                                color: Theme.of(context).colorScheme.onPrimary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Distribuição por categoria',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  if (dadosCat.isEmpty) {
+                    return const Text('Sem dados de categoria para exibir.');
+                  }
+                  final tot = dadosCat.fold<double>(0, (a, e) => a + e.valor);
+                  final wide = c.maxWidth > 800;
+                  final pizza = SizedBox(
+                    height: 220,
+                    child: PieChart(
+                      PieChartData(
+                        sections: dadosCat.asMap().entries.map((e) {
+                          return PieChartSectionData(
+                            value: e.value.valor,
+                            title:
+                                '${(e.value.valor / tot * 100).toStringAsFixed(0)}%',
+                            color: _coresGrafico[e.key % _coresGrafico.length],
+                            radius: 50,
+                            titleStyle: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          );
+                        }).toList(),
+                        sectionsSpace: 2,
+                        centerSpaceRadius: 32,
+                      ),
+                    ),
+                  );
+                  final legenda = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = 0; i < dadosCat.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: _coresGrafico[i % _coresGrafico.length],
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  dadosCat[i].nome,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              Text(
+                                _fmtMoeda.format(dadosCat[i].valor),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: pizza),
+                        const SizedBox(width: 24),
+                        Expanded(child: legenda),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [pizza, const SizedBox(height: 16), legenda],
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kpi(BuildContext context, String label, double v, IconData icon) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelMedium,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _fmtMoeda.format(v),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

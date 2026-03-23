@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../modules/usuarios/repositories/ultimos_acessos_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
-import '../../widgets/ultimos_usuarios_widget.dart';
 
 /// Hub central: todas as funções de administrador (menu lateral só aponta para cá).
-class AreaAdministradoresScreen extends StatefulWidget {
+class AreaAdministradoresScreen extends StatelessWidget {
   const AreaAdministradoresScreen({
     super.key,
     required this.onBack,
@@ -15,37 +13,6 @@ class AreaAdministradoresScreen extends StatefulWidget {
 
   final VoidCallback onBack;
   final void Function(String routeId) onAbrirFuncao;
-
-  @override
-  State<AreaAdministradoresScreen> createState() =>
-      _AreaAdministradoresScreenState();
-}
-
-class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
-  final _ultimosAcessosRepo = UltimosAcessosRepository();
-  List<String>? _ultimosAcessos;
-  bool _ultimosAcessosLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _carregarUltimosAcessos();
-  }
-
-  Future<void> _carregarUltimosAcessos() async {
-    setState(() => _ultimosAcessosLoading = true);
-    try {
-      final list = await _ultimosAcessosRepo.getUltimosAcessos(limit: 10);
-      if (mounted) {
-        setState(() {
-          _ultimosAcessos = list;
-          _ultimosAcessosLoading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _ultimosAcessosLoading = false);
-    }
-  }
 
   static const _gestao = <_AdminTileData>[
     _AdminTileData(
@@ -102,7 +69,7 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: widget.onBack,
+          onPressed: onBack,
           tooltip: 'Voltar',
         ),
         title: const Text('Área de Administradores'),
@@ -116,53 +83,11 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, c) {
-                  if (c.maxWidth >= 640) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 1,
-                          child: UltimosUsuariosWidget(
-                            ultimosAcessos: _ultimosAcessos,
-                            loading: _ultimosAcessosLoading,
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(
-                          flex: 1,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _introText(context),
-                              const SizedBox(height: 24),
-                              _secao(context, 'Gestão e segurança', _gestao),
-                              const SizedBox(height: 28),
-                              _secao(context, 'APIs e integrações', _apis),
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      UltimosUsuariosWidget(
-                        ultimosAcessos: _ultimosAcessos,
-                        loading: _ultimosAcessosLoading,
-                      ),
-                      const SizedBox(height: 24),
-                      _introText(context),
-                      const SizedBox(height: 24),
-                      _secao(context, 'Gestão e segurança', _gestao),
-                      const SizedBox(height: 28),
-                      _secao(context, 'APIs e integrações', _apis),
-                    ],
-                  );
-                },
-              ),
+              _introText(context),
+              const SizedBox(height: 24),
+              _secao(context, 'Gestão e segurança', _gestao),
+              const SizedBox(height: 28),
+              _secao(context, 'APIs e integrações', _apis),
             ],
           ),
         ),
@@ -218,7 +143,7 @@ class _AreaAdministradoresScreenState extends State<AreaAdministradoresScreen> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => widget.onAbrirFuncao(t.id),
+                    onTap: () => onAbrirFuncao(t.id),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),

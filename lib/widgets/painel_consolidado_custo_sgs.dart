@@ -460,20 +460,37 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                 LayoutBuilder(
                   builder: (context, c) {
                     final wide = c.maxWidth > 900;
-                    final                     kpi = _kpiConsolidado(
+                    final kpi = _kpiConsolidado(
                       context,
                       totalConsolidado: totalConsolidado,
                       variacao: variacao,
                       unidadesComDados: _unidadesComLancamentoNoAno(anoRef),
                       ano: anoRef,
                     );
+                    final analiseProj = _analiseDetalhadaProjecoes(
+                      context,
+                      anoRef: anoRef,
+                      totalConsolidado: totalConsolidado,
+                      variacao: variacao,
+                      ranking: ranking,
+                      serie: serie,
+                    );
                     final timeline =
                         _graficoLinhaTempo(context, serie, corPrimaria);
+                    final colunaKpi = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        kpi,
+                        const SizedBox(height: 12),
+                        analiseProj,
+                      ],
+                    );
                     return wide
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(child: kpi),
+                              Expanded(child: colunaKpi),
                               const SizedBox(width: 12),
                               Expanded(child: timeline),
                             ],
@@ -483,17 +500,42 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                             children: [
                               kpi,
                               const SizedBox(height: 12),
+                              analiseProj,
+                              const SizedBox(height: 12),
                               timeline,
                             ],
                           );
                   },
                 ),
                 const SizedBox(height: 12),
-                _graficoRanking(context, ranking, corPrimaria),
-                if (anoRef > 0) ...[
-                  const SizedBox(height: 12),
-                  _secaoCategoriasSubcategorias(context, anoRef),
-                ],
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final wide = c.maxWidth > 900;
+                    final rankingW =
+                        _graficoRanking(context, ranking, corPrimaria);
+                    if (anoRef <= 0) return rankingW;
+                    final categoriasW =
+                        _secaoCategoriasSubcategorias(context, anoRef);
+                    return wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: rankingW),
+                              const SizedBox(width: 12),
+                              Expanded(child: categoriasW),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              rankingW,
+                              const SizedBox(height: 12),
+                              categoriasW,
+                            ],
+                          );
+                  },
+                ),
               ],
             );
           },
@@ -549,53 +591,375 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     required int unidadesComDados,
     required int ano,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     final variacaoStr = variacao == null
         ? 'Sem base para comparar'
         : '${variacao >= 0 ? '+' : ''}${variacao.toStringAsFixed(1).replaceAll('.', ',')}% vs ${ano - 1}';
+    final positivo = variacao != null && variacao >= 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scheme.primaryContainer.withValues(alpha: 0.45),
+            scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+          ],
+        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('KPI consolidado Apurasus ($ano)',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.insights_outlined, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'KPI consolidado Apurasus',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        letterSpacing: 0.2,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$ano',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               _fmtMoeda.format(totalConsolidado),
               maxLines: 1,
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold, height: 1.1),
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    color: scheme.onSurface,
+                    letterSpacing: -0.5,
+                  ),
             ),
           ),
-          const SizedBox(height: 8),
-          Text('$unidadesComDados unidades com lançamento no ano'),
-          if (_compararAnoAnterior)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(variacaoStr),
+          const SizedBox(height: 10),
+          Text(
+            '$unidadesComDados unidades com dados no ano',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          if (_compararAnoAnterior) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: (positivo ? Colors.green : Colors.orange)
+                    .withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    positivo ? Icons.trending_up : Icons.trending_flat,
+                    size: 16,
+                    color: positivo ? Colors.green.shade800 : Colors.orange.shade800,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    variacaoStr,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: positivo ? Colors.green.shade900 : Colors.orange.shade900,
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ],
         ],
       ),
     );
   }
 
+  /// Análise detalhada (média, líder, % categorias) e projeção indicativa para o ano seguinte.
+  Widget _analiseDetalhadaProjecoes(
+    BuildContext context, {
+    required int anoRef,
+    required double totalConsolidado,
+    required double? variacao,
+    required List<
+            ({
+              String unidadeId,
+              String nome,
+              double total,
+              double? variacao
+            })>
+        ranking,
+    required List<({int ano, double total})> serie,
+  }) {
+    if (anoRef <= 0) return const SizedBox.shrink();
+
+    final scheme = Theme.of(context).colorScheme;
+    final uComDados = _unidadesComLancamentoNoAno(anoRef);
+    final mediaUnidade = uComDados > 0 ? totalConsolidado / uComDados : 0.0;
+    final totaisCat = _totaisCategoriasResumo(anoRef);
+    final somaCat = totaisCat.values.fold(0.0, (a, b) => a + b);
+    final pctCategorias = <String, double>{};
+    if (somaCat > 0) {
+      for (final e in totaisCat.entries) {
+        pctCategorias[e.key] = (e.value / somaCat) * 100;
+      }
+    }
+    final ordenadasCat = totaisCat.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final lider = ranking.isNotEmpty ? ranking.first : null;
+
+    double? projYoY;
+    if (variacao != null && totalConsolidado > 0) {
+      projYoY = totalConsolidado * (1 + variacao / 100);
+    }
+
+    double? projSerie;
+    if (serie.length >= 2) {
+      final ord = List<({int ano, double total})>.from(serie)
+        ..sort((a, b) => a.ano.compareTo(b.ano));
+      final ant = ord[ord.length - 2];
+      final ult = ord.last;
+      if (ant.total > 0) {
+        final g = (ult.total - ant.total) / ant.total;
+        projSerie = ult.total * (1 + g);
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: scheme.surface,
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.55),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.analytics_outlined, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Análise detalhada e projeções',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Com base no escopo e ano selecionados (Apurasus).',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Análise detalhada',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+          ),
+          const SizedBox(height: 8),
+          _linhaAnalise(
+            context,
+            Icons.balance_outlined,
+            'Média por unidade (com dados)',
+            _fmtMoeda.format(mediaUnidade),
+          ),
+          if (lider != null && lider.total > 0) ...[
+            const SizedBox(height: 6),
+            _linhaAnalise(
+              context,
+              Icons.emoji_events_outlined,
+              'Maior gasto (${_siglaPorUnidadeId(lider.unidadeId)})',
+              _fmtMoeda.format(lider.total),
+            ),
+          ],
+          if (ordenadasCat.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Peso das categorias no total das categorias resumidas',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            ...ordenadasCat.take(5).map(
+                  (e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.key,
+                            style: const TextStyle(fontSize: 12),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '${pctCategorias[e.key]?.toStringAsFixed(1).replaceAll('.', ',') ?? '—'}%',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            'Detalhamento de projeções',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Projeções meramente indicativas, não substituem planejamento orçamentário.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontStyle: FontStyle.italic,
+                ),
+          ),
+          const SizedBox(height: 8),
+          if (projYoY != null)
+            _linhaAnalise(
+              context,
+              Icons.trending_up,
+              'Tendência ${anoRef + 1} (repete o % vs ${anoRef - 1})',
+              _fmtMoeda.format(projYoY),
+            )
+          else if (projSerie != null)
+            _linhaAnalise(
+              context,
+              Icons.show_chart,
+              'Tendência ${serie.map((e) => e.ano).reduce(math.max) + 1} (última taxa na série)',
+              _fmtMoeda.format(projSerie),
+            )
+          else
+            Text(
+              'Inclua mais anos de histórico ou comparativo com o ano anterior para exibir uma projeção numérica.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.outline,
+                  ),
+            ),
+          if (projYoY != null && projSerie != null) ...[
+            const SizedBox(height: 6),
+            _linhaAnalise(
+              context,
+              Icons.multiline_chart_outlined,
+              'Alternativa (última taxa na linha do tempo)',
+              _fmtMoeda.format(projSerie),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _linhaAnalise(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String valor,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: scheme.primary.withValues(alpha: 0.85)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  height: 1.35,
+                ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          valor,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+      ],
+    );
+  }
+
   Widget _barraFiltroUnidades(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final prim = scheme.primary;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
+        color: scheme.surface,
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.55),
+        ),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -603,30 +967,32 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
         children: [
           Row(
             children: [
+              Icon(Icons.filter_alt_outlined, size: 20, color: prim),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Visualização por unidade',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                 ),
               ),
               TextButton.icon(
                 onPressed: _limparFiltroUnidades,
-                icon: const Icon(Icons.select_all, size: 18),
-                label: const Text('Selecionar todas'),
+                icon: Icon(Icons.select_all, size: 18, color: prim),
+                label: Text('Selecionar todas', style: TextStyle(color: prim)),
               ),
             ],
           ),
           Text(
             _filtroUnidadesIds.isEmpty
-                ? 'Mostrando todas as unidades. Toque em uma ou mais para filtrar.'
-                : '${_filtroUnidadesIds.length} unidade(s) selecionada(s).',
+                ? 'Todas as unidades no escopo. Toque para filtrar.'
+                : '${_filtroUnidadesIds.length} unidade(s) no filtro.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.outline,
+                  color: scheme.onSurfaceVariant,
                 ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           SizedBox(
             height: 154,
             child: ListView.separated(
@@ -641,20 +1007,29 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                 final url = _repoUnidades.logoPublicUrl(u.logoUrl);
                 return InkWell(
                   onTap: () => _alternarUnidadeNoFiltro(id),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     width: 108,
                     padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: selected ? Colors.blue : scheme.outlineVariant,
-                        width: selected ? 2 : 1,
+                        color: selected ? prim : scheme.outlineVariant,
+                        width: selected ? 2.5 : 1,
                       ),
                       color: selected
-                          ? Colors.blue.withValues(alpha: 0.18)
+                          ? prim.withValues(alpha: 0.14)
                           : Colors.transparent,
+                      boxShadow: selected
+                          ? [
+                              BoxShadow(
+                                color: prim.withValues(alpha: 0.18),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -726,60 +1101,131 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     }
     final entries = totais.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Categorias de gasto (Apurasus) — expanda para subcategorias',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Icon(Icons.pie_chart_outline_rounded,
+                  size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Categorias de gasto',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          Text(
+            'Apurasus · expanda para ver subcategorias',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 12),
           ...entries.map((e) {
             final subMap = subs[e.key] ?? {};
             final subList = subMap.entries.toList()
               ..sort((a, b) => b.value.compareTo(a.value));
-            return Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ExpansionTile(
-                title: Text(
-                  e.key,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(_fmtMoeda.format(e.value)),
-                children: subList.isEmpty
-                    ? [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              'Sem detalhamento de subitens nesta importação.',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                        ),
-                      ]
-                    : subList
-                        .map(
-                          (s) => ListTile(
-                            dense: true,
-                            title: Text(s.key, style: const TextStyle(fontSize: 13)),
-                            trailing: Text(
-                              _fmtMoeda.format(s.value),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: ExpansionTile(
+                  tilePadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  shape: const RoundedRectangleBorder(),
+                  collapsedShape: const RoundedRectangleBorder(),
+                  leading: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: scheme.primaryContainer.withValues(alpha: 0.8),
+                    child: Icon(
+                      Icons.folder_outlined,
+                      size: 18,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                  title: Text(
+                    e.key,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      _fmtMoeda.format(e.value),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.primary,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  iconColor: scheme.primary,
+                  collapsedIconColor: scheme.primary,
+                  children: subList.isEmpty
+                      ? [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Sem detalhamento de subitens nesta importação.',
+                                style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
                           ),
-                        )
-                        .toList(),
+                        ]
+                      : subList
+                          .map(
+                            (s) => ListTile(
+                              dense: true,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              title: Text(
+                                s.key,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.25,
+                                ),
+                              ),
+                              trailing: Text(
+                                _fmtMoeda.format(s.value),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                ),
               ),
             );
           }),
@@ -802,36 +1248,78 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
       );
     }
     final maxV = dados.map((e) => e.total).fold(0.0, math.max);
-    final altura = math.min(520.0, 36.0 * dados.length + 24);
+    final altura = math.min(540.0, 44.0 * dados.length + 28);
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Ranking de unidades por gasto (maior → menor)',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.leaderboard_outlined, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Ranking por gasto',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Maior → menor · valores consolidados Apurasus',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 14),
           SizedBox(
             height: altura,
             child: ListView.builder(
               itemCount: dados.length,
               itemBuilder: (context, i) {
                 final d = dados[i];
+                final pos = i + 1;
                 final frac = maxV > 0 ? (d.total / maxV).clamp(0.0, 1.0) : 0.0;
                 final varTxt = (d.variacao == null || !_compararAnoAnterior)
                     ? null
                     : '${d.variacao! >= 0 ? '+' : ''}${d.variacao!.toStringAsFixed(1).replaceAll('.', ',')}% vs ano anterior';
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       SizedBox(
-                        width: 72,
+                        width: 28,
+                        child: Text(
+                          '#$pos',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: pos <= 3
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 64,
                         child: Tooltip(
                           message: d.nome,
                           waitDuration: const Duration(milliseconds: 400),
@@ -841,7 +1329,8 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
                             ),
                           ),
                         ),
@@ -849,45 +1338,55 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, c) {
-                            return Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.centerLeft,
-                              children: [
-                                Container(
-                                  height: 26,
-                                  width: c.maxWidth,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .surfaceContainerHighest
-                                        .withValues(alpha: 0.45),
-                                    borderRadius: BorderRadius.circular(5),
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                alignment: Alignment.centerLeft,
+                                children: [
+                                  Container(
+                                    height: 30,
+                                    width: c.maxWidth,
+                                    decoration: BoxDecoration(
+                                      color: scheme.surfaceContainerHighest
+                                          .withValues(alpha: 0.55),
+                                    ),
                                   ),
-                                ),
-                                if (d.total > 0)
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: FractionallySizedBox(
-                                      widthFactor: frac,
+                                  if (d.total > 0)
+                                    Align(
                                       alignment: Alignment.centerLeft,
-                                      child: Container(
-                                        height: 26,
-                                        decoration: BoxDecoration(
-                                          color: cor.withValues(alpha: 0.88),
-                                          borderRadius:
-                                              BorderRadius.circular(5),
+                                      child: FractionallySizedBox(
+                                        widthFactor: frac,
+                                        alignment: Alignment.centerLeft,
+                                        child: Container(
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [
+                                                cor,
+                                                cor.withValues(alpha: 0.72),
+                                              ],
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: cor.withValues(alpha: 0.25),
+                                                blurRadius: 4,
+                                                offset: const Offset(0, 1),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             );
                           },
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       SizedBox(
-                        width: 132,
+                        width: 148,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           mainAxisSize: MainAxisSize.min,
@@ -900,24 +1399,28 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                                 textAlign: TextAlign.right,
                                 maxLines: 1,
                                 style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.2,
                                 ),
                               ),
                             ),
                             if (varTxt != null)
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  varTxt,
-                                  textAlign: TextAlign.right,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outline,
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    varTxt,
+                                    textAlign: TextAlign.right,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      height: 1.1,
+                                      color: scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -948,33 +1451,81 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
         ),
       );
     }
-    final maxY = serie.map((e) => e.total).reduce((a, b) => a > b ? a : b) * 1.15;
+    final maxYRaw = serie.map((e) => e.total).reduce((a, b) => a > b ? a : b);
+    final maxY = maxYRaw * 1.12;
     final n = serie.length;
     final maxX = n > 1 ? (n - 1).toDouble() : 1.0;
+    final scheme = Theme.of(context).colorScheme;
+    final gridColor = scheme.outlineVariant.withValues(alpha: 0.35);
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _filtroUnidadesIds.isEmpty
-                ? 'Linha do tempo (todas as unidades)'
-                : 'Linha do tempo (unidades filtradas)',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Icon(Icons.show_chart_rounded, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _filtroUnidadesIds.isEmpty
+                      ? 'Linha do tempo (todas as unidades)'
+                      : 'Linha do tempo (unidades filtradas)',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
+          Text(
+            'Evolução do total consolidado por ano',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 14),
           SizedBox(
-            height: 248,
+            height: 260,
             child: LineChart(
               LineChartData(
                 minX: 0,
                 maxX: maxX,
                 minY: 0,
                 maxY: maxY <= 0 ? 1 : maxY,
+                lineTouchData: LineTouchData(
+                  enabled: true,
+                  touchTooltipData: LineTouchTooltipData(
+                    tooltipBgColor: scheme.primary,
+                    getTooltipItems: (spots) {
+                      return spots.map((s) {
+                        final i = s.x.toInt();
+                        if (i < 0 || i >= serie.length) return null;
+                        return LineTooltipItem(
+                          '${serie[i].ano}\n${_fmtMoeda.format(serie[i].total)}',
+                          const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        );
+                      }).toList();
+                    },
+                  ),
+                ),
                 lineBarsData: [
                   LineChartBarData(
                     spots: List.generate(
@@ -982,26 +1533,59 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                       (i) => FlSpot(i.toDouble(), serie[i].total),
                     ),
                     isCurved: true,
-                    color: cor,
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
+                    curveSmoothness: 0.35,
+                    gradient: LinearGradient(
+                      colors: [cor, cor.withValues(alpha: 0.75)],
+                    ),
+                    barWidth: 3.5,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      getDotPainter: (spot, percent, bar, i) {
+                        return FlDotCirclePainter(
+                          radius: 5,
+                          color: cor,
+                          strokeWidth: 2,
+                          strokeColor: scheme.surface,
+                        );
+                      },
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          cor.withValues(alpha: 0.22),
+                          cor.withValues(alpha: 0.02),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
                 titlesData: FlTitlesData(
                   leftTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 56,
-                      getTitlesWidget: (v, _) => Text(
-                        _fmtMoedaCompacta(v),
-                        style: const TextStyle(fontSize: 9),
+                      reservedSize: 58,
+                      interval: maxY > 0 ? maxY / 4 : null,
+                      getTitlesWidget: (v, _) => Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          _fmtMoedaCompacta(v),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 28,
+                      reservedSize: 30,
                       interval: 1,
                       getTitlesWidget: (v, _) {
                         final i = v.round();
@@ -1009,10 +1593,14 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                           return const SizedBox.shrink();
                         }
                         return Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 8),
                           child: Text(
                             '${serie[i].ano}',
-                            style: const TextStyle(fontSize: 10),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
                           ),
                         );
                       },
@@ -1021,7 +1609,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                   topTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 32,
+                      reservedSize: 34,
                       interval: 1,
                       getTitlesWidget: (v, _) {
                         final i = v.round();
@@ -1030,21 +1618,38 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                         }
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            _fmtMoedaCompacta(serie[i].total),
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              color: cor,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: scheme.primary,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _fmtMoedaCompacta(serie[i].total),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         );
                       },
                     ),
                   ),
-                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
                 ),
-                gridData: const FlGridData(show: true),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: maxY > 0 ? maxY / 4 : null,
+                  getDrawingHorizontalLine: (v) => FlLine(
+                    color: gridColor,
+                    strokeWidth: 1,
+                  ),
+                ),
                 borderData: FlBorderData(show: false),
               ),
             ),

@@ -44,6 +44,8 @@ import '../../modules/audit/services/audit_log_service.dart';
 import '../../modules/unidade_patrimonio/repositories/unidade_patrimonio_equipamento_repository.dart';
 import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../unidades/patrimonio_consolidado_screen.dart';
+import '../unidades/custo_unidade/painel_sgs_consolidado_screen.dart';
+import '../unidades/custo_unidade/painel_tatico_consolidado_screen.dart';
 import 'duplicados_screen.dart';
 
 /// Dados do painel expostos para as rotas do Navigator de conteúdo (dashboard/usuários atualizam).
@@ -592,6 +594,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             icon: Icons.domain,
             onTap: () => _navigateTo('blocos'),
           ),
+          SidebarMenuItem(
+            id: 'painel-tatico-consolidado',
+            label: 'Painel Tático (consolidado)',
+            icon: Icons.stacked_bar_chart,
+            onTap: () => _navigateTo('painel-tatico-consolidado'),
+          ),
+          SidebarMenuItem(
+            id: 'painel-sgs-consolidado',
+            label: 'Painel SGS (consolidado)',
+            icon: Icons.insert_chart_outlined,
+            onTap: () => _navigateTo('painel-sgs-consolidado'),
+          ),
         ],
       ),
       if (_ehAdmin)
@@ -665,6 +679,30 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       ),
                       const SizedBox(height: 24),
                       const PainelConsolidadoCnes(),
+                      const SizedBox(height: 24),
+                      Text(
+                        'Painéis consolidados (gestão hospitalar)',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => _navigateTo('painel-tatico-consolidado'),
+                            icon: const Icon(Icons.stacked_bar_chart),
+                            label: const Text('Painel Tático consolidado'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _navigateTo('painel-sgs-consolidado'),
+                            icon: const Icon(Icons.insert_chart_outlined),
+                            label: const Text('Painel SGS consolidado'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -713,6 +751,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
         );
+      case 'painel-tatico-consolidado':
+        return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
+      case 'painel-sgs-consolidado':
+        return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
         return PatrimonioConsolidadoScreen(
           onBack: _voltarParaDashboard,
@@ -785,6 +827,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onSair: widget.onSair,
           onBack: _voltarParaDashboard,
         );
+      case 'painel-tatico-consolidado':
+        return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
+      case 'painel-sgs-consolidado':
+        return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
         return PatrimonioConsolidadoScreen(
           onBack: _voltarParaDashboard,
