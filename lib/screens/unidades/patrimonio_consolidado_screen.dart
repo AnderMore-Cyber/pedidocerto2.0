@@ -152,8 +152,9 @@ class _PatrimonioConsolidadoScreenState
         if (!_itemEmTransferenciaUnidade(m)) return false;
       }
       if (_filtroDestino == _FiltroDestino.comDestino) {
-        if (m.destinoCnes == null || m.destinoCnes!.trim().isEmpty)
+        if (m.destinoCnes == null || m.destinoCnes!.trim().isEmpty) {
           return false;
+        }
       }
       if (_filtroDestino == _FiltroDestino.semDestino) {
         if (m.destinoCnes != null && m.destinoCnes!.trim().isNotEmpty) {

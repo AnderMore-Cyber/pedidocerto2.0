@@ -34,6 +34,7 @@ class DadosTaticoConsolidadoPdf {
   final double material;
   final double servicos;
   final double despesas;
+
   /// 12 valores (jan..dez).
   final List<double> mensais;
   final String? observacao;
@@ -75,8 +76,7 @@ class DadosSgsConsolidadoPdf {
 class RelatorioConsolidadoPdfService {
   RelatorioConsolidadoPdfService._();
 
-  static final _fmtData =
-      DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+  static final _fmtData = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
   static final _fmtMoeda = NumberFormat.currency(
     locale: 'pt_BR',
     symbol: 'R\$',
@@ -85,11 +85,22 @@ class RelatorioConsolidadoPdfService {
 
   static String _moeda(double v) => _fmtMoeda.format(v);
 
-  static Future<Uint8List> gerarTaticoConsolidado(DadosTaticoConsolidadoPdf d) async {
+  static Future<Uint8List> gerarTaticoConsolidado(
+      DadosTaticoConsolidadoPdf d) async {
     final doc = pw.Document();
     const meses = [
-      'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
-      'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
+      'Jan',
+      'Fev',
+      'Mar',
+      'Abr',
+      'Mai',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Set',
+      'Out',
+      'Nov',
+      'Dez',
     ];
     doc.addPage(
       pw.MultiPage(
@@ -100,7 +111,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),
           pw.SizedBox(height: 20),
           pw.Text(
@@ -197,7 +208,7 @@ class RelatorioConsolidadoPdfService {
           pw.Text(
             'Rodapé: valores somam importações Apurasus das unidades listadas, '
             'para o ano indicado. Documento gerado pelo sistema Pedido Certo.',
-            style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ],
       ),
@@ -216,7 +227,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),
           pw.SizedBox(height: 20),
           pw.Text(
@@ -249,7 +260,8 @@ class RelatorioConsolidadoPdfService {
           pw.Table(
             border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
             children: [
-              _rowCab(['Unidade', 'Sigla', 'Ano ref.', 'Registros', 'Soma total']),
+              _rowCab(
+                  ['Unidade', 'Sigla', 'Ano ref.', 'Registros', 'Soma total']),
               ...d.linhas.map(
                 (l) => pw.TableRow(
                   children: [
@@ -313,7 +325,7 @@ class RelatorioConsolidadoPdfService {
           pw.Text(
             'Rodapé: totais SGS calculados a partir das importações por unidade. '
             'Pedido Certo.',
-            style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ],
       ),

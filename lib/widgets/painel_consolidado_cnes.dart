@@ -1853,6 +1853,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
         : (_consolidado?.ano ?? '');
     final String anoDireita =
         temComp ? (menorAnoEhComparacao ? _consolidado!.ano : comp.ano) : '';
+    final String anoRotuloAbaixo =
+        temComp ? '$anoEsquerda/$anoDireita' : anoEsquerda;
 
     const corAnoMenor = PedidoCertoTheme.tealAccent;
     const corAnoMaior = PedidoCertoTheme.primaryBlue;
@@ -1981,9 +1983,11 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                           900,
                         ),
                       ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: listaMeses.map((mes) {
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: listaMeses.map((mes) {
                           final vEsq = valorMes(mes, tlEsquerda);
                           final vDir = temComp ? valorMes(mes, tlDireita) : 0;
                           final altEsq =
@@ -2112,6 +2116,21 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                                           fontSize: 10,
                                         ),
                                   ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    anoRotuloAbaixo,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant
+                                              .withValues(alpha: 0.9),
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
                                   if (temComp && (vEsq > 0 || vDir > 0)) ...[
                                     const SizedBox(height: 2),
                                     Text(
@@ -2130,7 +2149,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                               ),
                             ),
                           );
-                        }).toList(),
+                          }).toList(),
+                        ),
                       ),
                     ),
                   ),

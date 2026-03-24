@@ -43,8 +43,18 @@ class _PainelTaticoConsolidadoScreenState
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
 
   static const _mesesLabel = [
-    'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
-    'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
+    'Jan',
+    'Fev',
+    'Mar',
+    'Abr',
+    'Mai',
+    'Jun',
+    'Jul',
+    'Ago',
+    'Set',
+    'Out',
+    'Nov',
+    'Dez',
   ];
 
   static const _coresGrafico = [
@@ -78,7 +88,8 @@ class _PainelTaticoConsolidadoScreenState
           .where((u) => u.id != null && idsGestao.contains(u.id!))
           .toList()
         ..sort((a, b) => a.nome.compareTo(b.nome));
-      final custoF = custo.where((e) => idsGestao.contains(e.unidadeId)).toList();
+      final custoF =
+          custo.where((e) => idsGestao.contains(e.unidadeId)).toList();
       final anos = custoF.map((e) => e.anoCompetencia).toSet().toList()
         ..sort((a, b) => b.compareTo(a));
       if (!mounted) return;
@@ -131,7 +142,8 @@ class _PainelTaticoConsolidadoScreenState
 
   List<({String nome, double valor})> _dadosCategoriasAgg(
       List<CustoUnidadeImportacaoModel> imps) {
-    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final p =
+        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
     final m = PainelTaticoConsolidadoLogic.somarCategoria(
         imps, 'Material de Consumo', _comRh);
     final s = PainelTaticoConsolidadoLogic.somarCategoria(
@@ -152,13 +164,15 @@ class _PainelTaticoConsolidadoScreenState
     if (ano == null || imps.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sem dados para o ano e unidades selecionados.')),
+        const SnackBar(
+            content: Text('Sem dados para o ano e unidades selecionados.')),
       );
       return;
     }
     final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
     final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final p =
+        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
     final m = PainelTaticoConsolidadoLogic.somarCategoria(
         imps, 'Material de Consumo', _comRh);
     final s = PainelTaticoConsolidadoLogic.somarCategoria(
@@ -242,7 +256,8 @@ class _PainelTaticoConsolidadoScreenState
     final ano = _ano ?? 0;
     final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
     final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-    final p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+    final p =
+        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
     final mat = PainelTaticoConsolidadoLogic.somarCategoria(
         imps, 'Material de Consumo', _comRh);
     final serv = PainelTaticoConsolidadoLogic.somarCategoria(
@@ -252,7 +267,8 @@ class _PainelTaticoConsolidadoScreenState
     final dadosCat = _dadosCategoriasAgg(imps);
     final maxY = mensais.isEmpty
         ? 1.0
-        : (mensais.reduce((a, b) => a > b ? a : b) * 1.1).clamp(1.0, double.infinity);
+        : (mensais.reduce((a, b) => a > b ? a : b) * 1.1)
+            .clamp(1.0, double.infinity);
 
     return ConstrainedContent(
       child: SingleChildScrollView(
@@ -282,7 +298,7 @@ class _PainelTaticoConsolidadoScreenState
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
-                    value: _filtroUnidadeId,
+                    initialValue: _filtroUnidadeId,
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
@@ -310,9 +326,10 @@ class _PainelTaticoConsolidadoScreenState
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
-                    value: _ano,
+                    initialValue: _ano,
                     items: _anosDisponiveis
-                        .map((a) => DropdownMenuItem(value: a, child: Text('$a')))
+                        .map((a) =>
+                            DropdownMenuItem(value: a, child: Text('$a')))
                         .toList(),
                     onChanged: (v) => setState(() => _ano = v),
                   ),
@@ -360,11 +377,13 @@ class _PainelTaticoConsolidadoScreenState
                     crossAxisSpacing: 12,
                     childAspectRatio: 2.2,
                     children: [
-                      _kpi(context, 'Total Geral', total, Icons.account_balance_wallet),
+                      _kpi(context, 'Total Geral', total,
+                          Icons.account_balance_wallet),
                       _kpi(context, 'Pessoal', p, Icons.people),
                       _kpi(context, 'Material', mat, Icons.inventory_2),
                       _kpi(context, 'Serviços de Terceiros', serv, Icons.build),
-                      _kpi(context, 'Despesas Gerais', desp, Icons.receipt_long),
+                      _kpi(
+                          context, 'Despesas Gerais', desp, Icons.receipt_long),
                     ],
                   );
                 },
@@ -503,7 +522,8 @@ class _PainelTaticoConsolidadoScreenState
                                 width: 10,
                                 height: 10,
                                 decoration: BoxDecoration(
-                                  color: _coresGrafico[i % _coresGrafico.length],
+                                  color:
+                                      _coresGrafico[i % _coresGrafico.length],
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -556,7 +576,8 @@ class _PainelTaticoConsolidadoScreenState
           children: [
             Row(
               children: [
-                Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+                Icon(icon,
+                    size: 18, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(

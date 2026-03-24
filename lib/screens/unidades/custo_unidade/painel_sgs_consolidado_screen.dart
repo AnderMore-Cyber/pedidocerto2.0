@@ -24,7 +24,8 @@ class PainelSgsConsolidadoScreen extends StatefulWidget {
       _PainelSgsConsolidadoScreenState();
 }
 
-class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen> {
+class _PainelSgsConsolidadoScreenState
+    extends State<PainelSgsConsolidadoScreen> {
   final _repoSgs = IndicasusImportacaoRepository();
   final _repoUnidades = UnidadeHospitalarRepository();
   final _repoGestao = GabineteGestaoHospitalarRepository();
@@ -123,8 +124,9 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
     for (final id in ids) {
       final u = _unidadePorId(id);
       if (u == null) continue;
-      final imps =
-          _sgs.where((e) => e.unidadeId == id && e.anoReferencia == ano).toList();
+      final imps = _sgs
+          .where((e) => e.unidadeId == id && e.anoReferencia == ano)
+          .toList();
       final imp = IndicasusRelatorioCalculos.maisRecente(imps);
       if (imp != null) out.add((u: u, imp: imp));
     }
@@ -136,7 +138,8 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
     List<({UnidadeHospitalarModel u, IndicasusImportacaoModel imp})> linhas,
   ) {
     if (linhas.isEmpty) return null;
-    final first = IndicasusRelatorioCalculos.colunasMesesComFallback(linhas.first.imp);
+    final first =
+        IndicasusRelatorioCalculos.colunasMesesComFallback(linhas.first.imp);
     final n = first.colunas.length;
     if (n == 0) return null;
     for (final l in linhas.skip(1)) {
@@ -190,7 +193,8 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
     );
 
     try {
-      final bytes = await RelatorioConsolidadoPdfService.gerarSgsConsolidado(dados);
+      final bytes =
+          await RelatorioConsolidadoPdfService.gerarSgsConsolidado(dados);
       if (!mounted) return;
       await Printing.sharePdf(
         bytes: bytes,
@@ -238,7 +242,8 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
           : _erro != null
               ? Center(child: SelectableText(_erro!))
               : _unidades.isEmpty
-                  ? const Center(child: Text('Nenhuma unidade na gestão hospitalar.'))
+                  ? const Center(
+                      child: Text('Nenhuma unidade na gestão hospitalar.'))
                   : _buildConteudo(context),
     );
   }
@@ -284,7 +289,7 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
-                    value: _filtroUnidadeId,
+                    initialValue: _filtroUnidadeId,
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
@@ -312,9 +317,10 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
-                    value: _anoRef,
+                    initialValue: _anoRef,
                     items: _anosDisponiveis
-                        .map((a) => DropdownMenuItem(value: a, child: Text('$a')))
+                        .map((a) =>
+                            DropdownMenuItem(value: a, child: Text('$a')))
                         .toList(),
                     onChanged: (v) => setState(() => _anoRef = v),
                   ),
@@ -335,13 +341,13 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
               Row(
                 children: [
                   Expanded(
-                    child: _kpi(context, 'Unidades com dados', '${linhas.length}',
-                        Icons.business),
+                    child: _kpi(context, 'Unidades com dados',
+                        '${linhas.length}', Icons.business),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _kpi(
-                        context, 'Registros (soma)', '$totalReg', Icons.table_rows),
+                    child: _kpi(context, 'Registros (soma)', '$totalReg',
+                        Icons.table_rows),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -351,7 +357,9 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
                 ],
               ),
               const SizedBox(height: 20),
-              if (agg != null && agg.isNotEmpty && labels.length == agg.length) ...[
+              if (agg != null &&
+                  agg.isNotEmpty &&
+                  labels.length == agg.length) ...[
                 Text(
                   'Totais por período (soma no escopo)',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -423,7 +431,8 @@ class _PainelSgsConsolidadoScreenState extends State<PainelSgsConsolidadoScreen>
                           }),
                           barTouchData: BarTouchData(
                             touchTooltipData: BarTouchTooltipData(
-                              getTooltipItem: (g, gi, rod, ri) => BarTooltipItem(
+                              getTooltipItem: (g, gi, rod, ri) =>
+                                  BarTooltipItem(
                                 _fmtMoeda.format(rod.toY),
                                 TextStyle(
                                   color:

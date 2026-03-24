@@ -31,6 +31,20 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
   final _fmtMoeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
   final _fmtNumero = NumberFormat.decimalPattern('pt_BR');
+  static const List<String> _mesesOrdem = <String>[
+    'jan',
+    'fev',
+    'mar',
+    'abr',
+    'mai',
+    'jun',
+    'jul',
+    'ago',
+    'set',
+    'out',
+    'nov',
+    'dez',
+  ];
 
   bool _carregando = true;
   String? _erro;
@@ -218,6 +232,21 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     return 0;
   }
 
+  double _totalAnoImportacaoAteMes(
+    CustoUnidadeImportacaoModel imp,
+    int mesLimite,
+  ) {
+    for (final l in imp.linhasResumido) {
+      if (!l.itemCusto.toUpperCase().contains('TOTAL GERAL')) continue;
+      var soma = 0.0;
+      for (var i = 0; i < _mesesOrdem.length && i < mesLimite; i++) {
+        soma += l.valoresMensais[_mesesOrdem[i]] ?? 0.0;
+      }
+      return soma;
+    }
+    return 0;
+  }
+
   List<int> get _anosDisponiveis {
     final anos = _custo.map((e) => e.anoCompetencia).toSet().toList()
       ..sort((a, b) => b.compareTo(a));
@@ -227,6 +256,51 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
   double _totalConsolidadoAno(int ano) {
     return _importacoesCustoAno(ano)
         .fold(0.0, (s, e) => s + _totalAnoImportacao(e));
+  }
+
+  bool _usaComparacaoParcial(int anoSelecionado) {
+    return anoSelecionado == DateTime.now().year;
+  }
+
+  int _mesLimiteComparacao(int anoSelecionado) {
+    return _usaComparacaoParcial(anoSelecionado) ? DateTime.now().month : 12;
+  }
+
+  String _labelPeriodoComparacao(int anoSelecionado) {
+    final mes = _mesLimiteComparacao(anoSelecionado).clamp(1, 12);
+    final abrev = _mesesOrdem[mes - 1];
+    return 'jan-$abrev';
+  }
+
+  double _totalConsolidadoAnoComparavel(
+    int anoAlvo, {
+    required int anoSelecionado,
+  }) {
+    final mesLimite = _mesLimiteComparacao(anoSelecionado);
+    return _importacoesCustoAno(anoAlvo).fold(
+      0.0,
+      (s, e) => s + _totalAnoImportacaoAteMes(e, mesLimite),
+    );
+  }
+
+  Map<String, double> _totaisCategoriasResumoComparavel(
+    int anoAlvo, {
+    required int anoSelecionado,
+  }) {
+    final out = <String, double>{};
+    final mesLimite = _mesLimiteComparacao(anoSelecionado);
+    for (final imp in _importacoesCustoAno(anoAlvo)) {
+      for (final l in imp.linhasResumido) {
+        if (l.itemCusto.toUpperCase().contains('TOTAL GERAL')) continue;
+        var soma = 0.0;
+        for (var i = 0; i < _mesesOrdem.length && i < mesLimite; i++) {
+          soma += l.valoresMensais[_mesesOrdem[i]] ?? 0.0;
+        }
+        final k = l.itemCusto.trim();
+        out[k] = (out[k] ?? 0) + soma;
+      }
+    }
+    return out;
   }
 
   double? _variacaoPercentual(double atual, double anterior) {
@@ -243,15 +317,17 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
       porUnidade[id] = 0;
       porUnidadeAnterior[id] = 0;
     }
+    final mesLimite = _mesLimiteComparacao(ano);
     for (final r in _custo.where((e) => e.anoCompetencia == ano)) {
       if (!idsRanking.contains(r.unidadeId)) continue;
       porUnidade[r.unidadeId] =
-          (porUnidade[r.unidadeId] ?? 0) + _totalAnoImportacao(r);
+          (porUnidade[r.unidadeId] ?? 0) + _totalAnoImportacaoAteMes(r, mesLimite);
     }
     for (final r in _custo.where((e) => e.anoCompetencia == ano - 1)) {
       if (!idsRanking.contains(r.unidadeId)) continue;
       porUnidadeAnterior[r.unidadeId] =
-          (porUnidadeAnterior[r.unidadeId] ?? 0) + _totalAnoImportacao(r);
+          (porUnidadeAnterior[r.unidadeId] ?? 0) +
+              _totalAnoImportacaoAteMes(r, mesLimite);
     }
     final out = porUnidade.entries.map((e) {
       final anterior = porUnidadeAnterior[e.key] ?? 0;
@@ -270,7 +346,16 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
 
   List<({int ano, double total})> get _serieTemporal {
     final anos = List<int>.from(_anosDisponiveis)..sort();
-    return anos.map((a) => (ano: a, total: _totalConsolidadoAno(a))).toList();
+    return anos
+        .map(
+          (a) => (
+            ano: a,
+            total: _usaComparacaoParcial(a)
+                ? _totalConsolidadoAnoComparavel(a, anoSelecionado: a)
+                : _totalConsolidadoAno(a),
+          ),
+        )
+        .toList();
   }
 
   void _limparFiltroUnidades() {
@@ -289,10 +374,11 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
 
   int _unidadesComLancamentoNoAno(int ano) {
     final ids = _idsFiltroEfetivo;
+    final mesLimite = _mesLimiteComparacao(ano);
     final comValor = <String>{};
     for (final r in _custo.where((e) => e.anoCompetencia == ano)) {
       if (!ids.contains(r.unidadeId)) continue;
-      if (_totalAnoImportacao(r) > 0) comValor.add(r.unidadeId);
+      if (_totalAnoImportacaoAteMes(r, mesLimite) > 0) comValor.add(r.unidadeId);
     }
     return comValor.length;
   }
@@ -349,8 +435,12 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     final unidadesComApurasus = _custo.map((e) => e.unidadeId).toSet().length;
     final unidadesComSgs = _sgs.map((e) => e.unidadeId).toSet().length;
     final anoRef = ano ?? (_anosDisponiveis.isNotEmpty ? _anosDisponiveis.first : 0);
-    final totalConsolidado = anoRef > 0 ? _totalConsolidadoAno(anoRef) : 0.0;
-    final totalAnoAnterior = anoRef > 0 ? _totalConsolidadoAno(anoRef - 1) : 0.0;
+    final totalConsolidado = anoRef > 0
+        ? _totalConsolidadoAnoComparavel(anoRef, anoSelecionado: anoRef)
+        : 0.0;
+    final totalAnoAnterior = anoRef > 0
+        ? _totalConsolidadoAnoComparavel(anoRef - 1, anoSelecionado: anoRef)
+        : 0.0;
     final variacao = _variacaoPercentual(totalConsolidado, totalAnoAnterior);
     final ranking = anoRef > 0
         ? _rankingAno(anoRef)
@@ -466,6 +556,8 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                       variacao: variacao,
                       unidadesComDados: _unidadesComLancamentoNoAno(anoRef),
                       ano: anoRef,
+                      comparacaoParcial: _usaComparacaoParcial(anoRef),
+                      periodoComparacao: _labelPeriodoComparacao(anoRef),
                     );
                     final analiseProj = _analiseDetalhadaProjecoes(
                       context,
@@ -512,7 +604,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                   builder: (context, c) {
                     final wide = c.maxWidth > 900;
                     final rankingW =
-                        _graficoRanking(context, ranking, corPrimaria);
+                        _graficoRanking(context, ranking, corPrimaria, anoRef);
                     if (anoRef <= 0) return rankingW;
                     final categoriasW =
                         _secaoCategoriasSubcategorias(context, anoRef);
@@ -590,11 +682,13 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     required double? variacao,
     required int unidadesComDados,
     required int ano,
+    required bool comparacaoParcial,
+    required String periodoComparacao,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final variacaoStr = variacao == null
         ? 'Sem base para comparar'
-        : '${variacao >= 0 ? '+' : ''}${variacao.toStringAsFixed(1).replaceAll('.', ',')}% vs ${ano - 1}';
+        : '${variacao >= 0 ? '+' : ''}${variacao.toStringAsFixed(1).replaceAll('.', ',')}% vs ${ano - 1}${comparacaoParcial ? ' ($periodoComparacao)' : ''}';
     final positivo = variacao != null && variacao >= 0;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
@@ -1094,7 +1188,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
   }
 
   Widget _secaoCategoriasSubcategorias(BuildContext context, int ano) {
-    final totais = _totaisCategoriasResumo(ano);
+    final totais = _totaisCategoriasResumoComparavel(ano, anoSelecionado: ano);
     final subs = _subcategoriasPorCategoria(ano);
     if (totais.isEmpty) {
       return const SizedBox.shrink();
@@ -1229,6 +1323,116 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
               ),
             );
           }),
+          const SizedBox(height: 10),
+          _analiseCategoriasAnoAAno(context, ano, entries),
+        ],
+      ),
+    );
+  }
+
+  Widget _analiseCategoriasAnoAAno(
+    BuildContext context,
+    int ano,
+    List<MapEntry<String, double>> entriesAtuais,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final totaisAnoAnterior =
+        _totaisCategoriasResumoComparavel(ano - 1, anoSelecionado: ano);
+    final totalAtual = entriesAtuais.fold<double>(0.0, (s, e) => s + e.value);
+    final comparacaoParcial = _usaComparacaoParcial(ano);
+    final periodo = _labelPeriodoComparacao(ano);
+
+    String pct(double? v) {
+      if (v == null) return 'Sem base';
+      final sinal = v >= 0 ? '+' : '';
+      return '$sinal${v.toStringAsFixed(1).replaceAll('.', ',')}%';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Análise de categorias (ano a ano)',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Participação no total e variação vs ${ano - 1}${comparacaoParcial ? ' ($periodo)' : ''}.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 10),
+          ...entriesAtuais.take(5).map((e) {
+            final ant = totaisAnoAnterior[e.key] ?? 0.0;
+            final variacao =
+                ant > 0 ? ((e.value - ant) / ant) * 100 : null;
+            final share = totalAtual > 0 ? (e.value / totalAtual) * 100 : 0.0;
+            final positivo = variacao != null && variacao >= 0;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          e.key,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                        Text(
+                          '${_fmtMoeda.format(e.value)} · ${share.toStringAsFixed(1).replaceAll('.', ',')}% do total',
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: variacao == null
+                          ? scheme.surfaceContainerHighest
+                          : (positivo
+                              ? Colors.green.withValues(alpha: 0.16)
+                              : Colors.red.withValues(alpha: 0.14)),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${pct(variacao)} vs ${ano - 1}${comparacaoParcial ? ' ($periodo)' : ''}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: variacao == null
+                                ? scheme.onSurfaceVariant
+                                : (positivo ? Colors.green[800] : Colors.red[800]),
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
     );
@@ -1238,6 +1442,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     BuildContext context,
     List<({String unidadeId, String nome, double total, double? variacao})> dados,
     Color cor,
+    int anoRef,
   ) {
     if (dados.isEmpty) {
       return const Card(
@@ -1250,6 +1455,8 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
     final maxV = dados.map((e) => e.total).fold(0.0, math.max);
     final altura = math.min(540.0, 44.0 * dados.length + 28);
     final scheme = Theme.of(context).colorScheme;
+    final comparacaoParcial = _usaComparacaoParcial(anoRef);
+    final periodo = _labelPeriodoComparacao(anoRef);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1299,7 +1506,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                 final frac = maxV > 0 ? (d.total / maxV).clamp(0.0, 1.0) : 0.0;
                 final varTxt = (d.variacao == null || !_compararAnoAnterior)
                     ? null
-                    : '${d.variacao! >= 0 ? '+' : ''}${d.variacao!.toStringAsFixed(1).replaceAll('.', ',')}% vs ano anterior';
+                    : '${d.variacao! >= 0 ? '+' : ''}${d.variacao!.toStringAsFixed(1).replaceAll('.', ',')}% vs ano anterior${comparacaoParcial ? ' ($periodo)' : ''}';
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
@@ -1499,7 +1706,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
           ),
           const SizedBox(height: 14),
           SizedBox(
-            height: 260,
+            height: 290,
             child: LineChart(
               LineChartData(
                 minX: 0,
@@ -1654,6 +1861,116 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          _evolucaoAnoAAno(context, serie),
+        ],
+      ),
+    );
+  }
+
+  Widget _evolucaoAnoAAno(
+    BuildContext context,
+    List<({int ano, double total})> serie,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final ordenada = List<({int ano, double total})>.from(serie)
+      ..sort((a, b) => a.ano.compareTo(b.ano));
+
+    String pctTxt(double? pct) {
+      if (pct == null) return 'Sem base';
+      final s = pct >= 0 ? '+' : '';
+      return '$s${pct.toStringAsFixed(1).replaceAll('.', ',')}%';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Evolução ano a ano',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Valor consolidado por ano e variação percentual vs ano anterior (ano corrente usa jan-mês atual).',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 10),
+          ...List.generate(ordenada.length, (i) {
+            final atual = ordenada[i];
+            final anterior = i > 0 ? ordenada[i - 1] : null;
+            final comparacaoParcial = _usaComparacaoParcial(atual.ano) &&
+                anterior != null &&
+                anterior.ano == atual.ano - 1;
+            final baseAnterior = comparacaoParcial
+                ? _totalConsolidadoAnoComparavel(
+                    anterior.ano,
+                    anoSelecionado: atual.ano,
+                  )
+                : (anterior?.total ?? 0.0);
+            final pct = (anterior != null && baseAnterior > 0)
+                ? ((atual.total - baseAnterior) / baseAnterior) * 100
+                : null;
+            final positivo = pct != null && pct >= 0;
+            final periodo = _labelPeriodoComparacao(atual.ano);
+            return Padding(
+              padding: EdgeInsets.only(bottom: i == ordenada.length - 1 ? 0 : 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 52,
+                    child: Text(
+                      '${atual.ano}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      _fmtMoeda.format(atual.total),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: pct == null
+                          ? scheme.surfaceContainerHighest
+                          : (positivo
+                              ? Colors.green.withValues(alpha: 0.16)
+                              : Colors.red.withValues(alpha: 0.14)),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${pctTxt(pct)} vs ${atual.ano - 1}${comparacaoParcial ? ' ($periodo)' : ''}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: pct == null
+                                ? scheme.onSurfaceVariant
+                                : (positivo ? Colors.green[800] : Colors.red[800]),
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
     );
