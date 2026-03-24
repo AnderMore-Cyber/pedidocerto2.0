@@ -1888,8 +1888,8 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
                 const SizedBox(width: 8),
                 Text(
                   temComp
-                      ? 'Linha do tempo ? Leitos por m?s ($anoEsquerda vs $anoDireita)'
-                      : 'Linha do tempo ? Leitos por m?s (${_consolidado?.ano ?? ''})',
+                      ? 'Linha do tempo - Leitos por mês ($anoEsquerda vs $anoDireita)'
+                      : 'Linha do tempo - Leitos por mês (${_consolidado?.ano ?? ''})',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF111827),
@@ -2008,7 +2008,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
 
                           return Tooltip(
                             message: temComp
-                                ? '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos ? $anoDireita = $vDir leitos'
+                                ? '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos | $anoDireita = $vDir leitos'
                                 : '${_mesesNomes[mes] ?? mes}: $anoEsquerda = $vEsq leitos',
                             child: Padding(
                               padding: const EdgeInsets.only(right: 12),
@@ -2162,7 +2162,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               const Divider(height: 1),
               const SizedBox(height: 14),
               Text(
-                'Demonstrativo ? variacao % ($anoEsquerda -> $anoDireita)',
+                'Demonstrativo - variação % ($anoEsquerda -> $anoDireita)',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: const Color(0xFF111827),
@@ -2170,7 +2170,7 @@ class _PainelConsolidadoCnesState extends State<PainelConsolidadoCnes> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Linha = variacao percentual mes a mes (base ano $anoEsquerda). Veja a tabela para totais e arredondamentos.',
+                'Linha = variação percentual mês a mês (base ano $anoEsquerda). Veja a tabela para totais e arredondamentos.',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
