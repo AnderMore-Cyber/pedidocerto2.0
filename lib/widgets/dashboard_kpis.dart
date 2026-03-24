@@ -18,6 +18,7 @@ class DashboardKpis extends StatelessWidget {
     this.loading = false,
     this.totalDfd = 0,
     this.totalAtas = 0,
+    this.totalOrdensFornecimento = 0,
     this.totalFornecedores = 0,
     this.totalEquipamentos = 0,
     this.totalMedicamentos = 0,
@@ -38,6 +39,8 @@ class DashboardKpis extends StatelessWidget {
   final bool loading;
   final int totalDfd;
   final int totalAtas;
+  /// OF cadastradas no sistema (tabela ordens_fornecimento).
+  final int totalOrdensFornecimento;
   final int totalFornecedores;
   final int totalEquipamentos;
   final int totalMedicamentos;
@@ -186,6 +189,17 @@ class DashboardKpis extends StatelessWidget {
                     icon: Icons.gavel,
                     color: const Color(0xFF7E57C2),
                     onTap: onKpiTap != null ? () => onKpiTap!('atas') : null,
+                  ),
+                  _KpiCard(
+                    title: 'OF e estoque',
+                    value: n(totalOrdensFornecimento),
+                    subtitle: 'execução da ata',
+                    detail: 'emissão, recebimento e quarentena',
+                    icon: Icons.local_shipping_outlined,
+                    color: const Color(0xFF5E35B1),
+                    onTap: onKpiTap != null
+                        ? () => onKpiTap!('logistica-of-estoque')
+                        : null,
                   ),
                   _KpiCard(
                     title: 'Fornecedores',

@@ -13,6 +13,7 @@ import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repositor
 import '../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../../modules/dfd/repositories/dfd_repository.dart';
 import '../../modules/atas/repositories/ata_repository.dart';
+import '../../modules/atas/repositories/ordem_fornecimento_repository.dart';
 import '../../modules/fornecedores/repositories/fornecedor_repository.dart';
 import '../../modules/catmed/repositories/catmed_repository.dart';
 import '../../modules/renem/repositories/renem_repository.dart';
@@ -25,6 +26,7 @@ import '../../widgets/painel_consolidado_custo_sgs.dart';
 import '../../widgets/painel_consolidado_cnes.dart';
 import '../configuracoes/configuracoes_screen.dart';
 import '../atas/atas_screen.dart';
+import '../atas/logistica_of_estoque_hub_screen.dart';
 import '../fornecedores/fornecedores_screen.dart';
 import '../dfd/dfd_list_screen.dart';
 import '../organograma/organograma_screen.dart';
@@ -57,6 +59,7 @@ class _ContentScope extends InheritedWidget {
     required this.childForUsuarios,
     required this.totalDfd,
     required this.totalAtas,
+    required this.totalOrdensFornecimento,
     required this.totalFornecedores,
     required this.totalEquipamentos,
     required this.totalMedicamentos,
@@ -75,6 +78,7 @@ class _ContentScope extends InheritedWidget {
   final Widget childForUsuarios;
   final int totalDfd;
   final int totalAtas;
+  final int totalOrdensFornecimento;
   final int totalFornecedores;
   final int totalEquipamentos;
   final int totalMedicamentos;
@@ -99,6 +103,7 @@ class _ContentScope extends InheritedWidget {
       childForUsuarios != old.childForUsuarios ||
       totalDfd != old.totalDfd ||
       totalAtas != old.totalAtas ||
+      totalOrdensFornecimento != old.totalOrdensFornecimento ||
       totalFornecedores != old.totalFornecedores ||
       totalEquipamentos != old.totalEquipamentos ||
       totalMedicamentos != old.totalMedicamentos ||
@@ -166,6 +171,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int _totalUnidades = 0;
   int _totalDfd = 0;
   int _totalAtas = 0;
+  int _totalOrdensFornecimento = 0;
   int _totalFornecedores = 0;
   int _totalEquipamentos = 0;
   int _totalMedicamentos = 0;
@@ -286,12 +292,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final mapSiglaCnes = _mapSiglaParaCnes(unidades);
       final countPatrimonioTransferencia = await _patrimonioRepo
           .countPatrimonioEmTransferenciaUnidade(mapSiglaCnes);
+      var totalOrdensFornecimento = 0;
+      try {
+        totalOrdensFornecimento =
+            await OrdemFornecimentoRepository().countOrdensTotal();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _usuarios = results[0] as List<UsuarioModel>;
         _totalUnidades = totalUnidadesGestao;
         _totalDfd = (results[3] as List).length;
         _totalAtas = (results[4] as List).length;
+        _totalOrdensFornecimento = totalOrdensFornecimento;
         _totalFornecedores = (results[5] as List).length;
         _totalMedicamentos = results[6] as int;
         _totalEquipamentos = results[7] as int;
@@ -391,12 +403,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         onlineTopNomes = usuarioLogado != null ? [usuarioLogado.nome] : [];
         if (usuarioLogado?.id != null) onlineIds.add(usuarioLogado!.id!);
       }
+      var totalOrdensFornecimento = 0;
+      try {
+        totalOrdensFornecimento =
+            await OrdemFornecimentoRepository().countOrdensTotal();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _usuarios = lista;
           _totalUnidades = totalUnidadesGestao;
           _totalDfd = dfds.length;
           _totalAtas = atas.length;
+          _totalOrdensFornecimento = totalOrdensFornecimento;
           _totalFornecedores = fornecedores.length;
           _totalEquipamentos = countRenem;
           _totalMedicamentos = countCatmed;
@@ -655,6 +673,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         loading: scope.carregando,
                         totalDfd: scope.totalDfd,
                         totalAtas: scope.totalAtas,
+                        totalOrdensFornecimento: scope.totalOrdensFornecimento,
                         totalFornecedores: scope.totalFornecedores,
                         totalEquipamentos: scope.totalEquipamentos,
                         totalMedicamentos: scope.totalMedicamentos,
@@ -742,6 +761,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           usuarioLogado: widget.usuarioLogado,
           onBack: _voltarParaDashboard,
         );
+      case 'logistica-of-estoque':
+        return LogisticaOfEstoqueHubScreen(
+          onBack: _voltarParaDashboard,
+          onAbrirBancoAtas: () => _navigateTo('atas'),
+        );
       case 'fornecedores':
         return FornecedoresScreen(onBack: _voltarParaDashboard);
       case 'unidades':
@@ -817,6 +841,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return AtasScreen(
           usuarioLogado: widget.usuarioLogado,
           onBack: _voltarParaDashboard,
+        );
+      case 'logistica-of-estoque':
+        return LogisticaOfEstoqueHubScreen(
+          onBack: _voltarParaDashboard,
+          onAbrirBancoAtas: () => _navigateTo('atas'),
         );
       case 'fornecedores':
         return FornecedoresScreen(onBack: _voltarParaDashboard);
@@ -952,6 +981,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         childForUsuarios: _buildUsuariosLayout(mainBg, sidebarBg, cardAccent),
                         totalDfd: _totalDfd,
                         totalAtas: _totalAtas,
+                        totalOrdensFornecimento: _totalOrdensFornecimento,
                         totalFornecedores: _totalFornecedores,
                         totalEquipamentos: _totalEquipamentos,
                         totalMedicamentos: _totalMedicamentos,

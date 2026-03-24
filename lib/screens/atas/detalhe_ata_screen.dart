@@ -13,7 +13,9 @@ import '../../modules/catmed/models/catmed_opcao_model.dart';
 import '../../utils/input_formatters.dart';
 import 'adicionar_credor_ata_screen.dart';
 import 'editar_ata_screen.dart';
+import 'emissao_of_ata_screen.dart';
 import 'lista_consolidada_itens_ata_screen.dart';
+import 'recebimento_of_screen.dart';
 import 'selecionar_itens_ata_screen.dart';
 
 /// Exibe os detalhes de uma ata já registrada: credores e itens de cada credor.
@@ -603,6 +605,43 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                             ],
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.send),
+                            label: const Text('Emitir OF'),
+                            onPressed: () async {
+                              final ok = await Navigator.of(context).push<bool>(
+                                MaterialPageRoute(
+                                  builder: (context) => EmissaoOfAtaScreen(ata: _ata),
+                                ),
+                              );
+                              if (!mounted) return;
+                              if (ok == true) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Ordem de Fornecimento emitida.'),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.inventory),
+                            label: const Text('Recebimento / Quarentena'),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) => RecebimentoOfScreen(ata: _ata),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       Text(
