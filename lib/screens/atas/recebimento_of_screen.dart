@@ -7,9 +7,17 @@ import '../../modules/atas/models/recebimento_estoque_model.dart';
 import '../../modules/atas/repositories/ordem_fornecimento_repository.dart';
 
 class RecebimentoOfScreen extends StatefulWidget {
-  const RecebimentoOfScreen({super.key, required this.ata});
+  const RecebimentoOfScreen({
+    super.key,
+    required this.ata,
+    /// Recebimento sempre no contexto de um credor (OF daquele fornecedor).
+    required this.idCredorAta,
+    this.nomeCredorResumo,
+  });
 
   final AtaModel ata;
+  final String idCredorAta;
+  final String? nomeCredorResumo;
 
   @override
   State<RecebimentoOfScreen> createState() => _RecebimentoOfScreenState();
@@ -24,7 +32,9 @@ class _RecebimentoOfScreenState extends State<RecebimentoOfScreen> {
   final _fabricanteController = TextEditingController();
 
   bool _carregando = true;
+  String? _erroCarregamento;
   List<OrdemFornecimentoModel> _ordens = [];
+  Map<String, String> _produtoParaCredor = {};
   String? _ordemIdSelecionada;
   String? _itemIdSelecionado;
   DateTime? _validade;
@@ -46,30 +56,86 @@ class _RecebimentoOfScreenState extends State<RecebimentoOfScreen> {
     super.dispose();
   }
 
+  List<OrdemFornecimentoModel> get _ordensFiltradas {
+    final ativas = _ordens
+        .where((o) => o.status != StatusOrdemFornecimento.cancelada)
+        .toList();
+    final cid = widget.idCredorAta;
+    return ativas
+        .where(
+          (o) => o.itens.any(
+            (i) => _produtoParaCredor[i.idProdutoAta] == cid,
+          ),
+        )
+        .toList();
+  }
+
   Future<void> _carregar() async {
     final ataId = widget.ata.id;
-    if (ataId == null) return;
-    setState(() => _carregando = true);
-    final ordens = await _repo.getOrdensPorAta(ataId);
-    if (!mounted) return;
+    if (ataId == null) {
+      if (mounted) {
+        setState(() {
+          _carregando = false;
+          _erroCarregamento = 'Ata sem identificador.';
+        });
+      }
+      return;
+    }
     setState(() {
-      _ordens = ordens;
-      _ordemIdSelecionada = ordens.isNotEmpty ? ordens.first.id : null;
-      _itemIdSelecionado =
-          _itensDaOrdemSelecionada.isNotEmpty ? _itensDaOrdemSelecionada.first.id : null;
-      _carregando = false;
+      _carregando = true;
+      _erroCarregamento = null;
     });
+    try {
+      final ordens = await _repo.getOrdensPorAta(ataId);
+      final ids = <String>{};
+      for (final o in ordens) {
+        for (final i in o.itens) {
+          if (i.idProdutoAta.isNotEmpty) ids.add(i.idProdutoAta);
+        }
+      }
+      final mapPc = await _repo.mapProdutoAtaParaCredor(ids);
+      if (!mounted) return;
+      final visiveis = ordens
+          .where((o) => o.status != StatusOrdemFornecimento.cancelada)
+          .where(
+            (o) => o.itens.any(
+              (i) => mapPc[i.idProdutoAta] == widget.idCredorAta,
+            ),
+          )
+          .toList();
+      setState(() {
+        _ordens = ordens;
+        _produtoParaCredor = mapPc;
+        _ordemIdSelecionada =
+            visiveis.isNotEmpty ? visiveis.first.id : null;
+        _itemIdSelecionado = _itensDaOrdemSelecionada.isNotEmpty
+            ? _itensDaOrdemSelecionada.first.id
+            : null;
+        _carregando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _carregando = false;
+        _erroCarregamento = 'Não foi possível carregar as OF: $e';
+      });
+    }
   }
 
   OrdemFornecimentoModel? get _ordemSelecionada {
-    for (final of in _ordens) {
+    for (final of in _ordensFiltradas) {
       if (of.id == _ordemIdSelecionada) return of;
     }
     return null;
   }
 
   List<OrdemFornecimentoItemModel> get _itensDaOrdemSelecionada {
-    return _ordemSelecionada?.itens ?? const [];
+    final o = _ordemSelecionada;
+    if (o == null) return const [];
+    final cid = widget.idCredorAta;
+    return o.itens
+        .where((i) => _produtoParaCredor[i.idProdutoAta] == cid)
+        .toList();
   }
 
   OrdemFornecimentoItemModel? get _itemSelecionado {
@@ -134,11 +200,32 @@ class _RecebimentoOfScreenState extends State<RecebimentoOfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final titulo = widget.nomeCredorResumo != null &&
+            widget.nomeCredorResumo!.trim().isNotEmpty
+        ? 'Recebimento / Quarentena — ${widget.nomeCredorResumo}'
+        : 'Recebimento / Quarentena (por OF)';
     return Scaffold(
-      appBar: AppBar(title: const Text('Recebimento de OF / Estoque')),
+      appBar: AppBar(title: Text(titulo)),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
-          : Padding(
+          : _erroCarregamento != null
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: Text(_erroCarregamento!)),
+                )
+              : _ordensFiltradas.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(
+                          'Nenhuma OF ativa deste fornecedor.\n'
+                          'Emita a Ordem de Fornecimento antes de registrar NF e estoque.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                      ),
+                    )
+                  : Padding(
               padding: const EdgeInsets.all(16),
               child: ListView(
                 children: [
@@ -148,11 +235,11 @@ class _RecebimentoOfScreenState extends State<RecebimentoOfScreen> {
                       labelText: 'Ordem de Fornecimento',
                       border: OutlineInputBorder(),
                     ),
-                    items: _ordens
+                    items: _ordensFiltradas
                         .map(
                           (o) => DropdownMenuItem<String>(
                             value: o.id,
-                            child: Text('${o.numeroOf} - ${o.status.dbValue}'),
+                            child: Text('${o.numeroOf} — ${o.status.dbValue}'),
                           ),
                         )
                         .toList(),

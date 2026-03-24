@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 
 import '../../modules/atas/models/ata_credor_item_model.dart';
 import '../../modules/atas/models/ata_model.dart';
+import '../../modules/atas/models/ata_uso_metricas.dart';
 import '../../modules/atas/repositories/ata_repository.dart';
+import '../../modules/atas/repositories/ordem_fornecimento_repository.dart';
 import '../../modules/marcas_fabricantes/models/marca_fabricante_model.dart';
 import '../../modules/marcas_fabricantes/repositories/marca_fabricante_repository.dart';
 import '../../modules/unidades_medida/models/unidade_medida_model.dart';
@@ -35,10 +37,12 @@ class DetalheAtaScreen extends StatefulWidget {
 
 class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
   final _repository = AtaRepository();
+  final _ofRepository = OrdemFornecimentoRepository();
   late AtaModel _ata;
   bool _carregando = true;
   String? _erro;
   List<Map<String, dynamic>> _credoresComItens = [];
+  AtaUsoMetricas? _metricasUso;
 
   @override
   void initState() {
@@ -56,8 +60,16 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
     try {
       final lista =
           await _repository.getCredoresComItens(_ata.id!);
+      AtaUsoMetricas? metricas;
+      try {
+        metricas = await _ofRepository.getMetricasUsoAta(_ata.id!);
+      } catch (_) {
+        metricas = null;
+      }
+      if (!mounted) return;
       setState(() {
         _credoresComItens = lista;
+        _metricasUso = metricas;
         _carregando = false;
       });
     } catch (e) {
@@ -129,6 +141,72 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
       total += (m['valorTotal'] as num?)?.toDouble() ?? 0.0;
     }
     return total;
+  }
+
+  Future<void> _abrirEmitirOfParaCredor(Map<String, dynamic> credor) async {
+    final credorId = credor['id'] as String?;
+    if (credorId == null || _ata.id == null) return;
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => EmissaoOfAtaScreen(
+          ata: _ata,
+          idCredorAta: credorId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (ok == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ordem de Fornecimento emitida.'),
+        ),
+      );
+      _carregar();
+    }
+  }
+
+  Future<void> _abrirRecebimentoParaCredor(Map<String, dynamic> credor) async {
+    final credorId = credor['id'] as String?;
+    final nome = credor['razaoSocial']?.toString();
+    if (credorId == null || _ata.id == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => RecebimentoOfScreen(
+          ata: _ata,
+          idCredorAta: credorId,
+          nomeCredorResumo: nome,
+        ),
+      ),
+    );
+    if (mounted) _carregar();
+  }
+
+  double _pctUsoAtaComprometido() {
+    final total = _valorTotalConsolidado();
+    final m = _metricasUso;
+    if (m == null || total <= 0) return 0;
+    return ((m.valorComprometidoTotal / total) * 100).clamp(0, 100);
+  }
+
+  double _pctUsoAtaRecebido() {
+    final total = _valorTotalConsolidado();
+    final m = _metricasUso;
+    if (m == null || total <= 0) return 0;
+    return ((m.valorRecebidoTotal / total) * 100).clamp(0, 100);
+  }
+
+  double _pctCredorComprometido(String credorId, double valorTotalCredor) {
+    final m = _metricasUso;
+    if (m == null || valorTotalCredor <= 0) return 0;
+    final v = m.valorComprometidoPorCredor[credorId] ?? 0;
+    return ((v / valorTotalCredor) * 100).clamp(0, 100);
+  }
+
+  double _pctCredorRecebido(String credorId, double valorTotalCredor) {
+    final m = _metricasUso;
+    if (m == null || valorTotalCredor <= 0) return 0;
+    final v = m.valorRecebidoPorCredor[credorId] ?? 0;
+    return ((v / valorTotalCredor) * 100).clamp(0, 100);
   }
 
   Future<void> _excluirCredor(Map<String, dynamic> credor) async {
@@ -601,47 +679,21 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                               if (_credoresComItens.isNotEmpty) ...[
                                 const Divider(height: 24),
                                 _linha('Valor total da ata', 'R\$ ${formatarMoedaBr(_valorTotalConsolidado())}'),
+                                if (_metricasUso != null && _valorTotalConsolidado() > 0) ...[
+                                  const SizedBox(height: 8),
+                                  _linha(
+                                    'Uso da ata (OF emitidas)',
+                                    '${_pctUsoAtaComprometido().toStringAsFixed(1)}% do valor pactuado',
+                                  ),
+                                  _linha(
+                                    'Recebido (financeiro)',
+                                    '${_pctUsoAtaRecebido().toStringAsFixed(1)}% do valor pactuado',
+                                  ),
+                                ],
                               ],
                             ],
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.send),
-                            label: const Text('Emitir OF'),
-                            onPressed: () async {
-                              final ok = await Navigator.of(context).push<bool>(
-                                MaterialPageRoute(
-                                  builder: (context) => EmissaoOfAtaScreen(ata: _ata),
-                                ),
-                              );
-                              if (!mounted) return;
-                              if (ok == true) {
-                                ScaffoldMessenger.of(this.context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Ordem de Fornecimento emitida.'),
-                                  ),
-                                );
-                              }
-                            },
-                          ),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.inventory),
-                            label: const Text('Recebimento / Quarentena'),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => RecebimentoOfScreen(ata: _ata),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -746,6 +798,19 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                       fontSize: 13,
                                     ),
                                   ),
+                                  if (_metricasUso != null &&
+                                      totalFornecedor > 0 &&
+                                      credor['id'] != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Uso (OF): ${_pctCredorComprometido(credor['id'] as String, totalFornecedor).toStringAsFixed(1)}% · '
+                                      'Recebido: ${_pctCredorRecebido(credor['id'] as String, totalFornecedor).toStringAsFixed(1)}%',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: Colors.grey.shade700),
+                                    ),
+                                  ],
                                 ],
                               ),
                               children: [
@@ -755,11 +820,33 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
+                                      Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              icon: const Icon(Icons.send, size: 18),
+                                              label: const Text('Emitir OF'),
+                                              onPressed: itens.isEmpty
+                                                  ? null
+                                                  : () => _abrirEmitirOfParaCredor(credor),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              icon: const Icon(Icons.inventory_2, size: 18),
+                                              label: const Text('Recebimento'),
+                                              onPressed: () => _abrirRecebimentoParaCredor(credor),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                       Align(
                                         alignment: Alignment.centerRight,
                                         child: TextButton.icon(
                                           icon: Icon(Icons.person_remove, size: 18, color: Colors.red.shade700),
-                                          label: const Text('Excluir fornecedor da ata'),
+                                          label: const Text('Excluir fornecedor'),
                                           style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
                                           onPressed: () => _excluirCredor(credor),
                                         ),

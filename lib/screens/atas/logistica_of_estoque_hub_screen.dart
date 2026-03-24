@@ -34,7 +34,7 @@ class LogisticaOfEstoqueHubScreen extends StatelessWidget {
             Text(
               '1. Abra o Banco de Atas\n'
               '2. Toque em uma ata\n'
-              '3. Use Emitir OF ou Recebimento / Quarentena',
+              '3. Em cada fornecedor: Emitir OF e, após emitir a OF, Recebimento / Quarentena (NF e estoque por OF)',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     height: 1.45,

@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/ata_uso_metricas.dart';
 import '../models/ordem_fornecimento_model.dart';
 import '../models/recebimento_estoque_model.dart';
 import '../services/arp_of_regras_service.dart';
@@ -39,6 +40,69 @@ class OrdemFornecimentoRepository {
     }
     return out;
   }
+
+  /// Agrega valores de OF por credor e no total da ata (para % de uso acompanhável).
+  Future<AtaUsoMetricas> getMetricasUsoAta(String ataId) async {
+    try {
+      final ordens = await getOrdensPorAta(ataId);
+      final idsProduto = <String>{};
+      for (final o in ordens) {
+        if (o.status == StatusOrdemFornecimento.cancelada) continue;
+        for (final i in o.itens) {
+          if (i.idProdutoAta.isNotEmpty) idsProduto.add(i.idProdutoAta);
+        }
+      }
+      final mapProdutoCredor = await _mapProdutoAtaParaCredor(idsProduto);
+
+      var totalComp = 0.0;
+      var totalRec = 0.0;
+      final compPorCredor = <String, double>{};
+      final recPorCredor = <String, double>{};
+
+      for (final o in ordens) {
+        if (o.status == StatusOrdemFornecimento.cancelada) continue;
+        for (final i in o.itens) {
+          final credorId = mapProdutoCredor[i.idProdutoAta];
+          if (credorId == null) continue;
+          final vComp = i.quantidadeSolicitada * i.valorUnitarioAta;
+          final vRec = i.quantidadeRecebida * i.valorUnitarioAta;
+          totalComp += vComp;
+          totalRec += vRec;
+          compPorCredor[credorId] = (compPorCredor[credorId] ?? 0) + vComp;
+          recPorCredor[credorId] = (recPorCredor[credorId] ?? 0) + vRec;
+        }
+      }
+
+      return AtaUsoMetricas(
+        valorComprometidoTotal: totalComp,
+        valorRecebidoTotal: totalRec,
+        valorComprometidoPorCredor: compPorCredor,
+        valorRecebidoPorCredor: recPorCredor,
+      );
+    } catch (_) {
+      return AtaUsoMetricas.empty;
+    }
+  }
+
+  Future<Map<String, String>> _mapProdutoAtaParaCredor(Set<String> idsProduto) async {
+    if (idsProduto.isEmpty) return {};
+    final rows = await _supabase
+        .from('ata_credor_itens')
+        .select('id, ata_credor_id')
+        .inFilter('id', idsProduto.toList()) as List;
+    final out = <String, String>{};
+    for (final r in rows) {
+      final m = Map<String, dynamic>.from(r as Map);
+      final id = m['id'] as String?;
+      final cid = m['ata_credor_id'] as String?;
+      if (id != null && cid != null) out[id] = cid;
+    }
+    return out;
+  }
+
+  /// Para filtrar recebimento por credor: produto ata → credor da ata.
+  Future<Map<String, String>> mapProdutoAtaParaCredor(Set<String> idsProduto) =>
+      _mapProdutoAtaParaCredor(idsProduto);
 
   Future<Map<String, double>> getQuantidadeJaEntreguePorProdutoAta(
       String ataId) async {
