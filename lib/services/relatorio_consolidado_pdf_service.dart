@@ -86,13 +86,34 @@ class RelatorioConsolidadoPdfService {
   RelatorioConsolidadoPdfService._();
 
   static final _fmtData = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+  static final _fmtDataSomenteDia = DateFormat('dd/MM/yyyy', 'pt_BR');
   static final _fmtMoeda = NumberFormat.currency(
     locale: 'pt_BR',
     symbol: 'R\$',
     decimalDigits: 2,
   );
 
+  /// Tom próximo ao PDF SES (títulos / cabeçalhos de tabela).
+  static const PdfColor _pdfAzulSes =
+      PdfColor(27 / 255, 73 / 255, 101 / 255);
+
   static String _moeda(double v) => _fmtMoeda.format(v);
+
+  static String _moedaPdf(double v) =>
+      _fmtMoeda.format(v.isFinite ? v : 0.0);
+
+  /// Fonte Helvetica padrão do PDF não desenha travessões (U+2014) e alguns símbolos.
+  static String _pdfTextoSeguro(String? s) {
+    if (s == null || s.isEmpty) return '';
+    return s
+        .replaceAll('\u2014', ' - ')
+        .replaceAll('\u2013', '-')
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('\u2022', '-')
+        .replaceAll('\u201C', '"')
+        .replaceAll('\u201D', '"')
+        .replaceAll('\u00B7', '-');
+  }
 
   static Future<Uint8List> gerarTaticoConsolidado(
       DadosTaticoConsolidadoPdf d) async {
@@ -116,7 +137,7 @@ class RelatorioConsolidadoPdfService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
-          _titulo('Pedido Certo — Painel Tático consolidado (Apurasus)'),
+          _titulo('Pedido Certo - Painel Tático consolidado (Apurasus)'),
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
@@ -148,13 +169,14 @@ class RelatorioConsolidadoPdfService {
             (u) => pw.Padding(
               padding: const pw.EdgeInsets.only(bottom: 4),
               child: pw.Bullet(
-                text: '${u.sigla} — ${u.nome}',
+                text: '${u.sigla} - ${_pdfTextoSeguro(u.nome)}',
               ),
             ),
           ),
           if (d.observacao != null && d.observacao!.isNotEmpty) ...[
             pw.SizedBox(height: 10),
-            pw.Text(d.observacao!, style: const pw.TextStyle(fontSize: 9)),
+            pw.Text(_pdfTextoSeguro(d.observacao),
+                style: const pw.TextStyle(fontSize: 9)),
           ],
           pw.SizedBox(height: 20),
           pw.Text(
@@ -189,7 +211,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 20),
           pw.Text(
             d.fonteRelatorioSgs
-                ? 'Evolução mensal (consolidado — fonte SGS)'
+                ? 'Evolução mensal (consolidado - fonte SGS)'
                 : 'Evolução mensal (TOTAL GERAL consolidado)',
             style: pw.TextStyle(
               fontSize: 12,
@@ -229,7 +251,7 @@ class RelatorioConsolidadoPdfService {
           pw.Text(
             d.fonteRelatorioSgs
                 ? 'Rodapé: valores conforme Relatório Custos Hosp. Janeiro a '
-                    'Dezembro de 2025 (Sistema de Gestão em Saúde — SGS), para o '
+                    'Dezembro de 2025 (Sistema de Gestão em Saúde - SGS), para o '
                     'ano de competência indicado. Documento gerado pelo Pedido Certo.'
                 : 'Rodapé: valores somam importações Apurasus das unidades listadas, '
                     'para o ano indicado. Documento gerado pelo sistema Pedido Certo.',
@@ -252,14 +274,92 @@ class RelatorioConsolidadoPdfService {
       PdfPageFormat.a4.height,
       PdfPageFormat.a4.width,
     );
+    final obs = _pdfTextoSeguro(observacao);
 
-    pw.Widget cel(String t, double fs, {bool bold = false}) => pw.Padding(
-          padding: const pw.EdgeInsets.all(3),
-          child: pw.Text(
-            t,
-            style: pw.TextStyle(
-              fontSize: fs,
-              fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+    final completo =
+        RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas);
+    final totalComOficial = completo
+        ? RelatorioCustosHospitalaresSgs2025.totalGeralComRhOficial
+        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, true)
+            .fold<double>(0, (a, b) => a + b);
+    final mediaComOficial = completo
+        ? RelatorioCustosHospitalaresSgs2025.mediaMensalComRhOficial
+        : totalComOficial / 12.0;
+    final totalSemOficial = completo
+        ? RelatorioCustosHospitalaresSgs2025.totalGeralSemRhOficial
+        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, false)
+            .fold<double>(0, (a, b) => a + b);
+    final mediaSemOficial = completo
+        ? RelatorioCustosHospitalaresSgs2025.mediaMensalSemRhOficial
+        : totalSemOficial / 12.0;
+    final nHosp = linhas.length;
+
+    pw.Widget celNomeHospital(String t, double fs, {bool bold = false}) =>
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+          child: pw.Align(
+            alignment: pw.Alignment.centerLeft,
+            child: pw.Text(
+              _pdfTextoSeguro(t),
+              style: pw.TextStyle(
+                fontSize: fs,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+              ),
+            ),
+          ),
+        );
+
+    pw.Widget celMoeda(String t, double fs, {bool bold = false}) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+          child: pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerRight,
+              child: pw.Text(
+                t,
+                maxLines: 1,
+                style: pw.TextStyle(
+                  fontSize: fs.isFinite ? fs : 6,
+                  fontWeight:
+                      bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    pw.Widget celCab(String t, double fs) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          child: pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerRight,
+              child: pw.Text(
+                t,
+                maxLines: 1,
+                style: pw.TextStyle(
+                  fontSize: fs,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.white,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    pw.Widget celCabEsquerda(String t, double fs) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+          child: pw.Align(
+            alignment: pw.Alignment.centerLeft,
+            child: pw.Text(
+              t,
+              style: pw.TextStyle(
+                fontSize: fs,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+              ),
             ),
           ),
         );
@@ -284,97 +384,240 @@ class RelatorioConsolidadoPdfService {
       for (var i = 1; i <= 12; i++) {
         cw[i] = const pw.FixedColumnWidth(48);
       }
-      cw[13] = const pw.FixedColumnWidth(56);
-      cw[14] = const pw.FixedColumnWidth(56);
+      cw[13] = const pw.FixedColumnWidth(52);
+      cw[14] = const pw.FixedColumnWidth(52);
 
       return pw.Table(
         border: pw.TableBorder.all(color: PdfColors.grey600, width: 0.45),
         columnWidths: cw,
         children: [
           pw.TableRow(
-            decoration: const pw.BoxDecoration(color: PdfColors.grey300),
-            children: header.map((h) => cel(h, 6.5, bold: true)).toList(),
+            decoration: pw.BoxDecoration(color: _pdfAzulSes),
+            children: [
+              celCabEsquerda(_pdfTextoSeguro(header[0]), 6),
+              for (var i = 1; i < header.length; i++)
+                celCab(_pdfTextoSeguro(header[i]), 5.5),
+            ],
           ),
-          ...linhas.map((h) {
+          ...linhas.asMap().entries.map((e) {
+            final idx = e.key;
+            final h = e.value;
             final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
             final total = m.fold<double>(0, (a, b) => a + b);
             final media = total / 12.0;
+            final zebra = idx.isOdd ? PdfColors.grey100 : PdfColors.white;
             return pw.TableRow(
+              decoration: pw.BoxDecoration(color: zebra),
               children: [
-                cel(h.nomePdf, 6),
-                ...m.map((v) => cel(_moeda(v), 5.5)),
-                cel(_moeda(total), 6),
-                cel(_moeda(media), 6),
+                celNomeHospital(h.nomePdf, 6),
+                ...m.map((v) => celMoeda(_moedaPdf(v), 5.5)),
+                celMoeda(_moedaPdf(total), 6),
+                celMoeda(_moedaPdf(media), 6),
               ],
             );
           }),
           pw.TableRow(
             decoration: const pw.BoxDecoration(color: PdfColors.grey200),
             children: [
-              cel(comRh ? 'TOTAL COM RH' : 'TOTAL SEM RH', 6.5, bold: true),
-              ...somaMensais.map((v) => cel(_moeda(v), 5.5, bold: true)),
-              cel(_moeda(grandTotal), 6.5, bold: true),
-              cel(_moeda(mediaGrand), 6.5, bold: true),
+              celNomeHospital(
+                  comRh ? 'TOTAL COM RH' : 'TOTAL SEM RH', 6.5,
+                  bold: true),
+              ...somaMensais.map((v) => celMoeda(_moedaPdf(v), 5.5, bold: true)),
+              celMoeda(_moedaPdf(grandTotal), 6.5, bold: true),
+              celMoeda(_moedaPdf(mediaGrand), 6.5, bold: true),
             ],
           ),
         ],
       );
     }
 
+    pw.Widget faixaTituloBloco(String titulo) => pw.Container(
+          color: _pdfAzulSes,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: pw.Text(
+            _pdfTextoSeguro(titulo),
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.white,
+            ),
+          ),
+        );
+
+    pw.Widget resumoLinhaPdf({
+      required String destaqueRh,
+      required double total,
+      required String periodoLabel,
+    }) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.all(5),
+        child: pw.RichText(
+          text: pw.TextSpan(
+            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.black),
+            children: [
+              const pw.TextSpan(text: 'Total '),
+              pw.TextSpan(
+                text: destaqueRh,
+                style: pw.TextStyle(
+                  color: PdfColors.red,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.TextSpan(text: ' $periodoLabel: '),
+              pw.TextSpan(
+                text: _moedaPdf(total),
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final periodoLabel =
+        '(Janeiro de $anoCompetencia a Dezembro de $anoCompetencia)';
+
+    /// Largura intrínseca das tabelas (evita `double.infinity` sob constraints
+    /// ilimitadas do [pw.FittedBox], que gerava escala NaN no pacote pdf).
+    const contentPdfW =
+        118.0 + 12 * 48.0 + 52.0 + 52.0;
+
     doc.addPage(
-      pw.MultiPage(
+      pw.Page(
         pageFormat: pageLand,
-        margin: const pw.EdgeInsets.all(22),
-        build: (context) => [
-          pw.Text(
-            'Relatório Custos Hosp. Janeiro a Dezembro de $anoCompetencia',
-            style: pw.TextStyle(
-              fontSize: 13,
-              fontWeight: pw.FontWeight.bold,
+        margin: const pw.EdgeInsets.all(8),
+        build: (context) => pw.FittedBox(
+          fit: pw.BoxFit.contain,
+          alignment: pw.Alignment.topCenter,
+          child: pw.SizedBox(
+            width: contentPdfW,
+            child: pw.Column(
+            mainAxisSize: pw.MainAxisSize.min,
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Text(
+                'Relatório Custos Hosp. Janeiro a Dezembro de $anoCompetencia',
+                style: pw.TextStyle(
+                  fontSize: 11,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _pdfAzulSes,
+                ),
+              ),
+              pw.SizedBox(height: 3),
+              pw.Text(
+                'Fonte: Sistema de Gestão em Saúde - SGS',
+                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey800),
+              ),
+              pw.Text(
+                'Emitido em ${_fmtData.format(DateTime.now())} - Pedido Certo',
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
+              ),
+              if (obs.isNotEmpty) ...[
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  obs,
+                  style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey800),
+                ),
+              ],
+              pw.SizedBox(height: 3),
+              faixaTituloBloco('TOTAL COM RH - SISTEMA SGS'),
+              pw.SizedBox(height: 2),
+              tabela(true),
+              pw.SizedBox(height: 3),
+              faixaTituloBloco('TOTAL SEM RH - SISTEMA SGS'),
+              pw.SizedBox(height: 2),
+              tabela(false),
+              pw.SizedBox(height: 3),
+              pw.Container(
+                color: _pdfAzulSes,
+                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: pw.Text(
+                  'Totais apurados nos últimos 12 meses',
+                  style: pw.TextStyle(
+                    fontSize: 8,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.white,
+                  ),
+                ),
+              ),
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+                columnWidths: const {
+                  0: pw.FlexColumnWidth(2.2),
+                  1: pw.FlexColumnWidth(1.2),
+                },
+                children: [
+                  pw.TableRow(
+                    children: [
+                      resumoLinhaPdf(
+                        destaqueRh: 'com RH',
+                        total: totalComOficial,
+                        periodoLabel: periodoLabel,
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(4),
+                        child: pw.Text(
+                          'Média Mensal ( $nHosp hospitais): ${_moedaPdf(mediaComOficial)}',
+                          style: pw.TextStyle(
+                            fontSize: 7,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  pw.TableRow(
+                    children: [
+                      resumoLinhaPdf(
+                        destaqueRh: 'sem RH',
+                        total: totalSemOficial,
+                        periodoLabel: periodoLabel,
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(4),
+                        child: pw.Text(
+                          'Média Mensal ( $nHosp hospitais): ${_moedaPdf(mediaSemOficial)}',
+                          style: pw.TextStyle(
+                            fontSize: 7,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              pw.Container(
+                margin: const pw.EdgeInsets.only(top: 4),
+                padding: const pw.EdgeInsets.all(6),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.black, width: 0.5),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Fonte: Sistema de Gestão em Saúde - SGS',
+                      style: const pw.TextStyle(fontSize: 7.5),
+                    ),
+                    pw.Text(
+                      'Atualizado em: ${_fmtDataSomenteDia.format(DateTime.now())}',
+                      style: const pw.TextStyle(fontSize: 7.5),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 3),
+              pw.Text(
+                'Totais apurados nos últimos 12 meses. '
+                'SECRETARIA DE ESTADO DE SAÚDE DE MATO GROSSO - '
+                'SECRETARIA ADJUNTA DE GESTÃO HOSPITALAR ($nHosp hospitais no escopo).',
+                style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700),
+              ),
+            ],
             ),
           ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            'Fonte: Sistema de Gestão em Saúde — SGS',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
-          ),
-          pw.Text(
-            'Emitido em ${_fmtData.format(DateTime.now())} — Pedido Certo',
-            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
-          ),
-          if (observacao != null && observacao.isNotEmpty) ...[
-            pw.SizedBox(height: 6),
-            pw.Text(observacao,
-                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800)),
-          ],
-          pw.SizedBox(height: 10),
-          pw.Text(
-            'TOTAL COM RH - SISTEMA SGS',
-            style: pw.TextStyle(
-              fontSize: 9,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-          pw.SizedBox(height: 4),
-          tabela(true),
-          pw.SizedBox(height: 14),
-          pw.Text(
-            'TOTAL SEM RH - SISTEMA SGS',
-            style: pw.TextStyle(
-              fontSize: 9,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-          pw.SizedBox(height: 4),
-          tabela(false),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            'Totais apurados nos últimos 12 meses. '
-            'SECRETARIA DE ESTADO DE SAÚDE DE MATO GROSSO — '
-            'SECRETARIA ADJUNTA DE GESTÃO HOSPITALAR (${linhas.length} hospitais no escopo).',
-            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
-          ),
-        ],
+        ),
       ),
     );
     return doc.save();
@@ -387,7 +630,7 @@ class RelatorioConsolidadoPdfService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
-          _titulo('Pedido Certo — Painel SGS consolidado'),
+          _titulo('Pedido Certo - Painel SGS consolidado'),
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
@@ -405,12 +648,14 @@ class RelatorioConsolidadoPdfService {
           ...d.unidades.map(
             (u) => pw.Padding(
               padding: const pw.EdgeInsets.only(bottom: 4),
-              child: pw.Bullet(text: '${u.sigla} — ${u.nome}'),
+              child: pw.Bullet(
+                  text: '${u.sigla} - ${_pdfTextoSeguro(u.nome)}'),
             ),
           ),
           if (d.observacao != null && d.observacao!.isNotEmpty) ...[
             pw.SizedBox(height: 10),
-            pw.Text(d.observacao!, style: const pw.TextStyle(fontSize: 9)),
+            pw.Text(_pdfTextoSeguro(d.observacao),
+                style: const pw.TextStyle(fontSize: 9)),
           ],
           pw.SizedBox(height: 16),
           pw.Text(

@@ -618,12 +618,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
-          SidebarMenuItem(
-            id: 'painel-sgs-consolidado',
-            label: 'Painel SGS (consolidado)',
-            icon: Icons.insert_chart_outlined,
-            onTap: () => _navigateTo('painel-sgs-consolidado'),
-          ),
         ],
       ),
       if (_ehAdmin)
