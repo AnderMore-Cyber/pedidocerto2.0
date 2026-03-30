@@ -394,6 +394,75 @@ class RelatorioCustosHospitalaresSgs2025 {
     ),
   };
 
+  /// Ordem das linhas do PDF «TOTAL COM RH» (9 hospitais SES-MT).
+  static const List<String> _ordemChavesOficiais = [
+    'alta_floresta',
+    'caceres_sede',
+    'caceres_anexo_i',
+    'colider',
+    'rondonopolis',
+    'sinop',
+    'sorriso',
+    'metropolitano',
+    'santa_casa',
+  ];
+
+  /// As 9 linhas do relatório oficial (mesmos totais do PDF SES).
+  static List<HospitalSgs2025Linha> linhasOficiais9() {
+    return _ordemChavesOficiais.map((k) => _porChave[k]!).toList();
+  }
+
+  /// Rótulo de coluna como no PDF (ex.: jan/25).
+  static String etiquetaMesColuna(int anoCompetencia, int mesIndex) {
+    const abr = [
+      'jan', 'fev', 'mar', 'abr', 'mai', 'jun',
+      'jul', 'ago', 'set', 'out', 'nov', 'dez',
+    ];
+    final yy = (anoCompetencia % 100).toString().padLeft(2, '0');
+    return '${abr[mesIndex]}/$yy';
+  }
+
+  /// Soma mês a mês de todas as linhas (linha TOTAL do PDF).
+  static List<double> somarMensaisColunas(
+    List<HospitalSgs2025Linha> linhas,
+    bool comRh,
+  ) {
+    final acc = List<double>.filled(12, 0);
+    for (final h in linhas) {
+      final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
+      for (var i = 0; i < 12; i++) {
+        acc[i] += m[i];
+      }
+    }
+    return acc;
+  }
+
+  /// Siglas usadas no PDF / gabinete para exportação.
+  static String siglaOficialRelatorio(String chave) {
+    switch (chave) {
+      case 'alta_floresta':
+        return 'HRAFAS';
+      case 'caceres_sede':
+        return 'HRCAC';
+      case 'caceres_anexo_i':
+        return 'ANEXO';
+      case 'colider':
+        return 'HRCOL';
+      case 'rondonopolis':
+        return 'HRROO';
+      case 'sinop':
+        return 'HRSIN';
+      case 'sorriso':
+        return 'HRSOR';
+      case 'metropolitano':
+        return 'HEM';
+      case 'santa_casa':
+        return 'HESC';
+      default:
+        return chave.toUpperCase();
+    }
+  }
+
   /// Tenta sigla e, em seguida, o nome (para bater com o cadastro real).
   static String? chaveHospitalPorCadastro(String? sigla, String nomeUnidade) {
     final s = sigla?.trim();

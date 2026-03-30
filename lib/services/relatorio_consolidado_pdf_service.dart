@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../data/relatorio_custos_hospitalares_sgs_2025.dart';
+
 /// Unidade listada no cabeçalho do relatório (nome completo + sigla).
 class UnidadeEscopoPdf {
   UnidadeEscopoPdf({required this.nome, required this.sigla});
@@ -232,6 +234,145 @@ class RelatorioConsolidadoPdfService {
                 : 'Rodapé: valores somam importações Apurasus das unidades listadas, '
                     'para o ano indicado. Documento gerado pelo sistema Pedido Certo.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+          ),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  /// Mesmo layout do PDF SES «Relatório Custos Hosp. Jan–Dez» (tabelas COM/SEM RH), **paisagem**.
+  static Future<Uint8List> gerarRelatorioCustosHospitalaresSgsSesPaisagem({
+    required int anoCompetencia,
+    required List<HospitalSgs2025Linha> linhas,
+    String? observacao,
+  }) async {
+    final doc = pw.Document();
+    final pageLand = PdfPageFormat(
+      PdfPageFormat.a4.height,
+      PdfPageFormat.a4.width,
+    );
+
+    pw.Widget cel(String t, double fs, {bool bold = false}) => pw.Padding(
+          padding: const pw.EdgeInsets.all(3),
+          child: pw.Text(
+            t,
+            style: pw.TextStyle(
+              fontSize: fs,
+              fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+            ),
+          ),
+        );
+
+    pw.Table tabela(bool comRh) {
+      final header = <String>[
+        'Hospitais',
+        for (var i = 0; i < 12; i++)
+          RelatorioCustosHospitalaresSgs2025.etiquetaMesColuna(
+              anoCompetencia, i),
+        'Total',
+        'Média 12 meses',
+      ];
+      final somaMensais =
+          RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, comRh);
+      final grandTotal = somaMensais.fold<double>(0, (a, b) => a + b);
+      final mediaGrand = grandTotal / 12.0;
+
+      final cw = <int, pw.TableColumnWidth>{
+        0: const pw.FixedColumnWidth(118),
+      };
+      for (var i = 1; i <= 12; i++) {
+        cw[i] = const pw.FixedColumnWidth(48);
+      }
+      cw[13] = const pw.FixedColumnWidth(56);
+      cw[14] = const pw.FixedColumnWidth(56);
+
+      return pw.Table(
+        border: pw.TableBorder.all(color: PdfColors.grey600, width: 0.45),
+        columnWidths: cw,
+        children: [
+          pw.TableRow(
+            decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+            children: header.map((h) => cel(h, 6.5, bold: true)).toList(),
+          ),
+          ...linhas.map((h) {
+            final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
+            final total = m.fold<double>(0, (a, b) => a + b);
+            final media = total / 12.0;
+            return pw.TableRow(
+              children: [
+                cel(h.nomePdf, 6),
+                ...m.map((v) => cel(_moeda(v), 5.5)),
+                cel(_moeda(total), 6),
+                cel(_moeda(media), 6),
+              ],
+            );
+          }),
+          pw.TableRow(
+            decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            children: [
+              cel(comRh ? 'TOTAL COM RH' : 'TOTAL SEM RH', 6.5, bold: true),
+              ...somaMensais.map((v) => cel(_moeda(v), 5.5, bold: true)),
+              cel(_moeda(grandTotal), 6.5, bold: true),
+              cel(_moeda(mediaGrand), 6.5, bold: true),
+            ],
+          ),
+        ],
+      );
+    }
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: pageLand,
+        margin: const pw.EdgeInsets.all(22),
+        build: (context) => [
+          pw.Text(
+            'Relatório Custos Hosp. Janeiro a Dezembro de $anoCompetencia',
+            style: pw.TextStyle(
+              fontSize: 13,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Fonte: Sistema de Gestão em Saúde — SGS',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+          ),
+          pw.Text(
+            'Emitido em ${_fmtData.format(DateTime.now())} — Pedido Certo',
+            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+          ),
+          if (observacao != null && observacao.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text(observacao,
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800)),
+          ],
+          pw.SizedBox(height: 10),
+          pw.Text(
+            'TOTAL COM RH - SISTEMA SGS',
+            style: pw.TextStyle(
+              fontSize: 9,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          tabela(true),
+          pw.SizedBox(height: 14),
+          pw.Text(
+            'TOTAL SEM RH - SISTEMA SGS',
+            style: pw.TextStyle(
+              fontSize: 9,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          tabela(false),
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'Totais apurados nos últimos 12 meses. '
+            'SECRETARIA DE ESTADO DE SAÚDE DE MATO GROSSO — '
+            'SECRETARIA ADJUNTA DE GESTÃO HOSPITALAR (${linhas.length} hospitais no escopo).',
+            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
           ),
         ],
       ),

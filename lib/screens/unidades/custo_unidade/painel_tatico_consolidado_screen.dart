@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -56,6 +58,11 @@ class _PainelTaticoConsolidadoScreenState
   String? _filtroUnidadeId;
   int? _ano;
   bool _comRh = true;
+
+  /// Quando [true] e «Todas as unidades», totais/PDF = PDF SES com 9 hospitais
+  /// (R$ 1.279.531.615,58 COM RH). Se [false], soma só unidades da gestão
+  /// reconhecidas no relatório (ex.: 8 hospitais ≈ R$ 1,108 bi).
+  bool _pdfOficialSes9 = true;
 
   static final _fmtMoeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
@@ -201,13 +208,23 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
-  DadosAgregadosSgs2025? _calcAgregadoSgs(_Sgs2025Escopo? r) {
-    if (r == null || r.linhas.isEmpty) return null;
+  /// Linhas usadas nos gráficos/PDF: 9 hospitais oficiais ou só o escopo gestão.
+  List<HospitalSgs2025Linha>? _linhasSgs2025ParaCalculo() {
+    if (_ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
+    if (_pdfOficialSes9 && _filtroUnidadeId == null) {
+      return RelatorioCustosHospitalaresSgs2025.linhasOficiais9();
+    }
+    return _resultadoSgs2025()?.linhas;
+  }
+
+  DadosAgregadosSgs2025? _agregadoSgs2025() {
+    final linhas = _linhasSgs2025ParaCalculo();
+    if (linhas == null || linhas.isEmpty) return null;
     return RelatorioCustosHospitalaresSgs2025.agregar(
-      r.linhas,
+      linhas,
       _comRh,
       usarTotaisOficiais:
-          RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(r.linhas),
+          RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas),
     );
   }
 
@@ -232,7 +249,7 @@ class _PainelTaticoConsolidadoScreenState
   Future<void> _exportarPdf() async {
     final imps = _importacoesEscopo();
     final sgs = _resultadoSgs2025();
-    final agregadoSgs = _calcAgregadoSgs(sgs);
+    final agregadoSgs = _agregadoSgs2025();
     final ano = _ano;
     if (ano == null || (agregadoSgs == null && imps.isEmpty)) {
       if (!mounted) return;
@@ -243,67 +260,76 @@ class _PainelTaticoConsolidadoScreenState
       return;
     }
 
-    final unidadesPdf = _unidadesNoRelatorio
-        .map((u) => UnidadeEscopoPdf(nome: u.nome, sigla: _sigla(u)))
-        .toList();
-
-    final DadosTaticoConsolidadoPdf dados;
-    if (agregadoSgs != null && sgs != null) {
-      final obs = <String>[
-        'Extração vinculada ao ano de competência $ano. Valores conforme relatório SGS (Custos Hosp. Jan–Dez 2025).',
-        if (sgs.unidadesSemCorrespondencia.isNotEmpty)
-          'Unidades sem correspondência no SGS (não entram no total): ${sgs.unidadesSemCorrespondencia.join('; ')}.',
-        if (sgs.unidadesMesmoHospitalDuplicado.isNotEmpty)
-          'Unidades ignoradas (mesmo hospital já contado no consolidado): ${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
-      ];
-      dados = DadosTaticoConsolidadoPdf(
-        unidades: unidadesPdf,
-        ano: ano,
-        comRh: _comRh,
-        totalGeral: agregadoSgs.totalGeral,
-        pessoal: 0,
-        material: 0,
-        servicos: 0,
-        despesas: 0,
-        mensais: agregadoSgs.mensais,
-        observacao: obs.join('\n'),
-        fonteRelatorioSgs: true,
-        mediaMensal: agregadoSgs.mediaMensal,
-      );
-    } else {
-      final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
-      final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-      final p =
-          PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
-      final m = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Material de Consumo', _comRh);
-      final s = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Serviços de Terceiros', _comRh);
-      final d = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Despesas Gerais', _comRh);
-      dados = DadosTaticoConsolidadoPdf(
-        unidades: unidadesPdf,
-        ano: ano,
-        comRh: _comRh,
-        totalGeral: total,
-        pessoal: p,
-        material: m,
-        servicos: s,
-        despesas: d,
-        mensais: mensais,
-        observacao: imps.length > _unidadesNoRelatorio.length
-            ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
-            : null,
-      );
-    }
+    const refSgs = RelatorioCustosHospitalaresSgs2025.anoCompetencia;
+    final modoPdfOficial9 =
+        _pdfOficialSes9 && _filtroUnidadeId == null && ano == refSgs;
 
     try {
-      final bytes =
-          await RelatorioConsolidadoPdfService.gerarTaticoConsolidado(dados);
+      late final Uint8List bytes;
+      late final String filename;
+      if (agregadoSgs != null) {
+        final linhas = _linhasSgs2025ParaCalculo()!;
+        final obs = <String>[
+          if (modoPdfOficial9)
+            'Consolidado conforme Relatório Custos Hosp. Jan–Dez $ano (SES-MT). '
+                'Modo oficial 9 hospitais: mesmos totais do PDF quando aplicável.'
+          else
+            'Escopo: somente unidades da gestão reconhecidas no relatório SGS.',
+          if (!modoPdfOficial9 &&
+              sgs != null &&
+              sgs.unidadesSemCorrespondencia.isNotEmpty)
+            'Sem correspondência no SGS (não entram no total): '
+                '${sgs.unidadesSemCorrespondencia.join('; ')}.',
+          if (!modoPdfOficial9 &&
+              sgs != null &&
+              sgs.unidadesMesmoHospitalDuplicado.isNotEmpty)
+            'Ignoradas (mesmo hospital já contado): '
+                '${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
+        ];
+        bytes =
+            await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
+          anoCompetencia: ano,
+          linhas: linhas,
+          observacao: obs.join('\n'),
+        );
+        filename = 'relatorio-custos-hosp-$ano-sgs-paisagem.pdf';
+      } else {
+        final unidadesPdf = _unidadesNoRelatorio
+            .map((u) => UnidadeEscopoPdf(nome: u.nome, sigla: _sigla(u)))
+            .toList();
+        final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
+        final total =
+            PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
+        final p = PainelTaticoConsolidadoLogic.somarCategoria(
+            imps, 'Pessoal', _comRh);
+        final m = PainelTaticoConsolidadoLogic.somarCategoria(
+            imps, 'Material de Consumo', _comRh);
+        final s = PainelTaticoConsolidadoLogic.somarCategoria(
+            imps, 'Serviços de Terceiros', _comRh);
+        final d = PainelTaticoConsolidadoLogic.somarCategoria(
+            imps, 'Despesas Gerais', _comRh);
+        final dados = DadosTaticoConsolidadoPdf(
+          unidades: unidadesPdf,
+          ano: ano,
+          comRh: _comRh,
+          totalGeral: total,
+          pessoal: p,
+          material: m,
+          servicos: s,
+          despesas: d,
+          mensais: mensais,
+          observacao: imps.length > _unidadesNoRelatorio.length
+              ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
+              : null,
+        );
+        bytes =
+            await RelatorioConsolidadoPdfService.gerarTaticoConsolidado(dados);
+        filename = 'painel-tatico-consolidado-$ano.pdf';
+      }
       if (!mounted) return;
       await Printing.sharePdf(
         bytes: bytes,
-        filename: 'painel-tatico-consolidado-$ano.pdf',
+        filename: filename,
       );
     } catch (e) {
       if (!mounted) return;
@@ -324,7 +350,7 @@ class _PainelTaticoConsolidadoScreenState
         ),
         actions: [
           IconButton(
-            tooltip: 'Exportar PDF',
+            tooltip: 'Exportar PDF (SGS: paisagem, estilo SES)',
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: _exportarPdf,
           ),
@@ -352,7 +378,7 @@ class _PainelTaticoConsolidadoScreenState
   Widget _buildConteudo(BuildContext context) {
     final imps = _importacoesEscopo();
     final sgs = _resultadoSgs2025();
-    final agregadoSgs = _calcAgregadoSgs(sgs);
+    final agregadoSgs = _agregadoSgs2025();
     final ano = _ano ?? 0;
     final temDados = agregadoSgs != null || imps.isNotEmpty;
 
@@ -374,7 +400,7 @@ class _PainelTaticoConsolidadoScreenState
       serv = 0;
       desp = 0;
       dadosCat = [
-        for (final h in sgs!.linhas)
+        for (final h in _linhasSgs2025ParaCalculo()!)
           (nome: h.nomePdf, valor: h.totalAnual(_comRh)),
       ]..sort((a, b) => b.valor.compareTo(a.valor));
     } else {
@@ -487,7 +513,40 @@ class _PainelTaticoConsolidadoScreenState
                     ),
               ),
             ],
-            if (sgs != null && sgs.temAvisos) ...[
+            if ((_ano ?? 0) ==
+                    RelatorioCustosHospitalaresSgs2025.anoCompetencia &&
+                _filtroUnidadeId == null) ...[
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Igual ao PDF oficial SES (9 hospitais)'),
+                subtitle: Text(
+                  'Ligado: mesmos totais e médias do Relatório Custos Hosp. '
+                  'Jan–Dez 2025 (ex.: COM RH R\$ 1.279.531.615,58). '
+                  'Desligado: soma só as unidades da gestão reconhecidas no SGS '
+                  '(se faltar um hospital no cadastro, o total fica menor).',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                value: _pdfOficialSes9,
+                onChanged: (v) => setState(() => _pdfOficialSes9 = v),
+              ),
+            ] else if ((_ano ?? 0) ==
+                    RelatorioCustosHospitalaresSgs2025.anoCompetencia &&
+                _filtroUnidadeId != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Com uma unidade selecionada, o consolidado é só dessa unidade. '
+                'Volte a «Todas» e use o modo PDF oficial (9 hospitais) para bater com o PDF SES.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
+              ),
+            ],
+            if (sgs != null &&
+                sgs.temAvisos &&
+                !(_pdfOficialSes9 &&
+                    _filtroUnidadeId == null &&
+                    _ano == RelatorioCustosHospitalaresSgs2025.anoCompetencia)) ...[
               const SizedBox(height: 16),
               Card(
                 color: Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.65),
@@ -580,9 +639,9 @@ class _PainelTaticoConsolidadoScreenState
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'O relatório SGS deste período não discrimina custos por '
-                          'categoria (Pessoal, Material, Serviços, Despesas). A '
-                          'distribuição abaixo é por hospital.',
+                          'Visual no mesmo formato do PDF SES: tabelas TOTAL COM RH e '
+                          'TOTAL SEM RH (hospitais × meses). Use o botão PDF para '
+                          'exportar em paisagem.',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: Theme.of(context).colorScheme.outline,
                               ),
@@ -611,79 +670,88 @@ class _PainelTaticoConsolidadoScreenState
                 },
               ),
               const SizedBox(height: 24),
-              Text(
-                'Custo mensal (consolidado)',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 260,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: BarChart(
-                      BarChartData(
-                        alignment: BarChartAlignment.spaceAround,
-                        maxY: maxY,
-                        titlesData: FlTitlesData(
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 28,
-                              getTitlesWidget: (v, _) {
-                                final i = v.toInt();
-                                if (i >= 0 && i < 12) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Text(_mesesLabel[i],
-                                        style: const TextStyle(fontSize: 10)),
-                                  );
-                                }
-                                return const SizedBox.shrink();
-                              },
-                            ),
-                          ),
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 72,
-                              getTitlesWidget: (v, _) => Text(
-                                _fmtMoeda.format(v),
-                                style: const TextStyle(fontSize: 9),
+              if (fonteSgsPdf)
+                _buildRelatorioSgsSesTabelas(
+                  context,
+                  _linhasSgs2025ParaCalculo()!,
+                  ano,
+                )
+              else ...[
+                Text(
+                  'Custo mensal (consolidado)',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 260,
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: BarChart(
+                        BarChartData(
+                          alignment: BarChartAlignment.spaceAround,
+                          maxY: maxY,
+                          titlesData: FlTitlesData(
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 28,
+                                getTitlesWidget: (v, _) {
+                                  final i = v.toInt();
+                                  if (i >= 0 && i < 12) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Text(_mesesLabel[i],
+                                          style: const TextStyle(fontSize: 10)),
+                                    );
+                                  }
+                                  return const SizedBox.shrink();
+                                },
                               ),
                             ),
-                          ),
-                          topTitles: const AxisTitles(
-                              sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(
-                              sideTitles: SideTitles(showTitles: false)),
-                        ),
-                        gridData: const FlGridData(
-                            show: true, drawVerticalLine: false),
-                        borderData: FlBorderData(show: false),
-                        barGroups: List.generate(12, (i) {
-                          return BarChartGroupData(
-                            x: i,
-                            barRods: [
-                              BarChartRodData(
-                                toY: mensais[i],
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 16,
-                                borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(4)),
+                            leftTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 72,
+                                getTitlesWidget: (v, _) => Text(
+                                  _fmtMoeda.format(v),
+                                  style: const TextStyle(fontSize: 9),
+                                ),
                               ),
-                            ],
-                          );
-                        }),
-                        barTouchData: BarTouchData(
-                          touchTooltipData: BarTouchTooltipData(
-                            getTooltipItem: (g, gi, rod, ri) => BarTooltipItem(
-                              _fmtMoeda.format(rod.toY),
-                              TextStyle(
-                                color: Theme.of(context).colorScheme.onPrimary,
-                                fontWeight: FontWeight.bold,
+                            ),
+                            topTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
+                            rightTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
+                          ),
+                          gridData: const FlGridData(
+                              show: true, drawVerticalLine: false),
+                          borderData: FlBorderData(show: false),
+                          barGroups: List.generate(12, (i) {
+                            return BarChartGroupData(
+                              x: i,
+                              barRods: [
+                                BarChartRodData(
+                                  toY: mensais[i],
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 16,
+                                  borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(4)),
+                                ),
+                              ],
+                            );
+                          }),
+                          barTouchData: BarTouchData(
+                            touchTooltipData: BarTouchTooltipData(
+                              getTooltipItem: (g, gi, rod, ri) => BarTooltipItem(
+                                _fmtMoeda.format(rod.toY),
+                                TextStyle(
+                                  color:
+                                      Theme.of(context).colorScheme.onPrimary,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
@@ -692,107 +760,280 @@ class _PainelTaticoConsolidadoScreenState
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                fonteSgsPdf
-                    ? 'Distribuição por hospital'
-                    : 'Distribuição por categoria',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-              ),
-              const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, c) {
-                  if (dadosCat.isEmpty) {
-                    return Text(
-                      fonteSgsPdf
-                          ? 'Sem dados de hospital para exibir.'
-                          : 'Sem dados de categoria para exibir.',
-                    );
-                  }
-                  final tot = dadosCat.fold<double>(0, (a, e) => a + e.valor);
-                  if (tot <= 0) {
-                    return const Text('Sem valores para o gráfico.');
-                  }
-                  final wide = c.maxWidth > 800;
-                  final pizza = SizedBox(
-                    height: 220,
-                    child: PieChart(
-                      PieChartData(
-                        sections: dadosCat.asMap().entries.map((e) {
-                          return PieChartSectionData(
-                            value: e.value.valor,
-                            title:
-                                '${(e.value.valor / tot * 100).toStringAsFixed(0)}%',
-                            color: _coresGrafico[e.key % _coresGrafico.length],
-                            radius: 50,
-                            titleStyle: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          );
-                        }).toList(),
-                        sectionsSpace: 2,
-                        centerSpaceRadius: 32,
+                const SizedBox(height: 24),
+                Text(
+                  'Distribuição por categoria',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
-                    ),
-                  );
-                  final legenda = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var i = 0; i < dadosCat.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color:
-                                      _coresGrafico[i % _coresGrafico.length],
-                                  shape: BoxShape.circle,
-                                ),
+                ),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    if (dadosCat.isEmpty) {
+                      return const Text('Sem dados de categoria para exibir.');
+                    }
+                    final tot =
+                        dadosCat.fold<double>(0, (a, e) => a + e.valor);
+                    if (tot <= 0) {
+                      return const Text('Sem valores para o gráfico.');
+                    }
+                    final wide = c.maxWidth > 800;
+                    final pizza = SizedBox(
+                      height: 220,
+                      child: PieChart(
+                        PieChartData(
+                          sections: dadosCat.asMap().entries.map((e) {
+                            return PieChartSectionData(
+                              value: e.value.valor,
+                              title:
+                                  '${(e.value.valor / tot * 100).toStringAsFixed(0)}%',
+                              color:
+                                  _coresGrafico[e.key % _coresGrafico.length],
+                              radius: 50,
+                              titleStyle: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  dadosCat[i].nome,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                              Text(
-                                _fmtMoeda.format(dadosCat[i].valor),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600, fontSize: 12),
-                              ),
-                            ],
-                          ),
+                            );
+                          }).toList(),
+                          sectionsSpace: 2,
+                          centerSpaceRadius: 32,
                         ),
-                    ],
-                  );
-                  if (wide) {
-                    return Row(
+                      ),
+                    );
+                    final legenda = Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: pizza),
-                        const SizedBox(width: 24),
-                        Expanded(child: legenda),
+                        for (var i = 0; i < dadosCat.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: _coresGrafico[
+                                        i % _coresGrafico.length],
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    dadosCat[i].nome,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Text(
+                                  _fmtMoeda.format(dadosCat[i].valor),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     );
-                  }
-                  return Column(
-                    children: [pizza, const SizedBox(height: 16), legenda],
-                  );
-                },
-              ),
+                    if (wide) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: pizza),
+                          const SizedBox(width: 24),
+                          Expanded(child: legenda),
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [pizza, const SizedBox(height: 16), legenda],
+                    );
+                  },
+                ),
+              ],
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// Tabelas como no PDF «Relatório Custos Hosp. Jan–Dez» (SGS).
+  Widget _buildRelatorioSgsSesTabelas(
+    BuildContext context,
+    List<HospitalSgs2025Linha> linhas,
+    int anoCompetencia,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Relatório Custos Hosp. Janeiro a Dezembro de $anoCompetencia',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Fonte: Sistema de Gestão em Saúde — SGS',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.outline,
+              ),
+        ),
+        const SizedBox(height: 16),
+        _tabelaSgsBloco(
+          context,
+          linhas,
+          true,
+          'TOTAL COM RH - SISTEMA SGS',
+          anoCompetencia,
+        ),
+        const SizedBox(height: 20),
+        _tabelaSgsBloco(
+          context,
+          linhas,
+          false,
+          'TOTAL SEM RH - SISTEMA SGS',
+          anoCompetencia,
+        ),
+      ],
+    );
+  }
+
+  Widget _tabelaSgsBloco(
+    BuildContext context,
+    List<HospitalSgs2025Linha> linhas,
+    bool comRh,
+    String titulo,
+    int anoCompetencia,
+  ) {
+    final headerStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.bold,
+        );
+    final soma = RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(
+      linhas,
+      comRh,
+    );
+    final grandTotal = soma.fold<double>(0, (a, b) => a + b);
+    final media = grandTotal / 12.0;
+    final bold = Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.bold,
+        );
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: Text(
+              titulo,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Table(
+              border: TableBorder.all(color: Colors.grey.shade400),
+              columnWidths: {
+                0: const FixedColumnWidth(220),
+                for (var i = 1; i <= 12; i++) i: const FixedColumnWidth(72),
+                13: const FixedColumnWidth(100),
+                14: const FixedColumnWidth(100),
+              },
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(color: Colors.grey.shade300),
+                  children: [
+                    _cellTab(headerStyle, 'Hospitais',
+                        align: TextAlign.left),
+                    ...List.generate(
+                      12,
+                      (i) => _cellTab(
+                        headerStyle,
+                        RelatorioCustosHospitalaresSgs2025.etiquetaMesColuna(
+                            anoCompetencia, i),
+                        align: TextAlign.right,
+                      ),
+                    ),
+                    _cellTab(headerStyle, 'Total', align: TextAlign.right),
+                    _cellTab(headerStyle, 'Média 12 meses',
+                        align: TextAlign.right),
+                  ],
+                ),
+                ...linhas.map((h) {
+                  final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
+                  final total = m.fold<double>(0, (a, b) => a + b);
+                  final med = total / 12.0;
+                  return TableRow(
+                    children: [
+                      _cellTab(null, h.nomePdf, align: TextAlign.left),
+                      ...m.map((v) => _cellTab(
+                            null,
+                            _fmtMoeda.format(v),
+                            align: TextAlign.right,
+                          )),
+                      _cellTab(
+                          null, _fmtMoeda.format(total), align: TextAlign.right),
+                      _cellTab(
+                          null, _fmtMoeda.format(med), align: TextAlign.right),
+                    ],
+                  );
+                }),
+                TableRow(
+                  decoration: BoxDecoration(color: Colors.grey.shade200),
+                  children: [
+                    _cellTab(
+                      bold,
+                      comRh ? 'TOTAL COM RH' : 'TOTAL SEM RH',
+                      align: TextAlign.left,
+                    ),
+                    ...soma.map((v) => _cellTab(
+                          bold,
+                          _fmtMoeda.format(v),
+                          align: TextAlign.right,
+                        )),
+                    _cellTab(
+                      bold,
+                      _fmtMoeda.format(grandTotal),
+                      align: TextAlign.right,
+                    ),
+                    _cellTab(
+                      bold,
+                      _fmtMoeda.format(media),
+                      align: TextAlign.right,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cellTab(
+    TextStyle? style,
+    String text, {
+    required TextAlign align,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      child: Text(
+        text,
+        style: style ?? const TextStyle(fontSize: 11),
+        textAlign: align,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
