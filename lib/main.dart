@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'url_strategy_stub.dart'
+    if (dart.library.html) 'url_strategy_web.dart' as url_strategy;
 import 'modules/permissoes/services/permissao_service.dart';
 import 'modules/usuarios/models/usuario_model.dart';
 import 'modules/usuarios/repositories/usuario_repository.dart';
@@ -29,7 +31,7 @@ void clearPendingPasswordRecovery() {
 /// antes do bootstrap encerrar, evitando tela branca na web.
 Future<void> runPedidoCerto() async {
   WidgetsFlutterBinding.ensureInitialized();
-  usePathUrlStrategy();
+  url_strategy.configureUrlStrategy();
 
   // Detectar link de redefinição de senha (antes do Supabase processar a URL)
   if (kIsWeb) {

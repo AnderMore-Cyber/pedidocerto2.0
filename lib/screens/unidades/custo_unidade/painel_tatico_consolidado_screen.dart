@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
+import '../../../data/relatorio_custos_hospitalares_sgs_2025.dart';
 import '../../../modules/custo_unidade/models/custo_unidade_importacao_model.dart';
 import '../../../modules/custo_unidade/repositories/custo_unidade_importacao_repository.dart';
 import '../../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
@@ -11,6 +12,23 @@ import '../../../modules/unidades_lotacao/repositories/unidade_hospitalar_reposi
 import '../../../services/relatorio_consolidado_pdf_service.dart';
 import '../../../widgets/constrained_content.dart';
 import 'painel_tatico_consolidado_logic.dart';
+
+/// Resultado do cruzamento do escopo com o relatório SGS 2025 (parcial permitido).
+class _Sgs2025Escopo {
+  _Sgs2025Escopo({
+    required this.linhas,
+    required this.unidadesSemCorrespondencia,
+    required this.unidadesMesmoHospitalDuplicado,
+  });
+
+  final List<HospitalSgs2025Linha> linhas;
+  final List<String> unidadesSemCorrespondencia;
+  final List<String> unidadesMesmoHospitalDuplicado;
+
+  bool get temAvisos =>
+      unidadesSemCorrespondencia.isNotEmpty ||
+      unidadesMesmoHospitalDuplicado.isNotEmpty;
+}
 
 /// Painel Tático consolidado: unidades sob gestão hospitalar, filtro todas/uma e exportação PDF.
 class PainelTaticoConsolidadoScreen extends StatefulWidget {
@@ -90,13 +108,19 @@ class _PainelTaticoConsolidadoScreenState
         ..sort((a, b) => a.nome.compareTo(b.nome));
       final custoF =
           custo.where((e) => idsGestao.contains(e.unidadeId)).toList();
-      final anos = custoF.map((e) => e.anoCompetencia).toSet().toList()
+      final anosBase = custoF.map((e) => e.anoCompetencia).toSet().toList()
+        ..sort((a, b) => b.compareTo(a));
+      const refSgs = RelatorioCustosHospitalaresSgs2025.anoCompetencia;
+      final anosPick = {...anosBase, refSgs}.toList()
         ..sort((a, b) => b.compareTo(a));
       if (!mounted) return;
       setState(() {
         _unidades = unidades;
         _custo = custoF;
-        _ano = anos.isNotEmpty ? anos.first : null;
+        // Abre preferindo o ano do relatório oficial SGS (PDF) quando existir na lista.
+        _ano = anosPick.contains(refSgs)
+            ? refSgs
+            : (anosPick.isNotEmpty ? anosPick.first : null);
         _carregando = false;
       });
     } catch (e) {
@@ -137,7 +161,54 @@ class _PainelTaticoConsolidadoScreenState
   List<int> get _anosDisponiveis {
     final a = _custo.map((e) => e.anoCompetencia).toSet().toList()
       ..sort((x, y) => y.compareTo(x));
+    const y = RelatorioCustosHospitalaresSgs2025.anoCompetencia;
+    if (!a.contains(y)) {
+      a.add(y);
+      a.sort((x, y) => y.compareTo(x));
+    }
     return a;
+  }
+
+  /// Cruza o escopo com o relatório SGS 2025: inclui só hospitais reconhecidos
+  /// (uma linha por chave); unidades sem match ou duplicadas de mesmo hospital
+  /// ficam listadas para aviso.
+  _Sgs2025Escopo? _resultadoSgs2025() {
+    if (_ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
+    final scope = _unidadesNoRelatorio;
+    if (scope.isEmpty) return null;
+    final out = <HospitalSgs2025Linha>[];
+    final chaves = <String>{};
+    final semCorr = <String>[];
+    final dup = <String>[];
+    for (final u in scope) {
+      final l =
+          RelatorioCustosHospitalaresSgs2025.linhaPorCadastro(u.sigla, u.nome);
+      if (l == null) {
+        semCorr.add(u.nome);
+        continue;
+      }
+      if (chaves.contains(l.chave)) {
+        dup.add(u.nome);
+        continue;
+      }
+      chaves.add(l.chave);
+      out.add(l);
+    }
+    return _Sgs2025Escopo(
+      linhas: out,
+      unidadesSemCorrespondencia: semCorr,
+      unidadesMesmoHospitalDuplicado: dup,
+    );
+  }
+
+  DadosAgregadosSgs2025? _calcAgregadoSgs(_Sgs2025Escopo? r) {
+    if (r == null || r.linhas.isEmpty) return null;
+    return RelatorioCustosHospitalaresSgs2025.agregar(
+      r.linhas,
+      _comRh,
+      usarTotaisOficiais:
+          RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(r.linhas),
+    );
   }
 
   List<({String nome, double valor})> _dadosCategoriasAgg(
@@ -160,44 +231,71 @@ class _PainelTaticoConsolidadoScreenState
 
   Future<void> _exportarPdf() async {
     final imps = _importacoesEscopo();
+    final sgs = _resultadoSgs2025();
+    final agregadoSgs = _calcAgregadoSgs(sgs);
     final ano = _ano;
-    if (ano == null || imps.isEmpty) {
+    if (ano == null || (agregadoSgs == null && imps.isEmpty)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Sem dados para o ano e unidades selecionados.')),
+            content: Text('Sem dados para o ano de competência e unidades selecionados.')),
       );
       return;
     }
-    final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
-    final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-    final p =
-        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
-    final m = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Material de Consumo', _comRh);
-    final s = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Serviços de Terceiros', _comRh);
-    final d = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Despesas Gerais', _comRh);
 
     final unidadesPdf = _unidadesNoRelatorio
         .map((u) => UnidadeEscopoPdf(nome: u.nome, sigla: _sigla(u)))
         .toList();
 
-    final dados = DadosTaticoConsolidadoPdf(
-      unidades: unidadesPdf,
-      ano: ano,
-      comRh: _comRh,
-      totalGeral: total,
-      pessoal: p,
-      material: m,
-      servicos: s,
-      despesas: d,
-      mensais: mensais,
-      observacao: imps.length > _unidadesNoRelatorio.length
-          ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
-          : null,
-    );
+    final DadosTaticoConsolidadoPdf dados;
+    if (agregadoSgs != null && sgs != null) {
+      final obs = <String>[
+        'Extração vinculada ao ano de competência $ano. Valores conforme relatório SGS (Custos Hosp. Jan–Dez 2025).',
+        if (sgs.unidadesSemCorrespondencia.isNotEmpty)
+          'Unidades sem correspondência no SGS (não entram no total): ${sgs.unidadesSemCorrespondencia.join('; ')}.',
+        if (sgs.unidadesMesmoHospitalDuplicado.isNotEmpty)
+          'Unidades ignoradas (mesmo hospital já contado no consolidado): ${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
+      ];
+      dados = DadosTaticoConsolidadoPdf(
+        unidades: unidadesPdf,
+        ano: ano,
+        comRh: _comRh,
+        totalGeral: agregadoSgs.totalGeral,
+        pessoal: 0,
+        material: 0,
+        servicos: 0,
+        despesas: 0,
+        mensais: agregadoSgs.mensais,
+        observacao: obs.join('\n'),
+        fonteRelatorioSgs: true,
+        mediaMensal: agregadoSgs.mediaMensal,
+      );
+    } else {
+      final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
+      final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
+      final p =
+          PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+      final m = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Material de Consumo', _comRh);
+      final s = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Serviços de Terceiros', _comRh);
+      final d = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Despesas Gerais', _comRh);
+      dados = DadosTaticoConsolidadoPdf(
+        unidades: unidadesPdf,
+        ano: ano,
+        comRh: _comRh,
+        totalGeral: total,
+        pessoal: p,
+        material: m,
+        servicos: s,
+        despesas: d,
+        mensais: mensais,
+        observacao: imps.length > _unidadesNoRelatorio.length
+            ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
+            : null,
+      );
+    }
 
     try {
       final bytes =
@@ -253,18 +351,46 @@ class _PainelTaticoConsolidadoScreenState
 
   Widget _buildConteudo(BuildContext context) {
     final imps = _importacoesEscopo();
+    final sgs = _resultadoSgs2025();
+    final agregadoSgs = _calcAgregadoSgs(sgs);
     final ano = _ano ?? 0;
-    final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
-    final total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-    final p =
-        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
-    final mat = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Material de Consumo', _comRh);
-    final serv = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Serviços de Terceiros', _comRh);
-    final desp = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Despesas Gerais', _comRh);
-    final dadosCat = _dadosCategoriasAgg(imps);
+    final temDados = agregadoSgs != null || imps.isNotEmpty;
+
+    final List<double> mensais;
+    final double total;
+    final double p;
+    final double mat;
+    final double serv;
+    final double desp;
+    final List<({String nome, double valor})> dadosCat;
+    final bool fonteSgsPdf;
+
+    if (agregadoSgs != null) {
+      fonteSgsPdf = true;
+      mensais = agregadoSgs.mensais;
+      total = agregadoSgs.totalGeral;
+      p = 0;
+      mat = 0;
+      serv = 0;
+      desp = 0;
+      dadosCat = [
+        for (final h in sgs!.linhas)
+          (nome: h.nomePdf, valor: h.totalAnual(_comRh)),
+      ]..sort((a, b) => b.valor.compareTo(a.valor));
+    } else {
+      fonteSgsPdf = false;
+      mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
+      total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
+      p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
+      mat = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Material de Consumo', _comRh);
+      serv = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Serviços de Terceiros', _comRh);
+      desp = PainelTaticoConsolidadoLogic.somarCategoria(
+          imps, 'Despesas Gerais', _comRh);
+      dadosCat = _dadosCategoriasAgg(imps);
+    }
+
     final maxY = mensais.isEmpty
         ? 1.0
         : (mensais.reduce((a, b) => a > b ? a : b) * 1.1)
@@ -278,6 +404,8 @@ class _PainelTaticoConsolidadoScreenState
           children: [
             Text(
               'Consolidado das unidades sob gestão hospitalar (Gabinete). '
+              'Defina o ano de competência antes de analisar ou exportar: totais, '
+              'gráficos e PDF usam somente esse ano. '
               'Escolha uma unidade ou todas; o PDF replica o escopo selecionado.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
@@ -346,20 +474,82 @@ class _PainelTaticoConsolidadoScreenState
                 ),
               ],
             ),
+            if ((_ano ?? 0) !=
+                RelatorioCustosHospitalaresSgs2025.anoCompetencia) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Os totais oficiais do PDF "Relatório Custos Hosp. Jan–Dez 2025" '
+                'aparecem ao selecionar Ano competência: '
+                '${RelatorioCustosHospitalaresSgs2025.anoCompetencia}. '
+                'Outros anos usam apenas importações Apurasus (Pessoal, Material, etc.).',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.tertiary,
+                    ),
+              ),
+            ],
+            if (sgs != null && sgs.temAvisos) ...[
+              const SizedBox(height: 16),
+              Card(
+                color: Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.65),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: Theme.of(context).colorScheme.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Escopo parcial (relatório SGS 2025)',
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: Theme.of(context).colorScheme.onSecondaryContainer,
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (sgs.unidadesSemCorrespondencia.isNotEmpty)
+                        Text(
+                          'Sem correspondência no relatório (não entram no total SGS): '
+                          '${sgs.unidadesSemCorrespondencia.join('; ')}.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      if (sgs.unidadesMesmoHospitalDuplicado.isNotEmpty) ...[
+                        if (sgs.unidadesSemCorrespondencia.isNotEmpty)
+                          const SizedBox(height: 6),
+                        Text(
+                          'Ignoradas por duplicar o mesmo hospital já contado: '
+                          '${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
-            if (imps.isEmpty)
+            if (!temDados)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Não há importações Apurasus para o ano $ano nas unidades selecionadas.',
+                    'Não há dados para o ano de competência $ano neste escopo '
+                    '(importações Apurasus ou linhas reconhecidas do relatório SGS 2025).',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                 ),
               )
             else ...[
               Text(
-                'KPIs consolidados — Ano $ano',
+                fonteSgsPdf
+                    ? 'KPIs consolidados — Ano $ano (fonte: relatório SGS Jan–Dez 2025)'
+                    : 'KPIs consolidados — Ano $ano',
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: Theme.of(context).colorScheme.primary,
@@ -368,6 +558,38 @@ class _PainelTaticoConsolidadoScreenState
               const SizedBox(height: 12),
               LayoutBuilder(
                 builder: (context, c) {
+                  if (fonteSgsPdf) {
+                    final media = agregadoSgs!.mediaMensal;
+                    final n = c.maxWidth > 900 ? 2 : 2;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisCount: n,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 2.2,
+                          children: [
+                            _kpi(context, 'Total Geral', total,
+                                Icons.account_balance_wallet),
+                            _kpi(context, 'Média mensal (12 meses)', media,
+                                Icons.calendar_month),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'O relatório SGS deste período não discrimina custos por '
+                          'categoria (Pessoal, Material, Serviços, Despesas). A '
+                          'distribuição abaixo é por hospital.',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: Theme.of(context).colorScheme.outline,
+                              ),
+                        ),
+                      ],
+                    );
+                  }
                   final n = c.maxWidth > 900 ? 5 : (c.maxWidth > 600 ? 3 : 2);
                   return GridView.count(
                     shrinkWrap: true,
@@ -473,7 +695,9 @@ class _PainelTaticoConsolidadoScreenState
               ),
               const SizedBox(height: 24),
               Text(
-                'Distribuição por categoria',
+                fonteSgsPdf
+                    ? 'Distribuição por hospital'
+                    : 'Distribuição por categoria',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: Theme.of(context).colorScheme.primary,
@@ -483,9 +707,16 @@ class _PainelTaticoConsolidadoScreenState
               LayoutBuilder(
                 builder: (context, c) {
                   if (dadosCat.isEmpty) {
-                    return const Text('Sem dados de categoria para exibir.');
+                    return Text(
+                      fonteSgsPdf
+                          ? 'Sem dados de hospital para exibir.'
+                          : 'Sem dados de categoria para exibir.',
+                    );
                   }
                   final tot = dadosCat.fold<double>(0, (a, e) => a + e.valor);
+                  if (tot <= 0) {
+                    return const Text('Sem valores para o gráfico.');
+                  }
                   final wide = c.maxWidth > 800;
                   final pizza = SizedBox(
                     height: 220,

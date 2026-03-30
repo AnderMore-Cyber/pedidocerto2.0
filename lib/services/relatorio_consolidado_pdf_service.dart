@@ -24,6 +24,8 @@ class DadosTaticoConsolidadoPdf {
     required this.despesas,
     required this.mensais,
     this.observacao,
+    this.fonteRelatorioSgs = false,
+    this.mediaMensal,
   });
 
   final List<UnidadeEscopoPdf> unidades;
@@ -38,6 +40,11 @@ class DadosTaticoConsolidadoPdf {
   /// 12 valores (jan..dez).
   final List<double> mensais;
   final String? observacao;
+
+  /// Quando verdadeiro, totais/mensais refletem o relatório SGS (não há
+  /// discriminação por categoria no documento oficial).
+  final bool fonteRelatorioSgs;
+  final double? mediaMensal;
 }
 
 /// Linha resumo SGS por unidade no PDF.
@@ -161,15 +168,27 @@ class RelatorioConsolidadoPdfService {
             children: [
               _rowCab(['Indicador', 'Valor']),
               _rowDados(['Total geral', _moeda(d.totalGeral)]),
-              _rowDados(['Pessoal', _moeda(d.pessoal)]),
-              _rowDados(['Material de consumo', _moeda(d.material)]),
-              _rowDados(['Serviços de terceiros', _moeda(d.servicos)]),
-              _rowDados(['Despesas gerais', _moeda(d.despesas)]),
+              if (d.fonteRelatorioSgs && d.mediaMensal != null)
+                _rowDados(
+                    ['Média mensal (período)', _moeda(d.mediaMensal!)]),
+              if (!d.fonteRelatorioSgs) ...[
+                _rowDados(['Pessoal', _moeda(d.pessoal)]),
+                _rowDados(['Material de consumo', _moeda(d.material)]),
+                _rowDados(['Serviços de terceiros', _moeda(d.servicos)]),
+                _rowDados(['Despesas gerais', _moeda(d.despesas)]),
+              ],
+              if (d.fonteRelatorioSgs)
+                _rowDados([
+                  'Categorias (Pessoal / Material / Serviços / Despesas)',
+                  'Não discriminadas no relatório SGS deste período',
+                ]),
             ],
           ),
           pw.SizedBox(height: 20),
           pw.Text(
-            'Evolução mensal (TOTAL GERAL consolidado)',
+            d.fonteRelatorioSgs
+                ? 'Evolução mensal (consolidado — fonte SGS)'
+                : 'Evolução mensal (TOTAL GERAL consolidado)',
             style: pw.TextStyle(
               fontSize: 12,
               fontWeight: pw.FontWeight.bold,
@@ -206,8 +225,12 @@ class RelatorioConsolidadoPdfService {
           ),
           pw.SizedBox(height: 24),
           pw.Text(
-            'Rodapé: valores somam importações Apurasus das unidades listadas, '
-            'para o ano indicado. Documento gerado pelo sistema Pedido Certo.',
+            d.fonteRelatorioSgs
+                ? 'Rodapé: valores conforme Relatório Custos Hosp. Janeiro a '
+                    'Dezembro de 2025 (Sistema de Gestão em Saúde — SGS), para o '
+                    'ano de competência indicado. Documento gerado pelo Pedido Certo.'
+                : 'Rodapé: valores somam importações Apurasus das unidades listadas, '
+                    'para o ano indicado. Documento gerado pelo sistema Pedido Certo.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ],
