@@ -1,10 +1,10 @@
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
 import '../../../data/relatorio_custos_hospitalares_sgs_2025.dart';
@@ -70,33 +70,10 @@ class _PainelTaticoConsolidadoScreenState
   /// null = todas as unidades da gestão.
   String? _filtroUnidadeId;
   int? _ano;
-  bool _comRh = true;
 
   static final _fmtMoeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
   static final _fmtDataRodape = DateFormat('dd/MM/yyyy', 'pt_BR');
-
-  static const _mesesLabel = [
-    'Jan',
-    'Fev',
-    'Mar',
-    'Abr',
-    'Mai',
-    'Jun',
-    'Jul',
-    'Ago',
-    'Set',
-    'Out',
-    'Nov',
-    'Dez',
-  ];
-
-  static const _coresGrafico = [
-    Color(0xFF1B4965),
-    Color(0xFF2E6B8A),
-    Color(0xFF5FA8D3),
-    Color(0xFF78B6D4),
-  ];
 
   @override
   void initState() {
@@ -158,13 +135,17 @@ class _PainelTaticoConsolidadoScreenState
     return _unidades.where((u) => u.id != null && ids.contains(u.id!)).toList();
   }
 
-  List<CustoUnidadeImportacaoModel> _importacoesEscopo() {
-    final ano = _ano;
-    if (ano == null) return [];
+  List<CustoUnidadeImportacaoModel> _importacoesParaAno(int ano) {
     final ids = _idsEscopo;
     return _custo
         .where((e) => e.anoCompetencia == ano && ids.contains(e.unidadeId))
         .toList();
+  }
+
+  List<CustoUnidadeImportacaoModel> _importacoesEscopo() {
+    final ano = _ano;
+    if (ano == null) return [];
+    return _importacoesParaAno(ano);
   }
 
   String _sigla(UnidadeHospitalarModel u) {
@@ -185,11 +166,9 @@ class _PainelTaticoConsolidadoScreenState
     return a;
   }
 
-  /// Cruza o escopo com o relatório SGS 2025: inclui só hospitais reconhecidos
-  /// (uma linha por chave); unidades sem match ou duplicadas de mesmo hospital
-  /// ficam listadas para aviso.
-  _Sgs2025Escopo? _resultadoSgs2025() {
-    if (_ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
+  /// Cruza o escopo com o relatório SGS do [ano] (apenas [anoCompetencia] oficial).
+  _Sgs2025Escopo? _resultadoSgs2025ParaAno(int ano) {
+    if (ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
     final scope = _unidadesNoRelatorio;
     if (scope.isEmpty) return null;
     final out = <HospitalSgs2025Linha>[];
@@ -217,42 +196,210 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
-  /// Linhas usadas nos gráficos/PDF: com «Todas as unidades», sempre os 9
-  /// hospitais do PDF SES; com uma unidade filtrada, só o escopo reconhecido.
-  List<HospitalSgs2025Linha>? _linhasSgs2025ParaCalculo() {
-    if (_ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
+  _Sgs2025Escopo? _resultadoSgs2025() {
+    final a = _ano;
+    if (a == null) return null;
+    return _resultadoSgs2025ParaAno(a);
+  }
+
+  /// Linhas do relatório SGS embutido para o [ano] indicado.
+  List<HospitalSgs2025Linha>? _linhasSgsEmbutidasParaAno(int ano) {
+    if (ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
     if (_filtroUnidadeId == null) {
       return RelatorioCustosHospitalaresSgs2025.linhasOficiais9();
     }
-    return _resultadoSgs2025()?.linhas;
+    return _resultadoSgs2025ParaAno(ano)?.linhas;
   }
 
-  DadosAgregadosSgs2025? _agregadoSgs2025() {
-    final linhas = _linhasSgs2025ParaCalculo();
+  /// Linhas do relatório SGS embutido: com «Todas as unidades», os 9 hospitais
+  /// do PDF SES; com uma unidade filtrada, só o escopo reconhecido.
+  List<HospitalSgs2025Linha>? _linhasSgs2025ParaCalculo() {
+    final a = _ano;
+    if (a == null) return null;
+    return _linhasSgsEmbutidasParaAno(a);
+  }
+
+  DadosAgregadosSgs2025? _agregadoSgsParaAno(int ano) {
+    final linhas = _linhasSgsEmbutidasParaAno(ano);
     if (linhas == null || linhas.isEmpty) return null;
     return RelatorioCustosHospitalaresSgs2025.agregar(
       linhas,
-      _comRh,
+      true,
       usarTotaisOficiais:
           RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas),
     );
   }
 
-  List<({String nome, double valor})> _dadosCategoriasAgg(
+  DadosAgregadosSgs2025? _agregadoSgs2025() {
+    final a = _ano;
+    if (a == null) return null;
+    return _agregadoSgsParaAno(a);
+  }
+
+  /// Monta o mesmo relatório exibido/exportado para qualquer ano de competência.
+  ({
+    List<HospitalSgs2025Linha> linhas,
+    bool relatorioSgsEmbutido,
+    String subtituloRelatorio,
+    String textoFonteTopo,
+    String textoFonteRodape,
+  }) _montarRelatorioParaAno(int ano) {
+    final imps = _importacoesParaAno(ano);
+    final agregado = _agregadoSgsParaAno(ano);
+    final linhas = <HospitalSgs2025Linha>[];
+    var embutido = false;
+    var sub = '';
+    var top = '';
+    var rod = '';
+    if (agregado != null) {
+      final linhasSgs = _linhasSgsEmbutidasParaAno(ano);
+      if (linhasSgs != null && linhasSgs.isNotEmpty) {
+        linhas.addAll(linhasSgs);
+        embutido = true;
+        sub = 'Relatório Custos Hosp. Janeiro a Dezembro de $ano';
+        top = 'Fonte: Sistema de Gestão em Saúde - SGS';
+        rod = top;
+      }
+    }
+    if (linhas.isEmpty && imps.isNotEmpty) {
+      linhas.addAll(_linhasImportacoesComoSgs(imps));
+      sub = 'Consolidado importações Apurasus — Janeiro a Dezembro de $ano';
+      top = 'Fonte: importações Apurasus (unidades em gestão)';
+      rod = 'Fonte: importações Apurasus (custos consolidados por unidade).';
+    }
+    return (
+      linhas: linhas,
+      relatorioSgsEmbutido: embutido,
+      subtituloRelatorio: sub,
+      textoFonteTopo: top,
+      textoFonteRodape: rod,
+    );
+  }
+
+  /// Total no [anoAnterior] alinhado à linha do ano atual (Apurasus por unidade ou SGS agregado).
+  double? _totalAnoAnteriorParaLinha(
+    HospitalSgs2025Linha linhaAtual,
+    List<HospitalSgs2025Linha> linhasAnt,
+    bool comRh,
+  ) {
+    if (linhasAnt.isEmpty) return null;
+    if (linhaAtual.chave.startsWith('apur_')) {
+      final id = linhaAtual.chave.substring(5);
+      for (final l in linhasAnt) {
+        if (l.chave == linhaAtual.chave || l.chave == 'apur_$id') {
+          return l.totalAnual(comRh);
+        }
+      }
+      return null;
+    }
+    var sum = 0.0;
+    var any = false;
+    for (final u in _unidadesNoRelatorio) {
+      if (u.id == null) continue;
+      final m =
+          RelatorioCustosHospitalaresSgs2025.linhaPorCadastro(u.sigla, u.nome);
+      if (m?.chave != linhaAtual.chave) continue;
+      for (final l in linhasAnt) {
+        if (l.chave == 'apur_${u.id}') {
+          sum += l.totalAnual(comRh);
+          any = true;
+          break;
+        }
+      }
+    }
+    if (any) return sum;
+    for (final l in linhasAnt) {
+      if (l.chave == linhaAtual.chave) {
+        return l.totalAnual(comRh);
+      }
+    }
+    return null;
+  }
+
+  double _somaTotaisAnuais(List<HospitalSgs2025Linha> linhas, bool comRh) {
+    return linhas.fold<double>(
+      0,
+      (s, l) => s + l.totalAnual(comRh),
+    );
+  }
+
+  static String _textoVariacaoPercentual(double atual, double? anterior) {
+    if (anterior == null || !anterior.isFinite) {
+      return '-';
+    }
+    if (anterior.abs() < 1e-9) {
+      if (!atual.isFinite || atual.abs() < 1e-9) return '0,0%';
+      return '-';
+    }
+    final p = (atual - anterior) / anterior * 100;
+    if (!p.isFinite) return '-';
+    final prefix = p > 0 ? '+' : '';
+    return '$prefix${p.toStringAsFixed(1).replaceAll('.', ',')}%';
+  }
+
+  List<LinhaComparativoAnualPdf> _montarLinhasComparativoPdf({
+    required List<HospitalSgs2025Linha> linhasAtual,
+    required List<HospitalSgs2025Linha> linhasAnt,
+    required bool comRh,
+  }) {
+    final out = <LinhaComparativoAnualPdf>[];
+    for (final l in linhasAtual) {
+      final ta = l.totalAnual(comRh);
+      final tAnt = _totalAnoAnteriorParaLinha(l, linhasAnt, comRh);
+      out.add(LinhaComparativoAnualPdf(
+        rotulo: l.nomePdf,
+        valorAnoMenor: tAnt,
+        valorAnoMaior: ta,
+        variacaoPercentualTexto: _textoVariacaoPercentual(ta, tAnt),
+        destaque: false,
+      ));
+    }
+    final gAtual = _somaTotaisAnuais(linhasAtual, comRh);
+    final gAnt =
+        linhasAnt.isEmpty ? null : _somaTotaisAnuais(linhasAnt, comRh);
+    out.add(LinhaComparativoAnualPdf(
+      rotulo: 'TOTAL GERAL (consolidado)',
+      valorAnoMenor: gAnt,
+      valorAnoMaior: gAtual,
+      variacaoPercentualTexto: _textoVariacaoPercentual(gAtual, gAnt),
+      destaque: true,
+    ));
+    return out;
+  }
+
+  /// Uma linha por unidade; soma várias importações do mesmo [unidadeId] no ano.
+  List<HospitalSgs2025Linha> _linhasImportacoesComoSgs(
       List<CustoUnidadeImportacaoModel> imps) {
-    final p =
-        PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
-    final m = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Material de Consumo', _comRh);
-    final s = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Serviços de Terceiros', _comRh);
-    final d = PainelTaticoConsolidadoLogic.somarCategoria(
-        imps, 'Despesas Gerais', _comRh);
-    final out = <({String nome, double valor})>[];
-    if (p > 0) out.add((nome: 'Pessoal', valor: p));
-    if (m > 0) out.add((nome: 'Material de Consumo', valor: m));
-    if (s > 0) out.add((nome: 'Serviços de Terceiros', valor: s));
-    if (d > 0) out.add((nome: 'Despesas Gerais', valor: d));
+    final byUnidade = <String, List<CustoUnidadeImportacaoModel>>{};
+    for (final imp in imps) {
+      byUnidade.putIfAbsent(imp.unidadeId, () => []).add(imp);
+    }
+    final out = <HospitalSgs2025Linha>[];
+    for (final e in byUnidade.entries) {
+      final list = e.value;
+      final mensaisCom = PainelTaticoConsolidadoLogic.somarMensais(list, true);
+      final mensaisSem = PainelTaticoConsolidadoLogic.somarMensais(list, false);
+      UnidadeHospitalarModel? unit;
+      for (final u in _unidades) {
+        if (u.id != null && u.id == e.key) {
+          unit = u;
+          break;
+        }
+      }
+      final nomePlanilha = list.first.nomeUnidadePlanilha?.trim();
+      final nomePdf = unit != null
+          ? '${_sigla(unit)} — ${unit.nome}'
+          : ((nomePlanilha != null && nomePlanilha.isNotEmpty)
+              ? nomePlanilha
+              : 'Unidade ${e.key}');
+      out.add(HospitalSgs2025Linha(
+        chave: 'apur_${e.key}',
+        nomePdf: nomePdf,
+        mensaisComRh: mensaisCom,
+        mensaisSemRh: mensaisSem,
+      ));
+    }
+    out.sort((a, b) => a.nomePdf.compareTo(b.nomePdf));
     return out;
   }
 
@@ -264,18 +411,29 @@ class _PainelTaticoConsolidadoScreenState
       barrierDismissible: true,
       builder: (ctx) {
         return Dialog(
-          insetPadding: const EdgeInsets.all(12),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: min(size.width - 24, 1100),
-            height: min(size.height - 24, 900),
+            width: min(size.width - 32, 1100),
+            height: min(size.height - 40, 900),
             child: PdfPreview(
               build: (_) async => bytes,
               pdfFileName: filename,
+              initialPageFormat: PdfPageFormat.a4.landscape,
               canChangePageFormat: false,
               canChangeOrientation: false,
+              canDebug: false,
               allowPrinting: true,
               allowSharing: true,
+              previewPageMargin: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 12,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              actionBarTheme: const PdfActionBarTheme(
+                alignment: WrapAlignment.center,
+                actionSpacing: 24,
+              ),
             ),
           ),
         );
@@ -330,37 +488,19 @@ class _PainelTaticoConsolidadoScreenState
         );
         filename = 'relatorio-custos-hosp-$ano-sgs-paisagem.pdf';
       } else {
-        final unidadesPdf = _unidadesNoRelatorio
-            .map((u) => UnidadeEscopoPdf(nome: u.nome, sigla: _sigla(u)))
-            .toList();
-        final mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
-        final total =
-            PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-        final p = PainelTaticoConsolidadoLogic.somarCategoria(
-            imps, 'Pessoal', _comRh);
-        final m = PainelTaticoConsolidadoLogic.somarCategoria(
-            imps, 'Material de Consumo', _comRh);
-        final s = PainelTaticoConsolidadoLogic.somarCategoria(
-            imps, 'Serviços de Terceiros', _comRh);
-        final d = PainelTaticoConsolidadoLogic.somarCategoria(
-            imps, 'Despesas Gerais', _comRh);
-        final dados = DadosTaticoConsolidadoPdf(
-          unidades: unidadesPdf,
-          ano: ano,
-          comRh: _comRh,
-          totalGeral: total,
-          pessoal: p,
-          material: m,
-          servicos: s,
-          despesas: d,
-          mensais: mensais,
-          observacao: imps.length > _unidadesNoRelatorio.length
-              ? 'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).'
-              : null,
-        );
+        final linhasAp = _linhasImportacoesComoSgs(imps);
+        final obs = <String>[
+          'Consolidado a partir das importações Apurasus (ano e unidades selecionados).',
+          if (imps.length > _unidadesNoRelatorio.length)
+            'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).',
+        ];
         bytes =
-            await RelatorioConsolidadoPdfService.gerarTaticoConsolidado(dados);
-        filename = 'painel-tatico-consolidado-$ano.pdf';
+            await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
+          anoCompetencia: ano,
+          linhas: linhasAp,
+          observacao: obs.join('\n'),
+        );
+        filename = 'relatorio-custos-hosp-$ano-paisagem.pdf';
       }
       if (!mounted) return;
       _abrirPreviewPdf(bytes, filename);
@@ -372,20 +512,86 @@ class _PainelTaticoConsolidadoScreenState
     }
   }
 
+  Future<void> _exportarPdfComparativo() async {
+    final ano = _ano;
+    if (ano == null) return;
+    final pacote = _montarRelatorioParaAno(ano);
+    if (pacote.linhas.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sem dados no ano selecionado para gerar o comparativo.',
+          ),
+        ),
+      );
+      return;
+    }
+    final anoAnt = ano - 1;
+    final ant = _montarRelatorioParaAno(anoAnt);
+    try {
+      final com = _montarLinhasComparativoPdf(
+        linhasAtual: pacote.linhas,
+        linhasAnt: ant.linhas,
+        comRh: true,
+      );
+      final sem = _montarLinhasComparativoPdf(
+        linhasAtual: pacote.linhas,
+        linhasAnt: ant.linhas,
+        comRh: false,
+      );
+      final obs = <String>[
+        if (_filtroUnidadeId == null)
+          'Escopo: todas as unidades (gestão).'
+        else
+          'Escopo: uma unidade selecionada.',
+        if (ant.linhas.isEmpty)
+          'Sem dados consolidados no ano $anoAnt; colunas do ano menor e percentuais podem aparecer como "-".',
+      ];
+      final bytes =
+          await RelatorioConsolidadoPdfService.gerarComparativoAnualPaisagem(
+        anoAtual: ano,
+        anoAnterior: anoAnt,
+        linhasComRh: com,
+        linhasSemRh: sem,
+        observacao: obs.join('\n'),
+      );
+      if (!mounted) return;
+      final menor = min(ano, anoAnt);
+      final maior = max(ano, anoAnt);
+      _abrirPreviewPdf(
+        bytes,
+        'comparativo-custos-$menor-vs-$maior-paisagem.pdf',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao gerar PDF comparativo: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel Tático consolidado'),
+        title: const Text('Painel Tático - SGS (Consolidado)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
         ),
         actions: [
           IconButton(
-            tooltip: 'Visualizar PDF (paisagem SGS); depois salvar ou compartilhar',
+            tooltip:
+                'PDF em paisagem (formato relatório SES); salvar ou compartilhar',
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: _exportarPdf,
+          ),
+          IconButton(
+            tooltip:
+                'PDF comparativo com o ano anterior (percentuais por unidade e total)',
+            icon: const Icon(Icons.compare_arrows),
+            onPressed: _exportarPdfComparativo,
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -409,62 +615,34 @@ class _PainelTaticoConsolidadoScreenState
   }
 
   Widget _buildConteudo(BuildContext context) {
-    final imps = _importacoesEscopo();
     final sgs = _resultadoSgs2025();
-    final agregadoSgs = _agregadoSgs2025();
     final ano = _ano ?? 0;
-    final temDados = agregadoSgs != null || imps.isNotEmpty;
 
-    final List<double> mensais;
-    final double total;
-    final double p;
-    final double mat;
-    final double serv;
-    final double desp;
-    final List<({String nome, double valor})> dadosCat;
-    final bool fonteSgsPdf;
+    final pacote = _montarRelatorioParaAno(ano);
+    final linhasRelatorio = pacote.linhas;
+    final relatorioSgsEmbutido = pacote.relatorioSgsEmbutido;
+    final subtituloRelatorio = pacote.subtituloRelatorio;
+    final textoFonteTopo = pacote.textoFonteTopo;
+    final textoFonteRodape = pacote.textoFonteRodape;
 
-    if (agregadoSgs != null) {
-      fonteSgsPdf = true;
-      mensais = agregadoSgs.mensais;
-      total = agregadoSgs.totalGeral;
-      p = 0;
-      mat = 0;
-      serv = 0;
-      desp = 0;
-      dadosCat = [
-        for (final h in _linhasSgs2025ParaCalculo()!)
-          (nome: h.nomePdf, valor: h.totalAnual(_comRh)),
-      ]..sort((a, b) => b.valor.compareTo(a.valor));
-    } else {
-      fonteSgsPdf = false;
-      mensais = PainelTaticoConsolidadoLogic.somarMensais(imps, _comRh);
-      total = PainelTaticoConsolidadoLogic.somarTotalGeral(imps, _comRh);
-      p = PainelTaticoConsolidadoLogic.somarCategoria(imps, 'Pessoal', _comRh);
-      mat = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Material de Consumo', _comRh);
-      serv = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Serviços de Terceiros', _comRh);
-      desp = PainelTaticoConsolidadoLogic.somarCategoria(
-          imps, 'Despesas Gerais', _comRh);
-      dadosCat = _dadosCategoriasAgg(imps);
-    }
-
-    final maxY = mensais.isEmpty
-        ? 1.0
-        : (mensais.reduce((a, b) => a > b ? a : b) * 1.1)
-            .clamp(1.0, double.infinity);
+    final temDados = linhasRelatorio.isNotEmpty;
+    final anoAnt = ano - 1;
+    final pacoteAnt = _montarRelatorioParaAno(anoAnt);
+    final linhasAnt = pacoteAnt.linhas;
+    final podeComparar = temDados;
+    final anoMenorCmp = min(ano, anoAnt);
+    final anoMaiorCmp = max(ano, anoAnt);
 
     return ConstrainedContent(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               'Consolidado das unidades sob gestão hospitalar (Gabinete). '
-              'Defina o ano de competência antes de analisar ou exportar: totais, '
-              'gráficos e PDF usam somente esse ano. '
+              'Defina o ano de competência antes de analisar ou exportar: totais e PDF '
+              'usam somente esse ano. '
               'Escolha uma unidade ou todas; o PDF replica o escopo selecionado.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
@@ -521,31 +699,17 @@ class _PainelTaticoConsolidadoScreenState
                     onChanged: (v) => setState(() => _ano = v),
                   ),
                 ),
-                FilterChip(
-                  selected: _comRh,
-                  label: const Text('Com RH'),
-                  onSelected: (v) => setState(() => _comRh = v),
-                ),
-                FilterChip(
-                  selected: !_comRh,
-                  label: const Text('Sem RH'),
-                  onSelected: (v) => setState(() => _comRh = !v),
-                ),
               ],
             ),
-            if ((_ano ?? 0) !=
-                RelatorioCustosHospitalaresSgs2025.anoCompetencia) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Os totais oficiais do PDF "Relatório Custos Hosp. Jan–Dez 2025" '
-                'aparecem ao selecionar Ano competência: '
-                '${RelatorioCustosHospitalaresSgs2025.anoCompetencia}. '
-                'Outros anos usam apenas importações Apurasus (Pessoal, Material, etc.).',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.tertiary,
-                    ),
-              ),
-            ],
+            const SizedBox(height: 12),
+            Text(
+              'Layout padrão SES (tabelas mensais COM RH e SEM RH). '
+              'No ano ${RelatorioCustosHospitalaresSgs2025.anoCompetencia}, com escopo dos 9 hospitais do PDF oficial, '
+              'os totais podem coincidir com o relatório SES; nos demais casos ou anos, os valores vêm das importações Apurasus.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.tertiary,
+                  ),
+            ),
             if ((_ano ?? 0) ==
                     RelatorioCustosHospitalaresSgs2025.anoCompetencia &&
                 _filtroUnidadeId != null) ...[
@@ -614,240 +778,41 @@ class _PainelTaticoConsolidadoScreenState
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     'Não há dados para o ano de competência $ano neste escopo '
-                    '(importações Apurasus ou linhas reconhecidas do relatório SGS 2025).',
+                    '(importe Apurasus ou use o ano com relatório SGS reconhecido).',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                 ),
               )
             else ...[
-              if (fonteSgsPdf) ...[
-                Text(
-                  'Visual no mesmo formato do PDF SES: tabelas TOTAL COM RH e '
-                  'TOTAL SEM RH (hospitais × meses). Use o botão PDF para '
-                  'exportar em paisagem.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                ),
-                const SizedBox(height: 16),
-              ] else ...[
-                Text(
-                  'KPIs consolidados — Ano $ano',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                ),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final n = c.maxWidth > 900 ? 5 : (c.maxWidth > 600 ? 3 : 2);
-                    return GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: n,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 2.2,
-                      children: [
-                        _kpi(context, 'Total Geral', total,
-                            Icons.account_balance_wallet),
-                        _kpi(context, 'Pessoal', p, Icons.people),
-                        _kpi(context, 'Material', mat, Icons.inventory_2),
-                        _kpi(context, 'Serviços de Terceiros', serv, Icons.build),
-                        _kpi(
-                            context, 'Despesas Gerais', desp, Icons.receipt_long),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 24),
-              ],
-              if (fonteSgsPdf)
-                _buildRelatorioSgsSesTabelas(
-                  context,
-                  _linhasSgs2025ParaCalculo()!,
-                  ano,
-                )
-              else ...[
-                Text(
-                  'Custo mensal (consolidado)',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 260,
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: BarChart(
-                        BarChartData(
-                          alignment: BarChartAlignment.spaceAround,
-                          maxY: maxY,
-                          titlesData: FlTitlesData(
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                reservedSize: 28,
-                                getTitlesWidget: (v, _) {
-                                  final i = v.toInt();
-                                  if (i >= 0 && i < 12) {
-                                    return Padding(
-                                      padding: const EdgeInsets.only(top: 8),
-                                      child: Text(_mesesLabel[i],
-                                          style: const TextStyle(fontSize: 10)),
-                                    );
-                                  }
-                                  return const SizedBox.shrink();
-                                },
-                              ),
-                            ),
-                            leftTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                reservedSize: 72,
-                                getTitlesWidget: (v, _) => Text(
-                                  _fmtMoeda.format(v),
-                                  style: const TextStyle(fontSize: 9),
-                                ),
-                              ),
-                            ),
-                            topTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                          ),
-                          gridData: const FlGridData(
-                              show: true, drawVerticalLine: false),
-                          borderData: FlBorderData(show: false),
-                          barGroups: List.generate(12, (i) {
-                            return BarChartGroupData(
-                              x: i,
-                              barRods: [
-                                BarChartRodData(
-                                  toY: mensais[i],
-                                  color: Theme.of(context).colorScheme.primary,
-                                  width: 16,
-                                  borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(4)),
-                                ),
-                              ],
-                            );
-                          }),
-                          barTouchData: BarTouchData(
-                            touchTooltipData: BarTouchTooltipData(
-                              getTooltipItem: (g, gi, rod, ri) => BarTooltipItem(
-                                _fmtMoeda.format(rod.toY),
-                                TextStyle(
-                                  color:
-                                      Theme.of(context).colorScheme.onPrimary,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+              Text(
+                relatorioSgsEmbutido
+                    ? 'Visual no mesmo formato do PDF SES: tabelas TOTAL COM RH e '
+                        'TOTAL SEM RH (hospitais × meses). Use o botão PDF para exportar em paisagem.'
+                    : 'Mesmo formato de tabela do relatório SES (COM RH / SEM RH). '
+                        'Valores das importações Apurasus para o ano e unidades selecionados; PDF em paisagem.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.outline,
                     ),
-                  ),
+              ),
+              const SizedBox(height: 16),
+              _buildRelatorioSgsSesTabelas(
+                context,
+                linhasRelatorio,
+                ano,
+                subtituloRelatorio: subtituloRelatorio,
+                textoFonteTopo: textoFonteTopo,
+                textoFonteRodape: textoFonteRodape,
+              ),
+              if (podeComparar)
+                _buildComparativoAnoAnterior(
+                  context,
+                  anoReferenciaPainel: ano,
+                  anoComparado: anoAnt,
+                  anoMenorColuna: anoMenorCmp,
+                  anoMaiorColuna: anoMaiorCmp,
+                  linhasAtual: linhasRelatorio,
+                  linhasAnterior: linhasAnt,
                 ),
-                const SizedBox(height: 24),
-                Text(
-                  'Distribuição por categoria',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                ),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    if (dadosCat.isEmpty) {
-                      return const Text('Sem dados de categoria para exibir.');
-                    }
-                    final tot =
-                        dadosCat.fold<double>(0, (a, e) => a + e.valor);
-                    if (tot <= 0) {
-                      return const Text('Sem valores para o gráfico.');
-                    }
-                    final wide = c.maxWidth > 800;
-                    final pizza = SizedBox(
-                      height: 220,
-                      child: PieChart(
-                        PieChartData(
-                          sections: dadosCat.asMap().entries.map((e) {
-                            return PieChartSectionData(
-                              value: e.value.valor,
-                              title:
-                                  '${(e.value.valor / tot * 100).toStringAsFixed(0)}%',
-                              color:
-                                  _coresGrafico[e.key % _coresGrafico.length],
-                              radius: 50,
-                              titleStyle: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            );
-                          }).toList(),
-                          sectionsSpace: 2,
-                          centerSpaceRadius: 32,
-                        ),
-                      ),
-                    );
-                    final legenda = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < dadosCat.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(
-                                    color: _coresGrafico[
-                                        i % _coresGrafico.length],
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    dadosCat[i].nome,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                Text(
-                                  _fmtMoeda.format(dadosCat[i].valor),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    );
-                    if (wide) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: pizza),
-                          const SizedBox(width: 24),
-                          Expanded(child: legenda),
-                        ],
-                      );
-                    }
-                    return Column(
-                      children: [pizza, const SizedBox(height: 16), legenda],
-                    );
-                  },
-                ),
-              ],
             ],
           ],
         ),
@@ -855,25 +820,285 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
+  Widget _buildComparativoAnoAnterior(
+    BuildContext context, {
+    required int anoReferenciaPainel,
+    required int anoComparado,
+    required int anoMenorColuna,
+    required int anoMaiorColuna,
+    required List<HospitalSgs2025Linha> linhasAtual,
+    required List<HospitalSgs2025Linha> linhasAnterior,
+  }) {
+    const azul = Color(0xFF1B4965);
+    final temAnoAnt = linhasAnterior.isNotEmpty;
+    return Card(
+      margin: const EdgeInsets.only(top: 28),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: double.infinity,
+            color: azul,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.compare_arrows, color: Colors.white, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Comparativo $anoMenorColuna x $anoMaiorColuna',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _exportarPdfComparativo,
+                  icon: const Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: Colors.white,
+                  ),
+                  tooltip: 'PDF comparativo (paisagem)',
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!temAnoAnt)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Não há dados consolidados no ano $anoComparado para este escopo; '
+                      'a coluna do ano menor e os percentuais podem aparecer como "-".',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.tertiary,
+                          ),
+                    ),
+                  ),
+                Text(
+                  'Ano do painel: $anoReferenciaPainel (comparado com $anoComparado). '
+                  'Colunas na ordem cronológica: total $anoMenorColuna, total $anoMaiorColuna. '
+                  'Variação: (total $anoMaiorColuna − total $anoMenorColuna) ÷ total $anoMenorColuna.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                ),
+                const SizedBox(height: 14),
+                _tituloBlocoComparativo(context, 'TOTAL COM RH'),
+                const SizedBox(height: 8),
+                ScrollConfiguration(
+                  behavior: _DragHorizontalScrollBehavior(),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: _tabelaComparativoUi(
+                      context,
+                      linhasAtual,
+                      linhasAnterior,
+                      true,
+                      anoMenorColuna,
+                      anoMaiorColuna,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                _tituloBlocoComparativo(context, 'TOTAL SEM RH'),
+                const SizedBox(height: 8),
+                ScrollConfiguration(
+                  behavior: _DragHorizontalScrollBehavior(),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: _tabelaComparativoUi(
+                      context,
+                      linhasAtual,
+                      linhasAnterior,
+                      false,
+                      anoMenorColuna,
+                      anoMaiorColuna,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tituloBlocoComparativo(BuildContext context, String t) {
+    return Text(
+      t,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF1B4965),
+          ),
+    );
+  }
+
+  Widget _tabelaComparativoUi(
+    BuildContext context,
+    List<HospitalSgs2025Linha> linhasAtual,
+    List<HospitalSgs2025Linha> linhasAnt,
+    bool comRh,
+    int anoMenor,
+    int anoMaior,
+  ) {
+    final hdrStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+          fontSize: 11,
+        );
+    const azul = Color(0xFF1B4965);
+    final rows = <TableRow>[
+      TableRow(
+        decoration: const BoxDecoration(color: azul),
+        children: [
+          _celCabComparativo(hdrStyle, 'Unidade', right: false),
+          _celCabComparativo(hdrStyle, 'Total $anoMenor', right: true),
+          _celCabComparativo(hdrStyle, 'Total $anoMaior', right: true),
+          _celCabComparativo(hdrStyle, 'Variação', right: true),
+        ],
+      ),
+    ];
+    for (final l in linhasAtual) {
+      final ta = l.totalAnual(comRh);
+      final tAnt = _totalAnoAnteriorParaLinha(l, linhasAnt, comRh);
+      rows.add(TableRow(
+        children: [
+          _celDadoComparativo(context, l.nomePdf),
+          _celDadoComparativo(
+            context,
+            tAnt == null ? '-' : _fmtMoeda.format(tAnt),
+            right: true,
+          ),
+          _celDadoComparativo(context, _fmtMoeda.format(ta), right: true),
+          _celDadoComparativo(
+            context,
+            _textoVariacaoPercentual(ta, tAnt),
+            right: true,
+            destacarSinal: true,
+          ),
+        ],
+      ));
+    }
+    final gAtual = _somaTotaisAnuais(linhasAtual, comRh);
+    final gAnt =
+        linhasAnt.isEmpty ? null : _somaTotaisAnuais(linhasAnt, comRh);
+    rows.add(TableRow(
+      decoration: BoxDecoration(color: Colors.grey.shade200),
+      children: [
+        _celDadoComparativo(context, 'TOTAL GERAL (consolidado)', negrito: true),
+        _celDadoComparativo(
+          context,
+          gAnt == null ? '-' : _fmtMoeda.format(gAnt),
+          right: true,
+          negrito: true,
+        ),
+        _celDadoComparativo(context, _fmtMoeda.format(gAtual),
+            right: true, negrito: true),
+        _celDadoComparativo(
+          context,
+          _textoVariacaoPercentual(gAtual, gAnt),
+          right: true,
+          negrito: true,
+          destacarSinal: true,
+        ),
+      ],
+    ));
+    return Table(
+      border: TableBorder.all(color: Colors.grey.shade400),
+      columnWidths: const {
+        0: FixedColumnWidth(288),
+        1: FixedColumnWidth(128),
+        2: FixedColumnWidth(128),
+        3: FixedColumnWidth(100),
+      },
+      children: rows,
+    );
+  }
+
+  Widget _celCabComparativo(TextStyle style, String t, {required bool right}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      child: right
+          ? Align(
+              alignment: Alignment.centerRight,
+              child: Text(t, style: style, textAlign: TextAlign.right),
+            )
+          : Text(t, style: style),
+    );
+  }
+
+  Widget _celDadoComparativo(
+    BuildContext context,
+    String t, {
+    bool right = false,
+    bool negrito = false,
+    bool destacarSinal = false,
+  }) {
+    var cor = destacarSinal && t.startsWith('+')
+        ? const Color(0xFF1B5E20)
+        : destacarSinal && t.startsWith('-')
+            ? const Color(0xFFC62828)
+            : null;
+    if (destacarSinal && (t == '-' || t == '0,0%')) {
+      cor = null;
+    }
+    final base = Theme.of(context).textTheme.bodySmall?.copyWith(
+          fontSize: 12,
+          fontWeight: negrito ? FontWeight.w600 : FontWeight.normal,
+          color: cor,
+        );
+    final child = Text(
+      t,
+      style: base,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      textAlign: right ? TextAlign.right : TextAlign.start,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child:
+          right ? Align(alignment: Alignment.centerRight, child: child) : child,
+    );
+  }
+
   /// Tabelas como no PDF «Relatório Custos Hosp. Jan–Dez» (SGS).
   Widget _buildRelatorioSgsSesTabelas(
     BuildContext context,
     List<HospitalSgs2025Linha> linhas,
-    int anoCompetencia,
-  ) {
+    int anoCompetencia, {
+    required String subtituloRelatorio,
+    required String textoFonteTopo,
+    required String textoFonteRodape,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Relatório Custos Hosp. Janeiro a Dezembro de $anoCompetencia',
+          'Painel Tático - SGS (Consolidado)',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF1B4965),
               ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text(
-          'Fonte: Sistema de Gestão em Saúde — SGS',
+          subtituloRelatorio,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: const Color(0xFF1B4965),
+              ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          textoFonteTopo,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.outline,
               ),
@@ -895,7 +1120,12 @@ class _PainelTaticoConsolidadoScreenState
           anoCompetencia,
         ),
         const SizedBox(height: 20),
-        _totaisApuradosResumo(context, linhas, anoCompetencia),
+        _totaisApuradosResumo(
+          context,
+          linhas,
+          anoCompetencia,
+          textoFonteRodape: textoFonteRodape,
+        ),
       ],
     );
   }
@@ -904,8 +1134,9 @@ class _PainelTaticoConsolidadoScreenState
   Widget _totaisApuradosResumo(
     BuildContext context,
     List<HospitalSgs2025Linha> linhas,
-    int anoCompetencia,
-  ) {
+    int anoCompetencia, {
+    required String textoFonteRodape,
+  }) {
     final completo =
         RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas);
     final totalCom = completo
@@ -1002,7 +1233,7 @@ class _PainelTaticoConsolidadoScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Fonte: Sistema de Gestão em Saúde - SGS',
+                  textoFonteRodape,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 Text(
@@ -1245,39 +1476,4 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
-  Widget _kpi(BuildContext context, String label, double v, IconData icon) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              children: [
-                Icon(icon,
-                    size: 18, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: Theme.of(context).textTheme.labelMedium,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _fmtMoeda.format(v),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

@@ -614,7 +614,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
           SidebarMenuItem(
             id: 'painel-tatico-consolidado',
-            label: 'Painel Tático (consolidado)',
+            label: 'Painel Tático - SGS (Consolidado)',
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
@@ -700,21 +700,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                             ),
                       ),
                       const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => _navigateTo('painel-tatico-consolidado'),
-                            icon: const Icon(Icons.stacked_bar_chart),
-                            label: const Text('Painel Tático consolidado'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _navigateTo('painel-sgs-consolidado'),
-                            icon: const Icon(Icons.insert_chart_outlined),
-                            label: const Text('Painel SGS consolidado'),
-                          ),
-                        ],
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _navigateTo('painel-tatico-consolidado'),
+                        icon: const Icon(Icons.stacked_bar_chart),
+                        label: const Text('Painel Tático - SGS (Consolidado)'),
                       ),
                     ],
                   ),
