@@ -9,10 +9,59 @@ import '../../modules/unidades_lotacao/repositories/governo_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import 'organograma_tree.dart';
 
+/// Texto "Vinculado a" para unidade (secretaria + setor organizacional opcional).
+String _rotuloVinculoUnidade(
+  SecretariaModel secretaria,
+  UnidadeHospitalarModel u,
+  OrganogramaData data,
+) {
+  final base = secretaria.nome;
+  final sid = u.setorOrganizacionalId;
+  if (sid == null || sid.isEmpty) return base;
+  final nome = nomeSetorPorId(data, sid);
+  if (nome == null || nome.isEmpty) return '$base › setor';
+  return '$base › $nome';
+}
+
 /// Agrupa ícones de ação junto ao título (ExpansionTile usa expand à esquerda).
 Widget _rowAcoesOrganograma(List<Widget> children) {
   if (children.isEmpty) return const SizedBox.shrink();
   return Row(mainAxisSize: MainAxisSize.min, children: children);
+}
+
+/// Título com checkbox opcional (modo seleção em lote).
+Widget _tituloSecretariaOuFilho(
+  ThemeData theme,
+  String nome, {
+  required String? loteKey,
+  required bool modoSelecaoLote,
+  required Set<String> selecionadosLote,
+  required void Function(String key, bool selected)? onToggleSelecaoLote,
+}) {
+  final style = theme.textTheme.titleSmall
+      ?.copyWith(fontWeight: FontWeight.w600, height: 1.25);
+  if (loteKey != null && modoSelecaoLote && onToggleSelecaoLote != null) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Checkbox(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          value: selecionadosLote.contains(loteKey),
+          onChanged: (v) => onToggleSelecaoLote(loteKey, v ?? false),
+        ),
+        Expanded(
+          child: Text(
+            nome,
+            style: style,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+  return Text(nome, style: style);
 }
 
 /// Organograma em formato de conjuntos e subconjuntos expansíveis (lista vertical que "explode" ao clicar).
@@ -22,6 +71,9 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
     required this.data,
     required this.governoRepo,
     required this.unidadeRepo,
+    this.modoSelecaoLote = false,
+    this.selecionadosLote = const {},
+    this.onToggleSelecaoLote,
     this.somenteLeitura = false,
     this.onGovernoEdit,
     this.onAddSecretaria,
@@ -42,6 +94,10 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
   final OrganogramaData data;
   final GovernoRepository governoRepo;
   final UnidadeHospitalarRepository unidadeRepo;
+  /// Quando ativo, exibe caixas de seleção para vínculo em lote (adjuntas, unidades, secretarias, setores).
+  final bool modoSelecaoLote;
+  final Set<String> selecionadosLote;
+  final void Function(String key, bool selected)? onToggleSelecaoLote;
   /// Quando true, exibe aviso e oculta ações (callbacks devem ser null).
   final bool somenteLeitura;
   final VoidCallback? onGovernoEdit;
@@ -96,6 +152,38 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                         style: theme.textTheme.bodyMedium?.copyWith(
                           height: 1.35,
                           color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (modoSelecaoLote && onToggleSelecaoLote != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.touch_app_outlined,
+                        color: theme.colorScheme.tertiary, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Marque adjuntas, unidades, secretarias ou setores; use '
+                        '“Todos os setores” para selecionar todos de uma vez; depois '
+                        '“Vincular a…” na barra. '
+                        'Não misture tipos na mesma seleção (ex.: não combine secretaria com unidade).',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.35,
+                          color: theme.colorScheme.onTertiaryContainer,
                         ),
                       ),
                     ),
@@ -170,6 +258,7 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                   ]
                 : data.secretarias
                     .map((s) => _SecretariaTile(
+                          data: data,
                           secretaria: s,
                           adjuntas: data.adjuntasBySecretaria[s.id] ?? [],
                           unidades: data.unidadesBySecretaria[s.id] ?? [],
@@ -179,6 +268,9 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                           setoresByUnidade: data.setoresByUnidade,
                           governoNome: gov.nome,
                           unidadeRepo: unidadeRepo,
+                          modoSelecaoLote: modoSelecaoLote,
+                          selecionadosLote: selecionadosLote,
+                          onToggleSelecaoLote: onToggleSelecaoLote,
                           onAddFilho: onAddFilhoSecretaria,
                           onEdit: onSecretariaEdit,
                           onAlterarVinculo: onAlterarVinculoSecretaria,
@@ -203,6 +295,7 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
 
 class _SecretariaTile extends StatelessWidget {
   const _SecretariaTile({
+    required this.data,
     required this.secretaria,
     required this.adjuntas,
     required this.unidades,
@@ -212,6 +305,9 @@ class _SecretariaTile extends StatelessWidget {
     required this.setoresByUnidade,
     required this.governoNome,
     required this.unidadeRepo,
+    this.modoSelecaoLote = false,
+    this.selecionadosLote = const {},
+    this.onToggleSelecaoLote,
     this.onAddFilho,
     this.onEdit,
     this.onAlterarVinculo,
@@ -226,6 +322,7 @@ class _SecretariaTile extends StatelessWidget {
     this.onGalpaoDelete,
   });
 
+  final OrganogramaData data;
   final SecretariaModel secretaria;
   final List<SecretariaAdjuntaModel> adjuntas;
   final List<UnidadeHospitalarModel> unidades;
@@ -235,6 +332,9 @@ class _SecretariaTile extends StatelessWidget {
   final Map<String, List<SetorModel>> setoresByUnidade;
   final String governoNome;
   final UnidadeHospitalarRepository unidadeRepo;
+  final bool modoSelecaoLote;
+  final Set<String> selecionadosLote;
+  final void Function(String key, bool selected)? onToggleSelecaoLote;
   final void Function(SecretariaModel)? onAddFilho;
   final void Function(SecretariaModel)? onEdit;
   final void Function(SecretariaModel)? onAlterarVinculo;
@@ -261,6 +361,10 @@ class _SecretariaTile extends StatelessWidget {
             subtitulo: a.sigla,
             vinculadoA: secretaria.nome,
             setores: setoresByAdjunta[a.id] ?? [],
+            loteKey: a.id != null ? 'adjunta:${a.id}' : null,
+            modoSelecaoLote: modoSelecaoLote,
+            selecionadosLote: selecionadosLote,
+            onToggleSelecaoLote: onToggleSelecaoLote,
             onEdit: a.id != null ? () => onAdjuntaEdit?.call(a) : null,
             onSetorAdd:
                 a.id != null ? () => onSetorAdd?.call(a.id!, true) : null,
@@ -279,8 +383,12 @@ class _SecretariaTile extends StatelessWidget {
           titulo: u.nome,
           subtitulo: u.cnes ?? u.municipio ?? u.sigla,
           logoUrl: logoUrl,
-          vinculadoA: secretaria.nome,
+          vinculadoA: _rotuloVinculoUnidade(secretaria, u, data),
           setores: setoresByUnidade[u.id] ?? [],
+          loteKey: u.id != null ? 'unidade:${u.id}' : null,
+          modoSelecaoLote: modoSelecaoLote,
+          selecionadosLote: selecionadosLote,
+          onToggleSelecaoLote: onToggleSelecaoLote,
           onEdit: u.id != null ? () => onUnidadeEdit?.call(u) : null,
           onSetorAdd:
               u.id != null ? () => onSetorAdd?.call(u.id!, false) : null,
@@ -314,9 +422,15 @@ class _SecretariaTile extends StatelessWidget {
           childrenPadding: const EdgeInsets.only(bottom: 4),
           leading: Icon(Icons.business_center,
               color: theme.colorScheme.primary, size: 26),
-          title: Text(secretaria.nome,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25)),
+          title: _tituloSecretariaOuFilho(
+            theme,
+            secretaria.nome,
+            loteKey:
+                secretaria.id != null ? 'secretaria:${secretaria.id}' : null,
+            modoSelecaoLote: modoSelecaoLote,
+            selecionadosLote: selecionadosLote,
+            onToggleSelecaoLote: onToggleSelecaoLote,
+          ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Row(
@@ -408,10 +522,14 @@ class _SecretariaTile extends StatelessWidget {
             childrenPadding: const EdgeInsets.only(bottom: 4),
             leading: Icon(Icons.warehouse_outlined,
                 color: theme.colorScheme.secondary, size: 28),
-            title: Text(
+            title: _tituloSecretariaOuFilho(
+              theme,
               secretaria.nome,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
+              loteKey:
+                  secretaria.id != null ? 'secretaria:${secretaria.id}' : null,
+              modoSelecaoLote: modoSelecaoLote,
+              selecionadosLote: selecionadosLote,
+              onToggleSelecaoLote: onToggleSelecaoLote,
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -613,6 +731,10 @@ class _FilhoTile extends StatelessWidget {
     this.logoUrl,
     required this.vinculadoA,
     required this.setores,
+    this.loteKey,
+    this.modoSelecaoLote = false,
+    this.selecionadosLote = const {},
+    this.onToggleSelecaoLote,
     this.onEdit,
     this.onSetorAdd,
     this.onAlterarVinculo,
@@ -626,6 +748,10 @@ class _FilhoTile extends StatelessWidget {
   final String? logoUrl;
   final String vinculadoA;
   final List<SetorModel> setores;
+  final String? loteKey;
+  final bool modoSelecaoLote;
+  final Set<String> selecionadosLote;
+  final void Function(String key, bool selected)? onToggleSelecaoLote;
   final VoidCallback? onEdit;
   final VoidCallback? onSetorAdd;
   final VoidCallback? onAlterarVinculo;
@@ -643,9 +769,32 @@ class _FilhoTile extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               leading: Icon(Icons.folder_outlined,
                   size: 22, color: theme.colorScheme.primary),
-              title: Text(s.nome,
-                  style: theme.textTheme.bodyLarge
-                      ?.copyWith(fontWeight: FontWeight.w500)),
+              title: modoSelecaoLote &&
+                      onToggleSelecaoLote != null &&
+                      s.id != null
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Checkbox(
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          value: selecionadosLote.contains('setor:${s.id}'),
+                          onChanged: (v) => onToggleSelecaoLote!(
+                              'setor:${s.id}', v ?? false),
+                        ),
+                        Expanded(
+                          child: Text(
+                            s.nome,
+                            style: theme.textTheme.bodyLarge
+                                ?.copyWith(fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Text(s.nome,
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(fontWeight: FontWeight.w500)),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Row(
@@ -742,9 +891,14 @@ class _FilhoTile extends StatelessWidget {
                       : Icons.local_hospital,
                   color: theme.colorScheme.secondary,
                   size: 26),
-          title: Text(titulo,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600, height: 1.25)),
+          title: _tituloSecretariaOuFilho(
+            theme,
+            titulo,
+            loteKey: loteKey,
+            modoSelecaoLote: modoSelecaoLote,
+            selecionadosLote: selecionadosLote,
+            onToggleSelecaoLote: onToggleSelecaoLote,
+          ),
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,

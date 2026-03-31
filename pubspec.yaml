@@ -1,5 +1,5 @@
 name: pedidocerto
-description: Sistema Pedido Certo - Flutter Web.
+description: Macro Sigma-H - Flutter Web.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -37,6 +37,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/branding/
     - assets/coolblue/
     - assets/backgrounds/
     - assets/icons/svg/

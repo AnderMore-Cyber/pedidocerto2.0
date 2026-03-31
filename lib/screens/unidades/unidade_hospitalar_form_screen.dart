@@ -153,6 +153,7 @@ class _UnidadeHospitalarFormScreenState
           descricao: _descricaoCtrl.text.trim().isEmpty
               ? null
               : _descricaoCtrl.text.trim(),
+          setorOrganizacionalId: widget.unidade!.setorOrganizacionalId,
         );
         await _repo.update(
           m,

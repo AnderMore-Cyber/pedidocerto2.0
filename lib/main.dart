@@ -108,7 +108,7 @@ class PedidoCertoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Pedido Certo',
+      title: 'Macro Sigma-H',
       theme: PedidoCertoTheme.theme,
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [
@@ -320,7 +320,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Pedido Certo'),
+        title: const Text('Macro Sigma-H'),
         actions: [
           IconButton(
             icon: const Icon(Icons.settings),

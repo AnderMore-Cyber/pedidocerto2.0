@@ -1,8 +1,8 @@
-# Sistema Pedido Certo - Guia de Estilo e Componentes
+# Macro Sigma-H - Guia de Estilo e Componentes
 
 ## 📋 Visão Geral
 
-O **Pedido Certo** é um sistema de gestão hospitalar governamental inspirado no design do AppSheet, focado em produtividade, alta densidade de informações e interface limpa.
+O **Macro Sigma-H** é um sistema de gestão hospitalar governamental inspirado no design do AppSheet, focado em produtividade, alta densidade de informações e interface limpa.
 
 ## 🎨 Design System
 

@@ -21,7 +21,7 @@ export default function LoginScreen() {
           <div className="bg-white w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center shadow-lg">
             <div className="text-2xl font-bold text-[#1A73E8]">PC</div>
           </div>
-          <h1 className="text-3xl font-bold text-white mb-2">Pedido Certo</h1>
+          <h1 className="text-3xl font-bold text-white mb-2">Macro Sigma-H</h1>
           <p className="text-blue-100">Sistema de Gestão Hospitalar</p>
         </div>
 
@@ -100,7 +100,7 @@ export default function LoginScreen() {
         {/* Footer */}
         <div className="mt-6 text-center text-blue-100 text-sm">
           <p>Sistema desenvolvido para gestão hospitalar</p>
-          <p className="mt-1 opacity-75">© 2026 Pedido Certo</p>
+          <p className="mt-1 opacity-75">© 2026 Macro Sigma-H</p>
         </div>
       </div>
     </div>

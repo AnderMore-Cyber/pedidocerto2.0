@@ -34,6 +34,22 @@ class OrganogramaData {
   final Map<String, List<GalpaoModel>> galpoesBySecretaria;
 }
 
+/// Nome do setor pelo id (adjunta ou unidade), para exibir vínculo organizacional.
+String? nomeSetorPorId(OrganogramaData data, String? setorId) {
+  if (setorId == null || setorId.isEmpty) return null;
+  for (final list in data.setoresByAdjunta.values) {
+    for (final s in list) {
+      if (s.id == setorId) return s.nome;
+    }
+  }
+  for (final list in data.setoresByUnidade.values) {
+    for (final s in list) {
+      if (s.id == setorId) return s.nome;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Constantes de layout (vínculo visual claro e proporcional)
 // ---------------------------------------------------------------------------

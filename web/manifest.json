@@ -1,11 +1,11 @@
 {
-    "name": "Pedido Certo",
-    "short_name": "Pedido Certo",
+    "name": "Macro Sigma-H",
+    "short_name": "Macro Sigma-H",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "Sistema Pedido Certo - Flutter Web",
+    "description": "Macro Sigma-H - Flutter Web",
     "orientation": "portrait-primary",
     "prefer_related_applications": false
 }

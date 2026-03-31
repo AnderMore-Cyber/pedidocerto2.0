@@ -1,7 +1,7 @@
 Pacote Cool Blue - Cursores para Windows
 ========================================
 
-Incluído no projeto Pedido Certo 2.0 como referência visual (tema "Cool Blue" no app).
+Incluído no projeto Macro Sigma-H como referência visual (tema "Cool Blue" no app).
 
 Autor: Daniel W. (dwanvig@gmail.com)
 Fonte: http://www.rw-designer.com/cursor-set/coolblue

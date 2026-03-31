@@ -20,6 +20,7 @@ import '../../modules/renem/repositories/renem_repository.dart';
 import '../../modules/sigtap/repositories/procedimento_repository.dart';
 import '../../services/background_preference_service.dart';
 import '../../widgets/admin_sidebar_menu.dart';
+import '../../widgets/macro_sigma_overview_background.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/dashboard_kpis.dart';
 import '../../widgets/painel_consolidado_custo_sgs.dart';
@@ -641,7 +642,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   Route<void> _onGenerateContentRoute(RouteSettings settings) {
     final name = settings.name ?? '/';
-    const mainBg = Color(0xFFF5F5F5);
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (ctx) {
@@ -649,9 +649,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           return Builder(
             builder: (context) {
               final scope = _ContentScope.of(context);
-              return Container(
-                color: mainBg,
-                child: SingleChildScrollView(
+              return MacroSigmaOverviewBackground(
+                opacity: 0.09,
+                logoWidth: 420,
+                child: ColoredBox(
+                  color: PedidoCertoTheme.scaffoldBackground.withValues(alpha: 0.88),
+                  child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -708,6 +711,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       ),
                     ],
                   ),
+                ),
                 ),
               );
             },
@@ -930,7 +934,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   await Supabase.instance.client.auth.signOut();
                   if (context.mounted) widget.onSair();
                 },
-                appTitle: 'Pedido Certo',
+                appTitle: 'Macro Sigma-H',
                 expanded: _sidebarExpanded,
                 onToggleExpand: () => setState(() => _sidebarExpanded = !_sidebarExpanded),
               ),

@@ -186,7 +186,7 @@ export default function RootPC() {
                 <span className="text-white font-bold text-sm">PC</span>
               </div>
               <h1 className="text-lg font-semibold text-gray-900 hidden sm:block">
-                Pedido Certo
+                Macro Sigma-H
               </h1>
             </div>
           </div>

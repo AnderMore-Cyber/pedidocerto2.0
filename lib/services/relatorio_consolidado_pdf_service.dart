@@ -298,7 +298,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 3),
           pw.Text(
             'Ano competência: ${d.ano}  |  Inclui RH (Pessoal): ${d.comRh ? "Sim" : "Não"}  |  '
-            'Emitido em ${_fmtData.format(DateTime.now())} — Pedido Certo',
+            'Emitido em ${_fmtData.format(DateTime.now())} — Macro Sigma-H',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800),
           ),
           if (obs.isNotEmpty) ...[
@@ -398,8 +398,8 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 4),
           pw.Text(
             d.fonteRelatorioSgs
-                ? 'Valores conforme relatório SGS para o ano indicado. Pedido Certo.'
-                : 'Valores somam importações Apurasus das unidades listadas. Pedido Certo.',
+                ? 'Valores conforme relatório SGS para o ano indicado. Macro Sigma-H.'
+                : 'Valores somam importações Apurasus das unidades listadas. Macro Sigma-H.',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ],
@@ -660,7 +660,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 3),
           pw.Text(
             'Fonte: Sistema de Gestão em Saúde - SGS  |  '
-            'Emitido em ${_fmtData.format(DateTime.now())} - Pedido Certo',
+            'Emitido em ${_fmtData.format(DateTime.now())} - Macro Sigma-H',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800),
           ),
           if (obs.isNotEmpty) ...[
@@ -990,7 +990,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 3),
           pw.Text(
             'Variação: (total $anoMaior - total $anoMenor) / total $anoMenor. '
-            'Emitido em ${_fmtData.format(DateTime.now())} - Pedido Certo',
+            'Emitido em ${_fmtData.format(DateTime.now())} - Macro Sigma-H',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800),
           ),
           if (obs.isNotEmpty) ...[
@@ -1033,7 +1033,7 @@ class RelatorioConsolidadoPdfService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
-          _titulo('Pedido Certo - Painel SGS consolidado'),
+          _titulo('Macro Sigma-H - Painel SGS consolidado'),
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
@@ -1136,7 +1136,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 24),
           pw.Text(
             'Rodapé: totais SGS calculados a partir das importações por unidade. '
-            'Pedido Certo.',
+            'Macro Sigma-H.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ],

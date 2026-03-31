@@ -83,7 +83,7 @@ class DashboardKpis extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Resumo do sistema Pedido Certo',
+            'Resumo do sistema Macro Sigma-H',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: PedidoCertoTheme.labelGray,
                 ),

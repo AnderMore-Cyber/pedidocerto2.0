@@ -1,4 +1,4 @@
-# Tema Pedido Certo (Style Guide)
+# Tema Macro Sigma-H (Style Guide)
 
 Design system aplicado ao Flutter, alinhado ao **Style Guide for Flutter App** (Figma).
 

@@ -1,4 +1,4 @@
-# Como exportar do Figma e usar no app Pedido Certo
+# Como exportar do Figma e usar no app Macro Sigma-H
 
 ## 1. Plano de fundo
 

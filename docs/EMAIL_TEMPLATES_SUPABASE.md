@@ -1,4 +1,4 @@
-# Templates de e-mail – Pedido Certo 2.0
+# Templates de e-mail – Macro Sigma-H
 
 Configure os e-mails de **cadastro** e **redefinição de senha** no **Supabase Dashboard** para usar a marca do sistema.
 
@@ -14,7 +14,7 @@ Quando o usuário se cadastra, ele recebe um e-mail para confirmar o endereço.
 ### Subject (assunto)
 
 ```
-Pedido Certo 2.0 - Confirme seu cadastro
+Macro Sigma-H - Confirme seu cadastro
 ```
 
 ### Body (corpo do e-mail)
@@ -22,11 +22,11 @@ Pedido Certo 2.0 - Confirme seu cadastro
 Cole no campo **Message body** (pode ser HTML):
 
 ```html
-<h2>Bem-vindo ao Pedido Certo 2.0</h2>
+<h2>Bem-vindo ao Macro Sigma-H</h2>
 
 <p>Olá,</p>
 
-<p>Você solicitou o cadastro no sistema <strong>Pedido Certo 2.0</strong>. Para ativar sua conta, confirme seu e-mail clicando no link abaixo:</p>
+<p>Você solicitou o cadastro no sistema <strong>Macro Sigma-H</strong>. Para ativar sua conta, confirme seu e-mail clicando no link abaixo:</p>
 
 <p><a href="{{ .ConfirmationURL }}" style="display: inline-block; padding: 12px 24px; background-color: #1B4965; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Confirmar meu cadastro</a></p>
 
@@ -35,7 +35,7 @@ Cole no campo **Message body** (pode ser HTML):
 
 <p>Se você não solicitou este cadastro, ignore este e-mail.</p>
 
-<p>— Equipe Pedido Certo 2.0</p>
+<p>— Equipe Macro Sigma-H</p>
 ```
 
 ---
@@ -47,7 +47,7 @@ Quando o usuário solicita “Esqueci minha senha”, ele recebe um e-mail com o
 ### Subject (assunto)
 
 ```
-Pedido Certo 2.0 - Redefinir senha
+Macro Sigma-H - Redefinir senha
 ```
 
 ### Body (corpo do e-mail)
@@ -55,11 +55,11 @@ Pedido Certo 2.0 - Redefinir senha
 Cole no campo **Message body**:
 
 ```html
-<h2>Redefinir senha - Pedido Certo 2.0</h2>
+<h2>Redefinir senha - Macro Sigma-H</h2>
 
 <p>Olá,</p>
 
-<p>Foi solicitada a redefinição de senha da sua conta no sistema <strong>Pedido Certo 2.0</strong>. Clique no botão abaixo para definir uma nova senha:</p>
+<p>Foi solicitada a redefinição de senha da sua conta no sistema <strong>Macro Sigma-H</strong>. Clique no botão abaixo para definir uma nova senha:</p>
 
 <p><a href="{{ .ConfirmationURL }}" style="display: inline-block; padding: 12px 24px; background-color: #1B4965; color: white; text-decoration: none; border-radius: 8px; font-weight: 600;">Redefinir minha senha</a></p>
 
@@ -68,7 +68,7 @@ Cole no campo **Message body**:
 
 <p>Este link expira em algumas horas. Se você não solicitou a redefinição, ignore este e-mail e sua senha permanecerá a mesma.</p>
 
-<p>— Equipe Pedido Certo 2.0</p>
+<p>— Equipe Macro Sigma-H</p>
 ```
 
 ---

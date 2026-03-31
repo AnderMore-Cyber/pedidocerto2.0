@@ -1,6 +1,8 @@
 class UnidadeHospitalarModel {
   final String? id;
   final String secretariaId;
+  /// Opcional: setor (filho de adjunta ou unidade sob [secretariaId]) para vínculo organizacional.
+  final String? setorOrganizacionalId;
   final String? cnes;
   final String nome;
   final String? cnpj;
@@ -34,6 +36,7 @@ class UnidadeHospitalarModel {
   UnidadeHospitalarModel({
     this.id,
     required this.secretariaId,
+    this.setorOrganizacionalId,
     this.cnes,
     required this.nome,
     this.cnpj,
@@ -75,6 +78,7 @@ class UnidadeHospitalarModel {
     return UnidadeHospitalarModel(
       id: json['id'] as String?,
       secretariaId: json['secretaria_id'] as String,
+      setorOrganizacionalId: json['setor_organizacional_id'] as String?,
       cnes: json['cnes'] as String?,
       nome: json['nome'] as String,
       cnpj: json['cnpj'] as String?,
@@ -113,6 +117,7 @@ class UnidadeHospitalarModel {
     return {
       if (id != null) 'id': id,
       'secretaria_id': secretariaId,
+      'setor_organizacional_id': setorOrganizacionalId,
       'cnes': cnes,
       'nome': nome,
       'cnpj': cnpj,

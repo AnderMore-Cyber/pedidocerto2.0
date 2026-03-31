@@ -47,7 +47,7 @@ class AdminSidebarMenu extends StatefulWidget {
     required this.userEmail,
     required this.onConfiguracoesUsuario,
     required this.onSair,
-    this.appTitle = 'Pedido Certo',
+    this.appTitle = 'Macro Sigma-H',
     this.expanded = true,
     this.onToggleExpand,
   });
@@ -117,7 +117,7 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
     showMenu<String>(
       context: context,
       position: pos,
-      color: const Color(0xFF374151),
+      color: PedidoCertoTheme.brandNavy,
       items: [
         for (final sub in subs)
           PopupMenuItem<String>(
@@ -154,9 +154,9 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
       curve: Curves.easeInOut,
       width: width,
       decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
+        color: PedidoCertoTheme.brandNavy,
         border: Border(
-          right: BorderSide(color: PedidoCertoTheme.mediumGray.withValues(alpha: 0.3)),
+          right: BorderSide(color: PedidoCertoTheme.brandGreen.withValues(alpha: 0.25)),
         ),
       ),
       clipBehavior: Clip.hardEdge,
@@ -167,20 +167,25 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: expanded ? 40 : 20,
-                  height: expanded ? 40 : 20,
-                  decoration: BoxDecoration(
-                    color: PedidoCertoTheme.primaryBlue,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'PC',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: expanded ? 14 : 9,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.asset(
+                    PedidoCertoTheme.logoAsset,
+                    width: expanded ? 40 : 28,
+                    height: expanded ? 40 : 28,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: expanded ? 40 : 28,
+                      height: expanded ? 40 : 28,
+                      alignment: Alignment.center,
+                      color: PedidoCertoTheme.brandGreen.withValues(alpha: 0.35),
+                      child: Text(
+                        'Σ',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: expanded ? 16 : 12,
+                        ),
                       ),
                     ),
                   ),
@@ -272,7 +277,7 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
                             children: [
                               CircleAvatar(
                                 radius: expanded ? 18 : 14,
-                                backgroundColor: PedidoCertoTheme.primaryBlue.withValues(alpha: 0.3),
+                                backgroundColor: PedidoCertoTheme.brandGreen.withValues(alpha: 0.35),
                                 child: Text(
                                   widget.userName.isNotEmpty ? widget.userName[0].toUpperCase() : '?',
                                   style: TextStyle(
@@ -360,7 +365,7 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
       child: InkWell(
         onTap: item.onTap,
         child: Container(
-          color: isSelected ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2) : null,
+          color: isSelected ? PedidoCertoTheme.brandGreen.withValues(alpha: 0.22) : null,
           padding: EdgeInsets.symmetric(horizontal: expanded ? 16 : 6, vertical: 10),
           child: Row(
             mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
@@ -369,7 +374,7 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
               Icon(
                 item.icon,
                 size: 20,
-                color: isSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+                color: isSelected ? PedidoCertoTheme.brandGreen : Colors.white70,
               ),
               if (expanded) ...[
                 const SizedBox(width: 12),
@@ -405,12 +410,12 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
         child: InkWell(
           onTap: () => _showApisPopup(context, item),
           child: Container(
-            color: childSelected ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.15) : null,
+            color: childSelected ? PedidoCertoTheme.brandGreen.withValues(alpha: 0.18) : null,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
             child: Icon(
               item.icon,
               size: 20,
-              color: childSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+              color: childSelected ? PedidoCertoTheme.brandGreen : Colors.white70,
             ),
           ),
         ),
@@ -440,7 +445,7 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
                   Icon(
                     item.icon,
                     size: 20,
-                    color: childSelected ? PedidoCertoTheme.primaryBlue : Colors.white70,
+                    color: childSelected ? PedidoCertoTheme.brandGreen : Colors.white70,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -472,11 +477,11 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
               child: InkWell(
                 onTap: sub.onTap,
                 child: Container(
-                  color: sel ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.25) : null,
+                  color: sel ? PedidoCertoTheme.brandGreen.withValues(alpha: 0.28) : null,
                   padding: const EdgeInsets.fromLTRB(44, 8, 16, 8),
                   child: Row(
                     children: [
-                      Icon(sub.icon, size: 18, color: sel ? PedidoCertoTheme.primaryBlue : Colors.white60),
+                      Icon(sub.icon, size: 18, color: sel ? PedidoCertoTheme.brandGreen : Colors.white60),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

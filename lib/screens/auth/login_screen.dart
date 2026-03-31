@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../theme/pedido_certo_theme.dart';
 import 'auth_errors.dart';
 import 'auth_layout.dart';
 import 'auth_styles.dart';
@@ -215,7 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           value: _manterConectado,
                           onChanged: (v) =>
                               setState(() => _manterConectado = v ?? false),
-                          activeColor: const Color(0xFF1B4965),
+                          activeColor: PedidoCertoTheme.brandNavy,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(4),
                           ),

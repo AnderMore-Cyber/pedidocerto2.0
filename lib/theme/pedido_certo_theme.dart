@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
 
-/// Design system do Pedido Certo (Style Guide / Figma).
-/// Inspirado em AppSheet: produtividade, alta densidade de informação, interface limpa.
+/// Design system Macro Sigma-H (Style Guide / Figma).
+/// Paleta oficial: navy, verde, ciano, lima (logo Macro Sigma-H).
 class PedidoCertoTheme {
   PedidoCertoTheme._();
 
-  // --- Paleta de cores (Style Guide) ---
-  static const Color primaryBlue = Color(0xFF1A73E8);
-  static const Color primaryBlueDark = Color(0xFF1557B0);
-  static const Color tealAccent = Color(0xFF00897B);
+  /// Logo principal (PNG com fundo escuro — usar sobre fundos navy/escuros ou marca d'água).
+  static const String logoAsset = 'assets/branding/macro_sigma_h_logo.png';
+
+  // --- Paleta Macro Sigma-H (logo) ---
+  static const Color brandNavy = Color(0xFF002D62);
+  static const Color brandGreen = Color(0xFF009B4D);
+  static const Color brandCyan = Color(0xFF00AEEF);
+  static const Color brandLime = Color(0xFF39B54A);
+
+  // --- Aliases de interface (compatível com telas existentes) ---
+  /// Primária: navy (cabeçalhos, sidebar, ícones de marca).
+  static const Color primaryBlue = brandNavy;
+  static const Color primaryBlueDark = Color(0xFF001A3D);
+  /// Acento secundário: ciano (gráficos, destaques).
+  static const Color tealAccent = brandCyan;
   static const Color white = Color(0xFFFFFFFF);
-  static const Color scaffoldBackground = Color(0xFFF5F5F5);
+  static const Color scaffoldBackground = Color(0xFFF0F4F8);
   static const Color mediumGray = Color(0xFFE0E0E0);
-  static const Color borderGray = Color(0xFFE0E0E0);
-  static const Color labelGray = Color(0xFF6B7280);
-  static const Color successGreen = Color(0xFF4CAF50);
+  static const Color borderGray = Color(0xFFD1D9E0);
+  static const Color labelGray = Color(0xFF4B5563);
+  static const Color successGreen = brandGreen;
   static const Color warningOrange = Color(0xFFFF9800);
   static const Color errorRed = Color(0xFFF44336);
 
@@ -38,11 +49,11 @@ class PedidoCertoTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.light(
-        primary: primaryBlue,
+        primary: brandNavy,
         onPrimary: white,
-        primaryContainer: primaryBlue.withValues(alpha: 0.12),
-        onPrimaryContainer: primaryBlue,
-        secondary: tealAccent,
+        primaryContainer: brandNavy.withValues(alpha: 0.12),
+        onPrimaryContainer: brandNavy,
+        secondary: brandGreen,
         onSecondary: white,
         surface: white,
         onSurface: const Color(0xFF1F2937),
@@ -51,24 +62,24 @@ class PedidoCertoTheme {
         outline: borderGray,
         error: errorRed,
         onError: white,
-        tertiary: tealAccent,
+        tertiary: brandCyan,
       ),
       scaffoldBackgroundColor: scaffoldBackground,
 
-      // AppBar: fundo branco, sombra suave, sticky (elevation 1)
+      // AppBar: branco, texto navy (marca).
       appBarTheme: const AppBarTheme(
         backgroundColor: white,
-        foregroundColor: Color(0xFF1F2937),
+        foregroundColor: brandNavy,
         elevation: 1,
         scrolledUnderElevation: 1,
         surfaceTintColor: Colors.transparent,
         shadowColor: Color(0x1A000000),
         titleTextStyle: TextStyle(
-          color: Color(0xFF1F2937),
+          color: brandNavy,
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        iconTheme: IconThemeData(color: Color(0xFF374151), size: 24),
+        iconTheme: IconThemeData(color: brandNavy, size: 24),
       ),
 
       // Tipografia: Roboto (padrão Flutter) — Headline 20/500, Title 16/600, Body 14/400, Caption 12/400
@@ -77,13 +88,13 @@ class PedidoCertoTheme {
           fontSize: 20,
           fontWeight: FontWeight.w500,
           letterSpacing: 0,
-          color: Color(0xFF111827),
+          color: brandNavy,
         ),
         titleMedium: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
           letterSpacing: 0,
-          color: Color(0xFF111827),
+          color: brandNavy,
         ),
         bodyMedium: TextStyle(
           fontSize: 14,
@@ -129,7 +140,7 @@ class PedidoCertoTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusInput),
-          borderSide: const BorderSide(color: primaryBlue, width: 2),
+          borderSide: const BorderSide(color: brandGreen, width: 2),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusInput),
@@ -143,10 +154,10 @@ class PedidoCertoTheme {
         hintStyle: TextStyle(color: Colors.grey.shade600, fontSize: 14),
       ),
 
-      // Botão principal: Primary Blue, 8px radius
+      // Botão principal: verde marca (CTA).
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primaryBlue,
+          backgroundColor: brandGreen,
           foregroundColor: white,
           elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusInput)),
@@ -157,8 +168,8 @@ class PedidoCertoTheme {
 
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: primaryBlue,
-          side: const BorderSide(color: primaryBlue),
+          foregroundColor: brandNavy,
+          side: const BorderSide(color: brandNavy),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusInput)),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         ),
@@ -166,7 +177,7 @@ class PedidoCertoTheme {
 
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: primaryBlue,
+          foregroundColor: brandNavy,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         ),
       ),
@@ -193,7 +204,7 @@ class PedidoCertoTheme {
     if (s.contains('aprovad') || s.contains('vigente') || s.contains('ativo')) return successGreen;
     if (s.contains('pendente') || s.contains('em análise')) return warningOrange;
     if (s.contains('rejeitad') || s.contains('cancelad') || s.contains('atrasad')) return errorRed;
-    if (s.contains('progresso')) return primaryBlue;
+    if (s.contains('progresso')) return brandCyan;
     return labelGray; // inativo, vencido
   }
 }

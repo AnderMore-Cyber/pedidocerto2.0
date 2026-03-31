@@ -1,4 +1,4 @@
-# Deploy do Pedido Certo na Vercel
+# Deploy do Macro Sigma-H na Vercel
 
 ## Pré-requisitos
 

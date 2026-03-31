@@ -1,4 +1,4 @@
-// Types for Pedido Certo System
+// Types for Macro Sigma-H System
 
 export interface User {
   id: string;

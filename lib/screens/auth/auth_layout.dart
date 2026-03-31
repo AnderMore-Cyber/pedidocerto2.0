@@ -1,7 +1,62 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
-/// Fundo azul com padrão de rede/constelação e card branco central (estilo da tela de login).
+import '../../theme/pedido_certo_theme.dart';
+
+/// Ícone quadrado da marca (navy + Σ ciano + H verde), alinhado ao mockup do login — não usar o PNG completo no header.
+class MacroSigmaSquareMark extends StatelessWidget {
+  const MacroSigmaSquareMark({super.key, this.size = 56});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: ColoredBox(
+        color: PedidoCertoTheme.brandNavy,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Σ',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      color: PedidoCertoTheme.brandCyan,
+                      height: 1,
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(-5, 0),
+                    child: const Text(
+                      'H',
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        color: PedidoCertoTheme.brandGreen,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fundo navy com malha em losangos (pontos ciano) e card branco central (estilo da tela de login).
 class AuthLayout extends StatelessWidget {
   const AuthLayout({
     super.key,
@@ -42,13 +97,13 @@ class AuthLayout extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.fromARGB(255, 252, 252, 252), // Primary Blue (Style Guide)
-            Color.fromARGB(255, 1, 17, 43),
+            PedidoCertoTheme.brandNavy,
+            Color(0xFF000000),
           ],
         ),
       ),
       child: CustomPaint(
-        painter: _NetworkPatternPainter(),
+        painter: _DiamondGridPatternPainter(),
         size: Size.infinite,
       ),
     );
@@ -93,34 +148,28 @@ class AuthCardHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color.fromARGB(255, 0, 65, 204),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Center(
-              child: Text(
-                'P.C',
-                style: TextStyle(
-                  color: Color.fromARGB(47, 0, 0, 0),
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
+          const MacroSigmaSquareMark(size: 56),
           const SizedBox(width: 16),
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                'Pedido Certo 2.0',
-                style: TextStyle(
-                  color: Colors.grey.shade700,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
+              child: Text.rich(
+                TextSpan(
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: 'Macro ',
+                      style: TextStyle(color: Colors.grey.shade900),
+                    ),
+                    const TextSpan(
+                      text: 'Sigma-H',
+                      style: TextStyle(color: PedidoCertoTheme.brandGreen),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -131,43 +180,27 @@ class AuthCardHeader extends StatelessWidget {
   }
 }
 
-class _NetworkPatternPainter extends CustomPainter {
+/// Malha tipo “blueprint”: pontos nos vértices e linhas diagonais formando losangos (referência do login).
+class _DiamondGridPatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final dotPaint = Paint()
-      ..color = const Color(0xFF415A77).withValues(alpha: 0.4)
-      ..style = PaintingStyle.fill;
+    const spacing = 36.0;
+    const cyan = PedidoCertoTheme.brandCyan;
     final linePaint = Paint()
-      ..color = const Color(0xFF415A77).withValues(alpha: 0.15)
-      ..strokeWidth = 1
+      ..color = cyan.withValues(alpha: 0.14)
+      ..strokeWidth = 0.9
       ..style = PaintingStyle.stroke;
-
-    const spacing = 40.0;
-    final points = <Offset>[];
-    for (var x = 0.0; x < size.width + spacing; x += spacing) {
-      for (var y = 0.0; y < size.height + spacing; y += spacing) {
-        points.add(Offset(x, y));
-      }
-    }
-
-    for (var i = 0; i < points.length; i++) {
-      for (var j = i + 1; j < points.length; j++) {
-        if ((points[i] - points[j]).distance < spacing * 1.8) {
-          canvas.drawLine(points[i], points[j], linePaint);
-        }
-      }
-    }
-    for (final p in points) {
-      canvas.drawCircle(p, 2, dotPaint);
-    }
-
-    final glowPaint = Paint()
-      ..color = const Color(0xFF778DA9).withValues(alpha: 0.25)
+    final dotPaint = Paint()
+      ..color = cyan.withValues(alpha: 0.38)
       ..style = PaintingStyle.fill;
-    for (var i = 0; i < 30; i++) {
-      final x = (i * 137.5) % (size.width + 50) - 25;
-      final y = (i * 89.3) % (size.height + 50) - 25;
-      canvas.drawCircle(Offset(x, y), 3, glowPaint);
+
+    for (var x = 0.0; x <= size.width + spacing; x += spacing) {
+      for (var y = 0.0; y <= size.height + spacing; y += spacing) {
+        final p = Offset(x, y);
+        canvas.drawCircle(p, 1.6, dotPaint);
+        canvas.drawLine(p, Offset(x + spacing, y + spacing), linePaint);
+        canvas.drawLine(p, Offset(x + spacing, y - spacing), linePaint);
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../widgets/constrained_content.dart';
@@ -18,6 +19,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../unidades/unidade_hospitalar_form_screen.dart';
 import 'governo_form_screen.dart';
 import 'organograma_tree.dart'; // OrganogramaData
+import 'organograma_destino_vinculo_dialog.dart';
 import 'organograma_tree_expansivel.dart';
 
 /// Valor interno do dropdown “Outro (digitar)”.
@@ -129,6 +131,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
   OrganogramaData? _data;
   String? _erro;
   bool _carregando = true;
+  bool _modoLote = false;
+  final Set<String> _loteSelecionados = {};
 
   @override
   void initState() {
@@ -210,6 +214,121 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
         _carregando = false;
       });
     }
+  }
+
+  /// Agrupa chaves de seleção em lote (adjuntas + unidades compartilham destino: secretaria).
+  String? _grupoChaveLote(String k) {
+    if (k.startsWith('unidade:') || k.startsWith('adjunta:')) return 'sec';
+    if (k.startsWith('secretaria:')) return 'gov';
+    if (k.startsWith('setor:')) return 'setor';
+    return null;
+  }
+
+  UnidadeHospitalarModel? _unidadePorId(String id) {
+    if (_data == null) return null;
+    for (final list in _data!.unidadesBySecretaria.values) {
+      for (final u in list) {
+        if (u.id == id) return u;
+      }
+    }
+    return null;
+  }
+
+  SecretariaAdjuntaModel? _adjuntaPorId(String id) {
+    if (_data == null) return null;
+    for (final list in _data!.adjuntasBySecretaria.values) {
+      for (final a in list) {
+        if (a.id == id) return a;
+      }
+    }
+    return null;
+  }
+
+  SecretariaModel? _secretariaPorId(String id) {
+    if (_data == null) return null;
+    for (final s in _data!.secretarias) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  SetorModel? _setorPorId(String id) {
+    if (_data == null) return null;
+    for (final list in _data!.setoresByAdjunta.values) {
+      for (final s in list) {
+        if (s.id == id) return s;
+      }
+    }
+    for (final list in _data!.setoresByUnidade.values) {
+      for (final s in list) {
+        if (s.id == id) return s;
+      }
+    }
+    return null;
+  }
+
+  /// Setor deve pertencer a adjunta ou unidade desta secretaria no organograma carregado.
+  bool _setorPertenceAoOrganogramaDaSecretaria(
+    OrganogramaData data,
+    String secretariaId,
+    String setorId,
+  ) {
+    final adjuntas = data.adjuntasBySecretaria[secretariaId] ?? [];
+    for (final a in adjuntas) {
+      if (a.id == null) continue;
+      for (final st in data.setoresByAdjunta[a.id!] ?? <SetorModel>[]) {
+        if (st.id == setorId) return true;
+      }
+    }
+    final unidades = data.unidadesBySecretaria[secretariaId] ?? [];
+    for (final u in unidades) {
+      if (u.id == null) continue;
+      for (final st in data.setoresByUnidade[u.id!] ?? <SetorModel>[]) {
+        if (st.id == setorId) return true;
+      }
+    }
+    return false;
+  }
+
+  UnidadeHospitalarModel _unidadeComNovaSecretaria(
+    UnidadeHospitalarModel u,
+    String secretariaId, {
+    String? setorOrganizacionalId,
+  }) {
+    return UnidadeHospitalarModel(
+      id: u.id,
+      secretariaId: secretariaId,
+      setorOrganizacionalId: setorOrganizacionalId,
+      cnes: u.cnes,
+      nome: u.nome,
+      cnpj: u.cnpj,
+      nomeEmpresarial: u.nomeEmpresarial,
+      naturezaJuridica: u.naturezaJuridica,
+      cep: u.cep,
+      logradouro: u.logradouro,
+      numero: u.numero,
+      bairro: u.bairro,
+      municipio: u.municipio,
+      uf: u.uf,
+      complemento: u.complemento,
+      classificacaoEstabelecimento: u.classificacaoEstabelecimento,
+      gestao: u.gestao,
+      tipoEstrutura: u.tipoEstrutura,
+      latitude: u.latitude,
+      longitude: u.longitude,
+      responsavelTecnico: u.responsavelTecnico,
+      telefone: u.telefone,
+      email: u.email,
+      cadastradoEm: u.cadastradoEm,
+      atualizacaoBaseLocal: u.atualizacaoBaseLocal,
+      ultimaAtualizacaoNacional: u.ultimaAtualizacaoNacional,
+      horarioFuncionamento: u.horarioFuncionamento,
+      dataDesativacao: u.dataDesativacao,
+      motivoDesativacao: u.motivoDesativacao,
+      logoUrl: u.logoUrl,
+      sigla: u.sigla,
+      descricao: u.descricao,
+    );
   }
 
   Future<void> _cadastrarOuEditarGoverno({GovernoModel? gov}) async {
@@ -934,20 +1053,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     }
     final g = await showDialog<GovernoModel>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Alterar vínculo da Secretaria'),
-        content: SizedBox(
-            width: 320,
-            child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: governos.length,
-                itemBuilder: (context, i) => ListTile(
-                    title: Text(governos[i].nome),
-                    subtitle: governos[i].sigla != null
-                        ? Text(governos[i].sigla!)
-                        : null,
-                    onTap: () => Navigator.pop(context, governos[i])))),
-      ),
+      builder: (context) => _DialogoBuscaGovernos(governos: governos),
     );
     if (g == null || !mounted || s.id == null) return;
     try {
@@ -972,32 +1078,21 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
   }
 
   Future<void> _alterarVinculoAdjunta(SecretariaAdjuntaModel a) async {
-    final secretarias = await _secretariaRepo.getAll();
-    if (!mounted) return;
-    if (secretarias.isEmpty) {
+    if (_data == null || _data!.secretarias.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma Secretaria disponível')));
       return;
     }
-    final s = await showDialog<SecretariaModel>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Alterar vínculo da Secretaria Adjunta'),
-        content: SizedBox(
-            width: 320,
-            child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: secretarias.length,
-                itemBuilder: (context, i) => ListTile(
-                    title: Text(secretarias[i].nome),
-                    onTap: () => Navigator.pop(context, secretarias[i])))),
-      ),
+    final dest = await showDestinoVinculoSecretariaSetorDialog(
+      context,
+      _data!,
+      title: 'Alterar vínculo da Secretaria Adjunta',
     );
-    if (s == null || !mounted || a.id == null) return;
+    if (dest == null || !mounted || a.id == null) return;
     try {
       await _adjuntaRepo.update(SecretariaAdjuntaModel(
           id: a.id,
-          secretariaId: s.id!,
+          secretariaId: dest.secretariaId,
           nome: a.nome,
           sigla: a.sigla,
           descricao: a.descricao));
@@ -1015,61 +1110,33 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
   }
 
   Future<void> _alterarVinculoUnidade(UnidadeHospitalarModel u) async {
-    final secretarias = await _secretariaRepo.getAll();
-    if (!mounted) return;
-    if (secretarias.isEmpty) {
+    if (_data == null || _data!.secretarias.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma Secretaria disponível')));
       return;
     }
-    final s = await showDialog<SecretariaModel>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Alterar vínculo da Unidade'),
-        content: SizedBox(
-            width: 320,
-            child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: secretarias.length,
-                itemBuilder: (context, i) => ListTile(
-                    title: Text(secretarias[i].nome),
-                    onTap: () => Navigator.pop(context, secretarias[i])))),
-      ),
+    final dest = await showDestinoVinculoSecretariaSetorDialog(
+      context,
+      _data!,
+      title: 'Alterar vínculo da Unidade',
     );
-    if (s == null || !mounted || u.id == null) return;
+    if (dest == null || !mounted || u.id == null) return;
+    if (dest.setorId != null &&
+        !_setorPertenceAoOrganogramaDaSecretaria(
+            _data!, dest.secretariaId, dest.setorId!)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Setor inválido para esta secretaria. Recarregue o organograma.'),
+        ),
+      );
+      return;
+    }
     try {
-      final atual = UnidadeHospitalarModel(
-        id: u.id,
-        secretariaId: s.id!,
-        nome: u.nome,
-        cnes: u.cnes,
-        cnpj: u.cnpj,
-        nomeEmpresarial: u.nomeEmpresarial,
-        naturezaJuridica: u.naturezaJuridica,
-        cep: u.cep,
-        logradouro: u.logradouro,
-        numero: u.numero,
-        bairro: u.bairro,
-        municipio: u.municipio,
-        uf: u.uf,
-        complemento: u.complemento,
-        classificacaoEstabelecimento: u.classificacaoEstabelecimento,
-        gestao: u.gestao,
-        tipoEstrutura: u.tipoEstrutura,
-        latitude: u.latitude,
-        longitude: u.longitude,
-        responsavelTecnico: u.responsavelTecnico,
-        telefone: u.telefone,
-        email: u.email,
-        cadastradoEm: u.cadastradoEm,
-        atualizacaoBaseLocal: u.atualizacaoBaseLocal,
-        ultimaAtualizacaoNacional: u.ultimaAtualizacaoNacional,
-        horarioFuncionamento: u.horarioFuncionamento,
-        dataDesativacao: u.dataDesativacao,
-        motivoDesativacao: u.motivoDesativacao,
-        logoUrl: u.logoUrl,
-        sigla: u.sigla,
-        descricao: u.descricao,
+      final atual = _unidadeComNovaSecretaria(
+        u,
+        dest.secretariaId,
+        setorOrganizacionalId: dest.setorId,
       );
       await _unidadeRepo.update(atual);
       if (mounted) {
@@ -1096,41 +1163,9 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     }
     final escolha = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Alterar vínculo do Setor'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Vincular a:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (adjuntas.isNotEmpty) ...[
-                  const Text('Secretaria Adjunta',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  ...adjuntas.map((a) => ListTile(
-                      dense: true,
-                      title: Text(a.nome,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => Navigator.pop(context, 'adjunta:${a.id}'))),
-                ],
-                if (unidades.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  const Text('Unidade Hospitalar',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  ...unidades.map((u) => ListTile(
-                      dense: true,
-                      title: Text(u.nome,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => Navigator.pop(context, 'unidade:${u.id}'))),
-                ],
-              ],
-            ),
-          ),
-        ),
+      builder: (context) => _DialogoBuscaParentSetor(
+        adjuntas: adjuntas,
+        unidades: unidades,
       ),
     );
     if (escolha == null || !mounted || setor.id == null) return;
@@ -1159,6 +1194,355 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     }
   }
 
+  void _onToggleLote(String key, bool selected) {
+    setState(() {
+      if (selected) {
+        _loteSelecionados.add(key);
+      } else {
+        _loteSelecionados.remove(key);
+      }
+    });
+  }
+
+  /// Garante que o [showDialog] de carregamento já está na pilha antes de
+  /// operações assíncronas (evita `pop` remover a rota errada).
+  Future<void> _mostrarDialogoCarregando() async {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (c) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 16),
+              Text('Atualizando…', style: Theme.of(c).textTheme.bodyLarge),
+            ],
+          ),
+        ),
+      ),
+    );
+    await SchedulerBinding.instance.endOfFrame;
+  }
+
+  void _fecharDialogoCarregandoSePossivel() {
+    if (!mounted) return;
+    final nav = Navigator.of(context, rootNavigator: true);
+    if (nav.canPop()) {
+      nav.pop();
+    }
+  }
+
+  /// Seleciona todos os setores do organograma (para vínculo em lote).
+  void _selecionarTodosSetores() {
+    if (_data == null) return;
+    final chaves = <String>{};
+    for (final list in _data!.setoresByAdjunta.values) {
+      for (final s in list) {
+        if (s.id != null) chaves.add('setor:${s.id}');
+      }
+    }
+    for (final list in _data!.setoresByUnidade.values) {
+      for (final s in list) {
+        if (s.id != null) chaves.add('setor:${s.id}');
+      }
+    }
+    if (chaves.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nenhum setor cadastrado no organograma.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _loteSelecionados
+        ..clear()
+        ..addAll(chaves);
+    });
+  }
+
+  Future<void> _vincularSelecionadosEmLote() async {
+    if (_data == null || _loteSelecionados.isEmpty) return;
+    final keys = _loteSelecionados.toList();
+    final g0 = _grupoChaveLote(keys.first);
+    if (g0 == null) return;
+    for (final k in keys) {
+      if (_grupoChaveLote(k) != g0) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Selecione apenas adjuntas e/ou unidades, ou só secretarias, ou só setores.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (g0 == 'sec') {
+      if (_data == null || _data!.secretarias.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Nenhuma Secretaria disponível')));
+        return;
+      }
+      final dest = await showDestinoVinculoSecretariaSetorDialog(
+        context,
+        _data!,
+        title: 'Vincular em lote',
+      );
+      if (dest == null || !mounted) return;
+      if (dest.setorId != null &&
+          !_setorPertenceAoOrganogramaDaSecretaria(
+              _data!, dest.secretariaId, dest.setorId!)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Setor inválido para esta secretaria. Recarregue o organograma.',
+            ),
+          ),
+        );
+        return;
+      }
+      await _mostrarDialogoCarregando();
+      var ok = 0;
+      var erros = 0;
+      try {
+        for (final k in keys) {
+          if (k.startsWith('unidade:')) {
+            final id = k.substring('unidade:'.length);
+            final u = _unidadePorId(id);
+            if (u != null) {
+              try {
+                await _unidadeRepo.update(_unidadeComNovaSecretaria(
+                  u,
+                  dest.secretariaId,
+                  setorOrganizacionalId: dest.setorId,
+                ));
+                ok++;
+              } catch (_) {
+                erros++;
+              }
+            }
+          } else if (k.startsWith('adjunta:')) {
+            final id = k.substring('adjunta:'.length);
+            final a = _adjuntaPorId(id);
+            if (a != null && a.id != null) {
+              try {
+                await _adjuntaRepo.update(SecretariaAdjuntaModel(
+                  id: a.id,
+                  secretariaId: dest.secretariaId,
+                  nome: a.nome,
+                  sigla: a.sigla,
+                  descricao: a.descricao,
+                ));
+                ok++;
+              } catch (_) {
+                erros++;
+              }
+            }
+          }
+        }
+      } finally {
+        _fecharDialogoCarregandoSePossivel();
+      }
+      if (!mounted) return;
+      setState(() {
+        _loteSelecionados.clear();
+        _modoLote = false;
+      });
+      await _carregar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            erros > 0
+                ? 'Vínculos atualizados: $ok. Falhas: $erros.'
+                : 'Vínculos atualizados: $ok.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (g0 == 'gov') {
+      final governos = await _governoRepo.getAll();
+      if (!mounted) return;
+      if (governos.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Nenhum Governo cadastrado')));
+        return;
+      }
+      final dest = await showDialog<GovernoModel>(
+        context: context,
+        builder: (c) => _DialogoBuscaGovernos(governos: governos),
+      );
+      if (dest == null || !mounted || dest.id == null) return;
+      await _mostrarDialogoCarregando();
+      var ok = 0;
+      var erros = 0;
+      try {
+        for (final k in keys) {
+          if (!k.startsWith('secretaria:')) continue;
+          final id = k.substring('secretaria:'.length);
+          final s = _secretariaPorId(id);
+          if (s != null && s.id != null) {
+            try {
+              await _secretariaRepo.update(SecretariaModel(
+                id: s.id,
+                governoId: dest.id,
+                nome: s.nome,
+                sigla: s.sigla,
+                descricao: s.descricao,
+                organogramaModo: s.organogramaModo,
+              ));
+              ok++;
+            } catch (_) {
+              erros++;
+            }
+          }
+        }
+      } finally {
+        _fecharDialogoCarregandoSePossivel();
+      }
+      if (!mounted) return;
+      setState(() {
+        _loteSelecionados.clear();
+        _modoLote = false;
+      });
+      await _carregar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            erros > 0
+                ? 'Vínculos atualizados: $ok. Falhas: $erros.'
+                : 'Vínculos atualizados: $ok.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (g0 == 'setor') {
+      final adjuntas = await _adjuntaRepo.getAll();
+      final unidades = await _unidadeRepo.getAll();
+      if (!mounted) return;
+      if (adjuntas.isEmpty && unidades.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Nenhuma Secretaria Adjunta ou Unidade disponível')));
+        return;
+      }
+      final escolha = await showDialog<String>(
+        context: context,
+        builder: (c) => _DialogoBuscaParentSetor(
+          adjuntas: adjuntas,
+          unidades: unidades,
+        ),
+      );
+      if (escolha == null || !mounted) return;
+      final parts = escolha.split(':');
+      if (parts.length != 2) return;
+      final isAdjunta = parts[0] == 'adjunta';
+      final parentId = parts[1];
+      await _mostrarDialogoCarregando();
+      var ok = 0;
+      var erros = 0;
+      try {
+        for (final k in keys) {
+          if (!k.startsWith('setor:')) continue;
+          final id = k.substring('setor:'.length);
+          final s = _setorPorId(id);
+          if (s != null && s.id != null) {
+            try {
+              await _setorRepo.update(SetorModel(
+                id: s.id,
+                nome: s.nome,
+                sigla: s.sigla,
+                descricao: s.descricao,
+                secretariaAdjuntaId: isAdjunta ? parentId : null,
+                unidadeHospitalarId: isAdjunta ? null : parentId,
+              ));
+              ok++;
+            } catch (_) {
+              erros++;
+            }
+          }
+        }
+      } finally {
+        _fecharDialogoCarregandoSePossivel();
+      }
+      if (!mounted) return;
+      setState(() {
+        _loteSelecionados.clear();
+        _modoLote = false;
+      });
+      await _carregar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            erros > 0
+                ? 'Vínculos atualizados: $ok. Falhas: $erros.'
+                : 'Vínculos atualizados: $ok.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _barraSelecaoLote() {
+    final n = _loteSelecionados.length;
+    final theme = Theme.of(context);
+    return Material(
+      elevation: 6,
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
+                  child: Text(
+                    '$n selecionado${n == 1 ? '' : 's'}',
+                    style: theme.textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _selecionarTodosSetores,
+                  child: const Text('Todos os setores'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _loteSelecionados.clear()),
+                  child: const Text('Limpar'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _vincularSelecionadosEmLote,
+                  icon: const Icon(Icons.link, size: 20),
+                  label: const Text('Vincular a…'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1173,6 +1557,18 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                 icon: const Icon(Icons.person),
                 tooltip: 'Meus dados',
                 onPressed: widget.onAbrirMeusDados),
+          if (_podeEditar)
+            IconButton(
+              icon: Icon(
+                  _modoLote ? Icons.checklist_rtl : Icons.checklist_outlined),
+              tooltip: _modoLote ? 'Sair do modo em lote' : 'Seleção em lote',
+              onPressed: () {
+                setState(() {
+                  _modoLote = !_modoLote;
+                  if (!_modoLote) _loteSelecionados.clear();
+                });
+              },
+            ),
           IconButton(
               icon: const Icon(Icons.refresh),
               onPressed: _carregando ? null : _carregar),
@@ -1216,10 +1612,18 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                   : _data == null
                       ? const Center(child: CircularProgressIndicator())
                       : ConstrainedContent(
-                          child: OrganogramaTreeExpansivel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: OrganogramaTreeExpansivel(
                             data: _data!,
                             governoRepo: _governoRepo,
                             unidadeRepo: _unidadeRepo,
+                            modoSelecaoLote: _podeEditar && _modoLote,
+                            selecionadosLote: _loteSelecionados,
+                            onToggleSelecaoLote:
+                                _podeEditar && _modoLote ? _onToggleLote : null,
                             somenteLeitura: !_podeEditar,
                             onGovernoEdit: _podeEditar
                                 ? () =>
@@ -1249,6 +1653,13 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                             onAlterarVinculoSetor: _podeEditar
                                 ? _alterarVinculoSetor
                                 : null,
+                                ),
+                              ),
+                              if (_podeEditar &&
+                                  _modoLote &&
+                                  _loteSelecionados.isNotEmpty)
+                                _barraSelecaoLote(),
+                            ],
                           ),
                         ),
     );
@@ -1312,6 +1723,244 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DialogoBuscaGovernos extends StatefulWidget {
+  const _DialogoBuscaGovernos({required this.governos});
+  final List<GovernoModel> governos;
+
+  @override
+  State<_DialogoBuscaGovernos> createState() => _DialogoBuscaGovernosState();
+}
+
+class _DialogoBuscaGovernosState extends State<_DialogoBuscaGovernos> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  List<GovernoModel> get _filtrados {
+    final q = _controller.text.trim().toLowerCase();
+    if (q.isEmpty) return widget.governos;
+    return widget.governos.where((g) {
+      final nome = g.nome.toLowerCase();
+      final sigla = (g.sigla ?? '').toLowerCase();
+      return nome.contains(q) || sigla.contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Escolher governo'),
+      content: SizedBox(
+        width: 420,
+        height: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              decoration: const InputDecoration(
+                hintText: 'Buscar por nome ou sigla…',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+              ),
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _filtrados.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Nenhum governo encontrado.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _filtrados.length,
+                      itemBuilder: (context, i) {
+                        final g = _filtrados[i];
+                        return ListTile(
+                          title: Text(g.nome),
+                          subtitle: g.sigla != null && g.sigla!.isNotEmpty
+                              ? Text(g.sigla!)
+                              : null,
+                          onTap: () => Navigator.pop(context, g),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DialogoBuscaParentSetor extends StatefulWidget {
+  const _DialogoBuscaParentSetor({
+    required this.adjuntas,
+    required this.unidades,
+  });
+
+  final List<SecretariaAdjuntaModel> adjuntas;
+  final List<UnidadeHospitalarModel> unidades;
+
+  @override
+  State<_DialogoBuscaParentSetor> createState() =>
+      _DialogoBuscaParentSetorState();
+}
+
+class _DialogoBuscaParentSetorState extends State<_DialogoBuscaParentSetor> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  List<SecretariaAdjuntaModel> get _adjFiltradas {
+    final q = _controller.text.trim().toLowerCase();
+    if (q.isEmpty) return widget.adjuntas;
+    return widget.adjuntas
+        .where((a) => a.nome.toLowerCase().contains(q))
+        .toList();
+  }
+
+  List<UnidadeHospitalarModel> get _uniFiltradas {
+    final q = _controller.text.trim().toLowerCase();
+    if (q.isEmpty) return widget.unidades;
+    return widget.unidades.where((u) {
+      final nome = u.nome.toLowerCase();
+      final sigla = (u.sigla ?? '').toLowerCase();
+      final cnes = (u.cnes ?? '').toLowerCase();
+      return nome.contains(q) || sigla.contains(q) || cnes.contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Alterar vínculo do Setor'),
+      content: SizedBox(
+        width: 440,
+        height: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              decoration: const InputDecoration(
+                hintText: 'Buscar adjunta ou unidade…',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+              ),
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_adjFiltradas.isNotEmpty) ...[
+                      Text(
+                        'Secretarias adjuntas',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ..._adjFiltradas.map((a) {
+                        if (a.id == null) return const SizedBox.shrink();
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            a.nome,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: a.sigla != null && a.sigla!.isNotEmpty
+                              ? Text(a.sigla!)
+                              : null,
+                          onTap: () =>
+                              Navigator.pop(context, 'adjunta:${a.id}'),
+                        );
+                      }),
+                    ],
+                    if (_uniFiltradas.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Unidades hospitalares',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ..._uniFiltradas.map((u) {
+                        if (u.id == null) return const SizedBox.shrink();
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            u.nome,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            u.cnes ?? u.sigla ?? u.municipio ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () =>
+                              Navigator.pop(context, 'unidade:${u.id}'),
+                        );
+                      }),
+                    ],
+                    if (_adjFiltradas.isEmpty && _uniFiltradas.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 24),
+                        child: Center(
+                          child: Text(
+                            'Nenhum resultado.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+      ],
     );
   }
 }

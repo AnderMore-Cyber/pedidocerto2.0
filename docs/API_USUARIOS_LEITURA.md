@@ -1,6 +1,6 @@
 # API de usuários (somente leitura)
 
-API para outro sistema consumir os dados da tabela **usuários** do Pedido Certo, apenas leitura.
+API para outro sistema consumir os dados da tabela **usuários** do Macro Sigma-H, apenas leitura.
 
 ---
 

@@ -27,7 +27,7 @@
 ### 1. Novo arquivo: `lib/screens/usuarios/usuarios_screen.dart`
 
 - **UsuariosScreen**: tela principal de usuários.
-- **App bar**: título "Pedido Certo"; ações: Organograma, Unidades Hospitalares, Meus dados, Atualizar, Sair.
+- **App bar**: título "Macro Sigma-H"; ações: Organograma, Unidades Hospitalares, Meus dados, Atualizar, Sair.
 - **Card do usuário logado**: avatar, nome e e-mail.
 - **Seção "Usuários do sistema"**:
   - **Dropdown "Filtrar por categoria"**: Todos, Pendente de aprovação, Usuário, Administrador (usa `initialValue` no `DropdownButtonFormField<String?>`).
