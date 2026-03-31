@@ -614,7 +614,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
           SidebarMenuItem(
             id: 'painel-tatico-consolidado',
-            label: 'Painel Tático - SGS (Consolidado)',
+            label: 'Painel Tático - ApuraSUS (Consolidado)',
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
@@ -704,7 +704,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         onPressed: () =>
                             _navigateTo('painel-tatico-consolidado'),
                         icon: const Icon(Icons.stacked_bar_chart),
-                        label: const Text('Painel Tático - SGS (Consolidado)'),
+                        label: const Text('Painel Tático - ApuraSUS (Consolidado)'),
                       ),
                     ],
                   ),
@@ -1543,3 +1543,5 @@ class _KpiChipUsuarios extends StatelessWidget {
     );
   }
 }
+
+

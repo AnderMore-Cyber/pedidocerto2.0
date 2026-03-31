@@ -116,6 +116,13 @@ class RelatorioConsolidadoPdfService {
   static const PdfColor _pdfAzulSes =
       PdfColor(27 / 255, 73 / 255, 101 / 255);
 
+  /// Mesmo tom da tela: unidade sem importação no ano (`[PENDENTE]`).
+  static const PdfColor _pdfFundoLinhaPendente =
+      PdfColor(255 / 255, 248 / 255, 225 / 255);
+
+  static bool _linhaRelatorioPendente(String nomePdf) =>
+      nomePdf.contains('[PENDENTE]');
+
   static String _moeda(double v) => _fmtMoeda.format(v);
 
   static String _moedaPdf(double v) =>
@@ -272,7 +279,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS (Consolidado)',
+            'Painel Tático - ApuraSUS (Consolidado)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -432,7 +439,12 @@ class RelatorioConsolidadoPdfService {
         : totalSemOficial / 12.0;
     final nHosp = linhas.length;
 
-    pw.Widget celNomeHospital(String t, double fs, {bool bold = false}) =>
+    pw.Widget celNomeHospital(
+      String t,
+      double fs, {
+      bool bold = false,
+      PdfColor? color,
+    }) =>
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 1),
           child: pw.Align(
@@ -442,6 +454,7 @@ class RelatorioConsolidadoPdfService {
               style: pw.TextStyle(
                 fontSize: fs,
                 fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                color: color ?? PdfColors.black,
               ),
             ),
           ),
@@ -539,14 +552,32 @@ class RelatorioConsolidadoPdfService {
           ...linhas.asMap().entries.map((e) {
             final idx = e.key;
             final h = e.value;
+            final pendente = _linhaRelatorioPendente(h.nomePdf);
             final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
             final total = m.fold<double>(0, (a, b) => a + b);
             final media = total / 12.0;
             final zebra = idx.isOdd ? PdfColors.grey100 : PdfColors.white;
+            final bg = pendente ? _pdfFundoLinhaPendente : zebra;
+            const corAten = PdfColor(130 / 255, 61 / 255, 8 / 255);
             return pw.TableRow(
-              decoration: pw.BoxDecoration(color: zebra),
+              decoration: pw.BoxDecoration(
+                color: bg,
+                border: pendente
+                    ? const pw.Border(
+                        left: pw.BorderSide(
+                          color: PdfColors.orange800,
+                          width: 3,
+                        ),
+                      )
+                    : null,
+              ),
               children: [
-                celNomeHospital(h.nomePdf, 5.5),
+                celNomeHospital(
+                  h.nomePdf,
+                  5.5,
+                  bold: pendente,
+                  color: pendente ? corAten : null,
+                ),
                 ...m.map((v) => celMoeda(_moedaPdf(v), 5)),
                 celMoeda(_moedaPdf(total), 5.5),
                 celMoeda(_moedaPdf(media), 5.5),
@@ -610,7 +641,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS (Consolidado)',
+            'Painel Tático - ApuraSUS (Consolidado)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -647,6 +678,12 @@ class RelatorioConsolidadoPdfService {
           _faixaAzulSesBarra('TOTAL SEM RH - SISTEMA SGS'),
           pw.SizedBox(height: 2),
           tabela(false),
+          pw.SizedBox(height: 3),
+          pw.Text(
+            'Atencao: linhas com fundo amarelo e borda laranja a esquerda = '
+            'unidade pendente (sem importacao Apurasus no ano; nome com [PENDENTE]).',
+            style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey800),
+          ),
           pw.SizedBox(height: 4),
           pw.Container(
             color: _pdfAzulSes,
@@ -747,16 +784,33 @@ class RelatorioConsolidadoPdfService {
     String colAnoMaior,
     String colPct, {
     bool destaque = false,
+    bool pendente = false,
   }) {
     final fs = destaque ? 7.2 : 6.9;
-    final w = destaque ? pw.FontWeight.bold : pw.FontWeight.normal;
+    final w = destaque || pendente ? pw.FontWeight.bold : pw.FontWeight.normal;
+    const corNomePend = PdfColor(130 / 255, 61 / 255, 8 / 255);
     return pw.TableRow(
+      decoration: pendente
+          ? const pw.BoxDecoration(
+              color: _pdfFundoLinhaPendente,
+              border: pw.Border(
+                left: pw.BorderSide(
+                  color: PdfColors.orange800,
+                  width: 3,
+                ),
+              ),
+            )
+          : null,
       children: [
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
           child: pw.Text(
             _pdfTextoSeguro(rotulo),
-            style: pw.TextStyle(fontSize: fs, fontWeight: w),
+            style: pw.TextStyle(
+              fontSize: fs,
+              fontWeight: w,
+              color: pendente ? corNomePend : PdfColors.black,
+            ),
           ),
         ),
         pw.Padding(
@@ -892,13 +946,18 @@ class RelatorioConsolidadoPdfService {
                 ],
               ),
               ...linhas.map(
-                (l) => _rowComparativoPdf(
-                  l.rotulo,
-                  l.valorAnoMenor == null ? '-' : _moedaPdf(l.valorAnoMenor!),
-                  _moedaPdf(l.valorAnoMaior),
-                  l.variacaoPercentualTexto,
-                  destaque: l.destaque,
-                ),
+                (l) {
+                  final pendente =
+                      !l.destaque && _linhaRelatorioPendente(l.rotulo);
+                  return _rowComparativoPdf(
+                    l.rotulo,
+                    l.valorAnoMenor == null ? '-' : _moedaPdf(l.valorAnoMenor!),
+                    _moedaPdf(l.valorAnoMaior),
+                    l.variacaoPercentualTexto,
+                    destaque: l.destaque,
+                    pendente: pendente,
+                  );
+                },
               ),
             ],
           ),
@@ -912,7 +971,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS (Consolidado)',
+            'Painel Tático - ApuraSUS (Consolidado)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -954,6 +1013,11 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 4),
           pw.Text(
             'Célula "-" na coluna do ano menor ou percentual "-" = sem base ou divisão por zero (não aplicável).',
+            style: const pw.TextStyle(fontSize: 6.8, color: PdfColors.grey600),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Text(
+            'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]).',
             style: const pw.TextStyle(fontSize: 6.8, color: PdfColors.grey600),
           ),
         ],
@@ -1112,3 +1176,5 @@ class RelatorioConsolidadoPdfService {
         child: pw.Text(t, style: pw.TextStyle(fontSize: fontSize)),
       );
 }
+
+

@@ -75,6 +75,9 @@ class _PainelTaticoConsolidadoScreenState
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
   static final _fmtDataRodape = DateFormat('dd/MM/yyyy', 'pt_BR');
 
+  /// Destaque para unidade sem importação no ano (contraste legível no branco/cinza).
+  static const _corLinhaPendente = Color(0xFFFFF8E1);
+
   @override
   void initState() {
     super.initState();
@@ -142,12 +145,6 @@ class _PainelTaticoConsolidadoScreenState
         .toList();
   }
 
-  List<CustoUnidadeImportacaoModel> _importacoesEscopo() {
-    final ano = _ano;
-    if (ano == null) return [];
-    return _importacoesParaAno(ano);
-  }
-
   String _sigla(UnidadeHospitalarModel u) {
     final s = u.sigla?.trim();
     if (s != null && s.isNotEmpty) return s.toUpperCase();
@@ -211,14 +208,6 @@ class _PainelTaticoConsolidadoScreenState
     return _resultadoSgs2025ParaAno(ano)?.linhas;
   }
 
-  /// Linhas do relatório SGS embutido: com «Todas as unidades», os 9 hospitais
-  /// do PDF SES; com uma unidade filtrada, só o escopo reconhecido.
-  List<HospitalSgs2025Linha>? _linhasSgs2025ParaCalculo() {
-    final a = _ano;
-    if (a == null) return null;
-    return _linhasSgsEmbutidasParaAno(a);
-  }
-
   DadosAgregadosSgs2025? _agregadoSgsParaAno(int ano) {
     final linhas = _linhasSgsEmbutidasParaAno(ano);
     if (linhas == null || linhas.isEmpty) return null;
@@ -228,12 +217,6 @@ class _PainelTaticoConsolidadoScreenState
       usarTotaisOficiais:
           RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas),
     );
-  }
-
-  DadosAgregadosSgs2025? _agregadoSgs2025() {
-    final a = _ano;
-    if (a == null) return null;
-    return _agregadoSgsParaAno(a);
   }
 
   /// Monta o mesmo relatório exibido/exportado para qualquer ano de competência.
@@ -251,7 +234,15 @@ class _PainelTaticoConsolidadoScreenState
     var sub = '';
     var top = '';
     var rod = '';
-    if (agregado != null) {
+    // Regra principal: sempre priorizar dados reais alimentados no sistema
+    // (importações Apurasus) para o ano/escopo selecionados.
+    if (imps.isNotEmpty) {
+      linhas.addAll(_linhasImportacoesComoSgs(imps));
+      sub = 'Consolidado importações Apurasus — Janeiro a Dezembro de $ano';
+      top = 'Fonte: importações Apurasus (unidades em gestão)';
+      rod = 'Fonte: importações Apurasus (custos consolidados por unidade).';
+    } else if (agregado != null) {
+      // Fallback apenas quando não existe alimentação Apurasus no escopo.
       final linhasSgs = _linhasSgsEmbutidasParaAno(ano);
       if (linhasSgs != null && linhasSgs.isNotEmpty) {
         linhas.addAll(linhasSgs);
@@ -260,12 +251,6 @@ class _PainelTaticoConsolidadoScreenState
         top = 'Fonte: Sistema de Gestão em Saúde - SGS';
         rod = top;
       }
-    }
-    if (linhas.isEmpty && imps.isNotEmpty) {
-      linhas.addAll(_linhasImportacoesComoSgs(imps));
-      sub = 'Consolidado importações Apurasus — Janeiro a Dezembro de $ano';
-      top = 'Fonte: importações Apurasus (unidades em gestão)';
-      rod = 'Fonte: importações Apurasus (custos consolidados por unidade).';
     }
     return (
       linhas: linhas,
@@ -375,25 +360,22 @@ class _PainelTaticoConsolidadoScreenState
       byUnidade.putIfAbsent(imp.unidadeId, () => []).add(imp);
     }
     final out = <HospitalSgs2025Linha>[];
-    for (final e in byUnidade.entries) {
-      final list = e.value;
-      final mensaisCom = PainelTaticoConsolidadoLogic.somarMensais(list, true);
-      final mensaisSem = PainelTaticoConsolidadoLogic.somarMensais(list, false);
-      UnidadeHospitalarModel? unit;
-      for (final u in _unidades) {
-        if (u.id != null && u.id == e.key) {
-          unit = u;
-          break;
-        }
-      }
-      final nomePlanilha = list.first.nomeUnidadePlanilha?.trim();
-      final nomePdf = unit != null
-          ? '${_sigla(unit)} — ${unit.nome}'
-          : ((nomePlanilha != null && nomePlanilha.isNotEmpty)
-              ? nomePlanilha
-              : 'Unidade ${e.key}');
+    for (final unit in _unidadesNoRelatorio) {
+      final id = unit.id;
+      if (id == null) continue;
+      final list = byUnidade[id] ?? const <CustoUnidadeImportacaoModel>[];
+      final semImportacao = list.isEmpty;
+      final mensaisCom = semImportacao
+          ? List<double>.filled(12, 0)
+          : PainelTaticoConsolidadoLogic.somarMensais(list, true);
+      final mensaisSem = semImportacao
+          ? List<double>.filled(12, 0)
+          : PainelTaticoConsolidadoLogic.somarMensais(list, false);
+      final nomePdf = semImportacao
+          ? '${_sigla(unit)} — ${unit.nome} [PENDENTE]'
+          : '${_sigla(unit)} — ${unit.nome}';
       out.add(HospitalSgs2025Linha(
-        chave: 'apur_${e.key}',
+        chave: 'apur_$id',
         nomePdf: nomePdf,
         mensaisComRh: mensaisCom,
         mensaisSemRh: mensaisSem,
@@ -442,11 +424,17 @@ class _PainelTaticoConsolidadoScreenState
   }
 
   Future<void> _exportarPdf() async {
-    final imps = _importacoesEscopo();
-    final sgs = _resultadoSgs2025();
-    final agregadoSgs = _agregadoSgs2025();
     final ano = _ano;
-    if (ano == null || (agregadoSgs == null && imps.isEmpty)) {
+    if (ano == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Sem dados para o ano de competência e unidades selecionados.')),
+      );
+      return;
+    }
+    final pacote = _montarRelatorioParaAno(ano);
+    if (pacote.linhas.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -455,53 +443,22 @@ class _PainelTaticoConsolidadoScreenState
       return;
     }
 
-    const refSgs = RelatorioCustosHospitalaresSgs2025.anoCompetencia;
-    final modoPdfOficial9 = _filtroUnidadeId == null && ano == refSgs;
-
     try {
-      late final Uint8List bytes;
-      late final String filename;
-      if (agregadoSgs != null) {
-        final linhas = _linhasSgs2025ParaCalculo()!;
-        final obs = <String>[
-          if (modoPdfOficial9)
-            'Consolidado conforme Relatório Custos Hosp. Jan-Dez $ano (SES-MT). '
-                'Modo oficial 9 hospitais: mesmos totais do PDF quando aplicável.'
-          else
-            'Escopo: somente unidades da gestão reconhecidas no relatório SGS.',
-          if (!modoPdfOficial9 &&
-              sgs != null &&
-              sgs.unidadesSemCorrespondencia.isNotEmpty)
-            'Sem correspondência no SGS (não entram no total): '
-                '${sgs.unidadesSemCorrespondencia.join('; ')}.',
-          if (!modoPdfOficial9 &&
-              sgs != null &&
-              sgs.unidadesMesmoHospitalDuplicado.isNotEmpty)
-            'Ignoradas (mesmo hospital já contado): '
-                '${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
-        ];
-        bytes =
-            await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
-          anoCompetencia: ano,
-          linhas: linhas,
-          observacao: obs.join('\n'),
-        );
-        filename = 'relatorio-custos-hosp-$ano-sgs-paisagem.pdf';
-      } else {
-        final linhasAp = _linhasImportacoesComoSgs(imps);
-        final obs = <String>[
+      final obs = <String>[
+        if (pacote.relatorioSgsEmbutido)
+          'Sem importações Apurasus para o escopo/ano; exibindo fallback do relatório SGS.'
+        else
           'Consolidado a partir das importações Apurasus (ano e unidades selecionados).',
-          if (imps.length > _unidadesNoRelatorio.length)
-            'Foram somadas ${imps.length} importações no período (mais de uma por unidade/ano, se existir).',
-        ];
-        bytes =
-            await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
-          anoCompetencia: ano,
-          linhas: linhasAp,
-          observacao: obs.join('\n'),
-        );
-        filename = 'relatorio-custos-hosp-$ano-paisagem.pdf';
-      }
+      ];
+      final bytes =
+          await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
+        anoCompetencia: ano,
+        linhas: pacote.linhas,
+        observacao: obs.join('\n'),
+      );
+      final filename = pacote.relatorioSgsEmbutido
+          ? 'relatorio-custos-hosp-$ano-sgs-fallback-paisagem.pdf'
+          : 'relatorio-custos-hosp-$ano-apurasus-paisagem.pdf';
       if (!mounted) return;
       _abrirPreviewPdf(bytes, filename);
     } catch (e) {
@@ -575,7 +532,7 @@ class _PainelTaticoConsolidadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel Tático - SGS (Consolidado)'),
+        title: const Text('Painel Tático - ApuraSUS (Consolidado)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
@@ -704,13 +661,22 @@ class _PainelTaticoConsolidadoScreenState
             const SizedBox(height: 12),
             Text(
               'Layout padrão SES (tabelas mensais COM RH e SEM RH). '
-              'No ano ${RelatorioCustosHospitalaresSgs2025.anoCompetencia}, com escopo dos 9 hospitais do PDF oficial, '
-              'os totais podem coincidir com o relatório SES; nos demais casos ou anos, os valores vêm das importações Apurasus.',
+              'A fonte principal é sempre o que foi alimentado no sistema (importações Apurasus) para o ano/escopo selecionados. '
+              'Somente sem dados importados é aplicado fallback SGS.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.tertiary,
                   ),
             ),
-            if ((_ano ?? 0) ==
+            const SizedBox(height: 4),
+            Text(
+              'Unidades sem importação no ano selecionado aparecem com marcador [PENDENTE], '
+              'fundo amarelo, borda laranja à esquerda e nome em destaque.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+            if (relatorioSgsEmbutido &&
+                (_ano ?? 0) ==
                     RelatorioCustosHospitalaresSgs2025.anoCompetencia &&
                 _filtroUnidadeId != null) ...[
               const SizedBox(height: 8),
@@ -722,7 +688,8 @@ class _PainelTaticoConsolidadoScreenState
                     ),
               ),
             ],
-            if (sgs != null &&
+            if (relatorioSgsEmbutido &&
+                sgs != null &&
                 sgs.temAvisos &&
                 !(_filtroUnidadeId == null &&
                     _ano == RelatorioCustosHospitalaresSgs2025.anoCompetencia)) ...[
@@ -889,6 +856,13 @@ class _PainelTaticoConsolidadoScreenState
                         color: Theme.of(context).colorScheme.outline,
                       ),
                 ),
+                const SizedBox(height: 6),
+                Text(
+                  'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]).',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                ),
                 const SizedBox(height: 14),
                 _tituloBlocoComparativo(context, 'TOTAL COM RH'),
                 const SizedBox(height: 8),
@@ -969,9 +943,25 @@ class _PainelTaticoConsolidadoScreenState
     for (final l in linhasAtual) {
       final ta = l.totalAnual(comRh);
       final tAnt = _totalAnoAnteriorParaLinha(l, linhasAnt, comRh);
+      final pendente = l.nomePdf.contains('[PENDENTE]');
       rows.add(TableRow(
+        decoration: BoxDecoration(
+          color: pendente ? _corLinhaPendente : null,
+          border: pendente
+              ? const Border(
+                  left: BorderSide(
+                    color: Color(0xFFEF6C00),
+                    width: 4,
+                  ),
+                )
+              : null,
+        ),
         children: [
-          _celDadoComparativo(context, l.nomePdf),
+          _celDadoComparativo(
+            context,
+            l.nomePdf,
+            nomePendente: pendente,
+          ),
           _celDadoComparativo(
             context,
             tAnt == null ? '-' : _fmtMoeda.format(tAnt),
@@ -1041,6 +1031,7 @@ class _PainelTaticoConsolidadoScreenState
     bool right = false,
     bool negrito = false,
     bool destacarSinal = false,
+    bool nomePendente = false,
   }) {
     var cor = destacarSinal && t.startsWith('+')
         ? const Color(0xFF1B5E20)
@@ -1050,9 +1041,16 @@ class _PainelTaticoConsolidadoScreenState
     if (destacarSinal && (t == '-' || t == '0,0%')) {
       cor = null;
     }
+    if (nomePendente) {
+      cor = const Color(0xFF823D08);
+    }
     final base = Theme.of(context).textTheme.bodySmall?.copyWith(
           fontSize: 12,
-          fontWeight: negrito ? FontWeight.w600 : FontWeight.normal,
+          fontWeight: negrito
+              ? FontWeight.w600
+              : nomePendente
+                  ? FontWeight.w700
+                  : FontWeight.normal,
           color: cor,
         );
     final child = Text(
@@ -1082,7 +1080,7 @@ class _PainelTaticoConsolidadoScreenState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Painel Tático - SGS (Consolidado)',
+          'Painel Tático - ApuraSUS (Consolidado)',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF1B4965),
@@ -1375,15 +1373,37 @@ class _PainelTaticoConsolidadoScreenState
                 ...linhas.asMap().entries.map((e) {
                   final idx = e.key;
                   final h = e.value;
+                  final pendente =
+                      h.nomePdf.contains('[PENDENTE]');
                   final m = comRh ? h.mensaisComRh : h.mensaisSemRh;
                   final total = m.fold<double>(0, (a, b) => a + b);
                   final med = total / 12.0;
                   return TableRow(
                     decoration: BoxDecoration(
-                      color: idx.isOdd ? Colors.grey.shade50 : null,
+                      color: pendente
+                          ? _corLinhaPendente
+                          : (idx.isOdd ? Colors.grey.shade50 : null),
+                      border: pendente
+                          ? const Border(
+                              left: BorderSide(
+                                color: Color(0xFFEF6C00),
+                                width: 4,
+                              ),
+                            )
+                          : null,
                     ),
                     children: [
-                      _cellTab(null, h.nomePdf, align: TextAlign.left),
+                      _cellTab(
+                        pendente
+                            ? const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF823D08),
+                              )
+                            : null,
+                        h.nomePdf,
+                        align: TextAlign.left,
+                      ),
                       ...m.map((v) => _cellTab(
                             null,
                             _fmtMoeda.format(v),
@@ -1477,3 +1497,5 @@ class _PainelTaticoConsolidadoScreenState
   }
 
 }
+
+

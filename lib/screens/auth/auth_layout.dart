@@ -42,8 +42,8 @@ class AuthLayout extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xFF1A73E8), // Primary Blue (Style Guide)
-            Color(0xFF0D47A1),
+            Color.fromARGB(255, 252, 252, 252), // Primary Blue (Style Guide)
+            Color.fromARGB(255, 1, 17, 43),
           ],
         ),
       ),
@@ -97,14 +97,14 @@ class AuthCardHeader extends StatelessWidget {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: const Color(0xFFC1121F),
+              color: const Color.fromARGB(255, 0, 65, 204),
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Center(
               child: Text(
-                'C',
+                'P.C',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: Color.fromARGB(47, 0, 0, 0),
                   fontSize: 28,
                   fontWeight: FontWeight.bold,
                 ),
