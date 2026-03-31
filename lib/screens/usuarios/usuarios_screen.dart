@@ -49,6 +49,7 @@ import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../unidades/patrimonio_consolidado_screen.dart';
 import '../unidades/custo_unidade/painel_sgs_consolidado_screen.dart';
 import '../unidades/custo_unidade/painel_tatico_consolidado_screen.dart';
+import '../unidades/custo_unidade/relatorio_custos_hospitalares_xlsx_screen.dart';
 import 'duplicados_screen.dart';
 
 /// Dados do painel expostos para as rotas do Navigator de conteúdo (dashboard/usuários atualizam).
@@ -619,6 +620,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
+          SidebarMenuItem(
+            id: 'relatorio-custos-hospitalares-xlsx',
+            label: 'Custos hospitalares (planilha Excel)',
+            icon: Icons.table_chart_outlined,
+            onTap: () => _navigateTo('relatorio-custos-hospitalares-xlsx'),
+          ),
         ],
       ),
       if (_ehAdmin)
@@ -765,6 +772,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'painel-tatico-consolidado':
         return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
+      case 'relatorio-custos-hospitalares-xlsx':
+        return RelatorioCustosHospitalaresXlsxScreen(
+          onBack: _voltarParaDashboard,
+          usuarioLogado: widget.usuarioLogado,
+        );
       case 'painel-sgs-consolidado':
         return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
@@ -846,6 +858,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'painel-tatico-consolidado':
         return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
+      case 'relatorio-custos-hospitalares-xlsx':
+        return RelatorioCustosHospitalaresXlsxScreen(
+          onBack: _voltarParaDashboard,
+          usuarioLogado: widget.usuarioLogado,
+        );
       case 'painel-sgs-consolidado':
         return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
