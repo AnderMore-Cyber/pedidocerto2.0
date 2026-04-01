@@ -29,6 +29,22 @@ class CustosHospLinhaResumo {
   final String rotulo;
 }
 
+/// Uma linha da coluna «Conta» para exibir conjunto / subconjunto (até custeio, sem investimentos).
+class CustosHospContaHierarquia {
+  const CustosHospContaHierarquia({
+    required this.indiceLinha,
+    required this.rotulo,
+    required this.nivel,
+    required this.isTotalOuSubtotal,
+  });
+
+  /// 0 = conjunto ou total; 1+ = subníveis (indentação na planilha).
+  final int indiceLinha;
+  final String rotulo;
+  final int nivel;
+  final bool isTotalOuSubtotal;
+}
+
 /// Resultado do parse de uma aba.
 class CustosHospPlanilhaParse {
   const CustosHospPlanilhaParse({
@@ -38,6 +54,8 @@ class CustosHospPlanilhaParse {
     required this.linhasDados,
     required this.rotulosMeses,
     required this.anoCompetencia,
+    this.indiceUltimaLinhaInclusaCusteio,
+    this.hierarquiaContaCusteio = const [],
   });
 
   final String nomeAba;
@@ -47,6 +65,12 @@ class CustosHospPlanilhaParse {
   /// Rótulos curtos por coluna de mês (ex.: jan/24), alinhados a [indicesMeses] do 1º hospital.
   final List<String> rotulosMeses;
   final int? anoCompetencia;
+
+  /// Última linha (inclusiva) do bloco custeio na coluna Conta; abaixo disso vêm investimentos (excluídos da hierarquia).
+  final int? indiceUltimaLinhaInclusaCusteio;
+
+  /// Linhas da coluna «Conta» de [indiceUltimaLinhaInclusaCusteio], com níveis para UI/PDF.
+  final List<CustosHospContaHierarquia> hierarquiaContaCusteio;
 
   /// Matriz: um registro por hospital (meses + total da linha de resumo).
   List<CustosHospHospitalResumo> montarResumoPorHospital({
@@ -162,7 +186,14 @@ class CustosHospitalaresXlsxParser {
     final rotulosMeses = _rotulosMesesDoPrimeiroBloco(header, blocks.first);
     final ano = _anoDosRotulos(rotulosMeses, header, blocks.first);
 
-    final resumo = _detectarLinhasResumo(rows);
+    final resumoBruto = _detectarLinhasResumo(rows);
+    final ultimaCusteio = _calcularUltimaLinhaInclusaCusteio(rows);
+    final resumo = ultimaCusteio == null
+        ? resumoBruto
+        : resumoBruto.where((e) => e.indiceLinha <= ultimaCusteio).toList();
+    final fimHierarquia =
+        ultimaCusteio ?? _ultimaLinhaDadosColunaConta(rows);
+    final hierarquia = _hierarquiaContaAteLinha(rows, fimHierarquia);
 
     return CustosHospPlanilhaParse(
       nomeAba: nomeAba,
@@ -171,7 +202,118 @@ class CustosHospitalaresXlsxParser {
       linhasDados: rows,
       rotulosMeses: rotulosMeses,
       anoCompetencia: ano,
+      indiceUltimaLinhaInclusaCusteio: ultimaCusteio,
+      hierarquiaContaCusteio: hierarquia,
     );
+  }
+
+  /// Linha «TOTAL MENSAL DE CUSTEIO (TTC)» — fim do bloco custeio (acima de investimentos).
+  static int? _indiceLinhaTotalMensalCusteio(List<List<dynamic>> rows) {
+    for (var r = 2; r < rows.length; r++) {
+      final label = _str(rows[r].isNotEmpty ? rows[r][0] : null);
+      final u = label.toUpperCase();
+      if (u.contains('TOTAL MENSAL') &&
+          u.contains('CUSTEIO') &&
+          !u.contains('INVESTIMENTO')) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// Primeira linha do bloco de investimentos (IRE), se existir.
+  static int? _indiceLinhaInicioInvestimentosIre(List<List<dynamic>> rows) {
+    for (var r = 2; r < rows.length; r++) {
+      final u = _str(rows[r].isNotEmpty ? rows[r][0] : null).toUpperCase();
+      if (u.contains('INVESTIMENTOS COM RECURSO') && u.contains('IRE')) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// Última linha inclusa na hierarquia «só custeio» (sem IRE/IRC abaixo).
+  static int? _calcularUltimaLinhaInclusaCusteio(List<List<dynamic>> rows) {
+    final iCusteio = _indiceLinhaTotalMensalCusteio(rows);
+    if (iCusteio != null) return iCusteio;
+    final iInv = _indiceLinhaInicioInvestimentosIre(rows);
+    if (iInv != null && iInv > 2) return iInv - 1;
+    for (var r = rows.length - 1; r >= 2; r--) {
+      final label = _str(rows[r].isNotEmpty ? rows[r][0] : null);
+      if (label.isEmpty) continue;
+      final u = label.toUpperCase();
+      if (u.contains('ATUALIZADA EM')) continue;
+      if (_pareceRodapeAutor(label)) continue;
+      return r;
+    }
+    return null;
+  }
+
+  static int _leadingSpacesColunaConta(String raw) {
+    var n = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final c = raw.codeUnitAt(i);
+      if (c == 32) {
+        n++;
+      } else if (c == 9) {
+        n += 4;
+      } else {
+        break;
+      }
+    }
+    return n;
+  }
+
+  static int _nivelIndentacao(int leading, String labelTrim) {
+    final u = labelTrim.toUpperCase();
+    if (leading >= 8) return 2;
+    if (leading >= 3) return 1;
+    if (u.startsWith('TOTAL') || RegExp(r'^\d+\.?\d*\s').hasMatch(labelTrim)) {
+      return 0;
+    }
+    return 1;
+  }
+
+  static int _ultimaLinhaDadosColunaConta(List<List<dynamic>> rows) {
+    for (var r = rows.length - 1; r >= 2; r--) {
+      final label = _str(rows[r].isNotEmpty ? rows[r][0] : null);
+      if (label.isEmpty) continue;
+      final u = label.toUpperCase();
+      if (u.contains('ATUALIZADA EM')) continue;
+      if (_pareceRodapeAutor(label)) continue;
+      return r;
+    }
+    return rows.isEmpty ? 0 : rows.length - 1;
+  }
+
+  static List<CustosHospContaHierarquia> _hierarquiaContaAteLinha(
+    List<List<dynamic>> rows,
+    int ultimaLinhaInclusa,
+  ) {
+    final out = <CustosHospContaHierarquia>[];
+    for (var r = 2; r <= ultimaLinhaInclusa && r < rows.length; r++) {
+      final row = rows[r];
+      if (row.isEmpty) continue;
+      final raw = row[0]?.toString() ?? '';
+      final label = raw.trim();
+      if (label.isEmpty) continue;
+      final u = label.toUpperCase();
+      if (u.contains('ATUALIZADA EM')) continue;
+      if (_pareceRodapeAutor(label)) continue;
+      final lead = _leadingSpacesColunaConta(raw);
+      final nivel = _nivelIndentacao(lead, label);
+      final isTotal =
+          u.startsWith('TOTAL') || u.contains('TOTAL ') || u.contains('TOTALGERAL');
+      out.add(
+        CustosHospContaHierarquia(
+          indiceLinha: r,
+          rotulo: label,
+          nivel: nivel,
+          isTotalOuSubtotal: isTotal,
+        ),
+      );
+    }
+    return out;
   }
 
   static List<CustosHospHospitalColuna> _parseHospitalBlocks(List<dynamic> row0) {
@@ -304,14 +446,31 @@ class CustosHospitalaresXlsxParser {
         !t.contains('servicos');
   }
 
-  /// Escolhe a linha de total mais adequada (prioriza TOTALGERAL = CUSTEIO + INVESTIMENTO).
+  /// Escolhe a linha de total mais adequada (prioriza custeio TTC, não o total geral com investimento).
   static int? indiceLinhaResumoPreferida(List<CustosHospLinhaResumo> opcoes) {
     if (opcoes.isEmpty) return null;
     for (final o in opcoes) {
       final u = o.rotulo.toUpperCase();
-      if (u.contains('TOTALGERAL') && u.contains('CUSTEIO') && u.contains('INVESTIMENTO')) {
+      if (u.contains('TOTAL MENSAL') &&
+          u.contains('CUSTEIO') &&
+          !u.contains('INVESTIMENTO')) {
         return o.indiceLinha;
       }
+    }
+    for (final o in opcoes) {
+      final u = o.rotulo.toUpperCase();
+      if (u.contains('TTC') && u.contains('CUSTEIO')) {
+        return o.indiceLinha;
+      }
+    }
+    final semGeralInvest = opcoes.where((o) {
+      final u = o.rotulo.toUpperCase();
+      return !(u.contains('TOTALGERAL') &&
+          u.contains('CUSTEIO') &&
+          u.contains('INVESTIMENTO'));
+    }).toList();
+    if (semGeralInvest.isNotEmpty) {
+      return semGeralInvest.last.indiceLinha;
     }
     return opcoes.last.indiceLinha;
   }

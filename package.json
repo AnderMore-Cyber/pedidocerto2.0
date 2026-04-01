@@ -1,5 +1,12 @@
 {
+  "scripts": {
+    "supabase": "supabase",
+    "db:apply-rls-custos-excel": "supabase db query -f supabase/RELATORIO_CUSTOS_EXCEL_SNAPSHOT_RLS_EMAIL.sql --linked --agent=no"
+  },
   "dependencies": {
     "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "supabase": "^2.84.5"
   }
 }

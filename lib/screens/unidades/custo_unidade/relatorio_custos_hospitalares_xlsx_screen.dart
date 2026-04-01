@@ -38,6 +38,7 @@ class RelatorioCustosHospitalaresXlsxScreen extends StatefulWidget {
 class _RelatorioCustosHospitalaresXlsxScreenState
     extends State<RelatorioCustosHospitalaresXlsxScreen> {
   final _tituloRelatorio = TextEditingController();
+  final _scrollTabelaHorizontal = ScrollController();
   final _fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
   final _repo = RelatorioCustosExcelSnapshotRepository();
 
@@ -66,6 +67,7 @@ class _RelatorioCustosHospitalaresXlsxScreenState
   @override
   void dispose() {
     _tituloRelatorio.dispose();
+    _scrollTabelaHorizontal.dispose();
     super.dispose();
   }
 
@@ -284,8 +286,8 @@ class _RelatorioCustosHospitalaresXlsxScreenState
       builder: (c) => AlertDialog(
         title: const Text('Excluir dados salvos?'),
         content: const Text(
-          'Remove o relatório guardado na nuvem (se aplicável) e no dispositivo. '
-          'A visualização atual permanece até você sair ou recarregar.',
+          'Remove o relatório guardado na nuvem (se aplicável) e no dispositivo, '
+          'e limpa a tela (tabela e indicadores).',
         ),
         actions: [
           TextButton(
@@ -311,8 +313,18 @@ class _RelatorioCustosHospitalaresXlsxScreenState
       }
       await _repo.excluirLocal();
       if (mounted) {
+        if (_scrollTabelaHorizontal.hasClients) {
+          _scrollTabelaHorizontal.jumpTo(0);
+        }
         setState(() {
-          _ultimaMsgSalvo = 'Dados salvos removidos.';
+          _abas = null;
+          _abaSelecionada = null;
+          _linhaResumoIndex = null;
+          _bytesArquivoAtual = null;
+          _nomeArquivo = null;
+          _erro = null;
+          _tituloRelatorio.clear();
+          _ultimaMsgSalvo = 'Dados salvos removidos e visualização limpa.';
           _salvoEm = null;
         });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -351,6 +363,8 @@ class _RelatorioCustosHospitalaresXlsxScreenState
         rotuloLinhaResumo: _rotuloLinhaResumoAtual() ?? 'Linha $idx',
         linhas: linhas,
         rotulosMeses: p.rotulosMeses,
+        hierarquiaContaCusteio: p.hierarquiaContaCusteio,
+        indiceUltimaLinhaInclusaCusteio: p.indiceUltimaLinhaInclusaCusteio,
       );
       if (!mounted) return;
       final ano = p.anoCompetencia ?? DateTime.now().year;
@@ -445,7 +459,7 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                     Text(
                       'Planilha «Custos Hospitalares» (hospitais em blocos de colunas). '
                       'Ao carregar, o relatório é salvo automaticamente (nuvem + dispositivo, se possível). '
-                      'Use rolagem horizontal na tabela para ver valores inteiros sem quebra de linha.',
+                      'Na tabela: arraste horizontalmente com o mouse ou use a barra de rolagem para ver os valores inteiros.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.outline,
                       ),
@@ -610,6 +624,15 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                           ),
                         ),
                       ],
+                      if (_parseAtual != null &&
+                          _parseAtual!.hierarquiaContaCusteio.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _PainelHierarquiaConta(
+                          hierarquia: _parseAtual!.hierarquiaContaCusteio,
+                          indiceUltimaLinhaCusteio:
+                              _parseAtual!.indiceUltimaLinhaInclusaCusteio,
+                        ),
+                      ],
                       if (_parseAtual != null && _linhaResumoIndex != null) ...[
                         const SizedBox(height: 12),
                         _KpisResumo(
@@ -618,16 +641,35 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                           fmt: _fmt,
                         ),
                         const SizedBox(height: 8),
-                        Scrollbar(
-                          thumbVisibility: true,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: _TabelaResumo(
-                              parse: _parseAtual!,
-                              indiceLinha: _linhaResumoIndex!,
-                              fmt: _fmt,
-                              corPendenteFundo: _corPendenteFundo,
-                              corPendenteTexto: _corPendenteTexto,
+                        MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onHorizontalDragUpdate: (details) {
+                              final c = _scrollTabelaHorizontal;
+                              if (!c.hasClients) return;
+                              final p = c.position;
+                              c.jumpTo(
+                                (c.offset - details.delta.dx).clamp(
+                                  p.minScrollExtent,
+                                  p.maxScrollExtent,
+                                ),
+                              );
+                            },
+                            child: Scrollbar(
+                              controller: _scrollTabelaHorizontal,
+                              thumbVisibility: true,
+                              child: SingleChildScrollView(
+                                controller: _scrollTabelaHorizontal,
+                                scrollDirection: Axis.horizontal,
+                                child: _TabelaResumo(
+                                  parse: _parseAtual!,
+                                  indiceLinha: _linhaResumoIndex!,
+                                  fmt: _fmt,
+                                  corPendenteFundo: _corPendenteFundo,
+                                  corPendenteTexto: _corPendenteTexto,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -637,6 +679,94 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// Lista coluna «Conta» com indentação (conjunto / subconjunto), só até custeio.
+class _PainelHierarquiaConta extends StatelessWidget {
+  const _PainelHierarquiaConta({
+    required this.hierarquia,
+    this.indiceUltimaLinhaCusteio,
+  });
+
+  final List<CustosHospContaHierarquia> hierarquia;
+  final int? indiceUltimaLinhaCusteio;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      color: Colors.grey.shade50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: PedidoCertoTheme.borderGray),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.account_tree_outlined,
+                  size: 22,
+                  color: PedidoCertoTheme.brandNavy,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Estrutura coluna «Conta» (conjuntos e subconjuntos)',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: PedidoCertoTheme.brandNavy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (indiceUltimaLinhaCusteio != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Até custeio (linha $indiceUltimaLinhaCusteio); investimentos (IRE/IRC) abaixo não entram nesta lista.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 260,
+              child: Scrollbar(
+                thumbVisibility: true,
+                child: ListView.separated(
+                  itemCount: hierarquia.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 4),
+                  itemBuilder: (context, i) {
+                    final h = hierarquia[i];
+                    return Padding(
+                      padding: EdgeInsets.only(left: 4 + h.nivel * 14),
+                      child: Text(
+                        h.rotulo,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          fontWeight: h.isTotalOuSubtotal
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          height: 1.25,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -719,6 +849,11 @@ class _KpisResumo extends StatelessWidget {
         chip('Média por mês (total ÷ $nMeses meses)', fmt.format(media),
             icon: Icons.analytics_outlined),
         chip('Pendentes', '$pendentes', icon: Icons.warning_amber_outlined),
+        chip(
+          'Linhas de totais (coluna Conta)',
+          '${parse.linhasResumo.length}',
+          icon: Icons.view_list_outlined,
+        ),
       ],
     );
   }

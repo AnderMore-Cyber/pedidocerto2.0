@@ -50,6 +50,8 @@ class RelatorioCustosHospitalaresXlsxPdfService {
     required String rotuloLinhaResumo,
     required List<CustosHospHospitalResumo> linhas,
     required List<String> rotulosMeses,
+    List<CustosHospContaHierarquia> hierarquiaContaCusteio = const [],
+    int? indiceUltimaLinhaInclusaCusteio,
   }) async {
     final nMeses = rotulosMeses.length;
     final totaisMes = List<double>.filled(nMeses, 0);
@@ -189,7 +191,41 @@ class RelatorioCustosHospitalaresXlsxPdfService {
       if (nomeAba != null && nomeAba.isNotEmpty) 'Aba: $nomeAba',
       if (anoCompetencia != null) 'Ano competência (cabeçalho): $anoCompetencia',
       'Linha de totais: ${_pdfTextoSeguro(rotuloLinhaResumo)}',
+      if (indiceUltimaLinhaInclusaCusteio != null)
+        'Coluna Conta: estrutura até custeio (linha $indiceUltimaLinhaInclusaCusteio; investimentos abaixo omitidos).',
     ];
+
+    final blocoHierarquia = hierarquiaContaCusteio.isEmpty
+        ? <pw.Widget>[]
+        : <pw.Widget>[
+            pw.Text(
+              'Estrutura da planilha (coluna «Conta») — conjuntos e subconjuntos',
+              style: pw.TextStyle(
+                fontSize: 8,
+                fontWeight: pw.FontWeight.bold,
+                color: _pdfNavy,
+              ),
+            ),
+            pw.SizedBox(height: 4),
+            ...hierarquiaContaCusteio.map(
+              (h) => pw.Padding(
+                padding: pw.EdgeInsets.only(
+                  left: 2 + h.nivel * 10,
+                  bottom: 1.5,
+                ),
+                child: pw.Text(
+                  _pdfTextoSeguro(h.rotulo),
+                  style: pw.TextStyle(
+                    fontSize: 6.5,
+                    fontWeight: h.isTotalOuSubtotal
+                        ? pw.FontWeight.bold
+                        : pw.FontWeight.normal,
+                  ),
+                ),
+              ),
+            ),
+            pw.SizedBox(height: 10),
+          ];
 
     doc.addPage(
       pw.MultiPage(
@@ -224,6 +260,7 @@ class RelatorioCustosHospitalaresXlsxPdfService {
               ),
             ),
           ],
+          ...blocoHierarquia,
           pw.SizedBox(height: 10),
           tabela,
           pw.SizedBox(height: 12),
