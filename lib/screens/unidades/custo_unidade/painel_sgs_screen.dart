@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../modules/indicasus/indicasus_relatorio_calculos.dart';
 import '../../../modules/indicasus/models/indicasus_importacao_model.dart';
 import '../../../modules/indicasus/repositories/indicasus_importacao_repository.dart';
 import '../../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
@@ -236,16 +237,11 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
     return t.isNotEmpty ? t.first : null;
   }
 
-  /// Totais por coluna de mês (soma dos valores numéricos da coluna em todas as linhas).
+  /// Totais por mês: mesma regra que [IndicasusRelatorioCalculos.totaisPorColunas]
+  /// (linha TTC quando existir; evita somar todas as linhas da planilha).
   List<double> _totaisPorColunas(
       IndicasusImportacaoModel imp, List<String> colunas) {
-    return colunas.map((col) {
-      double sum = 0;
-      for (final row in imp.linhas) {
-        sum += _parseNum(row[col]);
-      }
-      return sum;
-    }).toList();
+    return IndicasusRelatorioCalculos.totaisPorColunas(imp, colunas);
   }
 
   /// Coluna que melhor representa o nome da categoria (evita usar coluna só com códigos numéricos).
@@ -280,6 +276,24 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
     return melhor ?? candidatas.first;
   }
 
+  /// Linhas que representam agregados (TOTAL …, 9.0 …), não cada lançamento.
+  static bool _linhaEhAgregadoParaPizza(String label) {
+    final t = label.trim();
+    if (t.isEmpty) return false;
+    final u = t.toUpperCase();
+    if (u.contains('TOTAL MENSAL DE CUSTEIO')) return false;
+    if (u.contains('TOTAL GERAL') &&
+        u.contains('CUSTEIO') &&
+        u.contains('INVESTIMENTO')) {
+      return false;
+    }
+    if (u.contains('INVESTIMENTOS COM RECURSO') && u.contains('IRE')) {
+      return false;
+    }
+    if (u.startsWith('TOTAL')) return true;
+    return RegExp(r'^\d+\.?\d*\s+\S').hasMatch(t);
+  }
+
   /// Dados para pizza: (rótulo, valor). Usa coluna de categoria (descrição) como rótulo e Total ou soma dos períodos como valor.
   List<({String nome, double valor})> _dadosPizza(
       IndicasusImportacaoModel imp) {
@@ -288,10 +302,14 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
     final colCategoria = _colunaCategoriaPizza(imp);
     final colTotal = _colunaTotal(imp);
     final periodoColunas = _colunasMesesComFallback(imp).colunas;
+    final linhaTtc =
+        IndicasusRelatorioCalculos.linhaResumoCusteioPreferida(imp);
     final map = <String, double>{};
     for (final row in imp.linhas) {
+      if (linhaTtc != null && identical(row, linhaTtc)) continue;
       final label = _cellText(row[colCategoria]);
       if (label.isEmpty) continue;
+      if (!_linhaEhAgregadoParaPizza(label)) continue;
       double val = 0;
       if (colTotal != null) val = _parseNum(row[colTotal]);
       if (val == 0 && periodoColunas.isNotEmpty) {
@@ -382,7 +400,9 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Totais por período (soma dos indicadores) — Ano competência ${imp.anoReferencia}',
+              IndicasusRelatorioCalculos.linhaResumoCusteioPreferida(imp) != null
+                  ? 'Totais por período — linha «TOTAL MENSAL DE CUSTEIO (TTC)» — Ano competência ${imp.anoReferencia}'
+                  : 'Totais por período (soma por coluna em todas as linhas — verifique planilha) — Ano competência ${imp.anoReferencia}',
               style: Theme.of(context)
                   .textTheme
                   .titleSmall
@@ -619,7 +639,9 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Linha do tempo — totais por período (${imp.anoReferencia})',
+              IndicasusRelatorioCalculos.linhaResumoCusteioPreferida(imp) != null
+                  ? 'Linha do tempo — mesmos totais da linha TTC (${imp.anoReferencia})'
+                  : 'Linha do tempo — totais por período (${imp.anoReferencia})',
               style: Theme.of(context)
                   .textTheme
                   .titleSmall
@@ -983,28 +1005,10 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                   const SizedBox(height: 16),
                                   LayoutBuilder(
                                     builder: (context, constraints) {
-                                      final colTotal =
-                                          _colunaTotal(_selecionada!);
-                                      final periodoColunas =
-                                          _colunasMesesComFallback(
-                                                  _selecionada!)
-                                              .colunas;
-                                      double somaGeral = 0;
-                                      for (final row in _selecionada!.linhas) {
-                                        if (colTotal != null) {
-                                          somaGeral += _parseNum(row[colTotal]);
-                                        }
-                                      }
-                                      if (somaGeral == 0 &&
-                                          periodoColunas.isNotEmpty) {
-                                        somaGeral = 0;
-                                        for (final row
-                                            in _selecionada!.linhas) {
-                                          for (final c in periodoColunas) {
-                                            somaGeral += _parseNum(row[c]);
-                                          }
-                                        }
-                                      }
+                                      final somaGeral =
+                                          IndicasusRelatorioCalculos
+                                              .somaGeralImportacao(
+                                                  _selecionada!);
                                       return Row(
                                         children: [
                                           Expanded(

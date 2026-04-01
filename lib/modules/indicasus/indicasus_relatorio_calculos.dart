@@ -79,6 +79,56 @@ class IndicasusRelatorioCalculos {
     return t.isNotEmpty ? t.first : null;
   }
 
+  /// Coluna de texto tipo «Conta» / descrição da linha (rótulo do relatório SGS).
+  static String? colunaDescricaoConta(IndicasusImportacaoModel imp) {
+    final cols = colunas(imp);
+    for (final c in cols) {
+      final s = c.trim().toUpperCase();
+      if (s == 'CONTA' ||
+          s == 'DESCRIÇÃO' ||
+          s == 'DESCRICAO' ||
+          s == 'DESCRITIVO') {
+        return c;
+      }
+    }
+    final totalCol = colunaTotal(imp);
+    for (final c in cols) {
+      if (c == totalCol) continue;
+      if (_patternMesAno.hasMatch(c)) continue;
+      final u = c.toUpperCase();
+      if (u.contains('TOTAL') && _patternMesAno.hasMatch(c)) continue;
+      return c;
+    }
+    return cols.isNotEmpty ? cols.first : null;
+  }
+
+  /// Linha do relatório que corresponde ao total mensal de custeio (TTC), como no Excel.
+  /// Evita somar todas as linhas (detalhes + subtotais), que inflaciona o valor.
+  static Map<String, dynamic>? linhaResumoCusteioPreferida(
+      IndicasusImportacaoModel imp) {
+    bool match(dynamic v) {
+      final s = cellText(v).trim();
+      if (s.length < 8) return false;
+      final u = s.toUpperCase();
+      return u.contains('TOTAL MENSAL') &&
+          u.contains('CUSTEIO') &&
+          !u.contains('INVESTIMENTO');
+    }
+
+    final colDesc = colunaDescricaoConta(imp);
+    if (colDesc != null) {
+      for (final row in imp.linhas) {
+        if (match(row[colDesc])) return row;
+      }
+    }
+    for (final row in imp.linhas) {
+      for (final v in row.values) {
+        if (match(v)) return row;
+      }
+    }
+    return null;
+  }
+
   static ({List<String> colunas, List<String> labels}) colunasMesesComFallback(
       IndicasusImportacaoModel imp) {
     final ano = '${imp.anoReferencia % 100}'.padLeft(2, '0');
@@ -164,6 +214,10 @@ class IndicasusRelatorioCalculos {
 
   static List<double> totaisPorColunas(
       IndicasusImportacaoModel imp, List<String> colunasList) {
+    final linhaTtc = linhaResumoCusteioPreferida(imp);
+    if (linhaTtc != null) {
+      return colunasList.map((col) => parseNum(linhaTtc[col])).toList();
+    }
     return colunasList.map((col) {
       var sum = 0.0;
       for (final row in imp.linhas) {
@@ -173,10 +227,26 @@ class IndicasusRelatorioCalculos {
     }).toList();
   }
 
-  /// Mesma lógica do KPI "Soma total" do Painel SGS.
+  /// Mesma lógica do KPI "Soma total" do Painel SGS (alinha ao TOTAL MENSAL DE CUSTEIO — TTC).
   static double somaGeralImportacao(IndicasusImportacaoModel imp) {
+    final linhaTtc = linhaResumoCusteioPreferida(imp);
     final colT = colunaTotal(imp);
     final periodoColunas = colunasMesesComFallback(imp).colunas;
+
+    if (linhaTtc != null) {
+      if (colT != null) {
+        final v = parseNum(linhaTtc[colT]);
+        if (v.abs() > 0.01) return v;
+      }
+      if (periodoColunas.isNotEmpty) {
+        var s = 0.0;
+        for (final c in periodoColunas) {
+          s += parseNum(linhaTtc[c]);
+        }
+        return s;
+      }
+    }
+
     var somaGeral = 0.0;
     for (final row in imp.linhas) {
       if (colT != null) {
