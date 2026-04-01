@@ -800,7 +800,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel ApuraSUS'),
+        title: const Text('Indicadores ApuraSUS'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),

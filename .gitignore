@@ -32,6 +32,9 @@ build/
 *.pyc
 *.swp
 
+# Planilhas locais para scripts de inspeção (tool/inspect_custos_xlsx.dart)
+tool/custos_sample_2024.xlsx
+
 # Node (se houver)
 node_modules/
 

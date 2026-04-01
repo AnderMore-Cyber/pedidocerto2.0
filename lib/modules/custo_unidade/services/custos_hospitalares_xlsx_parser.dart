@@ -45,6 +45,15 @@ class CustosHospContaHierarquia {
   final bool isTotalOuSubtotal;
 }
 
+/// Nó da árvore da coluna «Conta» (filhos = subníveis na planilha).
+class CustosHospContaNode {
+  CustosHospContaNode(this.item, [List<CustosHospContaNode>? children])
+      : children = children ?? <CustosHospContaNode>[];
+
+  final CustosHospContaHierarquia item;
+  final List<CustosHospContaNode> children;
+}
+
 /// Resultado do parse de uma aba.
 class CustosHospPlanilhaParse {
   const CustosHospPlanilhaParse({
@@ -264,14 +273,21 @@ class CustosHospitalaresXlsxParser {
     return n;
   }
 
+  /// Nível hierárquico para montar árvore (pai = menor nível que filhos).
+  /// Usa espaços/tabs iniciais; totais de topo costumam vir sem indentação.
   static int _nivelIndentacao(int leading, String labelTrim) {
     final u = labelTrim.toUpperCase();
-    if (leading >= 8) return 2;
-    if (leading >= 3) return 1;
-    if (u.startsWith('TOTAL') || RegExp(r'^\d+\.?\d*\s').hasMatch(labelTrim)) {
+    if (leading <= 1 &&
+        (u.startsWith('TOTAL') ||
+            u.contains('SUBTOTAL') ||
+            RegExp(r'^\d+\.?\d*\s').hasMatch(labelTrim))) {
       return 0;
     }
-    return 1;
+    // ~2–3 caracteres de indentação por nível (planilhas SES/Excel).
+    var n = (leading / 2.5).floor();
+    if (n < 0) n = 0;
+    if (n > 14) n = 14;
+    return n;
   }
 
   static int _ultimaLinhaDadosColunaConta(List<List<dynamic>> rows) {
@@ -420,6 +436,7 @@ class CustosHospitalaresXlsxParser {
 
   static List<CustosHospLinhaResumo> _detectarLinhasResumo(List<List<dynamic>> rows) {
     final out = <CustosHospLinhaResumo>[];
+    final reTotalNumerado = RegExp(r'^\s*TOTAL\s+\d+\.\d+\s', caseSensitive: false);
     for (var r = 2; r < rows.length; r++) {
       final row = rows[r];
       if (row.isEmpty) continue;
@@ -428,10 +445,25 @@ class CustosHospitalaresXlsxParser {
       final up = label.toUpperCase();
       if (up.contains('ATUALIZADA EM')) continue;
       if (_pareceRodapeAutor(label)) continue;
+
+      // TTC e totais de custeio (muitas planilhas SES não trazem a palavra «GERAL» no rótulo).
+      if (up.contains('TOTAL MENSAL') && up.contains('CUSTEIO')) {
+        out.add(CustosHospLinhaResumo(indiceLinha: r, rotulo: label));
+        continue;
+      }
+      if (up.contains('TTC') && up.contains('CUSTEIO')) {
+        out.add(CustosHospLinhaResumo(indiceLinha: r, rotulo: label));
+        continue;
+      }
       if (up.contains('TOTALGERAL') ||
           (up.contains('TOTAL') &&
               up.contains('GERAL') &&
               (up.contains('CUSTEIO') || up.contains('INVESTIMENTO')))) {
+        out.add(CustosHospLinhaResumo(indiceLinha: r, rotulo: label));
+        continue;
+      }
+      // Subtotais «TOTAL 1.0 …», «TOTAL 2.0 …» (mesma lógica de relatório).
+      if (reTotalNumerado.hasMatch(label)) {
         out.add(CustosHospLinhaResumo(indiceLinha: r, rotulo: label));
       }
     }
@@ -444,6 +476,45 @@ class CustosHospitalaresXlsxParser {
         !t.contains('total') &&
         !t.contains('serviços') &&
         !t.contains('servicos');
+  }
+
+  /// Monta floresta (árvores) a partir da lista plana ordenada por linha da planilha.
+  static List<CustosHospContaNode> montarArvoreColunaConta(
+    List<CustosHospContaHierarquia> flat,
+  ) {
+    final roots = <CustosHospContaNode>[];
+    final stack = <CustosHospContaNode>[];
+    for (final h in flat) {
+      final node = CustosHospContaNode(h);
+      while (stack.isNotEmpty && stack.last.item.nivel >= h.nivel) {
+        stack.removeLast();
+      }
+      if (stack.isEmpty) {
+        roots.add(node);
+      } else {
+        stack.last.children.add(node);
+      }
+      stack.add(node);
+    }
+    return roots;
+  }
+
+  /// Índices de linha (coluna Conta) dos ancestrais do [indiceLinhaAlvo], para expandir a árvore.
+  static Set<int> indicesAncestraisParaExpandir(
+    List<CustosHospContaHierarquia> flat,
+    int indiceLinhaAlvo,
+  ) {
+    final ti = flat.indexWhere((e) => e.indiceLinha == indiceLinhaAlvo);
+    if (ti <= 0) return {};
+    final exp = <int>{};
+    var minNivel = flat[ti].nivel;
+    for (var i = ti - 1; i >= 0; i--) {
+      if (flat[i].nivel < minNivel) {
+        exp.add(flat[i].indiceLinha);
+        minNivel = flat[i].nivel;
+      }
+    }
+    return exp;
   }
 
   /// Escolhe a linha de total mais adequada (prioriza custeio TTC, não o total geral com investimento).

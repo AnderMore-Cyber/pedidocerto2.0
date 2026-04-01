@@ -119,7 +119,7 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                  'Importação ApuraSUS (ano competência ${sub.anoReferencia}) foi substituída; ano de referência atual: $ano.'),
+                  'Importação de indicadores (ano ${sub.anoReferencia}) substituída; ano de referência atual: $ano.'),
             ),
           );
         }
@@ -161,8 +161,8 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.substituirImportacao != null
-            ? 'Sobrescrever importação ApuraSUS'
-            : 'Importar planilha ApuraSUS'),
+            ? 'Sobrescrever indicadores (ApuraSUS)'
+            : 'Importar indicadores (ApuraSUS)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -206,7 +206,7 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Relatório ApuraSUS (XLS/XLSX)',
+                        'Indicadores ApuraSUS (XLS/XLSX)',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
@@ -301,8 +301,8 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     _salvando
                         ? 'Salvando...'
                         : widget.substituirImportacao != null
-                            ? 'Substituir dados ApuraSUS${_anoDetectado != null ? " (ano $_anoDetectado)" : ""}'
-                            : 'Importar dados ApuraSUS${_anoDetectado != null ? " do ano $_anoDetectado" : ""}',
+                            ? 'Substituir indicadores${_anoDetectado != null ? " (ano $_anoDetectado)" : ""}'
+                            : 'Importar indicadores${_anoDetectado != null ? " do ano $_anoDetectado" : ""}',
                   ),
                   style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14)),
