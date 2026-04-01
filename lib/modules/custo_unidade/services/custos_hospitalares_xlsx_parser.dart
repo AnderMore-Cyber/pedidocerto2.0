@@ -54,6 +54,18 @@ class CustosHospContaNode {
   final List<CustosHospContaNode> children;
 }
 
+/// Um conjunto macro (1…10) e as linhas da coluna «Conta» até ao próximo macro.
+class CustosHospSegmentoMacro {
+  const CustosHospSegmentoMacro({
+    required this.numeroMacro,
+    required this.linhas,
+  });
+
+  /// 1–10 conforme prefixo na planilha; 0 = segmento único (fallback).
+  final int numeroMacro;
+  final List<CustosHospContaHierarquia> linhas;
+}
+
 /// Resultado do parse de uma aba.
 class CustosHospPlanilhaParse {
   const CustosHospPlanilhaParse({
@@ -476,6 +488,76 @@ class CustosHospitalaresXlsxParser {
         !t.contains('total') &&
         !t.contains('serviços') &&
         !t.contains('servicos');
+  }
+
+  static final _reInicioMacro = RegExp(r'^\s*(10|[1-9])\s+');
+
+  /// Divide a hierarquia em conjuntos macro «1 …», «2 …», … «10 …» (nível 0 na coluna Conta).
+  /// Se não houver pelo menos dois inícios, devolve um único segmento (toda a lista).
+  static List<CustosHospSegmentoMacro> segmentarConjuntosMacroSes(
+    List<CustosHospContaHierarquia> flat,
+  ) {
+    final porNumero = <int, int>{};
+    for (var i = 0; i < flat.length; i++) {
+      final h = flat[i];
+      if (h.nivel != 0) continue;
+      final m = _reInicioMacro.firstMatch(h.rotulo.trimLeft());
+      if (m == null) continue;
+      final num = int.parse(m.group(1)!);
+      if (num < 1 || num > 10) continue;
+      porNumero.putIfAbsent(num, () => i);
+    }
+    if (porNumero.length < 2) {
+      return [CustosHospSegmentoMacro(numeroMacro: 0, linhas: flat)];
+    }
+    final inicios = <int>[];
+    for (var n = 1; n <= 10; n++) {
+      if (porNumero.containsKey(n)) inicios.add(porNumero[n]!);
+    }
+    inicios.sort();
+    final out = <CustosHospSegmentoMacro>[];
+    for (var s = 0; s < inicios.length; s++) {
+      final a = inicios[s];
+      final b = s + 1 < inicios.length ? inicios[s + 1] : flat.length;
+      final slice = flat.sublist(a, b);
+      final m = _reInicioMacro.firstMatch(slice[0].rotulo.trimLeft());
+      final num = m != null ? int.parse(m.group(1)!) : 0;
+      out.add(CustosHospSegmentoMacro(numeroMacro: num, linhas: slice));
+    }
+    return out;
+  }
+
+  /// Ajusta níveis para o primeiro item do segmento ser nível 0 (árvore local).
+  static List<CustosHospContaHierarquia> rebaseNiveisSegmento(
+    List<CustosHospContaHierarquia> slice,
+  ) {
+    if (slice.isEmpty) return [];
+    final b = slice.first.nivel;
+    return slice
+        .map(
+          (e) => CustosHospContaHierarquia(
+            indiceLinha: e.indiceLinha,
+            rotulo: e.rotulo,
+            nivel: (e.nivel - b).clamp(0, 1000),
+            isTotalOuSubtotal: e.isTotalOuSubtotal,
+          ),
+        )
+        .toList();
+  }
+
+  /// Linha «TOTAL [n].x» dentro do segmento (valor consolidado do macro).
+  static int? indiceLinhaTotalNumeradoNoSegmento(
+    List<CustosHospContaHierarquia> segmento,
+    int n,
+  ) {
+    final re = RegExp(
+      r'TOTAL\s+' + RegExp.escape('$n') + r'\.\d+',
+      caseSensitive: false,
+    );
+    for (final h in segmento) {
+      if (re.hasMatch(h.rotulo)) return h.indiceLinha;
+    }
+    return null;
   }
 
   /// Monta floresta (árvores) a partir da lista plana ordenada por linha da planilha.

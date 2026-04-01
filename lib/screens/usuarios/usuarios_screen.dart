@@ -23,7 +23,6 @@ import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/macro_sigma_overview_background.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/dashboard_kpis.dart';
-import '../../widgets/painel_consolidado_custo_sgs.dart';
 import '../../widgets/painel_consolidado_cnes.dart';
 import '../configuracoes/configuracoes_screen.dart';
 import '../atas/atas_screen.dart';
@@ -692,12 +691,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                             setState(() => _destacarStatusOnline = false);
                           }
                           if (routeId != null) _navigateTo(routeId);
-                        },
-                      ),
-                      const SizedBox(height: 32),
-                      PainelConsolidadoCustoSgs(
-                        onDadosAtualizados: () {
-                          if (mounted) _atualizarTotaisKpi();
                         },
                       ),
                       const SizedBox(height: 24),

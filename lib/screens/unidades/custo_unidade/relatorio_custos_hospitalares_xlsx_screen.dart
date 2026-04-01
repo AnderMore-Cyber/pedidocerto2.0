@@ -42,6 +42,8 @@ class _RelatorioCustosHospitalaresXlsxScreenState
   final _tituloRelatorio = TextEditingController();
   final _scrollTabelaHorizontal = ScrollController();
   final _fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
+  /// Percentuais (ex.: 42,3% do TTC).
+  final _fmtPct = NumberFormat('#,##0.0', 'pt_BR');
   final _repo = RelatorioCustosExcelSnapshotRepository();
 
   String? _nomeArquivo;
@@ -558,76 +560,6 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                     ],
                     if (_abas != null && _abas!.isNotEmpty) ...[
                       const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          SizedBox(
-                            width: 320,
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(_abaSelecionada),
-                              isExpanded: true,
-                              initialValue: _abaSelecionada,
-                              decoration: const InputDecoration(
-                                labelText: 'Aba da planilha',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _abas!.keys
-                                  .map(
-                                    (k) => DropdownMenuItem(value: k, child: Text(k)),
-                                  )
-                                  .toList(),
-                              onChanged: (v) async {
-                                if (v == null) return;
-                                final p = _abas![v]!;
-                                final pref =
-                                    CustosHospitalaresXlsxParser.indiceLinhaResumoPreferida(
-                                  p.linhasResumo,
-                                );
-                                setState(() {
-                                  _abaSelecionada = v;
-                                  _linhaResumoIndex = pref ??
-                                      (p.linhasResumo.isNotEmpty
-                                          ? p.linhasResumo.first.indiceLinha
-                                          : null);
-                                });
-                                await _persistirSnapshot();
-                              },
-                            ),
-                          ),
-                          if (_parseAtual != null && _parseAtual!.linhasResumo.isNotEmpty)
-                            SizedBox(
-                              width: 420,
-                              child: DropdownButtonFormField<int>(
-                                key: ValueKey('${_abaSelecionada}_$_linhaResumoIndex'),
-                                isExpanded: true,
-                                initialValue: _linhaResumoIndex,
-                                decoration: const InputDecoration(
-                                  labelText: 'Linha de totais (coluna «Conta»)',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                                items: _parseAtual!.linhasResumo
-                                    .map(
-                                      (o) => DropdownMenuItem(
-                                        value: o.indiceLinha,
-                                        child: Text(
-                                          o.rotulo,
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 2,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (v) async {
-                                  setState(() => _linhaResumoIndex = v);
-                                  await _persistirSnapshot();
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
                       if (_tituloRelatorio.text.trim().isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -651,6 +583,12 @@ class _RelatorioCustosHospitalaresXlsxScreenState
                           _parseAtual!.hierarquiaContaCusteio.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         _PainelHierarquiaConta(
+                          key: ValueKey(
+                            '${_nomeArquivo ?? ''}_${_abaSelecionada ?? ''}',
+                          ),
+                          parse: _parseAtual!,
+                          fmt: _fmt,
+                          fmtPct: _fmtPct,
                           hierarquia: _parseAtual!.hierarquiaContaCusteio,
                           indiceUltimaLinhaCusteio:
                               _parseAtual!.indiceUltimaLinhaInclusaCusteio,
@@ -717,9 +655,42 @@ class _RelatorioCustosHospitalaresXlsxScreenState
   }
 }
 
-/// Coluna «Conta» em árvore expansível; linhas de totais destacam e aplicam KPI/tabela/gráfico.
+double _somaConsolidadaLinhaResumo(
+  CustosHospPlanilhaParse p,
+  int indiceLinha,
+) {
+  final linhas = p.montarResumoPorHospital(indiceLinhaResumo: indiceLinha);
+  var s = 0.0;
+  for (final h in linhas) {
+    if (h.totalAnual != null) s += h.totalAnual!;
+  }
+  return s;
+}
+
+double? _somaMacroSegmentoOuPrimeiroTotal(
+  CustosHospPlanilhaParse parse,
+  int? indiceLinhaTotalNumerado,
+  List<CustosHospContaHierarquia> linhasSegmento,
+  Set<int> linhasResumoIndices,
+) {
+  if (indiceLinhaTotalNumerado != null) {
+    return _somaConsolidadaLinhaResumo(parse, indiceLinhaTotalNumerado);
+  }
+  for (final h in linhasSegmento) {
+    if (linhasResumoIndices.contains(h.indiceLinha)) {
+      return _somaConsolidadaLinhaResumo(parse, h.indiceLinha);
+    }
+  }
+  return null;
+}
+
+/// Coluna «Conta»: conjuntos macro (linhas) com valor e % do TTC; explosão por níveis.
 class _PainelHierarquiaConta extends StatefulWidget {
   const _PainelHierarquiaConta({
+    super.key,
+    required this.parse,
+    required this.fmt,
+    required this.fmtPct,
     required this.hierarquia,
     this.indiceUltimaLinhaCusteio,
     this.indiceLinhaResumoSelecionado,
@@ -727,6 +698,9 @@ class _PainelHierarquiaConta extends StatefulWidget {
     required this.onSelecionarLinhaConta,
   });
 
+  final CustosHospPlanilhaParse parse;
+  final NumberFormat fmt;
+  final NumberFormat fmtPct;
   final List<CustosHospContaHierarquia> hierarquia;
   final int? indiceUltimaLinhaCusteio;
   final int? indiceLinhaResumoSelecionado;
@@ -743,44 +717,7 @@ class _PainelHierarquiaContaState extends State<_PainelHierarquiaConta> {
   @override
   void initState() {
     super.initState();
-    _expandidos = _calcularExpandidosIniciais();
-    final raiz = CustosHospitalaresXlsxParser.montarArvoreColunaConta(
-      widget.hierarquia,
-    );
-    for (final f in raiz) {
-      if (f.children.isNotEmpty) {
-        _expandidos.add(f.item.indiceLinha);
-      }
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _PainelHierarquiaConta oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.indiceLinhaResumoSelecionado !=
-            widget.indiceLinhaResumoSelecionado &&
-        widget.indiceLinhaResumoSelecionado != null) {
-      _expandidos.addAll(
-        CustosHospitalaresXlsxParser.indicesAncestraisParaExpandir(
-          widget.hierarquia,
-          widget.indiceLinhaResumoSelecionado!,
-        ),
-      );
-    }
-  }
-
-  Set<int> _calcularExpandidosIniciais() {
-    final exp = <int>{};
-    final alvo = widget.indiceLinhaResumoSelecionado;
-    if (alvo != null && widget.hierarquia.isNotEmpty) {
-      exp.addAll(
-        CustosHospitalaresXlsxParser.indicesAncestraisParaExpandir(
-          widget.hierarquia,
-          alvo,
-        ),
-      );
-    }
-    return exp;
+    _expandidos = <int>{};
   }
 
   void _toggle(int indiceLinha) {
@@ -898,11 +835,185 @@ class _PainelHierarquiaContaState extends State<_PainelHierarquiaConta> {
     );
   }
 
+  Widget _buildUmMacro(CustosHospSegmentoMacro seg) {
+    final theme = Theme.of(context);
+    final parse = widget.parse;
+    final rebased =
+        CustosHospitalaresXlsxParser.rebaseNiveisSegmento(seg.linhas);
+    final forest =
+        CustosHospitalaresXlsxParser.montarArvoreColunaConta(rebased);
+    if (forest.isEmpty) return const SizedBox.shrink();
+
+    final idxTtc = CustosHospitalaresXlsxParser.indiceLinhaResumoPreferida(
+      parse.linhasResumo,
+    );
+    final somaTtc =
+        idxTtc != null ? _somaConsolidadaLinhaResumo(parse, idxTtc) : 0.0;
+
+    final idxTotal = seg.numeroMacro > 0
+        ? CustosHospitalaresXlsxParser.indiceLinhaTotalNumeradoNoSegmento(
+            seg.linhas,
+            seg.numeroMacro,
+          )
+        : null;
+    final somaVal = _somaMacroSegmentoOuPrimeiroTotal(
+      parse,
+      idxTotal,
+      seg.linhas,
+      widget.linhasResumoIndices,
+    );
+    final pct =
+        somaVal != null && somaTtc > 0 ? 100.0 * somaVal / somaTtc : 0.0;
+
+    if (forest.length > 1) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _buildForest(forest),
+      );
+    }
+
+    final r = forest.first;
+    final temFilhos = r.children.isNotEmpty;
+    final id = r.item.indiceLinha;
+    final exp = _expandidos.contains(id);
+    final indiceSelResumo = idxTotal;
+    final podeResumoLinha = indiceSelResumo != null &&
+        widget.linhasResumoIndices.contains(indiceSelResumo);
+    final selMacro = podeResumoLinha &&
+        widget.indiceLinhaResumoSelecionado == indiceSelResumo;
+
+    Color? fundo;
+    if (selMacro) {
+      fundo = PedidoCertoTheme.brandNavy.withValues(alpha: 0.12);
+    } else if (podeResumoLinha) {
+      fundo = Colors.amber.shade50.withValues(alpha: 0.65);
+    }
+
+    Future<void> onTapLinha() async {
+      if (podeResumoLinha) {
+        await widget.onSelecionarLinhaConta(indiceSelResumo);
+      } else if (temFilhos) {
+        _toggle(id);
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: fundo,
+          child: InkWell(
+            onTap: onTapLinha,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 36,
+                    child: temFilhos
+                        ? IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 32,
+                            ),
+                            icon: Icon(
+                              exp ? Icons.expand_more : Icons.chevron_right,
+                              size: 22,
+                              color: PedidoCertoTheme.brandNavy,
+                            ),
+                            onPressed: () => _toggle(id),
+                            tooltip: exp ? 'Recolher' : 'Expandir',
+                          )
+                        : const SizedBox(height: 32),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 4),
+                      child: Text(
+                        r.item.rotulo,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12.5,
+                          height: 1.3,
+                          fontWeight: r.item.isTotalOuSubtotal
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                          color: podeResumoLinha
+                              ? PedidoCertoTheme.brandNavy
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (somaVal != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, top: 4),
+                      child: Text(
+                        widget.fmt.format(somaVal),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: PedidoCertoTheme.brandNavy,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, top: 4),
+                      child: Text(
+                        somaTtc > 0
+                            ? '${widget.fmtPct.format(pct)}% TTC'
+                            : '— % TTC',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.78),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (podeResumoLinha)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, top: 4),
+                      child: Chip(
+                        label: const Text('Totais'),
+                        labelStyle: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (temFilhos && exp)
+          Padding(
+            padding: const EdgeInsets.only(left: 14),
+            child: _buildForest(r.children),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final floresta =
-        CustosHospitalaresXlsxParser.montarArvoreColunaConta(widget.hierarquia);
+    final segmentos =
+        CustosHospitalaresXlsxParser.segmentarConjuntosMacroSes(
+      widget.hierarquia,
+    );
+    final modoListaMacro = !(segmentos.length == 1 &&
+        segmentos.first.numeroMacro == 0);
+    final florestaUnica = modoListaMacro
+        ? const <CustosHospContaNode>[]
+        : CustosHospitalaresXlsxParser.montarArvoreColunaConta(
+            widget.hierarquia,
+          );
+
     return Card(
       elevation: 0,
       color: Colors.grey.shade50,
@@ -926,7 +1037,7 @@ class _PainelHierarquiaContaState extends State<_PainelHierarquiaConta> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Coluna «Conta» — explosão por níveis (toque em «Totais» para aplicar à tabela)',
+                    'Coluna «Conta» — conjuntos macro (valor e % do TTC) e explosão por níveis',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: PedidoCertoTheme.brandNavy,
@@ -934,6 +1045,19 @@ class _PainelHierarquiaContaState extends State<_PainelHierarquiaConta> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              modoListaMacro
+                  ? 'Cada linha agrupa um conjunto da planilha (1 … 10). Expanda com «>» para ver rubricas. '
+                      'Toque na linha ou no selo «Totais» quando existir para usar esse total na tabela, KPIs e gráfico. '
+                      'Nada vem expandido por defeito.'
+                  : 'Expanda cada ramo com «>» para ver rubricas — nada vem aberto por defeito. '
+                      'Use o selo «Totais» nas linhas de total para alimentar a tabela e o gráfico.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
+                height: 1.35,
+              ),
             ),
             if (widget.indiceUltimaLinhaCusteio != null) ...[
               const SizedBox(height: 6),
@@ -944,13 +1068,42 @@ class _PainelHierarquiaContaState extends State<_PainelHierarquiaConta> {
                 ),
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  Icons.unfold_more_outlined,
+                  size: 18,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    modoListaMacro
+                        ? 'Conjuntos macro e rubricas'
+                        : 'Explosão da conta — expanda os níveis',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             SizedBox(
-              height: 340,
+              height: modoListaMacro ? 420 : 320,
               child: Scrollbar(
                 thumbVisibility: true,
                 child: SingleChildScrollView(
-                  child: _buildForest(floresta),
+                  child: modoListaMacro
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final seg in segmentos) _buildUmMacro(seg),
+                          ],
+                        )
+                      : _buildForest(florestaUnica),
                 ),
               ),
             ),
@@ -1184,29 +1337,43 @@ class _KpisResumo extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (icon != null) ...[
                 Icon(icon, size: 20, color: PedidoCertoTheme.brandNavy),
                 const SizedBox(width: 8),
               ],
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.outline,
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: 140,
+                  maxWidth: 300,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 3,
+                      softWrap: true,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurface
+                            .withValues(alpha: 0.78),
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        letterSpacing: 0.15,
+                      ),
                     ),
-                  ),
-                  Text(
-                    valor,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: PedidoCertoTheme.brandNavy,
+                    const SizedBox(height: 4),
+                    Text(
+                      valor,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: PedidoCertoTheme.brandNavy,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -1218,14 +1385,25 @@ class _KpisResumo extends StatelessWidget {
       spacing: 10,
       runSpacing: 10,
       children: [
-        chip('Hospitais', '${linhas.length}', icon: Icons.local_hospital_outlined),
-        chip('Total (soma dos totais por hospital)', fmt.format(totalGeral),
-            icon: Icons.payments_outlined),
-        chip('Média por mês (total ÷ $nMeses meses)', fmt.format(media),
-            icon: Icons.analytics_outlined),
-        chip('Pendentes', '$pendentes', icon: Icons.warning_amber_outlined),
+        chip('Hospitais no relatório', '${linhas.length}',
+            icon: Icons.local_hospital_outlined),
         chip(
-          'Linhas de totais (coluna Conta)',
+          'Total geral (soma do «Total acumulado» de cada hospital)',
+          fmt.format(totalGeral),
+          icon: Icons.payments_outlined,
+        ),
+        chip(
+          'Média mensal (total geral ÷ $nMeses meses)',
+          fmt.format(media),
+          icon: Icons.analytics_outlined,
+        ),
+        chip(
+          'Unidades sem valor (pendentes)',
+          '$pendentes',
+          icon: Icons.warning_amber_outlined,
+        ),
+        chip(
+          'Linhas de totais disponíveis (coluna «Conta»)',
           '${parse.linhasResumo.length}',
           icon: Icons.view_list_outlined,
         ),
