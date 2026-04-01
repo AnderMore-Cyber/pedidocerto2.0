@@ -1,5 +1,5 @@
 /// Valores oficiais do PDF **Relatório Custos Hosp. Janeiro a Dezembro de 2025**
-/// (SGS / SES-MT — 9 hospitais). Usado no Painel Tático consolidado quando o
+/// (referência SES-MT — 9 hospitais). Usado no Painel Tático consolidado quando o
 /// [anoCompetencia] é 2025 e as unidades no escopo correspondem aos hospitais
 /// do relatório (por nome).
 class RelatorioCustosHospitalaresSgs2025 {
@@ -62,7 +62,7 @@ class RelatorioCustosHospitalaresSgs2025 {
     return t;
   }
 
-  /// Identifica o hospital do relatório SGS a partir do nome cadastrado.
+  /// Identifica o hospital do relatório de referência a partir do nome cadastrado.
   static String? chaveHospital(String nomeUnidade) {
     final n = _norm(nomeUnidade);
     if (n.contains('alta floresta')) return _kAltaFloresta;
@@ -474,7 +474,7 @@ class RelatorioCustosHospitalaresSgs2025 {
     return chaveHospital(nomeUnidade);
   }
 
-  /// Linha do relatório SGS para o nome de unidade informado, se reconhecido.
+  /// Linha do relatório de referência para o nome de unidade informado, se reconhecido.
   static HospitalSgs2025Linha? linhaPorNomeUnidade(String nomeUnidade) {
     final k = chaveHospital(nomeUnidade);
     if (k == null) return null;

@@ -1,6 +1,6 @@
 import 'models/indicasus_importacao_model.dart';
 
-/// Cálculos compartilhados para relatórios SGS (painel e consolidado).
+/// Cálculos compartilhados para relatórios ApuraSUS (painel e consolidado).
 class IndicasusRelatorioCalculos {
   IndicasusRelatorioCalculos._();
 
@@ -79,7 +79,7 @@ class IndicasusRelatorioCalculos {
     return t.isNotEmpty ? t.first : null;
   }
 
-  /// Coluna de texto tipo «Conta» / descrição da linha (rótulo do relatório SGS).
+  /// Coluna de texto tipo «Conta» / descrição da linha (rótulo do relatório ApuraSUS).
   static String? colunaDescricaoConta(IndicasusImportacaoModel imp) {
     final cols = colunas(imp);
     for (final c in cols) {
@@ -227,7 +227,7 @@ class IndicasusRelatorioCalculos {
     }).toList();
   }
 
-  /// Mesma lógica do KPI "Soma total" do Painel SGS (alinha ao TOTAL MENSAL DE CUSTEIO — TTC).
+  /// Mesma lógica do KPI "Soma total" do painel de indicadores (alinha ao TOTAL MENSAL DE CUSTEIO — TTC).
   static double somaGeralImportacao(IndicasusImportacaoModel imp) {
     final linhaTtc = linhaResumoCusteioPreferida(imp);
     final colT = colunaTotal(imp);

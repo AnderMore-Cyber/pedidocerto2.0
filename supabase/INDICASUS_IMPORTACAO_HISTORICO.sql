@@ -1,4 +1,4 @@
--- Histórico de importações SGS (Indicasus). Execute após INDICASUS_IMPORTACAO.sql.
+-- Histórico de importações ApuraSUS (Indicasus). Execute após INDICASUS_IMPORTACAO.sql.
 
 CREATE TABLE IF NOT EXISTS indicasus_importacao_historico (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -12,4 +12,4 @@ CREATE TABLE IF NOT EXISTS indicasus_importacao_historico (
 CREATE INDEX IF NOT EXISTS idx_indicasus_importacao_historico_importacao
   ON indicasus_importacao_historico(importacao_id);
 
-COMMENT ON TABLE indicasus_importacao_historico IS 'Histórico de importações e reimportações SGS (Indicasus)';
+COMMENT ON TABLE indicasus_importacao_historico IS 'Histórico de importações e reimportações ApuraSUS (Indicasus)';

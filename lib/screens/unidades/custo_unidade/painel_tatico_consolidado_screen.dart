@@ -17,7 +17,7 @@ import '../../../services/relatorio_consolidado_pdf_service.dart';
 import '../../../widgets/constrained_content.dart';
 import 'painel_tatico_consolidado_logic.dart';
 
-/// Resultado do cruzamento do escopo com o relatório SGS 2025 (parcial permitido).
+/// Resultado do cruzamento do escopo com o relatório de referência embutido 2025 (parcial permitido).
 class _Sgs2025Escopo {
   _Sgs2025Escopo({
     required this.linhas,
@@ -113,7 +113,7 @@ class _PainelTaticoConsolidadoScreenState
       setState(() {
         _unidades = unidades;
         _custo = custoF;
-        // Abre preferindo o ano do relatório oficial SGS (PDF) quando existir na lista.
+        // Abre preferindo o ano do relatório de referência (PDF) quando existir na lista.
         _ano = anosPick.contains(refSgs)
             ? refSgs
             : (anosPick.isNotEmpty ? anosPick.first : null);
@@ -163,7 +163,7 @@ class _PainelTaticoConsolidadoScreenState
     return a;
   }
 
-  /// Cruza o escopo com o relatório SGS do [ano] (apenas [anoCompetencia] oficial).
+  /// Cruza o escopo com o relatório de referência do [ano] (apenas [anoCompetencia] oficial).
   _Sgs2025Escopo? _resultadoSgs2025ParaAno(int ano) {
     if (ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
     final scope = _unidadesNoRelatorio;
@@ -199,7 +199,7 @@ class _PainelTaticoConsolidadoScreenState
     return _resultadoSgs2025ParaAno(a);
   }
 
-  /// Linhas do relatório SGS embutido para o [ano] indicado.
+  /// Linhas do relatório de referência embutido para o [ano] indicado.
   List<HospitalSgs2025Linha>? _linhasSgsEmbutidasParaAno(int ano) {
     if (ano != RelatorioCustosHospitalaresSgs2025.anoCompetencia) return null;
     if (_filtroUnidadeId == null) {
@@ -248,7 +248,7 @@ class _PainelTaticoConsolidadoScreenState
         linhas.addAll(linhasSgs);
         embutido = true;
         sub = 'Relatório Custos Hosp. Janeiro a Dezembro de $ano';
-        top = 'Fonte: Sistema de Gestão em Saúde - SGS';
+        top = 'Fonte: referência embutida (SES-MT) — priorize importações ApuraSUS';
         rod = top;
       }
     }
@@ -261,7 +261,7 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
-  /// Total no [anoAnterior] alinhado à linha do ano atual (Apurasus por unidade ou SGS agregado).
+  /// Total no [anoAnterior] alinhado à linha do ano atual (Apurasus por unidade ou referência agregada).
   double? _totalAnoAnteriorParaLinha(
     HospitalSgs2025Linha linhaAtual,
     List<HospitalSgs2025Linha> linhasAnt,
@@ -446,7 +446,7 @@ class _PainelTaticoConsolidadoScreenState
     try {
       final obs = <String>[
         if (pacote.relatorioSgsEmbutido)
-          'Sem importações Apurasus para o escopo/ano; exibindo fallback do relatório SGS.'
+          'Sem importações Apurasus para o escopo/ano; exibindo dados de referência embutidos.'
         else
           'Consolidado a partir das importações Apurasus (ano e unidades selecionados).',
       ];
@@ -457,7 +457,7 @@ class _PainelTaticoConsolidadoScreenState
         observacao: obs.join('\n'),
       );
       final filename = pacote.relatorioSgsEmbutido
-          ? 'relatorio-custos-hosp-$ano-sgs-fallback-paisagem.pdf'
+          ? 'relatorio-custos-hosp-$ano-ref-embutida-paisagem.pdf'
           : 'relatorio-custos-hosp-$ano-apurasus-paisagem.pdf';
       if (!mounted) return;
       _abrirPreviewPdf(bytes, filename);
@@ -572,7 +572,7 @@ class _PainelTaticoConsolidadoScreenState
   }
 
   Widget _buildConteudo(BuildContext context) {
-    final sgs = _resultadoSgs2025();
+    final escopoRef = _resultadoSgs2025();
     final ano = _ano ?? 0;
 
     final pacote = _montarRelatorioParaAno(ano);
@@ -662,7 +662,7 @@ class _PainelTaticoConsolidadoScreenState
             Text(
               'Layout padrão SES (tabelas mensais COM RH e SEM RH). '
               'A fonte principal é sempre o que foi alimentado no sistema (importações Apurasus) para o ano/escopo selecionados. '
-              'Somente sem dados importados é aplicado fallback SGS.',
+              'Somente sem dados importados é aplicada a referência embutida.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.tertiary,
                   ),
@@ -689,8 +689,8 @@ class _PainelTaticoConsolidadoScreenState
               ),
             ],
             if (relatorioSgsEmbutido &&
-                sgs != null &&
-                sgs.temAvisos &&
+                escopoRef != null &&
+                escopoRef.temAvisos &&
                 !(_filtroUnidadeId == null &&
                     _ano == RelatorioCustosHospitalaresSgs2025.anoCompetencia)) ...[
               const SizedBox(height: 16),
@@ -709,7 +709,7 @@ class _PainelTaticoConsolidadoScreenState
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            'Escopo parcial (relatório SGS 2025)',
+                            'Escopo parcial (referência embutida 2025)',
                             style: Theme.of(context).textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                   color: Theme.of(context).colorScheme.onSecondaryContainer,
@@ -718,18 +718,18 @@ class _PainelTaticoConsolidadoScreenState
                         ],
                       ),
                       const SizedBox(height: 8),
-                      if (sgs.unidadesSemCorrespondencia.isNotEmpty)
+                      if (escopoRef.unidadesSemCorrespondencia.isNotEmpty)
                         Text(
-                          'Sem correspondência no relatório (não entram no total SGS): '
-                          '${sgs.unidadesSemCorrespondencia.join('; ')}.',
+                          'Sem correspondência no relatório de referência (não entram no total): '
+                          '${escopoRef.unidadesSemCorrespondencia.join('; ')}.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                      if (sgs.unidadesMesmoHospitalDuplicado.isNotEmpty) ...[
-                        if (sgs.unidadesSemCorrespondencia.isNotEmpty)
+                      if (escopoRef.unidadesMesmoHospitalDuplicado.isNotEmpty) ...[
+                        if (escopoRef.unidadesSemCorrespondencia.isNotEmpty)
                           const SizedBox(height: 6),
                         Text(
                           'Ignoradas por duplicar o mesmo hospital já contado: '
-                          '${sgs.unidadesMesmoHospitalDuplicado.join('; ')}.',
+                          '${escopoRef.unidadesMesmoHospitalDuplicado.join('; ')}.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -745,7 +745,7 @@ class _PainelTaticoConsolidadoScreenState
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     'Não há dados para o ano de competência $ano neste escopo '
-                    '(importe Apurasus ou use o ano com relatório SGS reconhecido).',
+                    '(importe Apurasus ou use o ano com referência embutida disponível).',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                 ),
@@ -1067,7 +1067,7 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
-  /// Tabelas como no PDF «Relatório Custos Hosp. Jan–Dez» (SGS).
+  /// Tabelas como no PDF «Relatório Custos Hosp. Jan–Dez» (layout SES).
   Widget _buildRelatorioSgsSesTabelas(
     BuildContext context,
     List<HospitalSgs2025Linha> linhas,
@@ -1106,7 +1106,7 @@ class _PainelTaticoConsolidadoScreenState
           context,
           linhas,
           true,
-          'TOTAL COM RH - SISTEMA SGS',
+          'TOTAL COM RH - APURASUS',
           anoCompetencia,
         ),
         const SizedBox(height: 20),
@@ -1114,7 +1114,7 @@ class _PainelTaticoConsolidadoScreenState
           context,
           linhas,
           false,
-          'TOTAL SEM RH - SISTEMA SGS',
+          'TOTAL SEM RH - APURASUS',
           anoCompetencia,
         ),
         const SizedBox(height: 20),

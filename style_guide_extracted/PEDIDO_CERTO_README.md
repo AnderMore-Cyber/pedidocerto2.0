@@ -64,7 +64,7 @@ O sistema utiliza uma **navegação lateral (Drawer)** para acomodar as 37+ tela
 
 5. **Relatórios e Painéis**
    - Painel Tático
-   - Painel SGS
+   - Painel ApuraSUS
    - Relatórios de Custo
 
 6. **Administração**
@@ -231,7 +231,7 @@ xl: 1280px  /* Desktop grande */
 - Atualizar dados (atualizar_dados_screen)
 - Formulários de governo, unidades, DFD
 - Importações (SIGTAP, CATMED, RENEM, Custo)
-- Painéis (Tático, SGS)
+- Painéis (Tático, ApuraSUS)
 - Relatórios de custo
 - Detalhe e edição de atas
 - Busca PNCP

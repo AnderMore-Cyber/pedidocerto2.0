@@ -170,7 +170,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Excluir importação SGS'),
+        title: const Text('Excluir importação ApuraSUS'),
         content: Text(
           'Remover permanentemente a importação do ano competência ${imp.anoReferencia}'
           '${imp.nomeUnidadePlanilha != null && imp.nomeUnidadePlanilha!.isNotEmpty ? ' (${imp.nomeUnidadePlanilha})' : ''}? '
@@ -199,7 +199,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                'Importação SGS do ano ${imp.anoReferencia} excluída.'),
+                'Importação ApuraSUS do ano ${imp.anoReferencia} excluída.'),
           ),
         );
       }
@@ -259,7 +259,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'Histórico SGS — ano competência ${imp.anoReferencia}',
+                'Histórico ApuraSUS — ano competência ${imp.anoReferencia}',
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -620,7 +620,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                       const SizedBox(height: 28),
                       const Divider(height: 1),
                       const SizedBox(height: 20),
-                      // ——— SGS ———
+                      // ——— Indicadores ApuraSUS ———
                       Row(
                         children: [
                           Icon(Icons.analytics,
@@ -628,7 +628,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               color: Theme.of(context).colorScheme.secondary),
                           const SizedBox(width: 8),
                           Text(
-                            'SGS',
+                            'ApuraSUS',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -645,9 +645,9 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                         child: ListTile(
                           leading: const CircleAvatar(
                               child: Icon(Icons.dashboard_customize)),
-                          title: const Text('Painel SGS'),
+                          title: const Text('Painel ApuraSUS'),
                           subtitle: const Text(
-                            'Dashboard dos indicadores SGS por ano de competência',
+                            'Dashboard dos indicadores por ano de competência',
                           ),
                           trailing:
                               const Icon(Icons.arrow_forward_ios, size: 16),
@@ -659,7 +659,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                         child: ListTile(
                           leading: const CircleAvatar(
                               child: Icon(Icons.upload_file)),
-                          title: const Text('Importar relatório SGS (XLS/XLSX)'),
+                          title: const Text('Importar relatório ApuraSUS (XLS/XLSX)'),
                           subtitle: const Text(
                             'Planilha de indicadores da unidade — ano de referência detectado quando possível',
                           ),
@@ -670,7 +670,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Importações SGS',
+                        'Importações ApuraSUS',
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
                               color: Theme.of(context).colorScheme.outline,
                               fontWeight: FontWeight.w600,
@@ -691,7 +691,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                           .outline),
                                   const SizedBox(height: 16),
                                   Text(
-                                    'Nenhuma importação SGS ainda',
+                                    'Nenhuma importação ApuraSUS ainda',
                                     style:
                                         Theme.of(context).textTheme.bodyLarge,
                                   ),
@@ -699,7 +699,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                   FilledButton.icon(
                                     onPressed: _abrirImportarIndicasus,
                                     icon: const Icon(Icons.upload_file),
-                                    label: const Text('Importar planilha SGS'),
+                                    label: const Text('Importar planilha ApuraSUS'),
                                   ),
                                 ],
                               ),
@@ -770,7 +770,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                                     IconButton(
                                       icon: const Icon(Icons.refresh),
                                       tooltip:
-                                          'Sobrescrever com nova planilha SGS',
+                                          'Sobrescrever com nova planilha ApuraSUS',
                                       onPressed: () =>
                                           _abrirSubstituirSgs(imp),
                                     ),

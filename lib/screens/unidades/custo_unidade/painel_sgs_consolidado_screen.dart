@@ -13,7 +13,7 @@ import '../../../services/relatorio_consolidado_pdf_service.dart';
 import '../../../widgets/constrained_content.dart';
 import 'painel_sgs_screen.dart';
 
-/// Painel SGS consolidado (gestão hospitalar), filtro todas/uma unidade e PDF.
+/// Painel ApuraSUS consolidado (gestão hospitalar), filtro todas/uma unidade e PDF.
 class PainelSgsConsolidadoScreen extends StatefulWidget {
   const PainelSgsConsolidadoScreen({super.key, required this.onBack});
 
@@ -188,7 +188,7 @@ class _PainelSgsConsolidadoScreenState
       mensaisAgregados: agg,
       labelsMeses: agg != null && agg.length == labels.length ? labels : null,
       observacao: linhas.length < _idsEscopo.length
-          ? 'Algumas unidades do escopo não possuem importação SGS para o ano $ano.'
+          ? 'Algumas unidades do escopo não possuem importação ApuraSUS para o ano $ano.'
           : null,
     );
 
@@ -220,7 +220,7 @@ class _PainelSgsConsolidadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel SGS consolidado'),
+        title: const Text('Painel ApuraSUS consolidado'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
@@ -269,7 +269,7 @@ class _PainelSgsConsolidadoScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Indicadores SGS agregados por unidade sob gestão hospitalar. '
+              'Indicadores ApuraSUS agregados por unidade sob gestão hospitalar. '
               'O PDF lista as unidades do escopo e os totais; use "Painel completo" para gráficos por unidade.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
@@ -333,7 +333,7 @@ class _PainelSgsConsolidadoScreenState
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Não há importações SGS para o ano $ano nas unidades selecionadas.',
+                    'Não há importações ApuraSUS para o ano $ano nas unidades selecionadas.',
                   ),
                 ),
               )

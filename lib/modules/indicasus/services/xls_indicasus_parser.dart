@@ -21,7 +21,7 @@ class IndicasusParseResult {
 ///
 /// **Ano de competência:** identificado pela ordem: (1) cabeçalhos das colunas
 /// (ex. "janeiro/2019", "fevereiro/2019" → 2019); (2) nome da aba; (3) primeira linha de dados.
-/// Esse ano é o identificador único por unidade no SGS (sobrescreve só se mesmo ano).
+/// Esse ano é o identificador único por unidade na importação (sobrescreve só se mesmo ano).
 class XlsIndicasusParser {
   XlsIndicasusParser._();
 

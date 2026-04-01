@@ -75,7 +75,7 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
         _linhas = parsed.linhas;
         if (parsed.linhas.isEmpty) {
           _erro =
-              'Nenhuma linha de dados encontrada. Verifique se a planilha segue o formato esperado pelo SGS (ex.: Relatorio - Alta Floresta 2018.xlsx).';
+              'Nenhuma linha de dados encontrada. Verifique se a planilha segue o formato esperado pelo ApuraSUS (ex.: Relatorio - Alta Floresta 2018.xlsx).';
         }
       });
     } on FormatException catch (e) {
@@ -119,7 +119,7 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                  'Importação SGS (ano competência ${sub.anoReferencia}) foi substituída; ano de referência atual: $ano.'),
+                  'Importação ApuraSUS (ano competência ${sub.anoReferencia}) foi substituída; ano de referência atual: $ano.'),
             ),
           );
         }
@@ -161,8 +161,8 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.substituirImportacao != null
-            ? 'Sobrescrever importação SGS'
-            : 'Importar planilha SGS'),
+            ? 'Sobrescrever importação ApuraSUS'
+            : 'Importar planilha ApuraSUS'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -206,12 +206,12 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Relatório SGS (XLS/XLSX)',
+                        'Relatório ApuraSUS (XLS/XLSX)',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Selecione a planilha de indicadores no formato padrão SGS. Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
+                        'Selecione a planilha de indicadores no formato padrão ApuraSUS. Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
                         'O ano de referência é detectado automaticamente quando possível.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -301,8 +301,8 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     _salvando
                         ? 'Salvando...'
                         : widget.substituirImportacao != null
-                            ? 'Substituir dados SGS${_anoDetectado != null ? " (ano $_anoDetectado)" : ""}'
-                            : 'Importar dados SGS${_anoDetectado != null ? " do ano $_anoDetectado" : ""}',
+                            ? 'Substituir dados ApuraSUS${_anoDetectado != null ? " (ano $_anoDetectado)" : ""}'
+                            : 'Importar dados ApuraSUS${_anoDetectado != null ? " do ano $_anoDetectado" : ""}',
                   ),
                   style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14)),

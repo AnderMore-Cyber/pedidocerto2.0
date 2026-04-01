@@ -210,7 +210,7 @@ Para “todas”: `supabase.from('unidades_hospitalares').select().order('nome')
 - `custo_unidade_importacao`: `unidade_id`, `ano_competencia`, `nome_unidade_planilha`, `dados_json` (lista de `{ itemCusto, valoresMensais }`).
 - Histórico: `custo_unidade_importacao_historico`: mesmo padrão (importacao_id, tipo, descricao, usuario_email).
 
-### 5.5 Painéis (SGS / Tático) e Relatório de Custo
+### 5.5 Painéis (ApuraSUS / Tático) e Relatório de Custo
 
 **De onde puxar:**  
 Os dados já estão em `indicasus_importacao.dados_json` e `custo_unidade_importacao.dados_json`.  
@@ -254,7 +254,7 @@ A tela só precisa buscar a importação por `id` (ou unidade + ano) e usar o JS
 | Formulário Unidade (criar/editar) | `secretarias` (para dropdown) | `unidades_hospitalares`; logo em `logos-unidades` |
 | Importar Indicasus | - | `indicasus_importacao` + `indicasus_importacao_historico` |
 | Importar Custo | - | `custo_unidade_importacao` + `custo_unidade_importacao_historico` |
-| Painel SGS / Relatório Custo | `indicasus_importacao` ou `custo_unidade_importacao` (dados_json) | - |
+| Painel ApuraSUS / Relatório Custo | `indicasus_importacao` ou `custo_unidade_importacao` (dados_json) | - |
 | Configurações (fundo) | localStorage (`app_background_path`, `app_background_urls`) | localStorage; upload em Storage `backgrounds` |
 
 ---

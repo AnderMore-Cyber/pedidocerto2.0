@@ -82,7 +82,7 @@ const menuStructure: MenuItem[] = [
     route: '#',
     children: [
       { id: 'painel-tatico', label: 'Painel Tático', icon: 'TrendingUp', route: '/pc/painel-tatico' },
-      { id: 'painel-sgs', label: 'Painel SGS', icon: 'Activity', route: '/pc/painel-sgs' },
+      { id: 'painel-sgs', label: 'Painel ApuraSUS', icon: 'Activity', route: '/pc/painel-sgs' },
       { id: 'relatorio-custo', label: 'Relatórios de Custo', icon: 'DollarSign', route: '/pc/relatorio-custo' },
     ],
   },

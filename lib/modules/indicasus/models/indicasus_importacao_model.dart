@@ -1,4 +1,4 @@
-/// Registro do histórico de modificação de uma importação SGS.
+/// Registro do histórico de modificação de uma importação ApuraSUS.
 class HistoricoIndicasusModel {
   HistoricoIndicasusModel({
     this.id,
@@ -31,7 +31,7 @@ class HistoricoIndicasusModel {
   }
 }
 
-/// Importação de planilha SGS (.xls/.xlsx) para uma unidade.
+/// Importação de planilha ApuraSUS (.xls/.xlsx) para uma unidade.
 /// Os dados são armazenados como lista de linhas (mapas coluna -> valor).
 class IndicasusImportacaoModel {
   IndicasusImportacaoModel({

@@ -12,7 +12,7 @@ import '../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 
-/// Painel consolidado de custos (Apurasus) e indicadores (SGS) para unidades sob gestão hospitalar.
+/// Painel consolidado de custos e indicadores ApuraSUS para unidades sob gestão hospitalar.
 class PainelConsolidadoCustoSgs extends StatefulWidget {
   const PainelConsolidadoCustoSgs({super.key, this.onDadosAtualizados});
 
@@ -468,7 +468,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Painel consolidado Apurasus + SGS',
+                        'Painel consolidado ApuraSUS',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -504,7 +504,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                     _cardResumo(
                       context,
                       width: cardResumoW,
-                      titulo: 'Bloco SGS',
+                      titulo: 'Bloco indicadores ApuraSUS',
                       valor: '${_fmtNumero.format(totalSgs)} importações',
                       detalhe: '$unidadesComSgs unidades com dados',
                       icone: Icons.analytics,
