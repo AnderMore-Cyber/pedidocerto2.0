@@ -54,7 +54,7 @@ class CustosHospContaNode {
   final List<CustosHospContaNode> children;
 }
 
-/// Um conjunto macro (1…10) e as linhas da coluna «Conta» até ao próximo macro.
+/// Um conjunto macro (número na coluna «Conta») e as linhas até ao próximo macro; [numeroMacro] 0 = linhas antes do 1.º numerado.
 class CustosHospSegmentoMacro {
   const CustosHospSegmentoMacro({
     required this.numeroMacro,
@@ -289,11 +289,21 @@ class CustosHospitalaresXlsxParser {
   /// Usa espaços/tabs iniciais; totais de topo costumam vir sem indentação.
   static int _nivelIndentacao(int leading, String labelTrim) {
     final u = labelTrim.toUpperCase();
+    // Só «nível 0» para totais e para início de macro (Nº + espaço), não para
+    // rubricas «1. COFINS» — o padrão antigo ^\d+\.?\d*\s classificava essas como raiz.
     if (leading <= 1 &&
         (u.startsWith('TOTAL') ||
             u.contains('SUBTOTAL') ||
-            RegExp(r'^\d+\.?\d*\s').hasMatch(labelTrim))) {
+            RegExp(r'^\d{1,2}\s').hasMatch(labelTrim))) {
       return 0;
+    }
+    // Rubricas «1. …», «10. …» (não são macro «1 TÍTULO»); sem indentação ainda
+    // precisam de nível ≥ 1 para ficarem sob o macro em [montarArvoreColunaConta].
+    if (RegExp(r'^\d+\.\s').hasMatch(labelTrim)) {
+      var n = (leading / 2.5).floor();
+      if (n < 1) n = 1;
+      if (n > 14) n = 14;
+      return n;
     }
     // ~2–3 caracteres de indentação por nível (planilhas SES/Excel).
     var n = (leading / 2.5).floor();
@@ -327,7 +337,8 @@ class CustosHospitalaresXlsxParser {
       if (label.isEmpty) continue;
       final u = label.toUpperCase();
       if (u.contains('ATUALIZADA EM')) continue;
-      if (_pareceRodapeAutor(label)) continue;
+      // Não usar [_pareceRodapeAutor] aqui: rubricas curtas («COFINS», «ICMS») não
+      // contêm «serviços» e eram omitidas; só «Taxas de Serviços…» aparecia.
       final lead = _leadingSpacesColunaConta(raw);
       final nivel = _nivelIndentacao(lead, label);
       final isTotal =
@@ -490,10 +501,15 @@ class CustosHospitalaresXlsxParser {
         !t.contains('servicos');
   }
 
-  static final _reInicioMacro = RegExp(r'^\s*(10|[1-9])\s+');
+  /// Início de conjunto na coluna Conta: número + espaço (1–99). «10» exige 2 dígitos antes do espaço.
+  static final _reInicioMacro = RegExp(r'^\s*(\d{1,2})\s+');
 
-  /// Divide a hierarquia em conjuntos macro «1 …», «2 …», … «10 …» (nível 0 na coluna Conta).
-  /// Se não houver pelo menos dois inícios, devolve um único segmento (toda a lista).
+  /// Divide a hierarquia em conjuntos macro (nível 0: «1 …», «2 …», … até 99).
+  ///
+  /// Inclui um segmento **[numeroMacro: 0]** com todas as linhas **antes** do primeiro conjunto
+  /// numerado (antes só ficavam de fora quando havia 2+ conjuntos).
+  ///
+  /// Se não houver pelo menos dois inícios numerados, devolve um único segmento (toda a lista).
   static List<CustosHospSegmentoMacro> segmentarConjuntosMacroSes(
     List<CustosHospContaHierarquia> flat,
   ) {
@@ -504,21 +520,27 @@ class CustosHospitalaresXlsxParser {
       final m = _reInicioMacro.firstMatch(h.rotulo.trimLeft());
       if (m == null) continue;
       final num = int.parse(m.group(1)!);
-      if (num < 1 || num > 10) continue;
+      if (num < 1 || num > 99) continue;
       porNumero.putIfAbsent(num, () => i);
     }
     if (porNumero.length < 2) {
       return [CustosHospSegmentoMacro(numeroMacro: 0, linhas: flat)];
     }
-    final inicios = <int>[];
-    for (var n = 1; n <= 10; n++) {
-      if (porNumero.containsKey(n)) inicios.add(porNumero[n]!);
-    }
-    inicios.sort();
+    final iniciosPorOrdemPlanilha = porNumero.values.toList()..sort();
     final out = <CustosHospSegmentoMacro>[];
-    for (var s = 0; s < inicios.length; s++) {
-      final a = inicios[s];
-      final b = s + 1 < inicios.length ? inicios[s + 1] : flat.length;
+    if (iniciosPorOrdemPlanilha.first > 0) {
+      out.add(
+        CustosHospSegmentoMacro(
+          numeroMacro: 0,
+          linhas: flat.sublist(0, iniciosPorOrdemPlanilha.first),
+        ),
+      );
+    }
+    for (var s = 0; s < iniciosPorOrdemPlanilha.length; s++) {
+      final a = iniciosPorOrdemPlanilha[s];
+      final b = s + 1 < iniciosPorOrdemPlanilha.length
+          ? iniciosPorOrdemPlanilha[s + 1]
+          : flat.length;
       final slice = flat.sublist(a, b);
       final m = _reInicioMacro.firstMatch(slice[0].rotulo.trimLeft());
       final num = m != null ? int.parse(m.group(1)!) : 0;
@@ -543,6 +565,42 @@ class CustosHospitalaresXlsxParser {
           ),
         )
         .toList();
+  }
+
+  /// Na SES muitas rubricas vêm sem indentação (nível 0 como o cabeçalho do macro).
+  /// Tudo entre o 1.º «[N] …» e o «TOTAL N.x» passa a nível 1 para [montarArvoreColunaConta]
+  /// formar filhos do macro (e o expandir do acordeão listar todas as linhas).
+  /// Só usar em segmentos com [CustosHospSegmentoMacro.numeroMacro] ≥ 1.
+  static List<CustosHospContaHierarquia> promoverRubricasEntreMacroETotalNoSegmento(
+    List<CustosHospContaHierarquia> slice,
+  ) {
+    if (slice.length < 2) return slice;
+    final out = <CustosHospContaHierarquia>[];
+    for (var i = 0; i < slice.length; i++) {
+      final h = slice[i];
+      if (i == 0) {
+        out.add(h);
+        continue;
+      }
+      final isNovoMacro =
+          _reInicioMacro.firstMatch(h.rotulo.trimLeft()) != null;
+      final novoNivel = h.nivel == 0 && !isNovoMacro
+          ? 1
+          : h.nivel;
+      if (novoNivel == h.nivel) {
+        out.add(h);
+      } else {
+        out.add(
+          CustosHospContaHierarquia(
+            indiceLinha: h.indiceLinha,
+            rotulo: h.rotulo,
+            nivel: novoNivel.clamp(0, 1000),
+            isTotalOuSubtotal: h.isTotalOuSubtotal,
+          ),
+        );
+      }
+    }
+    return out;
   }
 
   /// Linha «TOTAL [n].x» dentro do segmento (valor consolidado do macro).
