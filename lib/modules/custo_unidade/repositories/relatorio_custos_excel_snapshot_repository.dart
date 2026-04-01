@@ -1,12 +1,11 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/relatorio_custos_excel_snapshot_model.dart';
+import 'relatorio_custos_excel_local_persistence.dart';
 
 const _table = 'relatorio_custos_excel_snapshot';
-const _prefsKey = 'relatorio_custos_excel_snapshot_local_v1';
 
 /// Persistência do snapshot (Supabase) com fallback em [SharedPreferences].
 class RelatorioCustosExcelSnapshotRepository {
@@ -44,8 +43,7 @@ class RelatorioCustosExcelSnapshotRepository {
   // --- Fallback local ---
 
   Future<RelatorioCustosExcelSnapshotModel?> getLocal() async {
-    final p = await SharedPreferences.getInstance();
-    final s = p.getString(_prefsKey);
+    final s = await loadRawJson();
     if (s == null || s.isEmpty) return null;
     try {
       final map = jsonDecode(s) as Map<String, dynamic>;
@@ -66,7 +64,6 @@ class RelatorioCustosExcelSnapshotRepository {
   }
 
   Future<void> salvarLocal(RelatorioCustosExcelSnapshotModel model) async {
-    final p = await SharedPreferences.getInstance();
     final map = {
       'usuario_id': model.usuarioId,
       'titulo': model.titulo,
@@ -76,11 +73,10 @@ class RelatorioCustosExcelSnapshotRepository {
       'arquivo_base64': model.arquivoBase64,
       'updated_at': DateTime.now().toIso8601String(),
     };
-    await p.setString(_prefsKey, jsonEncode(map));
+    await saveRawJson(jsonEncode(map));
   }
 
   Future<void> excluirLocal() async {
-    final p = await SharedPreferences.getInstance();
-    await p.remove(_prefsKey);
+    await clearRaw();
   }
 }

@@ -220,6 +220,7 @@ class _RelatorioCustosHospitalaresXlsxScreenState
       linhaResumoIndex: _linhaResumoIndex,
       arquivoBase64: base64Encode(bytes),
     );
+    var nuvemOk = false;
     try {
       if (widget.usuarioLogado?.id != null) {
         try {
@@ -233,31 +234,36 @@ class _RelatorioCustosHospitalaresXlsxScreenState
               arquivoBase64: model.arquivoBase64,
             ),
           );
-          if (mounted) {
-            setState(() {
-              _ultimaMsgSalvo = 'Salvo na nuvem e neste dispositivo.';
-              _salvoEm = DateTime.now();
-            });
-          }
+          nuvemOk = true;
         } catch (_) {
-          if (mounted) {
-            setState(() {
-              _ultimaMsgSalvo =
-                  'Não foi possível salvar na nuvem (verifique tabela/RLS). '
-                  'Salvo apenas neste dispositivo.';
-              _salvoEm = DateTime.now();
-            });
-          }
+          nuvemOk = false;
         }
-      } else {
+      }
+      try {
+        await _repo.salvarLocal(model);
         if (mounted) {
           setState(() {
-            _ultimaMsgSalvo = 'Salvo apenas neste dispositivo (sem usuário logado).';
+            if (widget.usuarioLogado?.id != null) {
+              _ultimaMsgSalvo = nuvemOk
+                  ? 'Salvo na nuvem e neste dispositivo.'
+                  : 'Salvo neste dispositivo (nuvem indisponível — execute o SQL de RLS no Supabase se precisar da cópia na nuvem).';
+            } else {
+              _ultimaMsgSalvo =
+                  'Salvo apenas neste dispositivo (sem usuário logado).';
+            }
+            _salvoEm = DateTime.now();
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _ultimaMsgSalvo = nuvemOk
+                ? 'Salvo na nuvem, mas falhou a cópia no dispositivo: $e'
+                : 'Não foi possível salvar no dispositivo: $e';
             _salvoEm = DateTime.now();
           });
         }
       }
-      await _repo.salvarLocal(model);
     } finally {
       if (mounted) setState(() => _salvando = false);
     }
