@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../modules/atas/ata_credor_catalogo.dart';
+import '../../modules/atas/repositories/ata_repository.dart';
 import '../../modules/catmed/repositories/catmed_repository.dart';
 import '../../modules/renem/repositories/renem_repository.dart';
 import 'detalhar_itens_ata_screen.dart';
 
 /// Tela para selecionar itens do banco (medicamento/material/opme). Em seguida abre a etapa de detalhar itens.
+///
+/// Se [apenasItensJaNaAta] for true, a lista vem só dos itens já cadastrados no **catálogo** desta ata
+/// (para vincular a um fornecedor), em vez do CATMED/RENEM completo.
 class SelecionarItensAtaScreen extends StatefulWidget {
   const SelecionarItensAtaScreen({
     super.key,
@@ -14,6 +19,7 @@ class SelecionarItensAtaScreen extends StatefulWidget {
     required this.numeroAta,
     this.usuarioLogado,
     this.voltarParaDetalheAta = false,
+    this.apenasItensJaNaAta = false,
   });
 
   final String ataId;
@@ -24,12 +30,17 @@ class SelecionarItensAtaScreen extends StatefulWidget {
   /// Quando true, após salvar itens volta para a tela de detalhe da ata em vez do início.
   final bool voltarParaDetalheAta;
 
+  /// Itens já incluídos na ata (catálogo interno), para vincular a um credor real.
+  final bool apenasItensJaNaAta;
+
   @override
   State<SelecionarItensAtaScreen> createState() => _SelecionarItensAtaScreenState();
 }
 
 /// Chave estável para um item (persiste entre buscas).
 String _chaveItem(Map<String, dynamic> item) {
+  final idAta = item['id_item_ata_existente']?.toString();
+  if (idAta != null && idAta.isNotEmpty) return 'ata:$idAta';
   final cod = item['codigo']?.toString() ?? '';
   final tipo = item['tipo_item_padrao']?.toString() ?? '';
   return '$cod|$tipo';
@@ -38,6 +49,7 @@ String _chaveItem(Map<String, dynamic> item) {
 class _SelecionarItensAtaScreenState extends State<SelecionarItensAtaScreen> {
   final _catmedRepo = CatmedRepository();
   final _renemRepo = RenemRepository();
+  final _ataRepo = AtaRepository();
 
   List<Map<String, dynamic>> _itensBanco = [];
   /// Itens já selecionados (lista mantida entre buscas).
@@ -65,6 +77,54 @@ class _SelecionarItensAtaScreenState extends State<SelecionarItensAtaScreen> {
       _itensBanco = [];
     });
     try {
+      if (widget.apenasItensJaNaAta) {
+        final credores = await _ataRepo.getCredoresComItens(widget.ataId);
+        Map<String, dynamic>? catalogCredor;
+        for (final c in credores) {
+          if (credorEhCatalogoPlaceholder(c)) {
+            catalogCredor = c;
+            break;
+          }
+        }
+        final rawItens = catalogCredor?['itens'] as List<dynamic>? ?? [];
+        final termo = _termoBusca.text.trim().toLowerCase();
+        final list = <Map<String, dynamic>>[];
+        for (var i = 0; i < rawItens.length; i++) {
+          final raw = rawItens[i];
+          if (raw is! Map) continue;
+          final m = Map<String, dynamic>.from(raw);
+          final cod = (m['codigoItemPadrao'] ?? m['codigo'] ?? '').toString();
+          final desc = (m['descricao'] ?? m['nomeItem'] ?? '').toString();
+          if (termo.isNotEmpty &&
+              !desc.toLowerCase().contains(termo) &&
+              !cod.toLowerCase().contains(termo)) {
+            continue;
+          }
+          list.add({
+            'index': i,
+            'codigo': cod,
+            'descricao': desc,
+            'tipo_item_padrao': (m['tipoItemPadrao'] ?? 'catmed').toString(),
+            'catmed_conservacao_label': m['catmedConservacaoLabel'],
+            'catmed_atencao_especial_label': m['catmedAtencaoEspecialLabel'],
+            'catmed_classe_terapeutica_label': m['catmedClasseTerapeuticaLabel'],
+            'id_item_ata_existente': m['id'],
+            'numero_item_existente': m['numeroItem'],
+            'quantidade_existente': m['quantidade'],
+            'valor_unitario_existente': m['valorUnitario'],
+            'especificacao_existente': m['especificacao'],
+            'marca_fabricante_id_existente': m['marcaFabricanteId'],
+            'unidade_medida_id_existente': m['unidadeMedidaId'],
+          });
+        }
+        if (mounted) {
+          setState(() {
+            _itensBanco = list;
+            _carregando = false;
+          });
+        }
+        return;
+      }
       if (widget.tipoAta == 'medicamento') {
         final list = await _catmedRepo.getMedicamentos(termoBusca: _termoBusca.text.trim().isEmpty ? null : _termoBusca.text.trim(), limite: 200);
         setState(() {
@@ -147,11 +207,13 @@ class _SelecionarItensAtaScreenState extends State<SelecionarItensAtaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tipoLabel = widget.tipoAta == 'medicamento'
-        ? 'Medicamentos (CATMED)'
-        : widget.tipoAta == 'opme'
-            ? 'OPME (RENEM)'
-            : 'Material (RENEM)';
+    final tipoLabel = widget.apenasItensJaNaAta
+        ? 'Itens já na ata (catálogo — sem fornecedor)'
+        : widget.tipoAta == 'medicamento'
+            ? 'Medicamentos (CATMED)'
+            : widget.tipoAta == 'opme'
+                ? 'OPME (RENEM)'
+                : 'Material (RENEM)';
 
     return Scaffold(
       appBar: AppBar(
@@ -234,7 +296,13 @@ class _SelecionarItensAtaScreenState extends State<SelecionarItensAtaScreen> {
             child: _carregando
                 ? const Center(child: CircularProgressIndicator())
                 : _itensBanco.isEmpty
-                    ? const Center(child: Text('Nenhum item encontrado. Faça uma busca ou altere o filtro.'))
+                    ? Center(
+                        child: Text(
+                          widget.apenasItensJaNaAta
+                              ? 'Nenhum item no catálogo desta ata. Inclua itens no catálogo antes de vincular ao fornecedor.'
+                              : 'Nenhum item encontrado. Faça uma busca ou altere o filtro.',
+                        ),
+                      )
                     : ListView.builder(
                         itemCount: _itensBanco.length,
                         itemBuilder: (context, index) {

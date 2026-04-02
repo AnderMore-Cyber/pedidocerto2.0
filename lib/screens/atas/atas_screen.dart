@@ -79,7 +79,11 @@ class _AtasScreenState extends State<AtasScreen> {
   void _abrirDetalhe(AtaModel ata) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => DetalheAtaScreen(ata: ata, onExcluido: _carregar),
+        builder: (context) => DetalheAtaScreen(
+          ata: ata,
+          onExcluido: _carregar,
+          usuarioLogado: widget.usuarioLogado,
+        ),
       ),
     ).then((_) {
       if (mounted) _carregar();

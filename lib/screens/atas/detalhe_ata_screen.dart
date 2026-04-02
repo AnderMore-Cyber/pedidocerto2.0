@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../modules/atas/ata_credor_catalogo.dart';
 import '../../modules/atas/models/ata_credor_item_model.dart';
 import '../../modules/atas/models/ata_model.dart';
 import '../../modules/atas/models/ata_uso_metricas.dart';
@@ -12,6 +13,7 @@ import '../../modules/marcas_fabricantes/repositories/marca_fabricante_repositor
 import '../../modules/unidades_medida/models/unidade_medida_model.dart';
 import '../../modules/unidades_medida/repositories/unidade_medida_repository.dart';
 import '../../modules/catmed/models/catmed_opcao_model.dart';
+import '../../modules/usuarios/models/usuario_model.dart';
 import '../../utils/input_formatters.dart';
 import 'adicionar_credor_ata_screen.dart';
 import 'editar_ata_screen.dart';
@@ -24,11 +26,14 @@ import 'selecionar_itens_ata_screen.dart';
 class DetalheAtaScreen extends StatefulWidget {
   final AtaModel ata;
   final VoidCallback? onExcluido;
+  /// Usado na edição do cabeçalho (regras de obrigatoriedade por perfil).
+  final UsuarioModel? usuarioLogado;
 
   const DetalheAtaScreen({
     super.key,
     required this.ata,
     this.onExcluido,
+    this.usuarioLogado,
   });
 
   @override
@@ -67,6 +72,15 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
         metricas = null;
       }
       if (!mounted) return;
+      lista.sort((a, b) {
+        final ca = credorEhCatalogoPlaceholder(a);
+        final cb = credorEhCatalogoPlaceholder(b);
+        if (ca && !cb) return -1;
+        if (!ca && cb) return 1;
+        final ra = (a['razaoSocial'] ?? '').toString();
+        final rb = (b['razaoSocial'] ?? '').toString();
+        return ra.compareTo(rb);
+      });
       setState(() {
         _credoresComItens = lista;
         _metricasUso = metricas;
@@ -81,23 +95,12 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
   }
 
   Future<void> _excluirAta() async {
-    if (_credoresComItens.isNotEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Remova todos os fornecedores da ata antes de excluí-la. Use "Excluir fornecedor" em cada credor.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-      return;
-    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Excluir ata'),
         content: const Text(
-          'Excluir esta ata do banco? Esta ação não pode ser desfeita.',
+          'Excluir esta ata do banco? Todos os fornecedores, itens e vínculos serão removidos. Esta ação não pode ser desfeita.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -181,6 +184,190 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
     if (mounted) _carregar();
   }
 
+  Future<void> _abrirVincularItensCatalogo(
+      Map<String, dynamic> credorCatalogo) async {
+    final origemId = credorCatalogo['id'] as String?;
+    if (origemId == null || _ata.id == null) return;
+    final itens = (credorCatalogo['itens'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e is Map ? e : {}))
+        .where((m) => m['id'] != null)
+        .toList();
+    if (itens.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Não há itens no catálogo para vincular.')),
+      );
+      return;
+    }
+    final destinos = _credoresComItens
+        .where((c) => !credorEhCatalogoPlaceholder(c))
+        .toList();
+    if (destinos.isEmpty) {
+      final ir = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Nenhum fornecedor'),
+          content: const Text(
+            'Cadastre um fornecedor na ata antes de vincular itens.',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Cadastrar credor'),
+            ),
+          ],
+        ),
+      );
+      if (ir == true && mounted) {
+        final cnpjsJaNaAta = _credoresComItens
+            .map((c) =>
+                (c['cnpj']?.toString() ?? '').replaceAll(RegExp(r'[^\d]'), ''))
+            .where((c) => c.length == 14)
+            .toList();
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (context) => AdicionarCredorAtaScreen(
+              ataId: _ata.id!,
+              numeroAta: _ata.numeroExibicao,
+              cnpjsJaNaAta: cnpjsJaNaAta,
+            ),
+          ),
+        );
+        if (mounted) _carregar();
+      }
+      return;
+    }
+    final selected = <String, bool>{
+      for (final i in itens) (i['id'] as String): true,
+    };
+    String? destinoId = destinos.first['id'] as String?;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setSt) {
+            return AlertDialog(
+              title: const Text('Vincular itens a um fornecedor'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Fornecedor de destino',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButton<String>(
+                        isExpanded: true,
+                        value: destinoId,
+                        items: destinos
+                            .where((c) => c['id'] != null)
+                            .map((c) {
+                          final id = c['id'] as String;
+                          final nome =
+                              c['razaoSocial']?.toString() ?? 'Credor';
+                          return DropdownMenuItem(
+                            value: id,
+                            child: Text(nome),
+                          );
+                        }).toList(),
+                        onChanged: (v) => setSt(() => destinoId = v),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Itens a mover:',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      ...itens.map((i) {
+                        final id = i['id'] as String?;
+                        if (id == null) return const SizedBox.shrink();
+                        final numRaw = i['numeroItem'];
+                        final numAta = numRaw is int
+                            ? numRaw
+                            : int.tryParse(numRaw?.toString() ?? '') ?? 0;
+                        final desc = i['descricao']?.toString() ??
+                            i['nomeItem']?.toString() ??
+                            'Item $numAta';
+                        return CheckboxListTile(
+                          value: selected[id] ?? false,
+                          onChanged: (v) =>
+                              setSt(() => selected[id] = v ?? false),
+                          title: Text(
+                            '$numAta — $desc',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          dense: true,
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancelar')),
+                FilledButton(
+                  onPressed: () async {
+                    final ids = selected.entries
+                        .where((e) => e.value)
+                        .map((e) => e.key)
+                        .toList();
+                    if (ids.isEmpty) {
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text('Selecione ao menos um item.')),
+                      );
+                      return;
+                    }
+                    if (destinoId == null) return;
+                    Navigator.pop(ctx);
+                    try {
+                      await _repository.moverItensParaOutroCredor(
+                        ataId: _ata.id!,
+                        credorOrigemId: origemId,
+                        credorDestinoId: destinoId!,
+                        idsItens: ids,
+                      );
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Itens vinculados ao fornecedor.')),
+                      );
+                      _carregar();
+                    } catch (e) {
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        SnackBar(
+                          content: Text('$e'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Vincular'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   double _pctUsoAtaComprometido() {
     final total = _valorTotalConsolidado();
     final m = _metricasUso;
@@ -212,6 +399,18 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
   Future<void> _excluirCredor(Map<String, dynamic> credor) async {
     final credorId = credor['id'] as String?;
     if (credorId == null) return;
+    if (credorEhCatalogoPlaceholder(credor)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'O catálogo interno da ata não pode ser excluído. Vincule os itens aos fornecedores ou exclua a ata inteira.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     final razao = credor['razaoSocial']?.toString() ?? 'Credor';
     final confirm = await showDialog<bool>(
       context: context,
@@ -601,7 +800,10 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
             onPressed: () async {
               final updated = await Navigator.of(context).push<AtaModel>(
                 MaterialPageRoute(
-                  builder: (context) => EditarAtaScreen(ata: ata),
+                  builder: (context) => EditarAtaScreen(
+                    ata: ata,
+                    usuarioLogado: widget.usuarioLogado,
+                  ),
                 ),
               );
               if (updated != null) setState(() => _ata = updated);
@@ -609,8 +811,8 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete),
-            tooltip: _credoresComItens.isEmpty ? 'Excluir ata' : 'Remova todos os fornecedores antes de excluir a ata',
-            onPressed: _credoresComItens.isEmpty ? _excluirAta : null,
+            tooltip: 'Excluir ata',
+            onPressed: _excluirAta,
           ),
         ],
       ),
@@ -762,6 +964,11 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                         ..._credoresComItens.map((credor) {
                           final razao =
                               credor['razaoSocial']?.toString() ?? 'Credor';
+                          final isCatalogo =
+                              credorEhCatalogoPlaceholder(credor);
+                          final tituloCredor = isCatalogo
+                              ? 'Catálogo da ata (itens sem fornecedor)'
+                              : razao;
                           final cnpj =
                               credor['cnpj']?.toString() ?? '';
                           final nomeFantasia = credor['nomeFantasia']?.toString();
@@ -780,18 +987,33 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                             margin: const EdgeInsets.only(bottom: 12),
                             child: ExpansionTile(
                               title: Text(
-                                razao,
+                                tituloCredor,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w600),
                               ),
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  if (isCatalogo)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Text(
+                                        'Cadastre credores abaixo e vincule estes itens quando tiver fornecedores na ata.',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                                color:
+                                                    Colors.grey.shade700),
+                                      ),
+                                    ),
                                   if (cnpj.isNotEmpty) Text('CNPJ: $cnpj'),
                                   if (nomeFantasia != null && nomeFantasia.isNotEmpty) Text('Nome fantasia: $nomeFantasia'),
                                   if (repNome != null && repNome.isNotEmpty) Text('Representante: $repNome'),
                                   Text(
-                                    'Total deste fornecedor: R\$ ${formatarMoedaBr(totalFornecedor)}',
+                                    isCatalogo
+                                        ? 'Total no catálogo: R\$ ${formatarMoedaBr(totalFornecedor)}'
+                                        : 'Total deste fornecedor: R\$ ${formatarMoedaBr(totalFornecedor)}',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w600,
                                       color: Theme.of(context).colorScheme.primary,
@@ -800,7 +1022,8 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                   ),
                                   if (_metricasUso != null &&
                                       totalFornecedor > 0 &&
-                                      credor['id'] != null) ...[
+                                      credor['id'] != null &&
+                                      !isCatalogo) ...[
                                     const SizedBox(height: 4),
                                     Text(
                                       'Uso (OF): ${_pctCredorComprometido(credor['id'] as String, totalFornecedor).toStringAsFixed(1)}% · '
@@ -827,9 +1050,12 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                             child: OutlinedButton.icon(
                                               icon: const Icon(Icons.send, size: 18),
                                               label: const Text('Emitir OF'),
-                                              onPressed: itens.isEmpty
+                                              onPressed: (itens.isEmpty ||
+                                                      isCatalogo)
                                                   ? null
-                                                  : () => _abrirEmitirOfParaCredor(credor),
+                                                  : () =>
+                                                      _abrirEmitirOfParaCredor(
+                                                          credor),
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -837,20 +1063,43 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                             child: OutlinedButton.icon(
                                               icon: const Icon(Icons.inventory_2, size: 18),
                                               label: const Text('Recebimento'),
-                                              onPressed: () => _abrirRecebimentoParaCredor(credor),
+                                              onPressed: isCatalogo
+                                                  ? null
+                                                  : () =>
+                                                      _abrirRecebimentoParaCredor(
+                                                          credor),
                                             ),
                                           ),
                                         ],
                                       ),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: TextButton.icon(
-                                          icon: Icon(Icons.person_remove, size: 18, color: Colors.red.shade700),
-                                          label: const Text('Excluir fornecedor'),
-                                          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
-                                          onPressed: () => _excluirCredor(credor),
+                                      if (isCatalogo && itens.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: OutlinedButton.icon(
+                                            icon: const Icon(Icons.link),
+                                            label: const Text(
+                                                'Vincular itens a um fornecedor'),
+                                            onPressed: () =>
+                                                _abrirVincularItensCatalogo(
+                                                    credor),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor:
+                                                  const Color(0xFF1E1E1E),
+                                              side: const BorderSide(
+                                                  color: Color(0xFF1E1E1E)),
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                      if (!isCatalogo)
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: TextButton.icon(
+                                            icon: Icon(Icons.person_remove, size: 18, color: Colors.red.shade700),
+                                            label: const Text('Excluir fornecedor'),
+                                            style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                                            onPressed: () => _excluirCredor(credor),
+                                          ),
+                                        ),
                                       if (endereco != null && endereco.isNotEmpty) _linha('Endereço', endereco),
                                       if (contato != null && contato.isNotEmpty) _linha('Contato', contato),
                                       if (situacao != null && situacao.isNotEmpty) _linha('Situação', situacao),
@@ -877,8 +1126,10 @@ class _DetalheAtaScreenState extends State<DetalheAtaScreen> {
                                                     credorId: credorId,
                                                     tipoAta: tipoAta,
                                                     numeroAta: ata.numeroExibicao,
-                                                    usuarioLogado: null,
+                                                    usuarioLogado: widget.usuarioLogado,
                                                     voltarParaDetalheAta: true,
+                                                    apenasItensJaNaAta:
+                                                        !credorEhCatalogoPlaceholder(credor),
                                                   ),
                                                 ),
                                               );

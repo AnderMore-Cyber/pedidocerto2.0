@@ -4,8 +4,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../modules/atas/models/ata_credor_item_model.dart';
 import '../../modules/atas/repositories/ata_repository.dart';
+import '../../modules/marcas_fabricantes/marca_fabricante_utils.dart';
 import '../../modules/marcas_fabricantes/models/marca_fabricante_model.dart';
 import '../../modules/marcas_fabricantes/repositories/marca_fabricante_repository.dart';
+import 'gerenciar_marcas_fabricantes_dialog.dart';
 import '../../modules/unidades_medida/models/unidade_medida_model.dart';
 import '../../modules/unidades_medida/repositories/unidade_medida_repository.dart';
 import '../../modules/catmed/models/catmed_opcao_model.dart';
@@ -16,6 +18,15 @@ int _proximoNumeroItemLivre(Set<int> usados) {
     if (!usados.contains(n)) return n;
   }
   return usados.length + 1;
+}
+
+String _formatQuantidadeBr(double q) {
+  if (q == q.roundToDouble()) return q.round().toString();
+  return q
+      .toStringAsFixed(6)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'\.$'), '')
+      .replaceAll('.', ',');
 }
 
 /// Dados de um item na etapa de detalhamento (antes de salvar).
@@ -39,6 +50,9 @@ class _ItemDetalhe {
 
   bool get isCadastroManual => tipoItemPadrao == 'cadastro_manual';
 
+  /// Quando preenchido, o salvamento atualiza a linha existente (ex.: mover do catálogo para um fornecedor).
+  final String? idItemAtaExistente;
+
   _ItemDetalhe({
     required this.numeroItemAta,
     required this.codigo,
@@ -47,10 +61,35 @@ class _ItemDetalhe {
     this.catmedConservacaoLabel,
     this.catmedAtencaoEspecialLabel,
     this.catmedClasseTerapeuticaLabel,
+    this.idItemAtaExistente,
+    bool prefillExistente = false,
+    int? numeroItemExistente,
+    double? quantidadeExistente,
+    double? valorUnitarioExistente,
+    String? especificacaoExistente,
+    String? marcaFabricanteIdExistente,
+    String? unidadeMedidaIdExistente,
   }) {
     nomeItem.text = descricaoInicial;
-    quantidade.text = isCadastroManual ? '' : '0';
-    valorUnitario.text = isCadastroManual ? '' : '0,00';
+    if (prefillExistente) {
+      if (numeroItemExistente != null && numeroItemExistente > 0) {
+        numeroItemAta.text = '$numeroItemExistente';
+      }
+      quantidade.text = quantidadeExistente != null
+          ? _formatQuantidadeBr(quantidadeExistente)
+          : (isCadastroManual ? '' : '0');
+      valorUnitario.text = valorUnitarioExistente != null
+          ? formatarMoedaBr(valorUnitarioExistente)
+          : (isCadastroManual ? '' : '0,00');
+      if (especificacaoExistente != null && especificacaoExistente.isNotEmpty) {
+        especificacao.text = especificacaoExistente;
+      }
+      marcaFabricanteId = marcaFabricanteIdExistente;
+      unidadeMedidaId = unidadeMedidaIdExistente;
+    } else {
+      quantidade.text = isCadastroManual ? '' : '0';
+      valorUnitario.text = isCadastroManual ? '' : '0,00';
+    }
   }
 
   void dispose() {
@@ -101,6 +140,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
   final _unidadeRepo = UnidadeMedidaRepository();
 
   final List<_ItemDetalhe> _itens = [];
+  /// Lista deduplicada por nome (exibição no dropdown).
   List<MarcaFabricanteModel> _marcas = [];
   List<UnidadeMedidaModel> _unidades = [];
   bool _carregando = true;
@@ -125,15 +165,31 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
         _ataRepo.getNumerosItemUsadosNaAta(widget.ataId),
       ]);
       if (!mounted) return;
-      _marcas = results[0] as List<MarcaFabricanteModel>;
       _unidades = results[1] as List<UnidadeMedidaModel>;
       final usadosNaAta = Set<int>.from(results[2] as Set<int>);
       for (final row in widget.itensSelecionados) {
         final r = Map<String, dynamic>.from(row);
-        final n = _proximoNumeroItemLivre(usadosNaAta);
-        usadosNaAta.add(n);
+        final idEx = r['id_item_ata_existente']?.toString();
+        final ehExistente = idEx != null && idEx.isNotEmpty;
+        int numItem;
+        if (ehExistente) {
+          final ne = r['numero_item_existente'];
+          numItem = ne is int ? ne : int.tryParse(ne?.toString() ?? '') ?? 0;
+          if (numItem < 1) {
+            numItem = _proximoNumeroItemLivre(usadosNaAta);
+            usadosNaAta.add(numItem);
+          }
+        } else {
+          numItem = _proximoNumeroItemLivre(usadosNaAta);
+          usadosNaAta.add(numItem);
+        }
+        final qtdEx = (r['quantidade_existente'] as num?)?.toDouble();
+        final vUnitEx = (r['valor_unitario_existente'] as num?)?.toDouble();
+        final espEx = r['especificacao_existente']?.toString();
+        final marcaEx = r['marca_fabricante_id_existente']?.toString();
+        final unidEx = r['unidade_medida_id_existente']?.toString();
         _itens.add(_ItemDetalhe(
-          numeroItemAta: TextEditingController(text: '$n'),
+          numeroItemAta: TextEditingController(text: '$numItem'),
           codigo: r['codigo'] as String? ?? '',
           descricaoInicial: r['descricao'] as String? ?? '',
           tipoItemPadrao: r['tipo_item_padrao'] as String? ?? '',
@@ -145,8 +201,20 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           catmedClasseTerapeuticaLabel:
               r['catmed_classe_terapeutica_label'] as String? ??
                   r['catmedClasseTerapeuticaLabel'] as String?,
+          idItemAtaExistente: ehExistente ? idEx : null,
+          prefillExistente: ehExistente,
+          numeroItemExistente: ehExistente ? numItem : null,
+          quantidadeExistente: qtdEx,
+          valorUnitarioExistente: vUnitEx,
+          especificacaoExistente:
+              espEx != null && espEx.isNotEmpty ? espEx : null,
+          marcaFabricanteIdExistente:
+              marcaEx != null && marcaEx.isNotEmpty ? marcaEx : null,
+          unidadeMedidaIdExistente:
+              unidEx != null && unidEx.isNotEmpty ? unidEx : null,
         ));
       }
+      _reprocessarMarcas(results[0] as List<MarcaFabricanteModel>);
       setState(() => _carregando = false);
     } catch (e) {
       if (mounted) {
@@ -154,6 +222,18 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           _erro = e.toString();
           _carregando = false;
         });
+      }
+    }
+  }
+
+  void _reprocessarMarcas(List<MarcaFabricanteModel> todas) {
+    _marcas = dedupeMarcasPorNome(todas);
+    final canon = mapMarcaIdParaCanonico(todas);
+    for (final row in _itens) {
+      final id = row.marcaFabricanteId;
+      if (id != null) {
+        final c = canon[id];
+        if (c != null) row.marcaFabricanteId = c;
       }
     }
   }
@@ -166,6 +246,35 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
     super.dispose();
   }
 
+  Future<void> _confirmarRemoverItem(int index) async {
+    if (index < 0 || index >= _itens.length) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover item'),
+        content: const Text(
+          'Remover este item da lista? Ele não será incluído ao salvar na ata.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      final item = _itens.removeAt(index);
+      item.dispose();
+    });
+  }
+
   Future<void> _carregarMarcasEUnidades() async {
     setState(() {
       _carregando = true;
@@ -176,7 +285,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
       final unidades = await _unidadeRepo.getAll();
       if (mounted) {
         setState(() {
-          _marcas = marcas;
+          _reprocessarMarcas(marcas);
           _unidades = unidades;
           _carregando = false;
         });
@@ -395,7 +504,14 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
               'Adicione ao menos um item (do banco ou cadastro manual).')));
       return;
     }
-    final usadosNoBanco = await _ataRepo.getNumerosItemUsadosNaAta(widget.ataId);
+    final excludeIds = _itens
+        .map((e) => e.idItemAtaExistente)
+        .whereType<String>()
+        .toSet();
+    final usadosNoBanco = await _ataRepo.getNumerosItemUsadosNaAta(
+      widget.ataId,
+      excludeItemIds: excludeIds.isEmpty ? null : excludeIds,
+    );
     if (!mounted) return;
     final numerosNesteLote = <int>{};
     for (var idx = 0; idx < _itens.length; idx++) {
@@ -469,6 +585,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
             double.tryParse(row.quantidade.text.replaceAll(',', '.')) ?? 0;
         final vUnit = moedaBrParaDouble(row.valorUnitario.text);
         itens.add(AtaCredorItemModel(
+          id: row.idItemAtaExistente,
           ataCredorId: widget.credorId,
           numeroItem: nItem,
           descricao: row.nomeItem.text.trim().isEmpty
@@ -504,8 +621,13 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
         ));
       }
       // Dupla checagem de concorrência (outro usuário salvou entre validar e inserir).
-      final usadosAgora = await _ataRepo.getNumerosItemUsadosNaAta(widget.ataId);
-      for (final row in _itens) {
+      final usadosAgora = await _ataRepo.getNumerosItemUsadosNaAta(
+        widget.ataId,
+        excludeItemIds: excludeIds.isEmpty ? null : excludeIds,
+      );
+      for (var i = 0; i < _itens.length; i++) {
+        final row = _itens[i];
+        if (row.idItemAtaExistente != null) continue;
         final n = int.parse(row.numeroItemAta.text.trim());
         if (usadosAgora.contains(n)) {
           if (mounted) {
@@ -518,10 +640,18 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
           return;
         }
       }
-      await _ataRepo.adicionarItensAta(widget.credorId, itens);
+      for (final item in itens) {
+        if (item.id != null) {
+          await _ataRepo.atualizarItemAtaCredorCompleto(item);
+        }
+      }
+      final novos = itens.where((e) => e.id == null).toList();
+      if (novos.isNotEmpty) {
+        await _ataRepo.adicionarItensAta(widget.credorId, novos);
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Itens adicionados à ata.'),
+          content: Text('Itens salvos na ata.'),
           backgroundColor: Colors.green));
       if (widget.voltarParaDetalheAta) {
         Navigator.of(context).pop();
@@ -542,13 +672,35 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
   Widget build(BuildContext context) {
     if (_carregando) {
       return Scaffold(
-        appBar: AppBar(title: Text('Detalhar itens - ${widget.numeroAta}')),
+        appBar: AppBar(
+          title: Text('Detalhar itens - ${widget.numeroAta}'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.inventory_2_outlined),
+              tooltip: 'Gerenciar marcas e fabricantes',
+              onPressed: null,
+            ),
+          ],
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
     return Scaffold(
       appBar: AppBar(
         title: Text('Detalhar itens - ${widget.numeroAta}'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.inventory_2_outlined),
+            tooltip: 'Gerenciar marcas e fabricantes',
+            onPressed: () async {
+              await showGerenciarMarcasFabricantesDialog(
+                context,
+                repo: _marcaRepo,
+              );
+              if (mounted) await _carregarMarcasEUnidades();
+            },
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -625,6 +777,12 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                                 padding: EdgeInsets.zero,
                               ),
                             ],
+                            IconButton(
+                              icon: Icon(Icons.delete_outline,
+                                  color: Colors.red.shade700),
+                              tooltip: 'Remover item da lista',
+                              onPressed: () => _confirmarRemoverItem(index),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -732,6 +890,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                             Expanded(
                               flex: 2,
                               child: DropdownButtonFormField<String>(
+                                key: ValueKey(
+                                    'marca_$index${row.marcaFabricanteId ?? ""}'),
                                 initialValue: row.marcaFabricanteId,
                                 decoration: InputDecoration(
                                   labelText:
@@ -739,6 +899,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                                   border: const OutlineInputBorder(),
                                 ),
                                 items: _marcas
+                                    .where((m) => m.id != null)
                                     .map((m) => DropdownMenuItem(
                                         value: m.id, child: Text(m.nome)))
                                     .toList(),

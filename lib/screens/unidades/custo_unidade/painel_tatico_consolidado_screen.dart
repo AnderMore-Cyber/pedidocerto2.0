@@ -73,7 +73,17 @@ class _PainelTaticoConsolidadoScreenState
 
   static final _fmtMoeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$', decimalDigits: 2);
+  static final _fmtPctTabela =
+      NumberFormat('#,##0.00', 'pt_BR');
   static final _fmtDataRodape = DateFormat('dd/MM/yyyy', 'pt_BR');
+
+  /// Peso da linha no total anual consolidado da tabela (soma de todas as unidades).
+  static String _pctPesoNoTotal(double parte, double totalConsolidado) {
+    if (totalConsolidado <= 0 || !parte.isFinite) return '0,00%';
+    final p = 100.0 * parte / totalConsolidado;
+    if (!p.isFinite) return '—';
+    return '${_fmtPctTabela.format(p)}%';
+  }
 
   /// Destaque para unidade sem importação no ano (contraste legível no branco/cinza).
   static const _corLinhaPendente = Color(0xFFFFF8E1);
@@ -308,16 +318,17 @@ class _PainelTaticoConsolidadoScreenState
     );
   }
 
+  /// Texto da coluna «Variação»: quando não há base no ano anterior, informa explicitamente (não só «—»).
   static String _textoVariacaoPercentual(double atual, double? anterior) {
     if (anterior == null || !anterior.isFinite) {
-      return '-';
+      return 'Sem dado no ano anterior';
     }
     if (anterior.abs() < 1e-9) {
       if (!atual.isFinite || atual.abs() < 1e-9) return '0,0%';
-      return '-';
+      return 'Sem base no ano anterior';
     }
     final p = (atual - anterior) / anterior * 100;
-    if (!p.isFinite) return '-';
+    if (!p.isFinite) return 'Sem base no ano anterior';
     final prefix = p > 0 ? '+' : '';
     return '$prefix${p.toStringAsFixed(1).replaceAll('.', ',')}%';
   }
@@ -670,7 +681,8 @@ class _PainelTaticoConsolidadoScreenState
             const SizedBox(height: 4),
             Text(
               'Unidades sem importação no ano selecionado aparecem com marcador [PENDENTE], '
-              'fundo amarelo, borda laranja à esquerda e nome em destaque.',
+              'fundo amarelo, borda laranja à esquerda e nome em destaque. '
+              'No comparativo anual, se não houver dado no ano anterior para calcular variação, a coluna «Variação» indica «Sem dado no ano anterior» ou «Sem base no ano anterior».',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
                   ),
@@ -842,7 +854,7 @@ class _PainelTaticoConsolidadoScreenState
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
                       'Não há dados consolidados no ano $anoComparado para este escopo; '
-                      'a coluna do ano menor e os percentuais podem aparecer como "-".',
+                      'a coluna do ano menor e a variação mostram aviso (ex.: «Sem dado no ano anterior»).',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: Theme.of(context).colorScheme.tertiary,
                           ),
@@ -858,7 +870,8 @@ class _PainelTaticoConsolidadoScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]).',
+                  'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]). '
+                  'Sem histórico para comparar: coluna «Variação» com «Sem dado no ano anterior» ou «Sem base no ano anterior» (ex.: total 0 no ano menor e valor no ano maior).',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.outline,
                       ),
@@ -1007,7 +1020,7 @@ class _PainelTaticoConsolidadoScreenState
         0: FixedColumnWidth(288),
         1: FixedColumnWidth(128),
         2: FixedColumnWidth(128),
-        3: FixedColumnWidth(100),
+        3: FixedColumnWidth(132),
       },
       children: rows,
     );
@@ -1038,7 +1051,10 @@ class _PainelTaticoConsolidadoScreenState
         : destacarSinal && t.startsWith('-')
             ? const Color(0xFFC62828)
             : null;
-    if (destacarSinal && (t == '-' || t == '0,0%')) {
+    if (destacarSinal &&
+        (t == '0,0%' ||
+            t.startsWith('Sem ') ||
+            t == '-')) {
       cor = null;
     }
     if (nomePendente) {
@@ -1101,7 +1117,15 @@ class _PainelTaticoConsolidadoScreenState
                 color: Theme.of(context).colorScheme.outline,
               ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 4),
+        Text(
+          '«% do total» = participação do total anual da unidade no total consolidado da tabela.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.outline,
+                fontSize: 11,
+              ),
+        ),
+        const SizedBox(height: 12),
         _tabelaSgsBloco(
           context,
           linhas,
@@ -1135,22 +1159,18 @@ class _PainelTaticoConsolidadoScreenState
     int anoCompetencia, {
     required String textoFonteRodape,
   }) {
-    final completo =
-        RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas);
-    final totalCom = completo
-        ? RelatorioCustosHospitalaresSgs2025.totalGeralComRhOficial
-        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, true)
-            .fold<double>(0, (a, b) => a + b);
-    final mediaCom = completo
-        ? RelatorioCustosHospitalaresSgs2025.mediaMensalComRhOficial
-        : totalCom / 12.0;
-    final totalSem = completo
-        ? RelatorioCustosHospitalaresSgs2025.totalGeralSemRhOficial
-        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, false)
-            .fold<double>(0, (a, b) => a + b);
-    final mediaSem = completo
-        ? RelatorioCustosHospitalaresSgs2025.mediaMensalSemRhOficial
-        : totalSem / 12.0;
+    final totalCom =
+        RelatorioCustosHospitalaresSgs2025.totalAnualConsolidadoLinhas(
+      linhas,
+      true,
+    );
+    final mediaCom = totalCom / 12.0;
+    final totalSem =
+        RelatorioCustosHospitalaresSgs2025.totalAnualConsolidadoLinhas(
+      linhas,
+      false,
+    );
+    final mediaSem = totalSem / 12.0;
     final n = linhas.length;
 
     const azulSes = Color(0xFF1B4965);
@@ -1315,7 +1335,11 @@ class _PainelTaticoConsolidadoScreenState
       linhas,
       comRh,
     );
-    final grandTotal = soma.fold<double>(0, (a, b) => a + b);
+    final grandTotal =
+        RelatorioCustosHospitalaresSgs2025.totalAnualConsolidadoLinhas(
+      linhas,
+      comRh,
+    );
     final media = grandTotal / 12.0;
     final bold = Theme.of(context).textTheme.labelSmall?.copyWith(
           fontWeight: FontWeight.bold,
@@ -1349,6 +1373,7 @@ class _PainelTaticoConsolidadoScreenState
                 for (var i = 1; i <= 12; i++) i: const FixedColumnWidth(96),
                 13: const FixedColumnWidth(118),
                 14: const FixedColumnWidth(118),
+                15: const FixedColumnWidth(100),
               },
               children: [
                 TableRow(
@@ -1368,6 +1393,11 @@ class _PainelTaticoConsolidadoScreenState
                     _cellTab(headerStyle, 'Total', align: TextAlign.right),
                     _cellTab(headerStyle, 'Média 12 meses',
                         align: TextAlign.right),
+                    _cellTab(
+                      headerStyle,
+                      '% do total',
+                      align: TextAlign.right,
+                    ),
                   ],
                 ),
                 ...linhas.asMap().entries.map((e) {
@@ -1414,6 +1444,12 @@ class _PainelTaticoConsolidadoScreenState
                           align: TextAlign.right, moedaUmaLinha: true),
                       _cellTab(null, _fmtMoeda.format(med),
                           align: TextAlign.right, moedaUmaLinha: true),
+                      _cellTab(
+                        null,
+                        _pctPesoNoTotal(total, grandTotal),
+                        align: TextAlign.right,
+                        moedaUmaLinha: true,
+                      ),
                     ],
                   );
                 }),
@@ -1440,6 +1476,12 @@ class _PainelTaticoConsolidadoScreenState
                     _cellTab(
                       bold,
                       _fmtMoeda.format(media),
+                      align: TextAlign.right,
+                      moedaUmaLinha: true,
+                    ),
+                    _cellTab(
+                      bold,
+                      grandTotal > 0 ? '100,00%' : '—',
                       align: TextAlign.right,
                       moedaUmaLinha: true,
                     ),

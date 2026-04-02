@@ -421,22 +421,18 @@ class RelatorioConsolidadoPdfService {
     );
     final obs = _pdfTextoSeguro(observacao);
 
-    final completo =
-        RelatorioCustosHospitalaresSgs2025.coberturaCompletaPdf(linhas);
-    final totalComOficial = completo
-        ? RelatorioCustosHospitalaresSgs2025.totalGeralComRhOficial
-        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, true)
-            .fold<double>(0, (a, b) => a + b);
-    final mediaComOficial = completo
-        ? RelatorioCustosHospitalaresSgs2025.mediaMensalComRhOficial
-        : totalComOficial / 12.0;
-    final totalSemOficial = completo
-        ? RelatorioCustosHospitalaresSgs2025.totalGeralSemRhOficial
-        : RelatorioCustosHospitalaresSgs2025.somarMensaisColunas(linhas, false)
-            .fold<double>(0, (a, b) => a + b);
-    final mediaSemOficial = completo
-        ? RelatorioCustosHospitalaresSgs2025.mediaMensalSemRhOficial
-        : totalSemOficial / 12.0;
+    final totalComOficial =
+        RelatorioCustosHospitalaresSgs2025.totalAnualConsolidadoLinhas(
+      linhas,
+      true,
+    );
+    final mediaComOficial = totalComOficial / 12.0;
+    final totalSemOficial =
+        RelatorioCustosHospitalaresSgs2025.totalAnualConsolidadoLinhas(
+      linhas,
+      false,
+    );
+    final mediaSemOficial = totalSemOficial / 12.0;
     final nHosp = linhas.length;
 
     pw.Widget celNomeHospital(
@@ -877,10 +873,10 @@ class RelatorioConsolidadoPdfService {
           pw.Table(
             border: pw.TableBorder.all(color: PdfColors.grey600, width: 0.45),
             columnWidths: const {
-              0: pw.FlexColumnWidth(1.35),
-              1: pw.FlexColumnWidth(0.82),
-              2: pw.FlexColumnWidth(0.82),
-              3: pw.FlexColumnWidth(0.55),
+              0: pw.FlexColumnWidth(1.25),
+              1: pw.FlexColumnWidth(0.78),
+              2: pw.FlexColumnWidth(0.78),
+              3: pw.FlexColumnWidth(0.95),
             },
             children: [
               pw.TableRow(
@@ -1012,7 +1008,7 @@ class RelatorioConsolidadoPdfService {
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Célula "-" na coluna do ano menor ou percentual "-" = sem base ou divisão por zero (não aplicável).',
+            'Variação «Sem dado no ano anterior» ou «Sem base no ano anterior»: sem histórico no ano menor para comparar ou não aplicável.',
             style: const pw.TextStyle(fontSize: 6.8, color: PdfColors.grey600),
           ),
           pw.SizedBox(height: 2),

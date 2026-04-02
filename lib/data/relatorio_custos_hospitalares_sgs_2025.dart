@@ -437,6 +437,19 @@ class RelatorioCustosHospitalaresSgs2025 {
     return acc;
   }
 
+  /// Total anual consolidado (soma dos 12 meses após empilhar as linhas).
+  ///
+  /// Mesma base do rodapé «TOTAL COM RH / SEM RH» da tabela, do bloco «Totais apurados»
+  /// e da coluna «% do total». Não usar [totalGeralComRhOficial] em paralelo — evita
+  /// divergência visual entre o quadro de totais e a soma das linhas da tabela.
+  static double totalAnualConsolidadoLinhas(
+    List<HospitalSgs2025Linha> linhas,
+    bool comRh,
+  ) {
+    return somarMensaisColunas(linhas, comRh)
+        .fold<double>(0, (a, b) => a + b);
+  }
+
   /// Siglas usadas no PDF / gabinete para exportação.
   static String siglaOficialRelatorio(String chave) {
     switch (chave) {

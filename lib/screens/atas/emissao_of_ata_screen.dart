@@ -220,9 +220,37 @@ class _EmissaoOfAtaScreenState extends State<EmissaoOfAtaScreen> {
     return s;
   }
 
+  double _saldoDisponivelItem(Map<String, dynamic> item) {
+    final id = item['id']?.toString() ?? '';
+    final qtdAta = (item['quantidade'] as num?)?.toDouble() ?? 0.0;
+    final entregue = id.isEmpty ? 0.0 : (_qtdJaEntreguePorItem[id] ?? 0.0);
+    return (qtdAta - entregue).clamp(0, double.infinity);
+  }
+
+  bool _itemExcedeSaldo(Map<String, dynamic> item) {
+    final id = item['id']?.toString();
+    if (id == null || id.isEmpty) return false;
+    final saldo = _saldoDisponivelItem(item);
+    final total = _totalDigitadoItem(id);
+    return total > saldo + 1e-9;
+  }
+
+  bool get _algumItemExcedeSaldo {
+    for (final item in _itensCredorSelecionado) {
+      if (_itemExcedeSaldo(item)) return true;
+    }
+    return false;
+  }
+
   Future<void> _emitir() async {
     final ataId = widget.ata.id;
     if (ataId == null) return;
+    if (_algumItemExcedeSaldo) {
+      _snack(
+        'Ajuste as quantidades: o total por item não pode exceder o saldo da ata.',
+      );
+      return;
+    }
     if (_numeroController.text.trim().isEmpty) {
       _snack('Informe o número da OF.');
       return;
@@ -270,7 +298,7 @@ class _EmissaoOfAtaScreenState extends State<EmissaoOfAtaScreen> {
         quantidadeJaEntregue: qtdJaEntregue,
         quantidadeSolicitadaNova: total,
       );
-      if (divSaldo != null && divSaldo.bloqueante) {
+      if (divSaldo != null) {
         _snack('Item ${item['numeroItem'] ?? '-'}: ${divSaldo.mensagem}');
         return;
       }
@@ -539,8 +567,11 @@ class _EmissaoOfAtaScreenState extends State<EmissaoOfAtaScreen> {
                                 (item['quantidade'] as num?)?.toDouble() ?? 0;
                             final entregue =
                                 _qtdJaEntreguePorItem[itemId] ?? 0.0;
-                            final saldo =
-                                (qtdAta - entregue).clamp(0, double.infinity);
+                            final saldo = _saldoDisponivelItem(item);
+                            final excedeSaldo = itemId.isNotEmpty &&
+                                _itemExcedeSaldo(item);
+                            final totalDig =
+                                itemId.isEmpty ? 0.0 : _totalDigitadoItem(itemId);
                             final vUnit =
                                 (item['valorUnitario'] as num?)?.toDouble() ??
                                     0.0;
@@ -611,27 +642,66 @@ class _EmissaoOfAtaScreenState extends State<EmissaoOfAtaScreen> {
                                           controller: ctrls[pi],
                                           keyboardType: const TextInputType
                                               .numberWithOptions(decimal: true),
+                                          onChanged: (_) => setState(() {}),
                                           decoration: InputDecoration(
                                             labelText:
                                                 'Quantidade — parcela ${pi + 1}',
-                                            border:
-                                                const OutlineInputBorder(),
+                                            border: OutlineInputBorder(
+                                              borderSide: BorderSide(
+                                                color: excedeSaldo
+                                                    ? Theme.of(context)
+                                                        .colorScheme
+                                                        .error
+                                                    : Theme.of(context)
+                                                        .colorScheme
+                                                        .outline,
+                                              ),
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderSide: BorderSide(
+                                                color: excedeSaldo
+                                                    ? Theme.of(context)
+                                                        .colorScheme
+                                                        .error
+                                                    : Theme.of(context)
+                                                        .colorScheme
+                                                        .outline,
+                                              ),
+                                            ),
                                             isDense: true,
                                           ),
                                         ),
                                       );
                                     }),
-                                    if (itemId.isNotEmpty)
+                                    if (itemId.isNotEmpty) ...[
                                       Text(
-                                        'Total neste item: ${_totalDigitadoItem(itemId).toStringAsFixed(4)}',
+                                        'Total neste item: ${totalDig.toStringAsFixed(4)}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primary,
+                                          color: excedeSaldo
+                                              ? Theme.of(context).colorScheme.error
+                                              : Theme.of(context)
+                                                  .colorScheme
+                                                  .primary,
                                         ),
                                       ),
+                                      if (excedeSaldo)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 6),
+                                          child: Text(
+                                            'O total (${totalDig.toStringAsFixed(4)}) excede o saldo disponível ($saldo). Reduza as quantidades.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -645,7 +715,7 @@ class _EmissaoOfAtaScreenState extends State<EmissaoOfAtaScreen> {
                       child: SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          onPressed: _emitir,
+                          onPressed: _algumItemExcedeSaldo ? null : _emitir,
                           icon: const Icon(Icons.send),
                           label: const Text('Emitir OF'),
                         ),

@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../audit/services/audit_log_service.dart';
+import '../ata_credor_catalogo.dart';
 import '../models/ata_credor_item_model.dart';
 import '../models/ata_credor_model.dart';
 import '../models/ata_model.dart';
@@ -72,6 +73,98 @@ class AtaRepository {
       );
     } catch (_) {}
     return (ata: ataInserida, credorId: credorInserido.id!);
+  }
+
+  /// Salva só o cabeçalho da ata e um credor interno de catálogo (itens sem fornecedor até vincular).
+  Future<({AtaModel ata, String credorCatalogoId})>
+      saveAtaCabecalhoComCatalogoInterno(AtaModel ata) async {
+    final ataJson = ata.toJson()..remove('id');
+    final ataResponse =
+        await _supabase.from('atas').insert(ataJson).select().single();
+    final ataInserida =
+        AtaModel.fromJson(Map<String, dynamic>.from(ataResponse));
+    final credorCatalogo = AtaCredorModel(
+      ataId: ataInserida.id!,
+      razaoSocial: kRazaoSocialCredorCatalogo,
+      cnpj: null,
+      fornecedorId: null,
+      representanteId: null,
+    );
+    final credorResponse = await _supabase
+        .from('ata_credores')
+        .insert(credorCatalogo.toJson())
+        .select()
+        .single();
+    final credorInserido =
+        AtaCredorModel.fromJson(Map<String, dynamic>.from(credorResponse));
+    try {
+      await AuditLogService.logCreate(
+        entityName: 'atas',
+        entityId: ataInserida.id,
+        newValue: ataInserida.toJson(),
+      );
+    } catch (_) {}
+    return (ata: ataInserida, credorCatalogoId: credorInserido.id!);
+  }
+
+  /// Move itens de um credor para outro na mesma ata (ex.: catálogo → fornecedor).
+  Future<void> moverItensParaOutroCredor({
+    required String ataId,
+    required String credorOrigemId,
+    required String credorDestinoId,
+    required List<String> idsItens,
+  }) async {
+    if (idsItens.isEmpty) return;
+    final origem = await _supabase
+        .from('ata_credores')
+        .select('id, ata_id')
+        .eq('id', credorOrigemId)
+        .maybeSingle();
+    final destino = await _supabase
+        .from('ata_credores')
+        .select('id, ata_id')
+        .eq('id', credorDestinoId)
+        .maybeSingle();
+    if (origem == null || destino == null) {
+      throw Exception('Credor não encontrado.');
+    }
+    if (origem['ata_id'] != ataId || destino['ata_id'] != ataId) {
+      throw Exception('Os credores devem pertencer à mesma ata.');
+    }
+    final destItens = await _supabase
+        .from('ata_credor_itens')
+        .select('id, numero_item')
+        .eq('ata_credor_id', credorDestinoId) as List;
+    final numerosDest = <int>{};
+    for (final d in destItens) {
+      final m = d as Map;
+      final n = m['numero_item'];
+      final v = n is int ? n : int.tryParse(n?.toString() ?? '') ?? 0;
+      if (v > 0) numerosDest.add(v);
+    }
+    for (final itemId in idsItens) {
+      final row = await _supabase
+          .from('ata_credor_itens')
+          .select('id, numero_item')
+          .eq('id', itemId)
+          .eq('ata_credor_id', credorOrigemId)
+          .maybeSingle();
+      if (row == null) {
+        throw Exception('Item não encontrado no credor de origem.');
+      }
+      final n = row['numero_item'];
+      final numItem = n is int ? n : int.tryParse(n?.toString() ?? '') ?? 0;
+      if (numItem > 0 && numerosDest.contains(numItem)) {
+        throw Exception(
+            'Já existe item nº $numItem no fornecedor de destino. Ajuste os números antes de vincular.');
+      }
+      if (numItem > 0) numerosDest.add(numItem);
+    }
+    for (final itemId in idsItens) {
+      await _supabase
+          .from('ata_credor_itens')
+          .update({'ata_credor_id': credorDestinoId}).eq('id', itemId);
+    }
   }
 
   /// Adiciona um credor (fornecedor) a uma ata já existente. Não verifica duplicidade aqui (validar CNPJ na UI).
@@ -332,8 +425,13 @@ class AtaRepository {
     }
   }
 
-  /// Números de item já usados nesta ata (todos os fornecedores). [excludeItemId] ignora um item ao editar.
-  Future<Set<int>> getNumerosItemUsadosNaAta(String ataId, {String? excludeItemId}) async {
+  /// Números de item já usados nesta ata (todos os fornecedores).
+  /// [excludeItemId] / [excludeItemIds] ignoram itens (ex.: ao mover ou editar em lote).
+  Future<Set<int>> getNumerosItemUsadosNaAta(
+    String ataId, {
+    String? excludeItemId,
+    Set<String>? excludeItemIds,
+  }) async {
     final credores =
         await _supabase.from('ata_credores').select('id').eq('ata_id', ataId) as List;
     if (credores.isEmpty) return {};
@@ -346,14 +444,27 @@ class AtaRepository {
         .from('ata_credor_itens')
         .select('id, numero_item')
         .inFilter('ata_credor_id', credorIds) as List;
+    final exclude = <String>{};
+    if (excludeItemId != null) exclude.add(excludeItemId);
+    if (excludeItemIds != null) exclude.addAll(excludeItemIds);
     final used = <int>{};
     for (final i in itens) {
       final m = i as Map;
-      if (excludeItemId != null && m['id'] == excludeItemId) continue;
+      final id = m['id'] as String?;
+      if (id != null && exclude.contains(id)) continue;
       final n = m['numero_item'];
       final v = n is int ? n : int.tryParse(n?.toString() ?? '') ?? 0;
       if (v > 0) used.add(v);
     }
     return used;
+  }
+
+  /// Atualiza o item completo, incluindo `ata_credor_id` (ex.: mover para outro fornecedor).
+  Future<void> atualizarItemAtaCredorCompleto(AtaCredorItemModel item) async {
+    if (item.id == null) return;
+    final json = item.toJson();
+    json.remove('id');
+    json.remove('created_at');
+    await _supabase.from('ata_credor_itens').update(json).eq('id', item.id!);
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../modules/atas/ata_credor_catalogo.dart';
 import '../../modules/catmed/models/catmed_opcao_model.dart';
 
 /// Lista única com todos os itens da ata (todos os fornecedores), ordenada pelo número na ata.
@@ -18,7 +19,10 @@ class ListaConsolidadaItensAtaScreen extends StatelessWidget {
       List<Map<String, dynamic>> credoresComItens) {
     final out = <Map<String, dynamic>>[];
     for (final c in credoresComItens) {
-      final razao = c['razaoSocial']?.toString() ?? '—';
+      final razaoBase = c['razaoSocial']?.toString() ?? '—';
+      final razao = credorEhCatalogoPlaceholder(c)
+          ? 'Catálogo (sem fornecedor vinculado)'
+          : razaoBase;
       final itens = c['itens'] as List<dynamic>? ?? [];
       for (final raw in itens) {
         if (raw is! Map) continue;
