@@ -28,6 +28,15 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
   bool _carregando = true;
   String? _erro;
 
+  /// Filtro rápido por risco (cadastro mestre).
+  _FiltroRiscoRapido _filtroRisco = _FiltroRiscoRapido.todos;
+
+  /// `null` = todas as classificações; senão, texto exato da classificação (trim).
+  String? _filtroClassificacao;
+
+  /// `null` = indiferente; `true` = só com salas; `false` = só sem salas.
+  bool? _filtroSalas;
+
   @override
   void initState() {
     super.initState();
@@ -191,6 +200,63 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
     }
   }
 
+  static bool _explicitNaoCritico(String? tipoRisco) {
+    final l = (tipoRisco ?? '').toLowerCase();
+    return l.contains('não crítico') || l.contains('nao critico');
+  }
+
+  /// Crítico ou semi-crítico (exclui explícito "não crítico"); ignora tipo vazio.
+  static bool _altoRiscoOuSemi(String? tipoRisco) {
+    final t = (tipoRisco ?? '').trim();
+    if (t.isEmpty) return false;
+    if (_explicitNaoCritico(tipoRisco)) return false;
+    final l = t.toLowerCase();
+    return l.contains('crít') || l.contains('crit') || l.contains('semi');
+  }
+
+  List<BlocoHospitalarModel> get _blocosFiltrados {
+    return _lista.where((b) {
+      switch (_filtroRisco) {
+        case _FiltroRiscoRapido.todos:
+          break;
+        case _FiltroRiscoRapido.criticoOuSemi:
+          if (!_altoRiscoOuSemi(b.tipoRisco)) return false;
+          break;
+        case _FiltroRiscoRapido.naoCritico:
+          if (!_explicitNaoCritico(b.tipoRisco)) return false;
+          break;
+      }
+      if (_filtroClassificacao != null) {
+        final c = (b.classificacao ?? '').trim();
+        if (c != _filtroClassificacao) return false;
+      }
+      if (_filtroSalas != null) {
+        final n = _salasPorBlocoId[b.id] ?? 0;
+        if (_filtroSalas! && n == 0) return false;
+        if (!_filtroSalas! && n > 0) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<String> get _classificacoesDistintas {
+    final set = <String>{};
+    for (final b in _lista) {
+      final c = (b.classificacao ?? '').trim();
+      if (c.isNotEmpty) set.add(c);
+    }
+    final list = set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  void _limparFiltrosRapidos() {
+    setState(() {
+      _filtroRisco = _FiltroRiscoRapido.todos;
+      _filtroClassificacao = null;
+      _filtroSalas = null;
+    });
+  }
+
   void _mostrarDetalhe(BlocoHospitalarModel b) {
     showModalBottomSheet<void>(
       context: context,
@@ -324,7 +390,19 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
+                        _FiltrosRapidosBlocos(
+                          filtroRisco: _filtroRisco,
+                          filtroClassificacao: _filtroClassificacao,
+                          filtroSalas: _filtroSalas,
+                          classificacoes: _classificacoesDistintas,
+                          onRisco: (v) => setState(() => _filtroRisco = v),
+                          onClassificacao: (v) =>
+                              setState(() => _filtroClassificacao = v),
+                          onSalas: (v) => setState(() => _filtroSalas = v),
+                          onLimpar: _limparFiltrosRapidos,
+                        ),
+                        const SizedBox(height: 12),
                         // Título da lista
                         Padding(
                           padding: const EdgeInsets.only(left: 2, bottom: 6),
@@ -352,7 +430,9 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
-                                  '${_lista.length}',
+                                  _blocosFiltrados.length == _lista.length
+                                      ? '${_lista.length}'
+                                      : '${_blocosFiltrados.length}/${_lista.length}',
                                   style: Theme.of(context)
                                       .textTheme
                                       .labelMedium
@@ -368,37 +448,273 @@ class _BlocosHospitalaresScreenState extends State<BlocosHospitalaresScreen> {
                           ),
                         ),
                         // Grid de blocos
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = constraints.maxWidth;
-                            final crossAxisCount = width > 900
-                                ? 5
-                                : width > 640
-                                    ? 4
-                                    : width > 400
-                                        ? 3
-                                        : 2;
-                            return GridView.count(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              crossAxisCount: crossAxisCount,
-                              mainAxisSpacing: 5,
-                              crossAxisSpacing: 5,
-                              childAspectRatio: 2.1,
-                              padding: EdgeInsets.zero,
-                              children: _lista.map((b) {
-                                final qtdSalas = _salasPorBlocoId[b.id] ?? 0;
-                                return _CardBlocoGridItem(
-                                  bloco: b,
-                                  qtdSalas: qtdSalas,
-                                  onTap: () => _mostrarDetalhe(b),
+                        Builder(
+                          builder: (context) {
+                            final filtrados = _blocosFiltrados;
+                            if (filtrados.isEmpty) {
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 32),
+                                child: Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.filter_alt_off_outlined,
+                                        size: 40,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'Nenhum bloco com os filtros atuais',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: _limparFiltrosRapidos,
+                                        icon: const Icon(Icons.clear_all, size: 18),
+                                        label: const Text('Limpar filtros'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }
+                            return LayoutBuilder(
+                              builder: (context, constraints) {
+                                final width = constraints.maxWidth;
+                                final crossAxisCount = width > 1100
+                                    ? 6
+                                    : width > 900
+                                        ? 5
+                                        : width > 640
+                                            ? 4
+                                            : width > 400
+                                                ? 3
+                                                : 2;
+                                return GridView.count(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  crossAxisCount: crossAxisCount,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                  childAspectRatio: 1.78,
+                                  padding: EdgeInsets.zero,
+                                  children: filtrados.map((b) {
+                                    final qtdSalas =
+                                        _salasPorBlocoId[b.id] ?? 0;
+                                    return _CardBlocoGridItem(
+                                      bloco: b,
+                                      qtdSalas: qtdSalas,
+                                      onTap: () => _mostrarDetalhe(b),
+                                    );
+                                  }).toList(),
                                 );
-                              }).toList(),
+                              },
                             );
                           },
                         ),
                       ],
                     ),
+    );
+  }
+}
+
+enum _FiltroRiscoRapido { todos, criticoOuSemi, naoCritico }
+
+/// Faixas horizontais com chips entre o resumo e o grid.
+class _FiltrosRapidosBlocos extends StatelessWidget {
+  const _FiltrosRapidosBlocos({
+    required this.filtroRisco,
+    required this.filtroClassificacao,
+    required this.filtroSalas,
+    required this.classificacoes,
+    required this.onRisco,
+    required this.onClassificacao,
+    required this.onSalas,
+    required this.onLimpar,
+  });
+
+  final _FiltroRiscoRapido filtroRisco;
+  final String? filtroClassificacao;
+  final bool? filtroSalas;
+  final List<String> classificacoes;
+  final void Function(_FiltroRiscoRapido) onRisco;
+  final void Function(String?) onClassificacao;
+  final void Function(bool?) onSalas;
+  final VoidCallback onLimpar;
+
+  bool get _algumFiltroAtivo =>
+      filtroRisco != _FiltroRiscoRapido.todos ||
+      filtroClassificacao != null ||
+      filtroSalas != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: PedidoCertoTheme.labelGray,
+          letterSpacing: 0.2,
+        );
+
+    Widget rowChips(List<Widget> children) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              children[i],
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Filtros rápidos',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: PedidoCertoTheme.labelGray,
+                      ),
+                ),
+                const Spacer(),
+                if (_algumFiltroAtivo)
+                  TextButton(
+                    onPressed: onLimpar,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('Limpar'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text('Risco', style: labelStyle),
+            const SizedBox(height: 6),
+            rowChips([
+              FilterChip(
+                label: const Text('Todos'),
+                selected: filtroRisco == _FiltroRiscoRapido.todos,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: (s) {
+                  if (s) onRisco(_FiltroRiscoRapido.todos);
+                },
+              ),
+              FilterChip(
+                label: const Text('Crítico / semi'),
+                selected: filtroRisco == _FiltroRiscoRapido.criticoOuSemi,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                selectedColor:
+                    PedidoCertoTheme.errorRed.withValues(alpha: 0.18),
+                onSelected: (s) {
+                  if (s) onRisco(_FiltroRiscoRapido.criticoOuSemi);
+                },
+              ),
+              FilterChip(
+                label: const Text('Não crítico'),
+                selected: filtroRisco == _FiltroRiscoRapido.naoCritico,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                selectedColor:
+                    PedidoCertoTheme.successGreen.withValues(alpha: 0.2),
+                onSelected: (s) {
+                  if (s) onRisco(_FiltroRiscoRapido.naoCritico);
+                },
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Text('Salas', style: labelStyle),
+            const SizedBox(height: 6),
+            rowChips([
+              FilterChip(
+                label: const Text('Todas'),
+                selected: filtroSalas == null,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: (s) {
+                  if (s) onSalas(null);
+                },
+              ),
+              FilterChip(
+                label: const Text('Com salas'),
+                selected: filtroSalas == true,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: (s) {
+                  if (s) onSalas(true);
+                },
+              ),
+              FilterChip(
+                label: const Text('Sem salas'),
+                selected: filtroSalas == false,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: (s) {
+                  if (s) onSalas(false);
+                },
+              ),
+            ]),
+            if (classificacoes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Classificação', style: labelStyle),
+              const SizedBox(height: 6),
+              rowChips([
+                FilterChip(
+                  label: const Text('Todas'),
+                  selected: filtroClassificacao == null,
+                  showCheckmark: false,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (s) {
+                    if (s) onClassificacao(null);
+                  },
+                ),
+                ...classificacoes.map(
+                  (c) => FilterChip(
+                    label: Text(c),
+                    selected: filtroClassificacao == c,
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (s) {
+                      if (s) onClassificacao(c);
+                    },
+                  ),
+                ),
+              ]),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -471,7 +787,7 @@ class _CardResumo extends StatelessWidget {
   }
 }
 
-/// Card compacto de um bloco para o grid (nome, classificação, quantidade de salas).
+/// Card de bloco no grid: hierarquia clara, criticidade em cor e contagem de salas destacada.
 class _CardBlocoGridItem extends StatelessWidget {
   const _CardBlocoGridItem({
     required this.bloco,
@@ -483,129 +799,223 @@ class _CardBlocoGridItem extends StatelessWidget {
   final int qtdSalas;
   final VoidCallback onTap;
 
+  static bool _riscoEhCritico(String? tipoRisco) {
+    final t = (tipoRisco ?? '').toLowerCase();
+    if (t.contains('não crítico') || t.contains('nao critico')) return false;
+    return t.contains('crítico') || t.contains('critico');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final subtitle = [
-      if (bloco.classificacao != null && bloco.classificacao!.isNotEmpty)
-        bloco.classificacao!,
-      if (bloco.tipoRisco != null && bloco.tipoRisco!.isNotEmpty)
-        bloco.tipoRisco!,
-    ].join(' · ');
     final isAssistencial =
         (bloco.classificacao ?? '').toLowerCase().contains('assistencial');
+    final critico = _riscoEhCritico(bloco.tipoRisco);
+    final classif = (bloco.classificacao ?? '').trim();
+    final tipoRisco = (bloco.tipoRisco ?? '').trim();
+
+    final accent = critico
+        ? PedidoCertoTheme.errorRed
+        : (isAssistencial
+            ? PedidoCertoTheme.primaryBlue
+            : PedidoCertoTheme.brandGreen);
+    final surfaceTint = accent.withValues(alpha: critico ? 0.1 : 0.07);
 
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(PedidoCertoTheme.radiusCard),
         side: BorderSide(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.25),
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.22),
         ),
+      ),
+      color: Color.alphaBlend(
+        surfaceTint,
+        Theme.of(context).colorScheme.surface,
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
         child: Stack(
           children: [
             Positioned(
-              right: -10,
-              bottom: -12,
-              child: Icon(
-                isAssistencial ? Icons.local_hospital : Icons.apartment,
-                size: 74,
-                color: (isAssistencial
-                        ? PedidoCertoTheme.primaryBlue
-                        : PedidoCertoTheme.labelGray)
-                    .withValues(alpha: 0.12),
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(
+                width: 3,
+                color: accent.withValues(alpha: 0.85),
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Barra superior por tipo
-                Container(
-                  height: 1.5,
-                  decoration: BoxDecoration(
-                    color: isAssistencial
-                        ? PedidoCertoTheme.primaryBlue.withValues(alpha: 0.7)
-                        : PedidoCertoTheme.labelGray.withValues(alpha: 0.4),
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(6)),
-                  ),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
+            Positioned(
+              right: -6,
+              bottom: -8,
+              child: Icon(
+                isAssistencial ? Icons.medical_services_outlined : Icons.apartment_outlined,
+                size: 54,
+                color: accent.withValues(alpha: 0.1),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
                           bloco.nomeBloco,
-                          style:
-                              Theme.of(context).textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1F2937),
-                                    fontSize: 11,
-                                  ),
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                                height: 1.2,
+                                color: const Color(0xFF111827),
+                              ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 1),
-                          Text(
-                            subtitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: PedidoCertoTheme.labelGray,
-                                  fontSize: 9,
-                                ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        const SizedBox(height: 2),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: PedidoCertoTheme.primaryBlue
-                                    .withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                '$qtdSalas ${qtdSalas == 1 ? "sala" : "salas"}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: PedidoCertoTheme.primaryBlue,
-                                      fontSize: 9,
-                                    ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 14,
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.65),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  if (classif.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      classif,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: PedidoCertoTheme.labelGray,
+                            fontSize: 10.5,
+                            height: 1.15,
+                          ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const Spacer(),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (tipoRisco.isNotEmpty)
+                        _ChipRisco(
+                          label: tipoRisco,
+                          critico: critico,
+                        ),
+                      _ChipSalas(qtdSalas: qtdSalas),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ChipRisco extends StatelessWidget {
+  const _ChipRisco({required this.label, required this.critico});
+
+  final String label;
+  final bool critico;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = critico
+        ? PedidoCertoTheme.errorRed.withValues(alpha: 0.12)
+        : PedidoCertoTheme.successGreen.withValues(alpha: 0.12);
+    final fg = critico
+        ? const Color(0xFFB91C1C)
+        : const Color(0xFF166534);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: (critico ? PedidoCertoTheme.errorRed : PedidoCertoTheme.successGreen)
+              .withValues(alpha: 0.22),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            critico ? Icons.priority_high_rounded : Icons.shield_outlined,
+            size: 12,
+            color: fg,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                  height: 1,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChipSalas extends StatelessWidget {
+  const _ChipSalas({required this.qtdSalas});
+
+  final int qtdSalas;
+
+  @override
+  Widget build(BuildContext context) {
+    final vazio = qtdSalas == 0;
+    final bg = vazio
+        ? Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.8)
+        : PedidoCertoTheme.primaryBlue.withValues(alpha: 0.12);
+    final fg = vazio
+        ? PedidoCertoTheme.labelGray
+        : PedidoCertoTheme.primaryBlue;
+    final texto = vazio
+        ? 'Sem salas'
+        : '$qtdSalas ${qtdSalas == 1 ? "sala" : "salas"}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: vazio
+              ? Theme.of(context).colorScheme.outline.withValues(alpha: 0.35)
+              : PedidoCertoTheme.primaryBlue.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            vazio ? Icons.meeting_room_outlined : Icons.meeting_room_rounded,
+            size: 12,
+            color: fg,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            texto,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                  height: 1,
+                ),
+          ),
+        ],
       ),
     );
   }

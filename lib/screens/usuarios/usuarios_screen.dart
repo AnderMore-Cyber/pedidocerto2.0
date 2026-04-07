@@ -124,6 +124,7 @@ class UsuariosScreen extends StatefulWidget {
     required this.onSair,
     this.onPerfilAtualizado,
     this.onVoltarAoPortal,
+    this.initialContentMenuId,
   });
 
   final UsuarioModel? usuarioLogado;
@@ -132,6 +133,9 @@ class UsuariosScreen extends StatefulWidget {
 
   /// Quando definido, o menu exibe atalho para o portal de módulos SES-MT.
   final VoidCallback? onVoltarAoPortal;
+
+  /// Abre direto uma rota interna (ex.: `admin-area` ao vir do portal).
+  final String? initialContentMenuId;
 
   @override
   State<UsuariosScreen> createState() => _UsuariosScreenState();
@@ -146,9 +150,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   List<UsuarioModel> _usuarios = [];
   String? _erro;
   bool _carregando = true;
-  /// Tela inicial: 'dashboard'. Rotas de admin abertas pela Área de Administradores.
+  /// Tela inicial: 'dashboard'. Gestão de usuários: hub admin ou KPI (admin).
   String? _selectedMenuId = 'dashboard';
-  /// true = usuários/duplicados/API etc. foram abertos pelo hub; Voltar retorna ao hub e o menu destaca "Área de Administradores".
+  /// true = função admin (exceto o hub) aberta pelo hub; Voltar retorna ao hub.
   bool _abriuFuncaoPelaAreaAdmin = false;
 
   static const _rotasAreaAdmin = <String>{
@@ -168,6 +172,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       return 'admin-area';
     }
     return _selectedMenuId;
+  }
+
+  /// Hub e telas filhas são administração geral do sistema — sem menu do módulo Sigma-H.
+  bool get _ocultarNavegacaoSigmaH {
+    final id = _selectedMenuId;
+    if (id == 'admin-area') return true;
+    if (_abriuFuncaoPelaAreaAdmin &&
+        id != null &&
+        _rotasAreaAdmin.contains(id)) {
+      return true;
+    }
+    return false;
   }
 
   VoidCallback get _onBackDepoisDaAreaAdmin =>
@@ -219,6 +235,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialContentMenuId?.trim();
+    if (initial != null && initial.isNotEmpty && initial != 'dashboard') {
+      _selectedMenuId = initial;
+      if (initial != 'admin-area' && _rotasAreaAdmin.contains(initial)) {
+        _abriuFuncaoPelaAreaAdmin = true;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final nav = _contentNavKey.currentState;
+        if (nav == null) return;
+        final path = _routeFor(initial);
+        nav.pushReplacementNamed(path);
+      });
+    }
     _carregar();
     _loadBackground();
     _iniciarAtualizacaoDashboardTempoReal();
@@ -591,17 +621,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         ],
       ),
       SidebarMenuBlock(
-        title: 'Gestão de Pessoas',
-        items: [
-          SidebarMenuItem(
-            id: 'organograma',
-            label: 'Organograma',
-            icon: Icons.account_tree,
-            onTap: () => _navigateTo('organograma'),
-          ),
-        ],
-      ),
-      SidebarMenuBlock(
         title: 'Unidades e Blocos',
         items: [
           SidebarMenuItem(
@@ -630,24 +649,22 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
         ],
       ),
-      if (_ehAdmin)
-        SidebarMenuBlock(
-          title: '',
-          items: [
-            SidebarMenuItem(
-              id: 'admin-area',
-              label: 'Área de Administradores',
-              icon: Icons.admin_panel_settings_outlined,
-              onTap: () => _navigateTo('admin-area'),
-            ),
-          ],
-        ),
     ];
   }
 
   static const double kContentPadding = 24;
 
   void _voltarParaDashboard() => _navigateTo('dashboard');
+
+  /// Só ao portal quando o Sigma foi aberto só para o hub (atalho no portal).
+  bool get _adminHubVoltaDiretoAoPortal =>
+      widget.initialContentMenuId == 'admin-area' &&
+      widget.onVoltarAoPortal != null;
+
+  /// Volta do hub de administradores: portal (atalho dedicado) ou visão geral.
+  VoidCallback get _voltarDoHubAdministradores => _adminHubVoltaDiretoAoPortal
+      ? widget.onVoltarAoPortal!
+      : _voltarParaDashboard;
 
   Route<void> _onGenerateContentRoute(RouteSettings settings) {
     final name = settings.name ?? '/';
@@ -685,13 +702,25 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalMedicamentos: scope.totalMedicamentos,
                         totalProcedimentos: scope.totalProcedimentos,
                         onKpiTap: (routeId) {
-                          if (routeId == 'usuarios-online') {
-                            setState(() => _destacarStatusOnline = true);
-                            _navigateTo('usuarios');
+                          if (routeId == 'usuarios-online' ||
+                              routeId == 'usuarios') {
+                            if (!_ehAdmin) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'A gestão de usuários é feita na Área de Administradores (portal do sistema).',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            if (routeId == 'usuarios-online') {
+                              setState(() => _destacarStatusOnline = true);
+                            } else {
+                              setState(() => _destacarStatusOnline = false);
+                            }
+                            _navigateToFromAdminHub('usuarios');
                             return;
-                          }
-                          if (routeId == 'usuarios') {
-                            setState(() => _destacarStatusOnline = false);
                           }
                           if (routeId != null) _navigateTo(routeId);
                         },
@@ -795,7 +824,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'admin-area':
         return AreaAdministradoresScreen(
-          onBack: _voltarParaDashboard,
+          onBack: _voltarDoHubAdministradores,
           onAbrirFuncao: _navigateToFromAdminHub,
         );
       case 'duplicados':
@@ -818,13 +847,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   /// Conteúdo das telas que abrem na área principal (ao lado do menu).
   Widget _buildEmbeddedContent() {
     switch (_selectedMenuId) {
-      case 'organograma':
-        return OrganogramaScreen(
-          usuarioLogado: widget.usuarioLogado,
-          onAbrirMeusDados: _abrirMeusDados,
-          onSair: widget.onSair,
-          onBack: _voltarParaDashboard,
-        );
       case 'dfd':
         return DfdListScreen(
           usuarioLogado: widget.usuarioLogado,
@@ -879,7 +901,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return BlocosHospitalaresScreen(onBack: _voltarParaDashboard);
       case 'admin-area':
         return AreaAdministradoresScreen(
-          onBack: _voltarParaDashboard,
+          onBack: _voltarDoHubAdministradores,
           onAbrirFuncao: _navigateToFromAdminHub,
         );
       case 'duplicados':
@@ -934,23 +956,25 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AdminSidebarMenu(
-                selectedId: _menuSelectedIdForSidebar,
-                menuBlocks: _buildMenuBlocks(),
-                userName: widget.usuarioLogado?.nome ?? 'Usuário',
-                userEmail: widget.usuarioLogado?.email ?? '',
-                onConfiguracoesUsuario: _abrirMeusDados,
-                onSair: () async {
-                  PermissaoService.limparCache();
-                  AuditLogService.clearUserCache();
-                  await Supabase.instance.client.auth.signOut();
-                  if (context.mounted) widget.onSair();
-                },
-                appTitle: 'Macro Sigma-H',
-                expanded: _sidebarExpanded,
-                onToggleExpand: () => setState(() => _sidebarExpanded = !_sidebarExpanded),
-                onVoltarAoPortal: widget.onVoltarAoPortal,
-              ),
+              if (!_ocultarNavegacaoSigmaH)
+                AdminSidebarMenu(
+                  selectedId: _menuSelectedIdForSidebar,
+                  menuBlocks: _buildMenuBlocks(),
+                  userName: widget.usuarioLogado?.nome ?? 'Usuário',
+                  userEmail: widget.usuarioLogado?.email ?? '',
+                  onConfiguracoesUsuario: _abrirMeusDados,
+                  onSair: () async {
+                    PermissaoService.limparCache();
+                    AuditLogService.clearUserCache();
+                    await Supabase.instance.client.auth.signOut();
+                    if (context.mounted) widget.onSair();
+                  },
+                  appTitle: 'Macro Sigma-H',
+                  expanded: _sidebarExpanded,
+                  onToggleExpand: () =>
+                      setState(() => _sidebarExpanded = !_sidebarExpanded),
+                  onVoltarAoPortal: widget.onVoltarAoPortal,
+                ),
               Expanded(
                 child: _erro != null
                     ? ConstrainedContent(

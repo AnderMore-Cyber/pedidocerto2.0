@@ -7,6 +7,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
+import '../organograma/organograma_screen.dart';
 import 'colaborador_detalhe_ses_screen.dart';
 
 /// Filtro associado a cada cartão de indicador (lista ao clicar).
@@ -133,8 +134,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
         return _usuarios.where((u) => u.isPendenteAprovacao).toList();
       case _KpiFiltro.solicitacoesModuloPessoas:
         return _usuarios
-            .where((u) =>
-                u.modulosSolicitados.contains(ModuloSistema.pessoasSes))
+            .where(
+                (u) => u.modulosSolicitados.contains(ModuloSistema.pessoasSes))
             .toList();
     }
   }
@@ -275,8 +276,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                                     size: 18),
                                 label: const Text('Ver'),
                                 style: TextButton.styleFrom(
-                                  foregroundColor:
-                                      PedidoCertoTheme.primaryBlue,
+                                  foregroundColor: PedidoCertoTheme.primaryBlue,
                                 ),
                               ),
                             );
@@ -322,8 +322,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
   /// Top departamentos + "Outros" para o gráfico de pizza.
   List<MapEntry<String, int>> _fatiasDepartamento() {
     final m = _contagemDepartamentos();
-    final list = m.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final list = m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     if (list.length <= 5) return list;
     final top = list.take(4).toList();
     final resto = list.skip(4).fold<int>(0, (s, e) => s + e.value);
@@ -389,6 +388,19 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
     return const Color(0xFF22C55E);
   }
 
+  void _abrirOrganogramaInstitucional() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (ctx) => OrganogramaScreen(
+          usuarioLogado: widget.usuarioLogado,
+          onAbrirMeusDados: null,
+          onSair: widget.onLogout,
+          onBack: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    );
+  }
+
   Future<void> _abrirDetalhe(UsuarioModel u) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -441,6 +453,71 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Material(
+                          color: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: _abrirOrganogramaInstitucional,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 14),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: PedidoCertoTheme.primaryBlue
+                                          .withValues(alpha: 0.09),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      Icons.account_tree_outlined,
+                                      color: PedidoCertoTheme.primaryBlue,
+                                      size: 24,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Organograma institucional',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: const Color(0xFF111827),
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Governo, secretarias, unidades e setores (Macro Sigma-H)',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: Colors.grey.shade600,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(Icons.chevron_right,
+                                      color: Colors.grey.shade400),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.baseline,
                           textBaseline: TextBaseline.alphabetic,
@@ -476,10 +553,11 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                         const SizedBox(height: 8),
                         Text(
                           'Férias e outros afastamentos poderão ser integrados quando houver campos dedicados no cadastro.',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Colors.grey.shade600,
-                                fontStyle: FontStyle.italic,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Colors.grey.shade600,
+                                    fontStyle: FontStyle.italic,
+                                  ),
                         ),
                         const SizedBox(height: 20),
                         _buildTabBar(),
@@ -533,7 +611,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                 titulo: 'Vencimento em 90 dias',
                 valor: '${_contratosVencendoEmDias(90)}',
                 dica: 'Contratos com data de término no trimestre.',
-                tooltip: 'Quantidade de colaboradores cuja data de vencimento do '
+                tooltip:
+                    'Quantidade de colaboradores cuja data de vencimento do '
                     'contrato cai entre hoje e os próximos 90 dias.',
                 icone: Icons.warning_amber_rounded,
                 corFaixa: const Color(0xFFF97316),
@@ -549,7 +628,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                 titulo: 'Cadastro pendente',
                 valor: '$_pendentesPerfil',
                 dica: 'Aguardando análise no Macro Sigma-H.',
-                tooltip: 'Usuários com perfil “pendente de aprovação” que ainda '
+                tooltip:
+                    'Usuários com perfil “pendente de aprovação” que ainda '
                     'não foram liberados por um administrador.',
                 icone: Icons.hourglass_empty_rounded,
                 corFaixa: const Color(0xFFEAB308),
@@ -566,7 +646,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                 titulo: 'Pedidos de acesso',
                 valor: '$_solicitacoesModulo',
                 dica: 'Solicitações de adesão a este módulo.',
-                tooltip: 'Colaboradores que pediram liberação específica para o '
+                tooltip:
+                    'Colaboradores que pediram liberação específica para o '
                     'módulo Gestão de Pessoas (ainda em análise).',
                 icone: Icons.forward_to_inbox_rounded,
                 corFaixa: const Color(0xFF22C55E),
@@ -630,7 +711,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           child: Row(
-            mainAxisAlignment: fullWidth ? MainAxisAlignment.start : MainAxisAlignment.center,
+            mainAxisAlignment:
+                fullWidth ? MainAxisAlignment.start : MainAxisAlignment.center,
             mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
             children: [
               Icon(
@@ -650,7 +732,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                    color: sel ? const Color(0xFF111827) : const Color(0xFF6B7280),
+                    color:
+                        sel ? const Color(0xFF111827) : const Color(0xFF6B7280),
                   ),
                 ),
               ),
@@ -863,7 +946,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     fmt.format(meses[i]).replaceAll('.', ''),
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+                    style:
+                        const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
                   ),
                 );
               },
@@ -880,8 +964,10 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
               ),
             ),
           ),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
         borderData: FlBorderData(show: false),
         lineBarsData: [
@@ -908,8 +994,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                 final mes = fmt
                     .format(meses[s.x.toInt().clamp(0, 5)])
                     .replaceAll('.', '');
-                final label =
-                    entry.key == 0 ? 'A vencer' : 'Renovados';
+                final label = entry.key == 0 ? 'A vencer' : 'Renovados';
                 return LineTooltipItem(
                   '$mes\n$label: ${s.y.toInt()}',
                   const TextStyle(color: Colors.white, fontSize: 12),
@@ -954,7 +1039,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     ordem[i],
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+                    style:
+                        const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
                   ),
                 );
               },
@@ -971,8 +1057,10 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
               ),
             ),
           ),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
         borderData: FlBorderData(show: false),
         barGroups: List.generate(4, (i) {
@@ -983,7 +1071,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                 toY: vals[i],
                 color: const Color(0xFF3B82F6),
                 width: 28,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(4)),
               ),
             ],
           );
@@ -997,7 +1086,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Usuários do sistema',
+          'Colaboradores na base',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: const Color(0xFF111827),
@@ -1005,7 +1094,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Lista completa da base — use a busca para localizar por nome, e-mail ou cargo.',
+          'Lista deste painel — use a busca para localizar por nome, e-mail ou cargo.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Colors.grey.shade600,
               ),
@@ -1020,7 +1109,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
             prefixIcon: Icon(Icons.search, color: Colors.grey.shade500),
             filled: true,
             fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1031,7 +1121,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: PedidoCertoTheme.primaryBlue, width: 1.5),
+              borderSide: const BorderSide(
+                  color: PedidoCertoTheme.primaryBlue, width: 1.5),
             ),
           ),
         ),
@@ -1205,7 +1296,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: _corStatusBadge(u).withValues(alpha: 0.2),
+                                color:
+                                    _corStatusBadge(u).withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -1221,7 +1313,8 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                           DataCell(
                             TextButton.icon(
                               onPressed: () => _abrirDetalhe(u),
-                              icon: const Icon(Icons.visibility_outlined, size: 18),
+                              icon: const Icon(Icons.visibility_outlined,
+                                  size: 18),
                               label: const Text('Ver'),
                               style: TextButton.styleFrom(
                                 foregroundColor: PedidoCertoTheme.primaryBlue,
@@ -1353,7 +1446,7 @@ class _KpiCardPro extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 4),
-                              Text(
+                              const Text(
                                 'Ver lista',
                                 style: TextStyle(
                                   fontSize: 11,

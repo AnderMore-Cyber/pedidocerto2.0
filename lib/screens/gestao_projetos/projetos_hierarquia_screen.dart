@@ -1,0 +1,371 @@
+import 'package:flutter/material.dart';
+
+import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
+import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
+import '../../modules/usuarios/models/usuario_model.dart';
+import '../../widgets/constrained_content.dart';
+import 'projetos_form_dialogs.dart';
+
+/// Árvore expansível: Projeto → Áreas → Demandas → Tarefas.
+class ProjetosHierarquiaScreen extends StatefulWidget {
+  const ProjetosHierarquiaScreen({super.key, required this.usuarioLogado});
+
+  final UsuarioModel? usuarioLogado;
+
+  @override
+  State<ProjetosHierarquiaScreen> createState() => _ProjetosHierarquiaScreenState();
+}
+
+class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
+  final _repo = GestaoProjetosRepository();
+  List<ProjectTree> _arvore = [];
+  List<TeamModel> _times = [];
+  bool _carregando = true;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _carregando = true;
+      _erro = null;
+    });
+    try {
+      final results = await Future.wait([
+        _repo.carregarArvoreCompleta(),
+        _repo.listarTimes(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _arvore = results[0] as List<ProjectTree>;
+        _times = results[1] as List<TeamModel>;
+        _carregando = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erro = e.toString();
+          _carregando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _snack(Object e) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Erro: $e')),
+    );
+  }
+
+  Future<void> _salvarProjeto(ProjectModel m) async {
+    try {
+      if (m.id.isEmpty) {
+        await _repo.criarProjeto(m);
+      } else {
+        await _repo.atualizarProjeto(m);
+      }
+      await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Projeto salvo.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Projetos'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _carregar,
+            tooltip: 'Atualizar',
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          final m = await showProjetoFormDialog(
+            context,
+            createdBy: widget.usuarioLogado?.id,
+          );
+          if (m != null) await _salvarProjeto(m);
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('Projeto'),
+      ),
+      body: _carregando
+          ? const Center(child: CircularProgressIndicator())
+          : _erro != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_erro!, textAlign: TextAlign.center),
+                  ),
+                )
+              : _arvore.isEmpty
+                  ? const Center(child: Text('Nenhum projeto cadastrado.'))
+                  : ConstrainedContent(
+                      maxWidth: 920,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                        children: _arvore.map(_tileProjeto).toList(),
+                      ),
+                    ),
+    );
+  }
+
+  Widget _tileProjeto(ProjectTree t) {
+    final p = t.project;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ExpansionTile(
+        leading: const Icon(Icons.folder_outlined),
+        title: Row(
+          children: [
+            Expanded(child: Text(p.nome, overflow: TextOverflow.ellipsis)),
+            PopupMenuButton<String>(
+              tooltip: 'Ações',
+              onSelected: (v) async {
+                if (v == 'edit') {
+                  final m = await showProjetoFormDialog(
+                    context,
+                    existente: p,
+                    createdBy: p.createdBy,
+                  );
+                  if (m != null) await _salvarProjeto(m);
+                } else if (v == 'area') {
+                  if (_times.isEmpty) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Cadastre um time em Gestão de times antes de criar áreas.',
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  final a = await showAreaFormDialog(
+                    context,
+                    projeto: p,
+                    times: _times,
+                  );
+                  if (a == null) return;
+                  try {
+                    await _repo.criarArea(a);
+                    await _carregar();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Área criada.')),
+                      );
+                    }
+                  } catch (e) {
+                    await _snack(e);
+                  }
+                }
+              },
+              itemBuilder: (ctx) => const [
+                PopupMenuItem(value: 'edit', child: Text('Editar projeto')),
+                PopupMenuItem(value: 'area', child: Text('Nova área')),
+              ],
+            ),
+          ],
+        ),
+        subtitle: Text(
+          '${_fmt(p.dataInicio)} — ${_fmt(p.dataFim)}'
+          '${p.tipoProjeto != null ? ' · ${p.tipoProjeto}' : ''}',
+        ),
+        children: t.areas.isEmpty
+            ? [
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Sem áreas.', style: TextStyle(color: Colors.grey)),
+                ),
+              ]
+            : t.areas.map((at) => _tileArea(p, at)).toList(),
+      ),
+    );
+  }
+
+  Widget _tileArea(ProjectModel projeto, ProjectAreaTree at) {
+    final a = at.area;
+    return ExpansionTile(
+      leading: const Icon(Icons.grid_view_outlined),
+      title: Row(
+        children: [
+          Expanded(child: Text(a.nome, overflow: TextOverflow.ellipsis)),
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'edit') {
+                final m = await showAreaFormDialog(
+                  context,
+                  projeto: projeto,
+                  times: _times,
+                  existente: a,
+                );
+                if (m == null) return;
+                try {
+                  await _repo.atualizarArea(m);
+                  await _carregar();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Área atualizada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              } else if (v == 'demand') {
+                final d = await showDemandaFormDialog(context, area: a);
+                if (d == null) return;
+                try {
+                  await _repo.criarDemanda(d);
+                  await _carregar();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Demanda criada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              }
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: 'edit', child: Text('Editar área')),
+              PopupMenuItem(value: 'demand', child: Text('Nova demanda')),
+            ],
+          ),
+        ],
+      ),
+      subtitle: Text(
+        '${_fmt(a.dataInicio)} — ${_fmt(a.dataFim)}'
+        '${a.teamNome != null ? ' · ${a.teamNome}' : ''}',
+      ),
+      childrenPadding: const EdgeInsetsDirectional.only(start: 8),
+      children: at.demands.isEmpty
+          ? [
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('Sem demandas.', style: TextStyle(color: Colors.grey)),
+              ),
+            ]
+          : at.demands.map((dt) => _tileDemanda(a, dt)).toList(),
+    );
+  }
+
+  Widget _tileDemanda(ProjectAreaModel area, ProjectDemandTree dt) {
+    final d = dt.demand;
+    final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
+    return ExpansionTile(
+      leading: Icon(
+        d.tipoRito == DemandaTipoRito.agile
+            ? Icons.bolt_outlined
+            : Icons.architecture_outlined,
+        size: 22,
+      ),
+      title: Row(
+        children: [
+          Expanded(child: Text(d.nome, overflow: TextOverflow.ellipsis)),
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'edit') {
+                final m = await showDemandaFormDialog(
+                  context,
+                  area: area,
+                  existente: d,
+                );
+                if (m == null) return;
+                try {
+                  await _repo.atualizarDemanda(m);
+                  await _carregar();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Demanda atualizada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              } else if (v == 'task') {
+                final tk = await showTarefaFormDialog(context, demanda: d);
+                if (tk == null) return;
+                try {
+                  await _repo.criarTarefa(tk);
+                  await _carregar();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Tarefa criada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              }
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: 'edit', child: Text('Editar demanda')),
+              PopupMenuItem(value: 'task', child: Text('Nova tarefa')),
+            ],
+          ),
+        ],
+      ),
+      subtitle: Text('$rito · ${_fmt(d.dataInicio)} — ${_fmt(d.dataFim)}'),
+      childrenPadding: const EdgeInsetsDirectional.only(start: 8),
+      children: [
+        ...dt.tasks.map((tk) => _linhaTarefa(d, tk)),
+        if (dt.tasks.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Nenhuma tarefa.', style: TextStyle(color: Colors.grey)),
+          ),
+      ],
+    );
+  }
+
+  Widget _linhaTarefa(ProjectDemandModel demanda, TaskProjetoModel tk) {
+    return ListTile(
+      dense: true,
+      leading: const Icon(Icons.check_circle_outline, size: 20),
+      title: Text(tk.titulo),
+      subtitle: Text('${_fmt(tk.dataInicio)} — ${_fmt(tk.dataFim)}'),
+      trailing: IconButton(
+        icon: const Icon(Icons.edit_outlined, size: 20),
+        onPressed: () async {
+          final m = await showTarefaFormDialog(
+            context,
+            demanda: demanda,
+            existente: tk,
+          );
+          if (m == null) return;
+          try {
+            await _repo.atualizarTarefa(m);
+            await _carregar();
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Tarefa atualizada.')),
+              );
+            }
+          } catch (e) {
+            await _snack(e);
+          }
+        },
+      ),
+    );
+  }
+
+  static String _fmt(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+}

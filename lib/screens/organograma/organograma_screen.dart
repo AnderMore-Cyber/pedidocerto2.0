@@ -22,6 +22,25 @@ import 'organograma_tree.dart'; // OrganogramaData
 import 'organograma_destino_vinculo_dialog.dart';
 import 'organograma_tree_expansivel.dart';
 
+/// Limite de requisições HTTP em paralelo ao montar o organograma (evita saturar rede/servidor).
+const int _kOrganogramaLoteParalelo = 28;
+
+/// Executa [run] em paralelo por lotes de [tamanhoLote] itens.
+Future<void> _paraleloPorLotes<T>(
+  List<T> itens,
+  int tamanhoLote,
+  Future<void> Function(T item) run,
+) async {
+  if (itens.isEmpty) return;
+  for (var i = 0; i < itens.length; i += tamanhoLote) {
+    final end =
+        i + tamanhoLote < itens.length ? i + tamanhoLote : itens.length;
+    await Future.wait(
+      List<Future<void>>.generate(end - i, (j) => run(itens[i + j])),
+    );
+  }
+}
+
 /// Valor interno do dropdown “Outro (digitar)”.
 const String _kVinculoSuperOutro = '__galpao_super_outro__';
 
@@ -148,6 +167,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     try {
       final gov = await _governoRepo.getFirst();
       if (gov == null) {
+        if (!mounted) return;
         setState(() {
           _governo = null;
           _data = null;
@@ -158,43 +178,68 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
       final secretarias = await _secretariaRepo.getByGovernoId(gov.id!);
       final adjuntasBySecretaria = <String, List<SecretariaAdjuntaModel>>{};
       final unidadesBySecretaria = <String, List<UnidadeHospitalarModel>>{};
-      for (final s in secretarias) {
-        if (s.id != null) {
-          adjuntasBySecretaria[s.id!] =
-              await _adjuntaRepo.getBySecretariaId(s.id!);
-          unidadesBySecretaria[s.id!] =
-              await _unidadeRepo.getBySecretariaId(s.id!);
-        }
-      }
+      final secretariasComId =
+          secretarias.where((s) => s.id != null).map((s) => s.id!).toList();
+
+      // Paralelo por secretaria: adjuntas e unidades ao mesmo tempo.
+      await Future.wait(
+        secretariasComId.map((id) async {
+          final pair = await Future.wait([
+            _adjuntaRepo.getBySecretariaId(id),
+            _unidadeRepo.getBySecretariaId(id),
+          ]);
+          adjuntasBySecretaria[id] = pair[0] as List<SecretariaAdjuntaModel>;
+          unidadesBySecretaria[id] = pair[1] as List<UnidadeHospitalarModel>;
+        }),
+      );
+
       final setoresByAdjunta = <String, List<SetorModel>>{};
+      final adjuntasComId = adjuntasBySecretaria.values
+          .expand((e) => e)
+          .where((a) => a.id != null)
+          .toList();
+      await _paraleloPorLotes(
+        adjuntasComId,
+        _kOrganogramaLoteParalelo,
+        (a) async {
+          final id = a.id!;
+          setoresByAdjunta[id] =
+              await _setorRepo.getBySecretariaAdjuntaId(id);
+        },
+      );
+
       final setoresByUnidade = <String, List<SetorModel>>{};
-      for (final list in adjuntasBySecretaria.values) {
-        for (final a in list) {
-          if (a.id != null) {
-            setoresByAdjunta[a.id!] =
-                await _setorRepo.getBySecretariaAdjuntaId(a.id!);
-          }
-        }
-      }
-      for (final list in unidadesBySecretaria.values) {
-        for (final u in list) {
-          if (u.id != null) {
-            setoresByUnidade[u.id!] =
-                await _setorRepo.getByUnidadeHospitalarId(u.id!);
-          }
-        }
-      }
+      final unidadesComId = unidadesBySecretaria.values
+          .expand((e) => e)
+          .where((u) => u.id != null)
+          .toList();
+      await _paraleloPorLotes(
+        unidadesComId,
+        _kOrganogramaLoteParalelo,
+        (u) async {
+          final id = u.id!;
+          setoresByUnidade[id] =
+              await _setorRepo.getByUnidadeHospitalarId(id);
+        },
+      );
+
       final galpoesBySecretaria = <String, List<GalpaoModel>>{};
-      for (final s in secretarias) {
-        if (s.id != null && s.isCentroLogisticoOrganograma) {
+      final secretariasLogisticas = secretarias
+          .where((s) => s.id != null && s.isCentroLogisticoOrganograma)
+          .toList();
+      await Future.wait(
+        secretariasLogisticas.map((s) async {
+          final id = s.id!;
           try {
-            galpoesBySecretaria[s.id!] =
-                await _galpaoRepo.getBySecretariaId(s.id!);
+            galpoesBySecretaria[id] =
+                await _galpaoRepo.getBySecretariaId(id);
           } catch (_) {
-            galpoesBySecretaria[s.id!] = [];
+            galpoesBySecretaria[id] = [];
           }
-        }
-      }
+        }),
+      );
+
+      if (!mounted) return;
       setState(() {
         _governo = gov;
         _data = OrganogramaData(
@@ -209,6 +254,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
         _carregando = false;
       });
     } catch (e, st) {
+      if (!mounted) return;
       setState(() {
         _erro = '$e\n$st';
         _carregando = false;
@@ -1611,12 +1657,14 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                   ? ConstrainedContent(child: _buildCadastreGoverno())
                   : _data == null
                       ? const Center(child: CircularProgressIndicator())
-                      : ConstrainedContent(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: OrganogramaTreeExpansivel(
+                      : ColoredBox(
+                          color: const Color(0xFFF0F4F8),
+                          child: ConstrainedContent(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: OrganogramaTreeExpansivel(
                             data: _data!,
                             governoRepo: _governoRepo,
                             unidadeRepo: _unidadeRepo,
@@ -1653,13 +1701,14 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                             onAlterarVinculoSetor: _podeEditar
                                 ? _alterarVinculoSetor
                                 : null,
+                                  ),
                                 ),
-                              ),
-                              if (_podeEditar &&
-                                  _modoLote &&
-                                  _loteSelecionados.isNotEmpty)
-                                _barraSelecaoLote(),
-                            ],
+                                if (_podeEditar &&
+                                    _modoLote &&
+                                    _loteSelecionados.isNotEmpty)
+                                  _barraSelecaoLote(),
+                              ],
+                            ),
                           ),
                         ),
     );

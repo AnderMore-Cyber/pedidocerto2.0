@@ -5,6 +5,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 import '../modulos_ses/gestao_pessoas_ses_screen.dart';
+import '../gestao_projetos/gestao_projetos_ses_screen.dart';
 import '../modulos_ses/modulo_ses_placeholder_screen.dart';
 import '../profile/atualizar_dados_screen.dart';
 import '../usuarios/usuarios_screen.dart';
@@ -32,30 +33,45 @@ class PortalModulosScreen extends StatelessWidget {
   void _abrirSigma(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => UsuariosScreen(
+        builder: (ctx) => UsuariosScreen(
           usuarioLogado: usuarioLogado,
           onSair: onSair,
           onPerfilAtualizado: onPerfilAtualizado,
-          onVoltarAoPortal: () => Navigator.of(context).pop(),
+          onVoltarAoPortal: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    );
+  }
+
+  void _abrirAreaAdministradores(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => UsuariosScreen(
+          usuarioLogado: usuarioLogado,
+          onSair: onSair,
+          onPerfilAtualizado: onPerfilAtualizado,
+          onVoltarAoPortal: () => Navigator.of(ctx).pop(),
+          initialContentMenuId: 'admin-area',
         ),
       ),
     );
   }
 
   void _abrirProjetos(BuildContext context) {
-    Navigator.of(context).push(
+    Navigator.of(context)
+        .push(
       MaterialPageRoute<void>(
-        builder: (context) => ModuloSesPlaceholderScreen(
-          moduloId: ModuloSistema.projetosSes,
-          onVoltarAoPortal: () => Navigator.of(context).pop(),
+        builder: (ctx) => GestaoProjetosSesScreen(
+          usuarioLogado: usuarioLogado,
+          onVoltarAoPortal: () => Navigator.of(ctx).pop(),
           onAbrirAdmin: _podeAdministrarModuloSes(
-                    usuarioLogado,
-                    ModuloSistema.projetosSes,
-                  )
+            usuarioLogado,
+            ModuloSistema.projetosSes,
+          )
               ? () {
-                  Navigator.of(context).push(
+                  Navigator.of(ctx).push(
                     MaterialPageRoute<void>(
-                      builder: (ctx) => AprovacaoModulosAdminScreen(
+                      builder: (ctx2) => AprovacaoModulosAdminScreen(
                         moduloId: ModuloSistema.projetosSes,
                         usuarioLogado: usuarioLogado,
                         onConcluido: () => onPerfilAtualizado?.call(),
@@ -66,7 +82,8 @@ class PortalModulosScreen extends StatelessWidget {
               : null,
         ),
       ),
-    );
+    )
+        .then((_) => onPerfilAtualizado?.call());
   }
 
   void _abrirJuridica(BuildContext context) {
@@ -76,9 +93,9 @@ class PortalModulosScreen extends StatelessWidget {
           moduloId: ModuloSistema.juridicaSes,
           onVoltarAoPortal: () => Navigator.of(context).pop(),
           onAbrirAdmin: _podeAdministrarModuloSes(
-                    usuarioLogado,
-                    ModuloSistema.juridicaSes,
-                  )
+            usuarioLogado,
+            ModuloSistema.juridicaSes,
+          )
               ? () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -104,9 +121,9 @@ class PortalModulosScreen extends StatelessWidget {
           onLogout: onSair,
           onVoltarAoPortal: () => Navigator.of(context).pop(),
           onAbrirAdmin: _podeAdministrarModuloSes(
-                    usuarioLogado,
-                    ModuloSistema.pessoasSes,
-                  )
+            usuarioLogado,
+            ModuloSistema.pessoasSes,
+          )
               ? () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -130,7 +147,8 @@ class PortalModulosScreen extends StatelessWidget {
 
     if (id == ModuloSistema.sigmaH) {
       if (!u.temAcessoModulo(ModuloSistema.sigmaH)) {
-        _snack(context, 'Seu acesso ao Macro Sigma-H ainda está pendente de aprovação.');
+        _snack(context,
+            'Seu acesso ao Macro Sigma-H ainda está pendente de aprovação.');
         return;
       }
       _abrirSigma(context);
@@ -206,19 +224,21 @@ class PortalModulosScreen extends StatelessWidget {
                       children: [
                         Text(
                           'Olá, $nome',
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF111827),
-                                letterSpacing: -0.2,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF111827),
+                                    letterSpacing: -0.2,
+                                  ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Acesse o módulo desejado. O acesso aos blocos SES-MT depende de aprovação, exceto para perfil administrador global.',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Colors.grey.shade700,
-                                height: 1.35,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Colors.grey.shade700,
+                                    height: 1.35,
+                                  ),
                         ),
                       ],
                     ),
@@ -235,20 +255,17 @@ class PortalModulosScreen extends StatelessWidget {
                         horizontal: 12, vertical: 10),
                     child: Row(
                       children: [
-                        Icon(Icons.verified_user_outlined,
-                            size: 20,
-                            color: PedidoCertoTheme.primaryBlue),
+                        const Icon(Icons.verified_user_outlined,
+                            size: 20, color: PedidoCertoTheme.primaryBlue),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             'Perfil administrador: acesso liberado a todos os módulos abaixo.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                  color: const Color(0xFF1E3A5F),
-                                  fontWeight: FontWeight.w500,
-                                ),
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: const Color(0xFF1E3A5F),
+                                      fontWeight: FontWeight.w500,
+                                    ),
                           ),
                         ),
                       ],
@@ -257,6 +274,89 @@ class PortalModulosScreen extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 18),
+              if (u?.isAdministrador == true) ...[
+                Text(
+                  'Administração',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.grey.shade600,
+                        letterSpacing: 0.5,
+                      ),
+                ),
+                const SizedBox(height: 10),
+                Material(
+                  color: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: PedidoCertoTheme.successGreen.withValues(alpha: 0.45),
+                      width: 1,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _abrirAreaAdministradores(context),
+                    hoverColor:
+                        PedidoCertoTheme.successGreen.withValues(alpha: 0.06),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: PedidoCertoTheme.successGreen
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.admin_panel_settings_outlined,
+                              size: 22,
+                              color: PedidoCertoTheme.successGreen,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'Área de Administradores',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14.5,
+                                    color: Color(0xFF111827),
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Usuários do sistema, permissões, auditoria e integrações',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.25,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right,
+                              size: 20, color: Colors.grey.shade400),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
               Text(
                 'Módulos',
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
@@ -270,7 +370,7 @@ class PortalModulosScreen extends StatelessWidget {
                 builder: (context, c) {
                   final w = c.maxWidth;
                   final twoCols = w >= 640;
-                  final gap = 10.0;
+                  const gap = 10.0;
                   final tileW = twoCols ? (w - gap) / 2 : w;
                   return Wrap(
                     spacing: gap,
@@ -435,7 +535,8 @@ class _StatusModuloChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xFFECFDF5),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF6EE7B7).withValues(alpha: 0.6)),
+          border:
+              Border.all(color: const Color(0xFF6EE7B7).withValues(alpha: 0.6)),
         ),
         child: Text(
           'Disponível',
