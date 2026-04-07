@@ -628,7 +628,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               color: Theme.of(context).colorScheme.secondary),
                           const SizedBox(width: 8),
                           Text(
-                            'ApuraSUS — indicadores',
+                            'SGS — indicadores',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -647,7 +647,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               child: Icon(Icons.dashboard_customize)),
                           title: const Text('Painel de indicadores'),
                           subtitle: const Text(
-                            'Dashboard ApuraSUS por ano de competência',
+                            'Painel Tático - SGS por ano de competência',
                           ),
                           trailing:
                               const Icon(Icons.arrow_forward_ios, size: 16),

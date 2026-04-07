@@ -15,7 +15,7 @@ const _kOpacidadeLogoFundo = 0.12;
 /// Opacidade dos painéis (cards).
 const _kOpacidadePainel = 0.97;
 
-/// Painel ApuraSUS: dashboard dos indicadores por ano de competência.
+/// Painel Tático - SGS: dashboard dos indicadores por ano de competência (por unidade).
 /// Layout: logo da unidade como fundo, filtro por ano competência, filtros de colunas, tabela.
 class PainelSgsScreen extends StatefulWidget {
   const PainelSgsScreen({
@@ -244,89 +244,9 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
     return IndicasusRelatorioCalculos.totaisPorColunas(imp, colunas);
   }
 
-  /// Coluna que melhor representa o nome da categoria (evita usar coluna só com códigos numéricos).
-  /// Prefere coluna cujas células tenham texto descritivo (ex.: "1 - RECEITAS OPERACIONAIS...").
-  String _colunaCategoriaPizza(IndicasusImportacaoModel imp) {
-    final cols = _colunas(imp);
-    if (cols.isEmpty) return '';
-    final colTotal = _colunaTotal(imp);
-    final periodoColunas = _colunasMesesComFallback(imp).colunas;
-    final candidatas = cols
-        .where((c) => c != colTotal && !periodoColunas.contains(c))
-        .toList();
-    if (candidatas.isEmpty) return cols.first;
-
-    String? melhor;
-    var melhorScore = -1;
-    for (final col in candidatas) {
-      var score = 0;
-      for (final row in imp.linhas) {
-        final t = _cellText(row[col]);
-        if (t.isEmpty) continue;
-        if (t.contains(' - ')) score += 3;
-        if (t.length > 25) score += 2;
-        if (t.length > 15) score += 1;
-        if (_parseNum(t) != 0 && t.length < 15) score -= 2;
-      }
-      if (score > melhorScore) {
-        melhorScore = score;
-        melhor = col;
-      }
-    }
-    return melhor ?? candidatas.first;
-  }
-
-  /// Linhas que representam agregados (TOTAL …, 9.0 …), não cada lançamento.
-  static bool _linhaEhAgregadoParaPizza(String label) {
-    final t = label.trim();
-    if (t.isEmpty) return false;
-    final u = t.toUpperCase();
-    if (u.contains('TOTAL MENSAL DE CUSTEIO')) return false;
-    if (u.contains('TOTAL GERAL') &&
-        u.contains('CUSTEIO') &&
-        u.contains('INVESTIMENTO')) {
-      return false;
-    }
-    if (u.contains('INVESTIMENTOS COM RECURSO') && u.contains('IRE')) {
-      return false;
-    }
-    if (u.startsWith('TOTAL')) return true;
-    return RegExp(r'^\d+\.?\d*\s+\S').hasMatch(t);
-  }
-
-  /// Dados para pizza: (rótulo, valor). Usa coluna de categoria (descrição) como rótulo e Total ou soma dos períodos como valor.
   List<({String nome, double valor})> _dadosPizza(
       IndicasusImportacaoModel imp) {
-    final cols = _colunas(imp);
-    if (cols.isEmpty || imp.linhas.isEmpty) return [];
-    final colCategoria = _colunaCategoriaPizza(imp);
-    final colTotal = _colunaTotal(imp);
-    final periodoColunas = _colunasMesesComFallback(imp).colunas;
-    final linhaTtc =
-        IndicasusRelatorioCalculos.linhaResumoCusteioPreferida(imp);
-    final map = <String, double>{};
-    for (final row in imp.linhas) {
-      if (linhaTtc != null && identical(row, linhaTtc)) continue;
-      final label = _cellText(row[colCategoria]);
-      if (label.isEmpty) continue;
-      if (!_linhaEhAgregadoParaPizza(label)) continue;
-      double val = 0;
-      if (colTotal != null) val = _parseNum(row[colTotal]);
-      if (val == 0 && periodoColunas.isNotEmpty) {
-        for (final c in periodoColunas) {
-          val += _parseNum(row[c]);
-        }
-      }
-      map[label] = (map[label] ?? 0) + val;
-    }
-    return map.entries
-        .map((e) => (
-              nome: e.key.length > 50 ? '${e.key.substring(0, 50)}...' : e.key,
-              valor: e.value
-            ))
-        .where((e) => e.valor > 0)
-        .toList()
-      ..sort((a, b) => b.valor.compareTo(a.valor));
+    return IndicasusRelatorioCalculos.distribuicaoPorCategorias(imp);
   }
 
   static final _fmtMoeda =
@@ -800,7 +720,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Indicadores ApuraSUS'),
+        title: const Text('Painel Tático - SGS'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -845,13 +765,13 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                 color: Theme.of(context).colorScheme.outline),
                             const SizedBox(height: 24),
                             Text(
-                              'Nenhum dado ApuraSUS importado',
+                              'Nenhum indicador importado',
                               style: Theme.of(context).textTheme.titleMedium,
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Importe uma planilha ApuraSUS em "Dados da unidade" para visualizar aqui.',
+                              'Importe a planilha de indicadores em «Dados da unidade» para visualizar aqui.',
                               style: Theme.of(context)
                                   .textTheme
                                   .bodyMedium
@@ -891,7 +811,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        'Indicadores ApuraSUS',
+                                        'Painel Tático - SGS',
                                         style: Theme.of(context)
                                             .textTheme
                                             .titleLarge

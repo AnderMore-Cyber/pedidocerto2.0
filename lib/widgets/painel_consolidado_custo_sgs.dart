@@ -12,7 +12,7 @@ import '../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 
-/// Painel consolidado de custos e indicadores ApuraSUS para unidades sob gestão hospitalar.
+/// Painel consolidado de custos e indicadores (SGS) para unidades sob gestão hospitalar.
 class PainelConsolidadoCustoSgs extends StatefulWidget {
   const PainelConsolidadoCustoSgs({super.key, this.onDadosAtualizados});
 
@@ -468,7 +468,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Painel consolidado ApuraSUS',
+                        'Painel consolidado SGS',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -495,7 +495,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                     _cardResumo(
                       context,
                       width: cardResumoW,
-                      titulo: 'Bloco Apurasus',
+                      titulo: 'Bloco custos importados',
                       valor: '${_fmtNumero.format(totalApurasus)} importações',
                       detalhe: '$unidadesComApurasus unidades com dados',
                       icone: Icons.table_chart,
@@ -504,7 +504,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                     _cardResumo(
                       context,
                       width: cardResumoW,
-                      titulo: 'Bloco indicadores ApuraSUS',
+                      titulo: 'Bloco indicadores',
                       valor: '${_fmtNumero.format(totalSgs)} importações',
                       detalhe: '$unidadesComSgs unidades com dados',
                       icone: Icons.analytics,
@@ -720,7 +720,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'KPI consolidado Apurasus',
+                  'KPI consolidado SGS',
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         letterSpacing: 0.2,
                         fontWeight: FontWeight.w600,
@@ -888,7 +888,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Com base no escopo e ano selecionados (Apurasus).',
+            'Com base no escopo e ano selecionados (importações).',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -1230,7 +1230,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Apurasus · expanda para ver subcategorias',
+            'SGS · expanda para ver subcategorias',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -1490,7 +1490,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Maior → menor · valores consolidados Apurasus',
+            'Maior → menor · valores consolidados',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),

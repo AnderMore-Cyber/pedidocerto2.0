@@ -50,7 +50,11 @@ class AdminSidebarMenu extends StatefulWidget {
     this.appTitle = 'Macro Sigma-H',
     this.expanded = true,
     this.onToggleExpand,
+    this.onVoltarAoPortal,
   });
+
+  /// Quando o painel Sigma-H foi aberto a partir do portal de módulos.
+  final VoidCallback? onVoltarAoPortal;
 
   final String? selectedId;
   final List<SidebarMenuBlock> menuBlocks;
@@ -224,6 +228,41 @@ class _AdminSidebarMenuState extends State<AdminSidebarMenu> {
             ),
           ),
           const Divider(height: 1, color: Colors.white24),
+          if (widget.onVoltarAoPortal != null)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.onVoltarAoPortal,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: expanded ? 12 : 5,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.apps_outlined,
+                        color: Colors.white.withValues(alpha: 0.95),
+                        size: expanded ? 22 : 20,
+                      ),
+                      if (expanded) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Portal de módulos',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.95),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: ListView(
               padding: EdgeInsets.symmetric(vertical: 12, horizontal: expanded ? 0 : 5),

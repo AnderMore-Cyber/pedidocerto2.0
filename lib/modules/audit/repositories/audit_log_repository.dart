@@ -19,6 +19,24 @@ class AuditLogRepository {
     await _supabase.from(_table).insert(json);
   }
 
+  /// Histórico de auditoria de um registro (ex.: um usuário), do mais antigo ao mais recente.
+  Future<List<AuditLogModel>> getLogsForEntity({
+    required String entityName,
+    required String entityId,
+    int limit = 500,
+  }) async {
+    final res = await _supabase
+        .from(_table)
+        .select()
+        .eq('entity_name', entityName)
+        .eq('entity_id', entityId)
+        .order('created_at', ascending: true)
+        .limit(limit);
+    return (res as List)
+        .map((e) => AuditLogModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   Future<List<AuditLogModel>> getLogs({
     String? entityName,
     String? action,

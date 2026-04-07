@@ -48,7 +48,6 @@ import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../unidades/patrimonio_consolidado_screen.dart';
 import '../unidades/custo_unidade/painel_sgs_consolidado_screen.dart';
 import '../unidades/custo_unidade/painel_tatico_consolidado_screen.dart';
-import '../unidades/custo_unidade/relatorio_custos_hospitalares_xlsx_screen.dart';
 import 'duplicados_screen.dart';
 
 /// Dados do painel expostos para as rotas do Navigator de conteúdo (dashboard/usuários atualizam).
@@ -124,11 +123,15 @@ class UsuariosScreen extends StatefulWidget {
     required this.usuarioLogado,
     required this.onSair,
     this.onPerfilAtualizado,
+    this.onVoltarAoPortal,
   });
 
   final UsuarioModel? usuarioLogado;
   final VoidCallback onSair;
   final VoidCallback? onPerfilAtualizado;
+
+  /// Quando definido, o menu exibe atalho para o portal de módulos SES-MT.
+  final VoidCallback? onVoltarAoPortal;
 
   @override
   State<UsuariosScreen> createState() => _UsuariosScreenState();
@@ -499,7 +502,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   Future<void> _aprovar(UsuarioModel u) async {
     try {
-      await _repository.updateUsuario(u.copyWith(perfilSistema: 'usuario'));
+      await _repository.updateUsuario(u.comAcessoSigmaHAprovado());
       if (mounted) {
         widget.onPerfilAtualizado?.call();
         _carregar();
@@ -615,15 +618,15 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
           SidebarMenuItem(
             id: 'painel-tatico-consolidado',
-            label: 'Painel Tático - ApuraSUS (Consolidado)',
+            label: 'Painel Tático - SGS (custos)',
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
           SidebarMenuItem(
-            id: 'relatorio-custos-hospitalares-xlsx',
-            label: 'Custos hospitalares (planilha Excel)',
-            icon: Icons.table_chart_outlined,
-            onTap: () => _navigateTo('relatorio-custos-hospitalares-xlsx'),
+            id: 'painel-sgs-consolidado',
+            label: 'Painel Tático - SGS (indicadores)',
+            icon: Icons.analytics_outlined,
+            onTap: () => _navigateTo('painel-sgs-consolidado'),
           ),
         ],
       ),
@@ -707,7 +710,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         onPressed: () =>
                             _navigateTo('painel-tatico-consolidado'),
                         icon: const Icon(Icons.stacked_bar_chart),
-                        label: const Text('Painel Tático - ApuraSUS (Consolidado)'),
+                        label: const Text('Painel Tático - SGS (custos)'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _navigateTo('painel-sgs-consolidado'),
+                        icon: const Icon(Icons.analytics_outlined),
+                        label: const Text('Painel Tático - SGS (indicadores)'),
                       ),
                     ],
                   ),
@@ -765,12 +775,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'painel-tatico-consolidado':
         return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
-      case 'relatorio-custos-hospitalares-xlsx':
-        return RelatorioCustosHospitalaresXlsxScreen(
-          onBack: _voltarParaDashboard,
-          usuarioLogado: widget.usuarioLogado,
-        );
       case 'painel-sgs-consolidado':
+      case 'relatorio-custos-hospitalares-xlsx':
         return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
         return PatrimonioConsolidadoScreen(
@@ -851,12 +857,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         );
       case 'painel-tatico-consolidado':
         return PainelTaticoConsolidadoScreen(onBack: _voltarParaDashboard);
-      case 'relatorio-custos-hospitalares-xlsx':
-        return RelatorioCustosHospitalaresXlsxScreen(
-          onBack: _voltarParaDashboard,
-          usuarioLogado: widget.usuarioLogado,
-        );
       case 'painel-sgs-consolidado':
+      case 'relatorio-custos-hospitalares-xlsx':
         return PainelSgsConsolidadoScreen(onBack: _voltarParaDashboard);
       case 'patrimonio-consolidado':
         return PatrimonioConsolidadoScreen(
@@ -947,6 +949,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                 appTitle: 'Macro Sigma-H',
                 expanded: _sidebarExpanded,
                 onToggleExpand: () => setState(() => _sidebarExpanded = !_sidebarExpanded),
+                onVoltarAoPortal: widget.onVoltarAoPortal,
               ),
               Expanded(
                 child: _erro != null

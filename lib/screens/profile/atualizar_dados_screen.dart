@@ -12,6 +12,7 @@ import '../../modules/unidades_lotacao/repositories/secretaria_adjunta_repositor
 import '../../modules/unidades_lotacao/repositories/secretaria_repository.dart';
 import '../../modules/unidades_lotacao/repositories/setor_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
+import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../utils/input_formatters.dart';
@@ -127,6 +128,10 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
 
   static const _opcoesCargo = opcoesCargo;
 
+  bool _solicitarProjetos = false;
+  bool _solicitarJuridica = false;
+  bool _solicitarPessoas = false;
+
   @override
   void initState() {
     super.initState();
@@ -231,6 +236,12 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   }
 
   void _preencherFormulario(UsuarioModel u) {
+    _solicitarProjetos =
+        u.modulosSolicitados.contains(ModuloSistema.projetosSes);
+    _solicitarJuridica =
+        u.modulosSolicitados.contains(ModuloSistema.juridicaSes);
+    _solicitarPessoas =
+        u.modulosSolicitados.contains(ModuloSistema.pessoasSes);
     _nome.text = u.nome;
     _nascimento.text = _formatDate(u.nascimento);
     _documento.text = formatarCpfParaExibicao(u.documento);
@@ -366,6 +377,36 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     return null;
   }
 
+  List<String> _mergeModulosSolicitadosParaSalvar() {
+    final u = _usuario;
+    if (u == null) {
+      return [
+        if (_solicitarProjetos) ModuloSistema.projetosSes,
+        if (_solicitarJuridica) ModuloSistema.juridicaSes,
+        if (_solicitarPessoas) ModuloSistema.pessoasSes,
+      ];
+    }
+    final libs = u.modulosLiberados;
+    final next = <String>{};
+    for (final s in u.modulosSolicitados) {
+      if (!libs.contains(s)) next.add(s);
+    }
+    void apply(bool want, String id) {
+      if (libs.contains(id)) return;
+      if (want) {
+        next.add(id);
+      } else {
+        next.remove(id);
+      }
+    }
+
+    apply(_solicitarProjetos, ModuloSistema.projetosSes);
+    apply(_solicitarJuridica, ModuloSistema.juridicaSes);
+    apply(_solicitarPessoas, ModuloSistema.pessoasSes);
+    final list = next.toList()..sort();
+    return list;
+  }
+
   Future<void> _salvar() async {
     _erro = null;
     if (!_formKey.currentState!.validate()) return;
@@ -404,6 +445,13 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                 _usuario?.perfilSistema ??
                 'pendente_aprovacao')
             : (_usuario?.perfilSistema ?? 'pendente_aprovacao'),
+        modulosLiberados: _usuario?.modulosLiberados ?? const [],
+        modulosSolicitados: _editandoOutroUsuario
+            ? (_usuario?.modulosSolicitados ?? const [])
+            : _mergeModulosSolicitadosParaSalvar(),
+        adminModuloProjetos: _usuario?.adminModuloProjetos ?? false,
+        adminModuloJuridica: _usuario?.adminModuloJuridica ?? false,
+        adminModuloPessoas: _usuario?.adminModuloPessoas ?? false,
       );
       if (_usuario?.id != null) {
         final paraSalvar = _editandoOutroUsuario
@@ -696,6 +744,51 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                                 .$1;
                       }),
                     ),
+                  if (!_editandoOutroUsuario) ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Módulos da Secretaria de Saúde (MT)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Marque os módulos aos quais deseja solicitar adesão. '
+                              'Administradores de cada frente analisarão o pedido.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: Colors.grey.shade700),
+                            ),
+                            const SizedBox(height: 8),
+                            _checkboxModulo(ModuloSistema.projetosSes,
+                                _solicitarProjetos, (v) {
+                              setState(
+                                  () => _solicitarProjetos = v ?? false);
+                            }),
+                            _checkboxModulo(ModuloSistema.juridicaSes,
+                                _solicitarJuridica, (v) {
+                              setState(
+                                  () => _solicitarJuridica = v ?? false);
+                            }),
+                            _checkboxModulo(ModuloSistema.pessoasSes,
+                                _solicitarPessoas, (v) {
+                              setState(
+                                  () => _solicitarPessoas = v ?? false);
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   FilledButton.icon(
                     onPressed: _saving ? null : _salvar,
@@ -714,7 +807,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                     OutlinedButton.icon(
                       onPressed: () => widget.onIrParaPainel(),
                       icon: const Icon(Icons.dashboard),
-                      label: const Text('Ir para o painel'),
+                      label: const Text('Ir para o portal'),
                     ),
                   ],
                 ],
@@ -733,6 +826,28 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         await Supabase.instance.client.auth.signOut();
         widget.onSair();
       },
+    );
+  }
+
+  Widget _checkboxModulo(
+    String moduloId,
+    bool valorSolicitacao,
+    ValueChanged<bool?> onChanged,
+  ) {
+    final liberado =
+        _usuario?.modulosLiberados.contains(moduloId) ?? false;
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(ModuloSistema.titulo(moduloId)),
+      subtitle: liberado
+          ? Text(
+              'Acesso liberado',
+              style: TextStyle(fontSize: 12, color: Colors.green.shade800),
+            )
+          : null,
+      value: liberado ? true : valorSolicitacao,
+      onChanged: liberado ? null : onChanged,
+      controlAffinity: ListTileControlAffinity.leading,
     );
   }
 

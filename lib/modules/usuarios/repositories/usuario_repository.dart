@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../audit/services/audit_log_service.dart';
 import '../models/usuario_model.dart';
 
 class UsuarioRepository {
@@ -92,13 +93,30 @@ class UsuarioRepository {
     final usuarioFormatado = _formatarDados(usuario);
     await _verificarDuplicidade(usuarioFormatado);
 
+    final anterior = await getUsuarioById(usuarioFormatado.id!);
+
     final response = await _supabase
         .from(_tableName)
         .update(usuarioFormatado.toJson())
         .eq('id', usuarioFormatado.id!)
         .select()
         .single();
-    return UsuarioModel.fromJson(response);
+    final novo = UsuarioModel.fromJson(response);
+
+    if (anterior != null) {
+      try {
+        await AuditLogService.logUpdate(
+          entityName: _tableName,
+          entityId: usuarioFormatado.id,
+          oldValue: anterior.toJson(),
+          newValue: novo.toJson(),
+        );
+      } catch (_) {
+        // RLS ou indisponibilidade da trilha não devem impedir o salvamento.
+      }
+    }
+
+    return novo;
   }
 
   Future<void> deleteUsuario(String id) async {
@@ -133,5 +151,31 @@ class UsuarioRepository {
     return list
         .map((e) => UsuarioModel.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+  }
+
+  /// Usuários com pedido de adesão pendente a um módulo SES-MT (filtro no cliente).
+  Future<List<UsuarioModel>> getUsuariosPendentesModulo(String moduloId) async {
+    final todos = await getUsuarios();
+    return todos
+        .where((u) => u.modulosSolicitados.contains(moduloId))
+        .toList()
+      ..sort((a, b) => a.nome.compareTo(b.nome));
+  }
+
+  /// Aprova acesso ao módulo SES-MT: retira de [modulos_solicitados] e inclui em [modulos_liberados].
+  Future<UsuarioModel> aprovarAcessoModulo({
+    required UsuarioModel usuario,
+    required String moduloId,
+  }) async {
+    if (usuario.id == null) {
+      throw Exception('ID do usuário é obrigatório');
+    }
+    final libs = List<String>.from(usuario.modulosLiberados);
+    final sols = List<String>.from(usuario.modulosSolicitados);
+    sols.remove(moduloId);
+    if (!libs.contains(moduloId)) libs.add(moduloId);
+    return updateUsuario(
+      usuario.copyWith(modulosLiberados: libs, modulosSolicitados: sols),
+    );
   }
 }

@@ -260,8 +260,8 @@ class RelatorioConsolidadoPdfService {
     );
     const marginPdf = pw.EdgeInsets.fromLTRB(20, 8, 20, 14);
     final subtitle = d.fonteRelatorioSgs
-        ? 'Indicadores consolidados — ApuraSUS (referência embutida) — Ano ${d.ano}'
-        : 'Indicadores consolidados — importações Apurasus — Ano ${d.ano}';
+        ? 'Indicadores consolidados — SGS (referência embutida) — Ano ${d.ano}'
+        : 'Indicadores consolidados — importações SGS — Ano ${d.ano}';
     final obs = _pdfTextoSeguro(d.observacao);
     final mensaisSafe = d.mensais.length >= 12
         ? d.mensais
@@ -279,7 +279,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - ApuraSUS (Consolidado)',
+            'Painel Tático - SGS',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -372,7 +372,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 4),
           _faixaAzulSesBarra(
             d.fonteRelatorioSgs
-                ? 'Evolução mensal (consolidado — ApuraSUS referência)'
+                ? 'Evolução mensal (consolidado — referência SGS)'
                 : 'Evolução mensal (total geral consolidado)',
           ),
           pw.SizedBox(height: 2),
@@ -398,8 +398,8 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 4),
           pw.Text(
             d.fonteRelatorioSgs
-                ? 'Valores conforme relatório de referência (ApuraSUS) para o ano indicado. Macro Sigma-H.'
-                : 'Valores somam importações Apurasus das unidades listadas. Macro Sigma-H.',
+                ? 'Valores conforme relatório de referência (SGS) para o ano indicado. Macro Sigma-H.'
+                : 'Valores somam importações das unidades listadas. Macro Sigma-H.',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ],
@@ -637,7 +637,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - ApuraSUS (Consolidado)',
+            'Painel Tático - SGS',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -655,7 +655,7 @@ class RelatorioConsolidadoPdfService {
           ),
           pw.SizedBox(height: 3),
           pw.Text(
-            'Fonte: referência embutida (SES-MT) — priorize importações ApuraSUS  |  '
+            'Fonte: referência embutida (SES-MT) — priorize importações no sistema  |  '
             'Emitido em ${_fmtData.format(DateTime.now())} - Macro Sigma-H',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey800),
           ),
@@ -677,7 +677,7 @@ class RelatorioConsolidadoPdfService {
           pw.SizedBox(height: 3),
           pw.Text(
             'Atencao: linhas com fundo amarelo e borda laranja a esquerda = '
-            'unidade pendente (sem importacao Apurasus no ano; nome com [PENDENTE]).',
+            'unidade pendente (sem importação no ano; nome com [PENDENTE]).',
             style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey800),
           ),
           pw.SizedBox(height: 4),
@@ -750,7 +750,7 @@ class RelatorioConsolidadoPdfService {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'Fonte: referência embutida (SES-MT) — priorize importações ApuraSUS',
+                  'Fonte: referência embutida (SES-MT) — priorize importações no sistema',
                   style: const pw.TextStyle(fontSize: 6.8),
                 ),
                 pw.SizedBox(height: 1),
@@ -967,7 +967,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - ApuraSUS (Consolidado)',
+            'Painel Tático - SGS',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -1013,7 +1013,7 @@ class RelatorioConsolidadoPdfService {
           ),
           pw.SizedBox(height: 2),
           pw.Text(
-            'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]).',
+            'Linhas com fundo amarelo e borda laranja: unidade sem importação no ano ([PENDENTE]).',
             style: const pw.TextStyle(fontSize: 6.8, color: PdfColors.grey600),
           ),
         ],
@@ -1029,7 +1029,7 @@ class RelatorioConsolidadoPdfService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
-          _titulo('Macro Sigma-H - Painel ApuraSUS consolidado'),
+          _titulo('Macro Sigma-H — Painel Tático - SGS (consolidado)'),
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',
@@ -1131,7 +1131,7 @@ class RelatorioConsolidadoPdfService {
           ],
           pw.SizedBox(height: 24),
           pw.Text(
-            'Rodapé: totais ApuraSUS calculados a partir das importações por unidade. '
+            'Rodapé: totais calculados a partir das importações por unidade. '
             'Macro Sigma-H.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),

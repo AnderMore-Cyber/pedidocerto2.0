@@ -15,7 +15,7 @@ import 'screens/configuracoes/configuracoes_screen.dart';
 import 'screens/profile/atualizar_dados_screen.dart';
 import 'screens/organograma/organograma_screen.dart';
 import 'screens/unidades/unidades_hospitalares_screen.dart';
-import 'screens/usuarios/usuarios_screen.dart';
+import 'screens/portal/portal_modulos_screen.dart';
 import 'services/background_preference_service.dart';
 import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
@@ -220,7 +220,7 @@ class _LoggedInWrapperState extends State<LoggedInWrapper> {
       );
     }
     if (_podeAcessarPainel) {
-      return UsuariosScreen(
+      return PortalModulosScreen(
         usuarioLogado: _usuarioLogado,
         onSair: widget.onSair,
         onPerfilAtualizado: _carregarPerfil,
@@ -300,7 +300,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
 
   Future<void> _aprovar(UsuarioModel u) async {
     try {
-      await _repository.updateUsuario(u.copyWith(perfilSistema: 'usuario'));
+      await _repository.updateUsuario(u.comAcessoSigmaHAprovado());
       if (mounted) {
         widget.onPerfilAtualizado?.call();
         _carregar();

@@ -13,7 +13,7 @@ import '../../../services/relatorio_consolidado_pdf_service.dart';
 import '../../../widgets/constrained_content.dart';
 import 'painel_sgs_screen.dart';
 
-/// Painel ApuraSUS consolidado (gestão hospitalar), filtro todas/uma unidade e PDF.
+/// Painel Tático - SGS: indicadores consolidados (gestão hospitalar), filtro todas/uma unidade e PDF.
 class PainelSgsConsolidadoScreen extends StatefulWidget {
   const PainelSgsConsolidadoScreen({super.key, required this.onBack});
 
@@ -188,7 +188,7 @@ class _PainelSgsConsolidadoScreenState
       mensaisAgregados: agg,
       labelsMeses: agg != null && agg.length == labels.length ? labels : null,
       observacao: linhas.length < _idsEscopo.length
-          ? 'Algumas unidades do escopo não possuem importação ApuraSUS para o ano $ano.'
+          ? 'Algumas unidades do escopo não possuem importação de indicadores para o ano $ano.'
           : null,
     );
 
@@ -220,7 +220,7 @@ class _PainelSgsConsolidadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel ApuraSUS consolidado'),
+        title: const Text('Painel Tático - SGS (indicadores)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
@@ -261,6 +261,9 @@ class _PainelSgsConsolidadoScreenState
         ? IndicasusRelatorioCalculos.colunasMesesComFallback(linhas.first.imp)
             .labels
         : <String>[];
+    final linhaTtcOk = linhas.isNotEmpty &&
+        IndicasusRelatorioCalculos.linhaResumoCusteioPreferida(linhas.first.imp) !=
+            null;
 
     return ConstrainedContent(
       child: SingleChildScrollView(
@@ -269,8 +272,8 @@ class _PainelSgsConsolidadoScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Indicadores ApuraSUS agregados por unidade sob gestão hospitalar. '
-              'O PDF lista as unidades do escopo e os totais; use "Painel completo" para gráficos por unidade.',
+              'Consolidado de todas as unidades em gestão hospitalar (soma dos indicadores importados). '
+              'O PDF lista o escopo e os totais; em cada unidade, use «Painel completo» para o detalhe.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
                   ),
@@ -333,7 +336,7 @@ class _PainelSgsConsolidadoScreenState
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Não há importações ApuraSUS para o ano $ano nas unidades selecionadas.',
+                    'Não há importações de indicadores para o ano $ano nas unidades selecionadas.',
                   ),
                 ),
               )
@@ -361,14 +364,16 @@ class _PainelSgsConsolidadoScreenState
                   agg.isNotEmpty &&
                   labels.length == agg.length) ...[
                 Text(
-                  'Totais por período (soma no escopo)',
+                  linhaTtcOk
+                      ? 'Totais por período — linha «TOTAL MENSAL DE CUSTEIO (TTC)» — Ano competência $ano (soma no escopo)'
+                      : 'Totais por período (soma no escopo) — Ano competência $ano',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 240,
+                  height: 260,
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -447,9 +452,24 @@ class _PainelSgsConsolidadoScreenState
                     ),
                   ),
                 ),
+                const SizedBox(height: 16),
+                _linhaDoTempoConsolidado(
+                  context,
+                  agg,
+                  labels,
+                  ano,
+                  linhaTtcIdentificada: linhaTtcOk,
+                ),
+                const SizedBox(height: 16),
+                _chipsMesesConsolidado(context, agg, labels),
+                const SizedBox(height: 16),
+                _pizzaCategoriasConsolidado(
+                  context,
+                  linhas.map((e) => e.imp).toList(),
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  'Se o número de colunas de mês difere entre unidades, o gráfico agregado fica oculto; o PDF traz a tabela por unidade.',
+                  'Se o número de colunas de mês difere entre unidades, os gráficos agregados ficam ocultos; o PDF traz a tabela por unidade.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
@@ -503,6 +523,297 @@ class _PainelSgsConsolidadoScreenState
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const _coresGraficoPizza = [
+    Color(0xFF1B4965),
+    Color(0xFF2E6B8A),
+    Color(0xFF5FA8D3),
+    Color(0xFF78B6D4),
+    Color(0xFF4A90A4),
+    Color(0xFF6B9B9B),
+  ];
+
+  Widget _linhaDoTempoConsolidado(
+    BuildContext context,
+    List<double> totais,
+    List<String> labels,
+    int ano, {
+    required bool linhaTtcIdentificada,
+  }) {
+    if (totais.isEmpty) return const SizedBox.shrink();
+    final maxY = totais.reduce((a, b) => a > b ? a : b) * 1.15;
+    final spots = totais
+        .asMap()
+        .entries
+        .map((e) => FlSpot(e.key.toDouble(), e.value))
+        .toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              linhaTtcIdentificada
+                  ? 'Linha do tempo — mesmos totais da linha TTC ($ano) — consolidado'
+                  : 'Linha do tempo — totais por período ($ano) — consolidado',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 240,
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: (totais.length - 1).toDouble(),
+                  minY: 0,
+                  maxY: maxY.clamp(1.0, double.infinity),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: spots,
+                      isCurved: true,
+                      color: Theme.of(context).colorScheme.primary,
+                      barWidth: 2.5,
+                      isStrokeCapRound: true,
+                      dotData: const FlDotData(show: true),
+                      belowBarData: BarAreaData(show: false),
+                    ),
+                  ],
+                  titlesData: FlTitlesData(
+                    show: true,
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 28,
+                        getTitlesWidget: (v, _) {
+                          final i = v.toInt();
+                          if (i >= 0 && i < labels.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                labels[i],
+                                style: const TextStyle(fontSize: 9),
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 68,
+                        getTitlesWidget: (v, _) => Text(
+                          _fmtMoeda.format(v),
+                          style: const TextStyle(fontSize: 8),
+                        ),
+                      ),
+                    ),
+                    topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false)),
+                    rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false)),
+                  ),
+                  gridData:
+                      const FlGridData(show: true, drawVerticalLine: false),
+                  borderData: FlBorderData(show: true),
+                  lineTouchData: LineTouchData(
+                    enabled: true,
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipItems: (List<LineBarSpot> touchedSpots) {
+                        return touchedSpots.map((spot) {
+                          final i = spot.x.toInt();
+                          final label = i >= 0 && i < labels.length
+                              ? labels[i]
+                              : '';
+                          return LineTooltipItem(
+                            '$label\n${_fmtMoeda.format(spot.y)}',
+                            const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          );
+                        }).toList();
+                      },
+                      tooltipRoundedRadius: 8,
+                      tooltipPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                    ),
+                  ),
+                ),
+                duration: const Duration(milliseconds: 250),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chipsMesesConsolidado(
+    BuildContext context,
+    List<double> totais,
+    List<String> labels,
+  ) {
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: totais.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final label = i < labels.length ? labels[i] : '${i + 1}';
+          return Chip(
+            avatar: CircleAvatar(
+              backgroundColor: Theme.of(context)
+                  .colorScheme
+                  .primary
+                  .withValues(alpha: 0.3),
+              child: Text(
+                label.length >= 2
+                    ? label.substring(0, 2).toUpperCase()
+                    : label.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ),
+            label: Text(
+              '$label: ${_fmtMoeda.format(totais[i])}',
+              style: const TextStyle(fontSize: 11),
+            ),
+            padding: EdgeInsets.zero,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _pizzaCategoriasConsolidado(
+    BuildContext context,
+    List<IndicasusImportacaoModel> importacoes,
+  ) {
+    final lista = IndicasusRelatorioCalculos
+        .distribuicaoPorCategoriasConsolidadoListaCompleta(importacoes);
+    if (lista.isEmpty) return const SizedBox.shrink();
+    final total = lista.fold<double>(0, (a, e) => a + e.valor);
+    if (total <= 0) return const SizedBox.shrink();
+    final top = lista.take(8).toList();
+    final secao = top.asMap().entries.map((e) {
+      return PieChartSectionData(
+        value: e.value.valor,
+        title: '${(e.value.valor / total * 100).toStringAsFixed(0)}%',
+        color: _coresGraficoPizza[e.key % _coresGraficoPizza.length],
+        radius: 52,
+        titleStyle: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      );
+    }).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Distribuição por categoria (top 8) — consolidado',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: PieChart(
+                    PieChartData(
+                      sections: secao,
+                      sectionsSpace: 2,
+                      centerSpaceRadius: 28,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: SizedBox(
+                    height: 200,
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: top.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: _coresGraficoPizza[
+                                    i % _coresGraficoPizza.length],
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    top[i].nome,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 2,
+                                  ),
+                                  Text(
+                                    _fmtMoeda.format(top[i].valor),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outline,
+                                          fontSize: 11,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

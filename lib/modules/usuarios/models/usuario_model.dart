@@ -1,3 +1,5 @@
+import '../../sistema/modulo_sistema.dart';
+
 class UsuarioModel {
   final String? id;
   final String nome;
@@ -21,6 +23,16 @@ class UsuarioModel {
   /// Perfil no sistema: 'pendente_aprovacao' | 'usuario' | 'administrador'
   final String? perfilSistema;
 
+  /// Módulos liberados após aprovação (ex.: sigma_h, projetos_ses).
+  final List<String> modulosLiberados;
+
+  /// Pedidos de adesão a módulos SES-MT ainda não analisados.
+  final List<String> modulosSolicitados;
+
+  final bool adminModuloProjetos;
+  final bool adminModuloJuridica;
+  final bool adminModuloPessoas;
+
   UsuarioModel({
     this.id,
     required this.nome,
@@ -41,7 +53,31 @@ class UsuarioModel {
     this.situacao,
     this.cargo,
     this.perfilSistema,
+    this.modulosLiberados = const [],
+    this.modulosSolicitados = const [],
+    this.adminModuloProjetos = false,
+    this.adminModuloJuridica = false,
+    this.adminModuloPessoas = false,
   });
+
+  static List<String> _listaDeJson(dynamic v) {
+    if (v == null) return [];
+    if (v is List) {
+      return v.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    }
+    return [];
+  }
+
+  /// Sem colunas no banco: usuários já aprovados tratam-se como tendo o Macro Sigma-H.
+  static List<String> _modulosLiberadosFromJson(Map<String, dynamic> json) {
+    final parsed = _listaDeJson(json['modulos_liberados']);
+    if (parsed.isNotEmpty) return parsed;
+    final perfil = json['perfil_sistema'] as String?;
+    if (perfil == 'usuario' || perfil == 'administrador') {
+      return [ModuloSistema.sigmaH];
+    }
+    return [];
+  }
 
   factory UsuarioModel.fromJson(Map<String, dynamic> json) {
     return UsuarioModel(
@@ -70,6 +106,11 @@ class UsuarioModel {
       situacao: json['situacao'] as String?,
       cargo: json['cargo'] as String?,
       perfilSistema: json['perfil_sistema'] as String?,
+      modulosLiberados: _modulosLiberadosFromJson(json),
+      modulosSolicitados: _listaDeJson(json['modulos_solicitados']),
+      adminModuloProjetos: json['admin_modulo_projetos'] == true,
+      adminModuloJuridica: json['admin_modulo_juridica'] == true,
+      adminModuloPessoas: json['admin_modulo_pessoas'] == true,
     );
   }
 
@@ -95,6 +136,11 @@ class UsuarioModel {
       'situacao': situacao ?? 'Ativo',
       'cargo': cargo,
       if (perfilSistema != null) 'perfil_sistema': perfilSistema,
+      'modulos_liberados': modulosLiberados,
+      'modulos_solicitados': modulosSolicitados,
+      'admin_modulo_projetos': adminModuloProjetos,
+      'admin_modulo_juridica': adminModuloJuridica,
+      'admin_modulo_pessoas': adminModuloPessoas,
     };
   }
 
@@ -118,6 +164,11 @@ class UsuarioModel {
     String? situacao,
     String? cargo,
     String? perfilSistema,
+    List<String>? modulosLiberados,
+    List<String>? modulosSolicitados,
+    bool? adminModuloProjetos,
+    bool? adminModuloJuridica,
+    bool? adminModuloPessoas,
   }) {
     return UsuarioModel(
       id: id ?? this.id,
@@ -140,11 +191,49 @@ class UsuarioModel {
       situacao: situacao ?? this.situacao,
       cargo: cargo ?? this.cargo,
       perfilSistema: perfilSistema ?? this.perfilSistema,
+      modulosLiberados: modulosLiberados ?? this.modulosLiberados,
+      modulosSolicitados: modulosSolicitados ?? this.modulosSolicitados,
+      adminModuloProjetos: adminModuloProjetos ?? this.adminModuloProjetos,
+      adminModuloJuridica: adminModuloJuridica ?? this.adminModuloJuridica,
+      adminModuloPessoas: adminModuloPessoas ?? this.adminModuloPessoas,
     );
   }
 
   bool get isPendenteAprovacao => perfilSistema == 'pendente_aprovacao';
   bool get isAdministrador => perfilSistema == 'administrador';
+
+  /// Administradores globais têm acesso a todos os módulos do portal.
+  bool temAcessoModulo(String moduloId) {
+    if (isAdministrador &&
+        ModuloSistema.todosModulosPortal.contains(moduloId)) {
+      return true;
+    }
+    return modulosLiberados.contains(moduloId);
+  }
+
+  /// Administrador global (Macro Sigma-H) ou admin específico do módulo.
+  bool ehAdministradorModulo(String moduloId) {
+    if (moduloId == ModuloSistema.sigmaH) return isAdministrador;
+    switch (moduloId) {
+      case ModuloSistema.projetosSes:
+        return adminModuloProjetos;
+      case ModuloSistema.juridicaSes:
+        return adminModuloJuridica;
+      case ModuloSistema.pessoasSes:
+        return adminModuloPessoas;
+      default:
+        return false;
+    }
+  }
+
+  /// Ao aprovar cadastro no Macro Sigma-H: perfil usuário + acesso ao painel hospitalar.
+  UsuarioModel comAcessoSigmaHAprovado() {
+    final libs = List<String>.from(modulosLiberados);
+    if (!libs.contains(ModuloSistema.sigmaH)) {
+      libs.add(ModuloSistema.sigmaH);
+    }
+    return copyWith(perfilSistema: 'usuario', modulosLiberados: libs);
+  }
 
   /// Verdadeiro se o usuário pertence ao Gabinete do Secretário Adjunto de Gestão Hospitalar
   /// (identificado pelo setor de lotação).

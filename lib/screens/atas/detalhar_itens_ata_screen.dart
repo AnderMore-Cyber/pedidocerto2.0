@@ -140,6 +140,7 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
   final _unidadeRepo = UnidadeMedidaRepository();
 
   final List<_ItemDetalhe> _itens = [];
+
   /// Lista deduplicada por nome (exibição no dropdown).
   List<MarcaFabricanteModel> _marcas = [];
   List<UnidadeMedidaModel> _unidades = [];
@@ -504,10 +505,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
               'Adicione ao menos um item (do banco ou cadastro manual).')));
       return;
     }
-    final excludeIds = _itens
-        .map((e) => e.idItemAtaExistente)
-        .whereType<String>()
-        .toSet();
+    final excludeIds =
+        _itens.map((e) => e.idItemAtaExistente).whereType<String>().toSet();
     final usadosNoBanco = await _ataRepo.getNumerosItemUsadosNaAta(
       widget.ataId,
       excludeItemIds: excludeIds.isEmpty ? null : excludeIds,
@@ -674,9 +673,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
       return Scaffold(
         appBar: AppBar(
           title: Text('Detalhar itens - ${widget.numeroAta}'),
-          actions: [
+          actions: const [
             IconButton(
-              icon: const Icon(Icons.inventory_2_outlined),
+              icon: Icon(Icons.inventory_2_outlined),
               tooltip: 'Gerenciar marcas e fabricantes',
               onPressed: null,
             ),
@@ -732,8 +731,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                   });
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.red));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text('Erro: $e'),
+                        backgroundColor: Colors.red));
                   }
                 }
               },
@@ -762,7 +762,9 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                row.isCadastroManual ? 'Item (cadastro manual)' : 'Item do banco',
+                                row.isCadastroManual
+                                    ? 'Item (cadastro manual)'
+                                    : 'Item do banco',
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleMedium
@@ -804,7 +806,8 @@ class _DetalharItensAtaScreenState extends State<DetalharItensAtaScreen> {
                             (row.catmedAtencaoEspecialLabel != null &&
                                 row.catmedAtencaoEspecialLabel!.isNotEmpty) ||
                             (row.catmedClasseTerapeuticaLabel != null &&
-                                row.catmedClasseTerapeuticaLabel!.isNotEmpty)) ...[
+                                row.catmedClasseTerapeuticaLabel!
+                                    .isNotEmpty)) ...[
                           const SizedBox(height: 8),
                           Container(
                             width: double.infinity,

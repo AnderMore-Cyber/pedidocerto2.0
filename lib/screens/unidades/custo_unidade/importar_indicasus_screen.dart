@@ -161,8 +161,8 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.substituirImportacao != null
-            ? 'Sobrescrever indicadores (ApuraSUS)'
-            : 'Importar indicadores (ApuraSUS)'),
+            ? 'Sobrescrever indicadores (SGS)'
+            : 'Importar indicadores (SGS)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -206,12 +206,12 @@ class _ImportarIndicasusScreenState extends State<ImportarIndicasusScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Indicadores ApuraSUS (XLS/XLSX)',
+                        'Indicadores SGS (XLS/XLSX)',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Selecione a planilha de indicadores no formato padrão ApuraSUS. Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
+                        'Selecione a planilha de indicadores no formato padrão do sistema (SGS). Use arquivo .xlsx (ou salve .xls como .xlsx no Excel). '
                         'O ano de referência é detectado automaticamente quando possível.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),

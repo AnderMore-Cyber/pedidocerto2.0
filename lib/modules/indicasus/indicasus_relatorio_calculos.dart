@@ -277,4 +277,104 @@ class IndicasusRelatorioCalculos {
     });
     return lista.first;
   }
+
+  /// Coluna com texto descritivo para classificação (gráfico de categorias).
+  static String colunaCategoriaDescricao(IndicasusImportacaoModel imp) {
+    final cols = colunas(imp);
+    if (cols.isEmpty) return '';
+    final colTotal = colunaTotal(imp);
+    final periodoColunas = colunasMesesComFallback(imp).colunas;
+    final candidatas = cols
+        .where((c) => c != colTotal && !periodoColunas.contains(c))
+        .toList();
+    if (candidatas.isEmpty) return cols.first;
+
+    String? melhor;
+    var melhorScore = -1;
+    for (final col in candidatas) {
+      var score = 0;
+      for (final row in imp.linhas) {
+        final t = cellText(row[col]);
+        if (t.isEmpty) continue;
+        if (t.contains(' - ')) score += 3;
+        if (t.length > 25) score += 2;
+        if (t.length > 15) score += 1;
+        if (parseNum(t) != 0 && t.length < 15) score -= 2;
+      }
+      if (score > melhorScore) {
+        melhorScore = score;
+        melhor = col;
+      }
+    }
+    return melhor ?? candidatas.first;
+  }
+
+  static bool linhaEhAgregadoParaDistribuicao(String label) {
+    final t = label.trim();
+    if (t.isEmpty) return false;
+    final u = t.toUpperCase();
+    if (u.contains('TOTAL MENSAL DE CUSTEIO')) return false;
+    if (u.contains('TOTAL GERAL') &&
+        u.contains('CUSTEIO') &&
+        u.contains('INVESTIMENTO')) {
+      return false;
+    }
+    if (u.contains('INVESTIMENTOS COM RECURSO') && u.contains('IRE')) {
+      return false;
+    }
+    if (u.startsWith('TOTAL')) return true;
+    return RegExp(r'^\d+\.?\d*\s+\S').hasMatch(t);
+  }
+
+  /// Valores por categoria (mesma regra do painel por unidade — pizza).
+  static List<({String nome, double valor})> distribuicaoPorCategorias(
+      IndicasusImportacaoModel imp) {
+    final cols = colunas(imp);
+    if (cols.isEmpty || imp.linhas.isEmpty) return [];
+    final colCategoria = colunaCategoriaDescricao(imp);
+    final colTotal = colunaTotal(imp);
+    final periodoColunas = colunasMesesComFallback(imp).colunas;
+    final linhaTtc = linhaResumoCusteioPreferida(imp);
+    final map = <String, double>{};
+    for (final row in imp.linhas) {
+      if (linhaTtc != null && identical(row, linhaTtc)) continue;
+      final label = cellText(row[colCategoria]);
+      if (label.isEmpty) continue;
+      if (!linhaEhAgregadoParaDistribuicao(label)) continue;
+      double val = 0;
+      if (colTotal != null) val = parseNum(row[colTotal]);
+      if (val == 0 && periodoColunas.isNotEmpty) {
+        for (final c in periodoColunas) {
+          val += parseNum(row[c]);
+        }
+      }
+      map[label] = (map[label] ?? 0) + val;
+    }
+    return map.entries
+        .map((e) => (
+              nome: e.key.length > 50 ? '${e.key.substring(0, 50)}...' : e.key,
+              valor: e.value
+            ))
+        .where((e) => e.valor > 0)
+        .toList()
+      ..sort((a, b) => b.valor.compareTo(a.valor));
+  }
+
+  /// Soma categorias de várias importações (ex.: todas as unidades no ano).
+  static List<({String nome, double valor})>
+      distribuicaoPorCategoriasConsolidadoListaCompleta(
+    List<IndicasusImportacaoModel> importacoes,
+  ) {
+    final map = <String, double>{};
+    for (final imp in importacoes) {
+      for (final e in distribuicaoPorCategorias(imp)) {
+        map[e.nome] = (map[e.nome] ?? 0) + e.valor;
+      }
+    }
+    return map.entries
+        .map((e) => (nome: e.key, valor: e.value))
+        .where((e) => e.valor > 0)
+        .toList()
+      ..sort((a, b) => b.valor.compareTo(a.valor));
+  }
 }

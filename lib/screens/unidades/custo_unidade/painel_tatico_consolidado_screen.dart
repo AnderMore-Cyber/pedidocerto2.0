@@ -258,7 +258,7 @@ class _PainelTaticoConsolidadoScreenState
         linhas.addAll(linhasSgs);
         embutido = true;
         sub = 'Relatório Custos Hosp. Janeiro a Dezembro de $ano';
-        top = 'Fonte: referência embutida (SES-MT) — priorize importações ApuraSUS';
+        top = 'Fonte: referência embutida (SES-MT) — priorize importações no sistema';
         rod = top;
       }
     }
@@ -457,9 +457,9 @@ class _PainelTaticoConsolidadoScreenState
     try {
       final obs = <String>[
         if (pacote.relatorioSgsEmbutido)
-          'Sem importações Apurasus para o escopo/ano; exibindo dados de referência embutidos.'
+          'Sem importações de custo para o escopo/ano; exibindo dados de referência embutidos.'
         else
-          'Consolidado a partir das importações Apurasus (ano e unidades selecionados).',
+          'Consolidado a partir das importações no sistema (ano e unidades selecionados).',
       ];
       final bytes =
           await RelatorioConsolidadoPdfService.gerarRelatorioCustosHospitalaresSgsSesPaisagem(
@@ -469,7 +469,7 @@ class _PainelTaticoConsolidadoScreenState
       );
       final filename = pacote.relatorioSgsEmbutido
           ? 'relatorio-custos-hosp-$ano-ref-embutida-paisagem.pdf'
-          : 'relatorio-custos-hosp-$ano-apurasus-paisagem.pdf';
+          : 'relatorio-custos-hosp-$ano-sgs-paisagem.pdf';
       if (!mounted) return;
       _abrirPreviewPdf(bytes, filename);
     } catch (e) {
@@ -543,7 +543,7 @@ class _PainelTaticoConsolidadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel Tático - ApuraSUS (Consolidado)'),
+        title: const Text('Painel Tático - SGS (custos)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
@@ -672,7 +672,7 @@ class _PainelTaticoConsolidadoScreenState
             const SizedBox(height: 12),
             Text(
               'Layout padrão SES (tabelas mensais COM RH e SEM RH). '
-              'A fonte principal é sempre o que foi alimentado no sistema (importações Apurasus) para o ano/escopo selecionados. '
+              'A fonte principal é sempre o que foi alimentado no sistema (importações de custo) para o ano/escopo selecionados. '
               'Somente sem dados importados é aplicada a referência embutida.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.tertiary,
@@ -757,7 +757,7 @@ class _PainelTaticoConsolidadoScreenState
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     'Não há dados para o ano de competência $ano neste escopo '
-                    '(importe Apurasus ou use o ano com referência embutida disponível).',
+                    '(importe os dados de custo ou use o ano com referência embutida disponível).',
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
                 ),
@@ -768,7 +768,7 @@ class _PainelTaticoConsolidadoScreenState
                     ? 'Visual no mesmo formato do PDF SES: tabelas TOTAL COM RH e '
                         'TOTAL SEM RH (hospitais × meses). Use o botão PDF para exportar em paisagem.'
                     : 'Mesmo formato de tabela do relatório SES (COM RH / SEM RH). '
-                        'Valores das importações Apurasus para o ano e unidades selecionados; PDF em paisagem.',
+                        'Valores das importações de custo para o ano e unidades selecionados; PDF em paisagem.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.outline,
                     ),
@@ -870,7 +870,7 @@ class _PainelTaticoConsolidadoScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Linhas com fundo amarelo e borda laranja: unidade sem importação ApuraSUS no ano ([PENDENTE]). '
+                  'Linhas com fundo amarelo e borda laranja: unidade sem importação de custo no ano ([PENDENTE]). '
                   'Sem histórico para comparar: coluna «Variação» com «Sem dado no ano anterior» ou «Sem base no ano anterior» (ex.: total 0 no ano menor e valor no ano maior).',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.outline,
@@ -1096,7 +1096,7 @@ class _PainelTaticoConsolidadoScreenState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Painel Tático - ApuraSUS (Consolidado)',
+          'Painel Tático - SGS (custos)',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF1B4965),

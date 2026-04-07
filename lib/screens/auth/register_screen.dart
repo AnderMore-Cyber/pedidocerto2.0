@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import 'auth_errors.dart';
@@ -29,6 +30,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmarSenhaController = TextEditingController();
   bool _loading = false;
   String? _erro;
+  bool _solicProjetos = false;
+  bool _solicJuridica = false;
+  bool _solicPessoas = false;
 
   @override
   void dispose() {
@@ -53,10 +57,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
       if (!mounted) return;
       try {
+        final solic = <String>[
+          if (_solicProjetos) ModuloSistema.projetosSes,
+          if (_solicJuridica) ModuloSistema.juridicaSes,
+          if (_solicPessoas) ModuloSistema.pessoasSes,
+        ];
         await UsuarioRepository().createUsuario(UsuarioModel(
           nome: nome,
           email: email,
           perfilSistema: 'pendente_aprovacao',
+          modulosLiberados: const [],
+          modulosSolicitados: solic,
         ));
       } catch (_) {
         // Se falhar (ex.: RLS), o usuário poderá completar perfil após confirmar o e-mail
@@ -213,6 +224,51 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       style: const TextStyle(color: Colors.red, fontSize: 12),
                     ),
                   ],
+                  const SizedBox(height: 20),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Solicitar adesão a módulos da SES-MT (opcional)',
+                      style: TextStyle(
+                        color: Colors.grey.shade700,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Após aprovação do seu cadastro no sistema, um administrador de cada módulo analisará o pedido.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(ModuloSistema.titulo(ModuloSistema.projetosSes)),
+                    value: _solicProjetos,
+                    onChanged: _loading
+                        ? null
+                        : (v) => setState(() => _solicProjetos = v ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(ModuloSistema.titulo(ModuloSistema.juridicaSes)),
+                    value: _solicJuridica,
+                    onChanged: _loading
+                        ? null
+                        : (v) => setState(() => _solicJuridica = v ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(ModuloSistema.titulo(ModuloSistema.pessoasSes)),
+                    value: _solicPessoas,
+                    onChanged: _loading
+                        ? null
+                        : (v) => setState(() => _solicPessoas = v ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
                   const SizedBox(height: 20),
                   authPrimaryButton(
                     onPressed: _cadastrar,
