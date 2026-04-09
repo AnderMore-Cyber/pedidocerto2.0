@@ -720,7 +720,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel Tático - SGS'),
+        title: const Text('Painel Tático - SGS (indicadores)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -811,7 +811,7 @@ class _PainelSgsScreenState extends State<PainelSgsScreen> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        'Painel Tático - SGS',
+                                        'Painel Tático - SGS (indicadores)',
                                         style: Theme.of(context)
                                             .textTheme
                                             .titleLarge

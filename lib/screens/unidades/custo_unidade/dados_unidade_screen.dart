@@ -647,7 +647,7 @@ class _DadosUnidadeScreenState extends State<DadosUnidadeScreen> {
                               child: Icon(Icons.dashboard_customize)),
                           title: const Text('Painel de indicadores'),
                           subtitle: const Text(
-                            'Painel Tático - SGS por ano de competência',
+                            'Painel Tático - SGS (indicadores) por ano de competência',
                           ),
                           trailing:
                               const Icon(Icons.arrow_forward_ios, size: 16),

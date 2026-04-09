@@ -45,7 +45,8 @@ class _DragHorizontalScrollBehavior extends MaterialScrollBehavior {
       };
 }
 
-/// Painel Tático consolidado: unidades sob gestão hospitalar, filtro todas/uma e exportação PDF.
+/// Painel Tático consolidado de **custos** (fonte: importações **ApuraSUS**; referência SES pode complementar).
+/// Indicadores SGS ficam em [PainelSgsConsolidadoScreen].
 class PainelTaticoConsolidadoScreen extends StatefulWidget {
   const PainelTaticoConsolidadoScreen({super.key, required this.onBack});
 
@@ -543,7 +544,7 @@ class _PainelTaticoConsolidadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Painel Tático - SGS (custos)'),
+        title: const Text('Painel Tático - ApuraSUS (custos)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: widget.onBack,
@@ -1096,7 +1097,7 @@ class _PainelTaticoConsolidadoScreenState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Painel Tático - SGS (custos)',
+          'Painel Tático - ApuraSUS (custos)',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF1B4965),

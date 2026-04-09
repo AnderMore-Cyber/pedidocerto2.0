@@ -12,7 +12,7 @@ import '../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
 import '../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 
-/// Painel consolidado de custos e indicadores (SGS) para unidades sob gestão hospitalar.
+/// Painel consolidado: **custos** (importações ApuraSUS) e **indicadores** (SGS) — gestão hospitalar.
 class PainelConsolidadoCustoSgs extends StatefulWidget {
   const PainelConsolidadoCustoSgs({super.key, this.onDadosAtualizados});
 
@@ -468,7 +468,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Painel consolidado SGS',
+                        'Painel consolidado — ApuraSUS (custos) e SGS (indicadores)',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -720,7 +720,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'KPI consolidado SGS',
+                  'KPI consolidado — custos (ApuraSUS)',
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         letterSpacing: 0.2,
                         fontWeight: FontWeight.w600,
@@ -1230,7 +1230,7 @@ class _PainelConsolidadoCustoSgsState extends State<PainelConsolidadoCustoSgs> {
           ),
           const SizedBox(height: 4),
           Text(
-            'SGS · expanda para ver subcategorias',
+            'ApuraSUS · expanda para ver subcategorias de gasto',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),

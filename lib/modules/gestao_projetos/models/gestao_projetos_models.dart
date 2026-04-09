@@ -657,6 +657,8 @@ class ProjectAreaModel {
     this.teamNome,
     this.responsavelId,
     this.responsavelNome,
+    /// Só pode concluir esta etapa após a entrega referenciada estar finalizada (regra de negócio na UI).
+    this.dependsOnDemandId,
   });
 
   final String id;
@@ -669,6 +671,7 @@ class ProjectAreaModel {
   /// Servidor responsável pela etapa (fase).
   final String? responsavelId;
   final String? responsavelNome;
+  final String? dependsOnDemandId;
 
   factory ProjectAreaModel.fromJson(Map<String, dynamic> json) {
     String? teamNome;
@@ -693,6 +696,7 @@ class ProjectAreaModel {
       teamNome: teamNome,
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
+      dependsOnDemandId: json['depends_on_demand_id'] as String?,
     );
   }
 
@@ -703,6 +707,7 @@ class ProjectAreaModel {
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
+        if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
       };
 }
 
@@ -728,6 +733,7 @@ class ProjectDemandModel {
     required this.dataFim,
     this.responsavelId,
     this.responsavelNome,
+    this.dependsOnDemandId,
   });
 
   final String id;
@@ -740,6 +746,7 @@ class ProjectDemandModel {
   /// Servidor responsável pela entrega.
   final String? responsavelId;
   final String? responsavelNome;
+  final String? dependsOnDemandId;
 
   factory ProjectDemandModel.fromJson(Map<String, dynamic> json) {
     String? respNome;
@@ -759,6 +766,7 @@ class ProjectDemandModel {
       dataFim: DateTime.parse(json['data_fim'] as String),
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
+      dependsOnDemandId: json['depends_on_demand_id'] as String?,
     );
   }
 
@@ -770,10 +778,11 @@ class ProjectDemandModel {
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
+        if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
       };
 }
 
-enum TaskStatusProjeto { aberta, emAndamento, concluida }
+enum TaskStatusProjeto { aberta, emAndamento, revisao, concluida }
 
 extension TaskStatusProjetoX on TaskStatusProjeto {
   String get dbValue {
@@ -782,6 +791,8 @@ extension TaskStatusProjetoX on TaskStatusProjeto {
         return 'aberta';
       case TaskStatusProjeto.emAndamento:
         return 'em_andamento';
+      case TaskStatusProjeto.revisao:
+        return 'revisao';
       case TaskStatusProjeto.concluida:
         return 'concluida';
     }
@@ -791,6 +802,8 @@ extension TaskStatusProjetoX on TaskStatusProjeto {
     switch (v) {
       case 'em_andamento':
         return TaskStatusProjeto.emAndamento;
+      case 'revisao':
+        return TaskStatusProjeto.revisao;
       case 'concluida':
         return TaskStatusProjeto.concluida;
       default:
@@ -810,6 +823,7 @@ class TaskProjetoModel {
     required this.dataFim,
     this.responsavelId,
     this.responsavelNome,
+    this.dependsOnDemandId,
   });
 
   final String id;
@@ -821,6 +835,7 @@ class TaskProjetoModel {
   final DateTime dataFim;
   final String? responsavelId;
   final String? responsavelNome;
+  final String? dependsOnDemandId;
 
   factory TaskProjetoModel.fromJson(Map<String, dynamic> json) {
     String? respNome;
@@ -840,6 +855,7 @@ class TaskProjetoModel {
       dataFim: DateTime.parse(json['data_fim'] as String),
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
+      dependsOnDemandId: json['depends_on_demand_id'] as String?,
     );
   }
 
@@ -851,7 +867,38 @@ class TaskProjetoModel {
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
+        if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
       };
+
+  TaskProjetoModel copyWith({
+    String? id,
+    String? demandId,
+    String? titulo,
+    String? descricao,
+    TaskStatusProjeto? status,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String? responsavelId,
+    String? responsavelNome,
+    String? dependsOnDemandId,
+    bool clearDescricao = false,
+    bool clearResponsavel = false,
+    bool clearDependsOnDemand = false,
+  }) {
+    return TaskProjetoModel(
+      id: id ?? this.id,
+      demandId: demandId ?? this.demandId,
+      titulo: titulo ?? this.titulo,
+      descricao: clearDescricao ? null : (descricao ?? this.descricao),
+      status: status ?? this.status,
+      dataInicio: dataInicio ?? this.dataInicio,
+      dataFim: dataFim ?? this.dataFim,
+      responsavelId: clearResponsavel ? null : (responsavelId ?? this.responsavelId),
+      responsavelNome: clearResponsavel ? null : (responsavelNome ?? this.responsavelNome),
+      dependsOnDemandId:
+          clearDependsOnDemand ? null : (dependsOnDemandId ?? this.dependsOnDemandId),
+    );
+  }
 }
 
 /// Árvore em memória para a UI.

@@ -639,7 +639,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
           SidebarMenuItem(
             id: 'painel-tatico-consolidado',
-            label: 'Painel Tático - SGS (custos)',
+            label: 'Painel Tático - ApuraSUS (custos)',
             icon: Icons.stacked_bar_chart,
             onTap: () => _navigateTo('painel-tatico-consolidado'),
           ),
@@ -741,7 +741,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         onPressed: () =>
                             _navigateTo('painel-tatico-consolidado'),
                         icon: const Icon(Icons.stacked_bar_chart),
-                        label: const Text('Painel Tático - SGS (custos)'),
+                        label: const Text('Painel Tático - ApuraSUS (custos)'),
                       ),
                       const SizedBox(height: 8),
                       OutlinedButton.icon(

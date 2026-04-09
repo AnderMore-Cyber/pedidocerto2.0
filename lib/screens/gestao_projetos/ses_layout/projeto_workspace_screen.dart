@@ -3,9 +3,101 @@ import 'package:intl/intl.dart';
 
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
+import '../../../modules/gestao_projetos/services/plano_dependencia_ui.dart';
+import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
+import '../projetos_form_dialogs.dart';
 import 'ses_projetos_theme.dart';
+
+/// Insere referência a etapa / entrega / tarefa (renderizada como destaque no texto).
+String _tokenCitacao(String tipo, String texto) {
+  final safe = texto.replaceAll('[', '‹').replaceAll(']', '›');
+  return '[[$tipo:$safe]]';
+}
+
+/// Insere menção a usuário (nome + matrícula visíveis no comentário).
+String _tokenUsuarioMencao(String nome, String? matricula) {
+  final n = nome.replaceAll('[', '‹').replaceAll(']', '›').replaceAll('|', '¦');
+  final m = (matricula == null || matricula.trim().isEmpty ? '—' : matricula.trim())
+      .replaceAll('[', '‹')
+      .replaceAll(']', '›')
+      .replaceAll('|', '¦');
+  return '[[user:$n|$m]]';
+}
+
+List<InlineSpan> _spansComentarioTexto(String texto, TextStyle base) {
+  final re = RegExp(r'\[\[(etapa|entrega|tarefa|user):([^\]]+)\]\]');
+  final spans = <InlineSpan>[];
+  var pos = 0;
+  for (final m in re.allMatches(texto)) {
+    if (m.start > pos) {
+      spans.add(TextSpan(text: texto.substring(pos, m.start), style: base));
+    }
+    final kind = m.group(1)!;
+    final raw = m.group(2)!;
+    late final String display;
+    late final Color fg;
+    late final Color bg;
+    switch (kind) {
+      case 'etapa':
+        display = 'Etapa: $raw';
+        fg = SesProjetosTheme.sidebarBg;
+        bg = fg.withValues(alpha: 0.14);
+        break;
+      case 'entrega':
+        display = 'Entrega: $raw';
+        fg = const Color(0xFF1565C0);
+        bg = fg.withValues(alpha: 0.12);
+        break;
+      case 'tarefa':
+        display = 'Tarefa: $raw';
+        fg = const Color(0xFF2E7D32);
+        bg = fg.withValues(alpha: 0.12);
+        break;
+      case 'user':
+        final pipe = raw.indexOf('|');
+        final nomeVis = (pipe >= 0 ? raw.substring(0, pipe) : raw).replaceAll('¦', '|');
+        final matVis = (pipe >= 0 ? raw.substring(pipe + 1) : '—').replaceAll('¦', '|');
+        display = '@$nomeVis · mat. $matVis';
+        fg = const Color(0xFF6A1B9A);
+        bg = fg.withValues(alpha: 0.12);
+        break;
+      default:
+        display = raw;
+        fg = Colors.grey.shade800;
+        bg = Colors.transparent;
+    }
+    spans.add(
+      TextSpan(
+        text: display,
+        style: base.copyWith(
+          color: fg,
+          fontWeight: FontWeight.w700,
+          backgroundColor: bg,
+        ),
+      ),
+    );
+    spans.add(const TextSpan(text: ' '));
+    pos = m.end;
+  }
+  if (pos < texto.length) {
+    spans.add(TextSpan(text: texto.substring(pos), style: base));
+  }
+  return spans;
+}
+
+/// Cores lavadas das colunas do Kanban (fundo + borda lateral).
+abstract final class _KanbanColores {
+  static const Color todoBg = Color(0xFFE8F5E9);
+  static const Color todoBorder = Color(0xFFB2DFDB);
+  static const Color doingBg = Color(0xFFFFFDE7);
+  static const Color doingBorder = Color(0xFFFFF59D);
+  static const Color revBg = Color(0xFFF0F0F0);
+  static const Color revBorder = Color(0xFFBDBDBD);
+  static const Color doneBg = Color(0xFFE8EEF7);
+  static const Color doneBorder = Color(0xFF90CAF9);
+}
 
 /// Detalhe do projeto: cabeçalho azul, abas (mock SES) e conteúdos com dados reais + complementos locais.
 class ProjetoWorkspaceScreen extends StatefulWidget {
@@ -36,9 +128,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   String? _gerenteNome;
   bool _loading = true;
   int? _riskSelected;
+  Set<String> _membrosTimesIds = {};
+
+  /// Movimentações entre colunas do Kanban (sessão atual; inclui nome, matrícula, data/hora).
+  final _kanbanMovimentacaoLogs = <_KanbanMovimentacaoLog>[];
 
   final _comentarios = <_ComentarioLocal>[];
   final _comentarioCtrl = TextEditingController();
+  final _comentarioFocus = FocusNode();
+  bool _heroDescExpanded = false;
 
   static const _tabLabels = [
     'Visão geral',
@@ -56,6 +154,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     super.initState();
     final idx = widget.initialTab.clamp(0, _tabLabels.length - 1);
     _tabController = TabController(length: _tabLabels.length, vsync: this, initialIndex: idx);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) setState(() {});
+    });
     _load();
   }
 
@@ -63,6 +164,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   void dispose() {
     _tabController.dispose();
     _comentarioCtrl.dispose();
+    _comentarioFocus.dispose();
     super.dispose();
   }
 
@@ -71,6 +173,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     try {
       final p = await _repo.getProjetoPorId(widget.projetoId);
       final tree = await _repo.carregarArvoreProjeto(widget.projetoId);
+      final membros = await _repo.listarUsuarioIdsMembrosDeAlgumTime();
       String? gn;
       if (p?.gerenteProjetoId != null) {
         final u = await _userRepo.getUsuarioById(p!.gerenteProjetoId!);
@@ -81,6 +184,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           _project = p;
           _tree = tree;
           _gerenteNome = gn;
+          _membrosTimesIds = membros;
         });
       }
     } finally {
@@ -88,29 +192,207 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
   }
 
-  double get _progress {
+  /// Progresso pelo **encerramento de entregas**: entrega conta concluída quando todas as tarefas estão concluídas.
+  double get _progressEntregas {
     final t = _tree;
-    if (t == null || t.totalTarefas == 0) return 0;
-    return t.tarefasConcluidas / t.totalTarefas;
+    if (t == null) return 0;
+    var total = 0;
+    var done = 0;
+    for (final a in t.areas) {
+      for (final d in a.demands) {
+        if (d.tasks.isEmpty) continue;
+        total++;
+        if (d.tasks.every((tk) => tk.status == TaskStatusProjeto.concluida)) {
+          done++;
+        }
+      }
+    }
+    if (total == 0) return 0;
+    return done / total;
+  }
+
+  double _pctTempoDecorridoProjeto(ProjectModel p) {
+    final ini = DateTime(p.dataInicio.year, p.dataInicio.month, p.dataInicio.day);
+    final fim = DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
+    final hoje = DateTime.now();
+    final h = DateTime(hoje.year, hoje.month, hoje.day);
+    final total = fim.difference(ini).inDays + 1;
+    if (total <= 0) return 1;
+    final decorrido = h.difference(ini).inDays.clamp(0, total);
+    return decorrido / total;
   }
 
   List<_TaskFlat> get _tasksFlat {
     final tree = _tree;
     if (tree == null) return [];
     final out = <_TaskFlat>[];
-    for (final a in tree.areas) {
-      for (final d in a.demands) {
-        for (final task in d.tasks) {
+    for (var ai = 0; ai < tree.areas.length; ai++) {
+      final a = tree.areas[ai];
+      for (var di = 0; di < a.demands.length; di++) {
+        final d = a.demands[di];
+        for (var ti = 0; ti < d.tasks.length; ti++) {
+          final task = d.tasks[ti];
           out.add(_TaskFlat(
             areaNome: a.area.nome,
             demandNome: d.demand.nome,
             task: task,
+            etapaOrdem: ai + 1,
+            demandOrdem: di + 1,
+            tarefaOrdem: ti + 1,
           ));
         }
       }
     }
     out.sort((a, b) => a.task.dataFim.compareTo(b.task.dataFim));
     return out;
+  }
+
+  ProjectDemandModel? _demandaPorId(String demandId) {
+    final tree = _tree;
+    if (tree == null) return null;
+    for (final at in tree.areas) {
+      for (final dt in at.demands) {
+        if (dt.demand.id == demandId) return dt.demand;
+      }
+    }
+    return null;
+  }
+
+  Map<String, String> _responsaveisRapidosPlano() => responsaveisPlanoVisiveisParaTarefa(
+        responsaveisUnicosDoPlano(_tree),
+        _membrosTimesIds,
+      );
+
+  Future<void> _snackErro(Object e) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+  }
+
+  Future<void> _atualizarTarefaStatus(
+    TaskProjetoModel t,
+    TaskStatusProjeto status, {
+    bool registrarMovimentacaoKanban = false,
+    _TaskFlat? contextoPlano,
+  }) async {
+    final anterior = t.status;
+    if (anterior == status) return;
+    try {
+      await _repo.atualizarTarefa(t.copyWith(status: status));
+      if (registrarMovimentacaoKanban && mounted) {
+        final agora = DateTime.now();
+        setState(() {
+          _kanbanMovimentacaoLogs.insert(
+            0,
+            _KanbanMovimentacaoLog(
+              quando: agora,
+              nome: widget.usuarioLogado?.nome ?? 'Usuário',
+              matricula: widget.usuarioLogado?.matricula,
+              tarefaTitulo: contextoPlano?.task.titulo ?? t.titulo,
+              codigoTarefa: contextoPlano?.codigoTarefa ?? '—',
+              de: _statusLabel(anterior),
+              para: _statusLabel(status),
+            ),
+          );
+        });
+      }
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Status: ${_statusLabel(status)}')),
+        );
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
+  Future<void> _editarTarefaDialog(_TaskFlat tf) async {
+    final demanda = _demandaPorId(tf.task.demandId);
+    if (demanda == null) {
+      await _snackErro('Entrega da tarefa não encontrada.');
+      return;
+    }
+    final m = await showTarefaFormDialog(
+      context,
+      demanda: demanda,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      existente: tf.task,
+      usuarioRepo: _userRepo,
+      responsaveisRapidosDoPlano: _responsaveisRapidosPlano(),
+      arvorePlano: _tree,
+    );
+    if (m == null) return;
+    try {
+      await _repo.atualizarTarefa(m);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tarefa atualizada.')));
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
+  Future<ProjectDemandModel?> _escolherEntregaDialog() async {
+    final tree = _tree;
+    if (tree == null) return null;
+    final itens = <({ProjectDemandModel d, String label})>[];
+    for (final at in tree.areas) {
+      for (final dt in at.demands) {
+        itens.add((d: dt.demand, label: '${at.area.nome} › ${dt.demand.nome}'));
+      }
+    }
+    if (itens.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cadastre etapas e entregas no TAP (editar projeto) antes de criar tarefas.'),
+          ),
+        );
+      }
+      return null;
+    }
+    return showDialog<ProjectDemandModel>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nova tarefa'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: itens.length,
+            itemBuilder: (_, i) {
+              final e = itens[i];
+              return ListTile(
+                title: Text(e.label, maxLines: 3, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.pop(ctx, e.d),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _abrirNovaTarefa() async {
+    final d = await _escolherEntregaDialog();
+    if (d == null || !mounted) return;
+    await fluxoNovaTarefaComOpcaoRepetir(
+      context: context,
+      demanda: d,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      usuarioRepo: _userRepo,
+      persistir: (tk) async {
+        await _repo.criarTarefa(tk);
+        await _load();
+      },
+      onErro: _snackErro,
+      responsaveisRapidosResolver: _responsaveisRapidosPlano,
+      arvorePlano: _tree,
+    );
   }
 
   @override
@@ -129,24 +411,57 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final hoje = DateTime.now();
     final diasRest = proj.dataFim.difference(DateTime(hoje.year, hoje.month, hoje.day)).inDays;
-    final progPct = (_progress * 100).round();
+    final progPct = (_progressEntregas * 100).round();
     final orcPct = proj.orcamentoEstimado != null && proj.orcamentoEstimado! > 0
         ? (progPct.clamp(0, 100))
         : 66;
     final riscoCount = proj.riscosIniciais.length;
 
+    final tabIx = _tabController.index;
+    final fabTarefas = tabIx == 1 || tabIx == 2;
+
     return Scaffold(
       backgroundColor: SesProjetosTheme.pageBg,
       appBar: AppBar(
         backgroundColor: SesProjetosTheme.cardWhite,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         foregroundColor: Colors.black87,
         elevation: 0,
-        title: const Text('SES Projetos'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: Colors.grey.shade200),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Workspace · SES Projetos',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              proj.nome,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.black87),
+            ),
+          ],
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
+      floatingActionButton: fabTarefas && !_loading
+          ? FloatingActionButton.extended(
+              backgroundColor: SesProjetosTheme.sidebarBg,
+              foregroundColor: Colors.white,
+              onPressed: _abrirNovaTarefa,
+              icon: const Icon(Icons.add_task_outlined),
+              label: const Text('Nova tarefa'),
+            )
+          : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -160,31 +475,141 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             riscoCount: riscoCount,
           ),
           Material(
+            elevation: 1,
+            shadowColor: Colors.black26,
             color: SesProjetosTheme.cardWhite,
             child: TabBar(
               controller: _tabController,
               isScrollable: true,
+              dividerColor: Colors.transparent,
               labelColor: SesProjetosTheme.sidebarBg,
               unselectedLabelColor: Colors.grey.shade600,
-              indicatorColor: SesProjetosTheme.sidebarBg,
+              labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+              indicator: UnderlineTabIndicator(
+                borderSide: const BorderSide(width: 3, color: SesProjetosTheme.sidebarBg),
+                insets: const EdgeInsets.symmetric(horizontal: 10),
+              ),
               tabs: [for (final l in _tabLabels) Tab(text: l)],
             ),
           ),
           Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _tabVisaoGeral(proj, progPct),
-                _tabTarefas(),
-                _tabKanban(),
-                _tabRiscos(proj),
-                _tabKpis(progPct),
-                _tabMae(),
-                _tabHistorico(),
-                _tabComentarios(),
-              ],
+            child: ColoredBox(
+              color: SesProjetosTheme.pageBg,
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _tabVisaoGeral(proj, progPct),
+                  _tabTarefas(),
+                  _tabKanban(),
+                  _tabRiscos(proj),
+                  _tabKpis(progPct),
+                  _tabMae(),
+                  _tabHistorico(),
+                  _tabComentarios(),
+                ],
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroCronogramaStrip(ProjectModel proj, int diasRest) {
+    final tree = _tree;
+    final pctDec = _pctTempoDecorridoProjeto(proj);
+    final projecao = dataProjecaoFimPorRitmo(proj, tree);
+    final atrRitmo = projecaoAposPrazoPlanejado(proj, tree);
+    final alertaPrazo = diasRest < 30 && proj.status == StatusProjetoPublico.emExecucao;
+    final risco = atrRitmo || alertaPrazo;
+    final df = DateFormat('dd/MM/yyyy', 'pt_BR');
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.schedule, size: 16, color: Colors.white.withValues(alpha: 0.88)),
+              const SizedBox(width: 8),
+              Text(
+                'Linha do tempo',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${(pctDec * 100).round()}% do prazo decorrido',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: pctDec.clamp(0.0, 1.0),
+              minHeight: 6,
+              backgroundColor: Colors.white24,
+              color: risco ? SesProjetosTheme.accentOrange : Colors.lightGreenAccent.shade400,
+            ),
+          ),
+          if (projecao != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  atrRitmo ? Icons.flag_circle_outlined : Icons.flag_outlined,
+                  size: 15,
+                  color: Colors.white.withValues(alpha: 0.85),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Projeção de término (ritmo atual): ${df.format(projecao)}'
+                    '${atrRitmo ? ' — após o prazo planejado' : ''}',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (risco) ...[
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 15, color: Colors.orange.shade100),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    atrRitmo
+                        ? 'Ritmo atual não fecha no prazo — revise escopo ou recursos.'
+                        : 'Prazo próximo — revise o cronograma e prioridades.',
+                    style: TextStyle(color: Colors.orange.shade50, fontSize: 11.5, height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -199,13 +624,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     required int orcPct,
     required int riscoCount,
   }) {
-    final alerta = diasRest < 30 && proj.status == StatusProjetoPublico.emExecucao;
     return LayoutBuilder(
       builder: (context, c) {
         final narrow = c.maxWidth < 720;
         return Container(
           width: double.infinity,
-          padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 16, narrow ? 12 : 20, 12),
+          padding: EdgeInsets.fromLTRB(narrow ? 12 : 18, narrow ? 10 : 12, narrow ? 12 : 18, 10),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [SesProjetosTheme.headerHero, Color(0xFF243B6B)],
@@ -216,17 +640,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Projetos › ${proj.nome}',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12),
-              ),
-              const SizedBox(height: 8),
               if (narrow)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _ring(progPct),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     _heroTextBlock(context, proj, df, diasRest),
                   ],
                 )
@@ -235,39 +654,22 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _ring(progPct),
-                    const SizedBox(width: 20),
+                    const SizedBox(width: 16),
                     Expanded(child: _heroTextBlock(context, proj, df, diasRest)),
                     const SizedBox(width: 12),
-                    _heroKpis(progPct, riscoCount, orcPct),
+                    // Largura finita: o bloco de KPIs usa Row + Expanded; sem isso o layout
+                    // quebra (restrição horizontal ilimitada) e o body pode ficar em branco no web.
+                    SizedBox(
+                      width: (c.maxWidth * 0.30).clamp(220.0, 380.0),
+                      child: _heroKpis(riscoCount, orcPct, narrow: false),
+                    ),
                   ],
                 ),
               if (narrow) ...[
-                const SizedBox(height: 12),
-                _heroKpis(progPct, riscoCount, orcPct),
-              ],
-              if (alerta) ...[
                 const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: SesProjetosTheme.accentOrange.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, color: Colors.orange.shade900, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Projeção: risco de atraso — revise o cronograma',
-                          style: TextStyle(color: Colors.orange.shade900, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _heroKpis(riscoCount, orcPct, narrow: true),
               ],
+              _heroCronogramaStrip(proj, diasRest),
             ],
           ),
         );
@@ -281,18 +683,19 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       duration: const Duration(milliseconds: 1200),
       curve: Curves.easeOutCubic,
       builder: (context, v, _) {
+        const size = 76.0;
         return SizedBox(
-          width: 100,
-          height: 100,
+          width: size,
+          height: size,
           child: Stack(
             alignment: Alignment.center,
             children: [
               SizedBox(
-                width: 100,
-                height: 100,
+                width: size,
+                height: size,
                 child: CircularProgressIndicator(
                   value: v,
-                  strokeWidth: 8,
+                  strokeWidth: 6,
                   backgroundColor: Colors.white24,
                   color: Colors.white,
                 ),
@@ -302,7 +705,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
-                  fontSize: 20,
+                  fontSize: 17,
                 ),
               ),
             ],
@@ -328,7 +731,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 proj.nome,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 22,
+                  fontSize: 18,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -342,19 +745,44 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               ),
               child: Text(
                 StatusProjetoPublico.labelPt(proj.status),
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          proj.descricao ?? proj.escopo ?? proj.objetivos ?? '—',
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.9), height: 1.35),
+        const SizedBox(height: 6),
+        Builder(
+          builder: (context) {
+            final desc = proj.descricao ?? proj.escopo ?? proj.objetivos ?? '—';
+            final long = desc.length > 120 || desc.contains('\n');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  desc,
+                  maxLines: _heroDescExpanded ? 8 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), height: 1.35, fontSize: 13.5),
+                ),
+                if (long)
+                  TextButton(
+                    onPressed: () => setState(() => _heroDescExpanded = !_heroDescExpanded),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: Colors.white70,
+                    ),
+                    child: Text(
+                      _heroDescExpanded ? 'Ver menos' : 'Ver descrição completa',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 16,
           runSpacing: 8,
@@ -382,60 +810,143 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
-  Widget _heroKpis(int progPct, int riscoCount, int orcPct) {
+  Widget _heroKpis(int riscoCount, int orcPct, {required bool narrow}) {
     Widget card(IconData i, String t, String v) {
       return Container(
-        width: 120,
-        padding: const EdgeInsets.all(12),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white24),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(i, color: Colors.white70, size: 20),
-            const SizedBox(height: 8),
-            Text(v, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
-            Text(t, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 11)),
+            Row(
+              children: [
+                Icon(i, color: Colors.white70, size: 18),
+                const Spacer(),
+                Text(
+                  v,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(t, style: TextStyle(color: Colors.white.withValues(alpha: 0.78), fontSize: 10.5)),
           ],
         ),
       );
     }
 
+    final wTarefas = '${_tree?.tarefasConcluidas ?? 0}/${_tree?.totalTarefas ?? 0}';
+    final cards = <Widget>[
+      card(Icons.checklist, 'Tarefas no plano', wTarefas),
+      card(Icons.warning_amber_outlined, 'Riscos (termo)', '$riscoCount'),
+      card(Icons.pie_chart_outline, 'Budget (estim.)', '$orcPct%'),
+    ];
+
+    if (narrow) {
+      return SizedBox(
+        height: 88,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: cards.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) => SizedBox(width: 132, child: cards[i]),
+        ),
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        card(Icons.checklist, 'Tarefas', '${_tree?.tarefasConcluidas ?? 0}/${_tree?.totalTarefas ?? 0}'),
-        const SizedBox(height: 8),
-        card(Icons.warning_amber_outlined, 'Riscos', '$riscoCount'),
-        const SizedBox(height: 8),
-        card(Icons.pie_chart_outline, 'Budget', '$orcPct%'),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: cards[0]),
+            const SizedBox(width: 8),
+            Expanded(child: cards[1]),
+            const SizedBox(width: 8),
+            Expanded(child: cards[2]),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _workspaceSectionTitle(IconData icon, String title) {
+    return Row(
+      children: [
+        Icon(icon, size: 22, color: SesProjetosTheme.sidebarBg),
+        const SizedBox(width: 8),
+        Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
       ],
     );
   }
 
   Widget _tabVisaoGeral(ProjectModel proj, int progPct) {
+    final tipo = TipoProjetoPublico.label(
+      TipoProjetoPublico.fromDb(proj.tipoProjeto) ?? TipoProjetoPublico.outros,
+    );
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Resumo',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Progresso físico estimado pelas tarefas: $progPct%. '
-            'Tipo: ${TipoProjetoPublico.label(TipoProjetoPublico.fromDb(proj.tipoProjeto) ?? TipoProjetoPublico.outros)}.',
-            style: TextStyle(color: Colors.grey.shade800, height: 1.4),
+          _workspaceSectionTitle(Icons.summarize_outlined, 'Resumo executivo'),
+          const SizedBox(height: 10),
+          Material(
+            color: Colors.white,
+            elevation: 1,
+            shadowColor: Colors.black26,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Entregas concluídas no plano: $progPct%',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: (progPct / 100).clamp(0.0, 1.0),
+                      minHeight: 8,
+                      backgroundColor: Colors.grey.shade200,
+                      color: SesProjetosTheme.sidebarActive,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Tipo de projeto: $tipo. O percentual do cabeçalho reflete entregas totalmente concluídas '
+                    '(todas as tarefas da entrega em “Concluído”). Use Tarefas e Kanban para operar.',
+                    style: TextStyle(color: Colors.grey.shade800, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
           ),
           if ((proj.alinhamentoEstrategico ?? '').isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text('Alinhamento estratégico', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(proj.alinhamentoEstrategico!),
+            const SizedBox(height: 20),
+            _workspaceSectionTitle(Icons.alt_route_outlined, 'Alinhamento estratégico'),
+            const SizedBox(height: 10),
+            Material(
+              color: Colors.white,
+              elevation: 1,
+              shadowColor: Colors.black26,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  proj.alinhamentoEstrategico!,
+                  style: TextStyle(height: 1.45, color: Colors.grey.shade900),
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -443,36 +954,184 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Widget _tabTarefas() {
-    final list = _tasksFlat;
-    if (list.isEmpty) {
-      return const Center(child: Text('Nenhuma tarefa cadastrada.'));
+    final tree = _tree;
+    if (tree == null || tree.areas.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Nenhuma etapa no plano. Edite o projeto no TAP (cronograma).'),
+        ),
+      );
     }
     final df = DateFormat('dd MMM', 'pt_BR');
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: list.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, i) {
-        final tf = list[i];
-        final t = tf.task;
-        return Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          elevation: 1,
-          child: ListTile(
-            title: Text(t.titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('${tf.areaNome} › ${tf.demandNome}'),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(_statusLabel(t.status), style: const TextStyle(fontSize: 12)),
-                Text(df.format(t.dataFim), style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-              ],
-            ),
+    var nTarefas = 0;
+    for (final a in tree.areas) {
+      for (final d in a.demands) {
+        nTarefas += d.tasks.length;
+      }
+    }
+    if (nTarefas == 0) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Nenhuma tarefa cadastrada.'),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _abrirNovaTarefa,
+                icon: const Icon(Icons.add_task_outlined),
+                label: const Text('Nova tarefa'),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (var ai = 0; ai < tree.areas.length; ai++)
+          if (tree.areas[ai].demands.any((dt) => dt.tasks.isNotEmpty))
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              elevation: 1,
+              child: ExpansionTile(
+                leading: etapaContemPreRequisitoEntrega(tree.areas[ai])
+                    ? Badge(
+                        backgroundColor: Colors.deepOrange,
+                        smallSize: 7,
+                        child: const Icon(Icons.view_timeline_outlined),
+                      )
+                    : const Icon(Icons.view_timeline_outlined),
+                title: Text(
+                  '${tree.areas[ai].area.nome} · Etapa ${ai + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: subtituloComDependenciasEtapa(
+                  tree,
+                  tree.areas[ai],
+                  linhaBase: Text(
+                    '${tree.areas[ai].demands.fold<int>(0, (s, d) => s + d.tasks.length)} tarefa(s)',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                ),
+                children: [
+                  for (var di = 0; di < tree.areas[ai].demands.length; di++)
+                    if (tree.areas[ai].demands[di].tasks.isNotEmpty)
+                      Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          leading: demandaOuTarefasComDependencia(tree.areas[ai].demands[di])
+                              ? Badge(
+                                  backgroundColor: Colors.deepOrange.shade700,
+                                  smallSize: 6,
+                                  child: Icon(
+                                    tree.areas[ai].demands[di].demand.tipoRito == DemandaTipoRito.agile
+                                        ? Icons.bolt_outlined
+                                        : Icons.architecture_outlined,
+                                    size: 20,
+                                  ),
+                                )
+                              : Icon(
+                                  tree.areas[ai].demands[di].demand.tipoRito == DemandaTipoRito.agile
+                                      ? Icons.bolt_outlined
+                                      : Icons.architecture_outlined,
+                                  size: 20,
+                                ),
+                          title: Text(
+                            '${tree.areas[ai].demands[di].demand.nome} · Entrega ${ai + 1}.${di + 1}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${tree.areas[ai].demands[di].tasks.length} tarefa(s)'),
+                              preRequisitoEntregaBanner(tree, tree.areas[ai].demands[di].demand.dependsOnDemandId),
+                              avisoDemandaIncluiTarefasComPreRequisito(tree.areas[ai].demands[di]),
+                            ],
+                          ),
+                          children: [
+                            for (var ti = 0; ti < tree.areas[ai].demands[di].tasks.length; ti++)
+                              _tarefaPlanoTile(
+                                _TaskFlat(
+                                  areaNome: tree.areas[ai].area.nome,
+                                  demandNome: tree.areas[ai].demands[di].demand.nome,
+                                  task: tree.areas[ai].demands[di].tasks[ti],
+                                  etapaOrdem: ai + 1,
+                                  demandOrdem: di + 1,
+                                  tarefaOrdem: ti + 1,
+                                ),
+                                df,
+                              ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _tarefaPlanoTile(_TaskFlat tf, DateFormat df) {
+    final t = tf.task;
+    final feito = t.status == TaskStatusProjeto.concluida;
+    return Material(
+      color: SesProjetosTheme.pageBg,
+      child: ListTile(
+        dense: true,
+        leading: Checkbox(
+          value: feito,
+          onChanged: (v) {
+            if (v == true) {
+              _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
+            } else if (v == false) {
+              _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
+            }
+          },
+        ),
+        title: Text(
+          t.titulo,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            decoration: feito ? TextDecoration.lineThrough : null,
+            color: feito ? Colors.grey.shade600 : null,
+          ),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tarefa ${tf.codigoTarefa} · ${_statusLabel(t.status)} · ${df.format(t.dataFim)}'
+              '${t.responsavelNome != null ? ' · ${t.responsavelNome}' : ''}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            ),
+            if (_tree != null)
+              preRequisitoEntregaBanner(_tree!, t.dependsOnDemandId, prefixo: 'Tarefa só após'),
+          ],
+        ),
+        trailing: PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert),
+          onSelected: (v) {
+            if (v == 'done') _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
+            if (v == 'doing') _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
+            if (v == 'review') _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
+            if (v == 'todo') _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
+            if (v == 'edit') _editarTarefaDialog(tf);
+          },
+          itemBuilder: (ctx) => const [
+            PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
+            PopupMenuItem(value: 'doing', child: Text('Em andamento')),
+            PopupMenuItem(value: 'review', child: Text('Em revisão')),
+            PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
+            PopupMenuItem(value: 'edit', child: Text('Editar…')),
+          ],
+        ),
+        onTap: () => _editarTarefaDialog(tf),
+      ),
     );
   }
 
@@ -480,90 +1139,485 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final list = _tasksFlat;
     final aFazer = list.where((e) => e.task.status == TaskStatusProjeto.aberta).toList();
     final and = list.where((e) => e.task.status == TaskStatusProjeto.emAndamento).toList();
+    final rev = list.where((e) => e.task.status == TaskStatusProjeto.revisao).toList();
     final done = list.where((e) => e.task.status == TaskStatusProjeto.concluida).toList();
 
     return LayoutBuilder(
       builder: (context, c) {
         final horizontal = c.maxWidth > 900;
         final children = [
-          _kanbanCol('A fazer', aFazer),
-          _kanbanCol('Em andamento', and),
-          _kanbanCol('Revisão', const []),
-          _kanbanCol('Concluído', done),
+          _kanbanCol(
+            'A fazer',
+            aFazer,
+            colunaStatus: TaskStatusProjeto.aberta,
+            internalScroll: horizontal,
+            washBg: _KanbanColores.todoBg,
+            washBorder: _KanbanColores.todoBorder,
+          ),
+          _kanbanCol(
+            'Em andamento',
+            and,
+            colunaStatus: TaskStatusProjeto.emAndamento,
+            internalScroll: horizontal,
+            washBg: _KanbanColores.doingBg,
+            washBorder: _KanbanColores.doingBorder,
+          ),
+          _kanbanCol(
+            'Revisão',
+            rev,
+            colunaStatus: TaskStatusProjeto.revisao,
+            internalScroll: horizontal,
+            washBg: _KanbanColores.revBg,
+            washBorder: _KanbanColores.revBorder,
+          ),
+          _kanbanCol(
+            'Concluído',
+            done,
+            colunaStatus: TaskStatusProjeto.concluida,
+            internalScroll: horizontal,
+            washBg: _KanbanColores.doneBg,
+            washBorder: _KanbanColores.doneBorder,
+          ),
         ];
-        if (horizontal) {
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final w in children)
-                  SizedBox(width: 260, child: Padding(padding: const EdgeInsets.only(right: 12), child: w)),
-              ],
-            ),
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [for (final w in children) Padding(padding: const EdgeInsets.only(bottom: 16), child: w)],
+        final hint = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Text(
+            'Arraste pelo ícone ⋮≡ ao lado do checkbox para mudar de coluna. '
+            'Cada movimentação fica registrada na aba Histórico (nome, matrícula, data e hora).',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+          ),
+        );
+        final board = horizontal
+            ? LayoutBuilder(
+                builder: (context, lc) {
+                  final h = lc.maxHeight.isFinite ? lc.maxHeight : MediaQuery.sizeOf(context).height * 0.55;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: SizedBox(
+                      height: (h - 8).clamp(280.0, 900.0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final w in children)
+                            SizedBox(
+                              width: 288,
+                              child: Padding(padding: const EdgeInsets.only(right: 12), child: w),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [
+                  for (final w in children) Padding(padding: const EdgeInsets.only(bottom: 16), child: w),
+                ],
+              );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            hint,
+            Expanded(child: board),
+          ],
         );
       },
     );
   }
 
-  Widget _kanbanCol(String title, List<_TaskFlat> tasks) {
-    final df = DateFormat('dd MMM', 'pt_BR');
+  /// Cartões do Kanban agrupados: etapa → entrega → tarefas da coluna (status).
+  List<Widget> _kanbanGrupoEtapas(List<_TaskFlat> coluna, DateFormat df) {
+    final tree = _tree;
+    if (tree == null || coluna.isEmpty) {
+      return coluna
+          .map(
+            (tf) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _kanbanTaskCard(tf, df),
+            ),
+          )
+          .toList();
+    }
+    final ids = {for (final t in coluna) t.task.id};
+    final out = <Widget>[];
+    for (var ai = 0; ai < tree.areas.length; ai++) {
+      final at = tree.areas[ai];
+      final blocosEntrega = <Widget>[];
+      for (var di = 0; di < at.demands.length; di++) {
+        final dt = at.demands[di];
+        final nestaColuna = dt.tasks.where((tk) => ids.contains(tk.id)).toList();
+        if (nestaColuna.isEmpty) continue;
+        blocosEntrega.add(
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+              leading: demandaOuTarefasComDependencia(dt)
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.link, size: 18, color: Colors.deepOrange.shade700),
+                    )
+                  : null,
+              title: Text(
+                '${dt.demand.nome} · Entrega ${ai + 1}.${di + 1}',
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${nestaColuna.length} nesta coluna',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                  preRequisitoEntregaCompacto(tree, dt.demand.dependsOnDemandId),
+                  avisoDemandaIncluiTarefasComPreRequisito(dt, compact: true),
+                ],
+              ),
+              children: nestaColuna.map((tk) {
+                final tf = coluna.firstWhere((x) => x.task.id == tk.id);
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: _kanbanTaskCard(tf, df),
+                );
+              }).toList(),
+            ),
+          ),
+        );
+      }
+      if (blocosEntrega.isEmpty) continue;
+      out.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: etapaContemPreRequisitoEntrega(at)
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.account_tree, size: 20, color: Colors.deepOrange.shade700),
+                    )
+                  : null,
+              title: Text(
+                '${at.area.nome} · Etapa ${ai + 1}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: subtituloComDependenciasEtapa(
+                tree,
+                at,
+                compact: true,
+                linhaBase: Text(
+                  '${blocosEntrega.length} entrega(s)',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                ),
+              ),
+              children: blocosEntrega,
+            ),
+          ),
+        ),
+      );
+    }
+    if (out.isEmpty) {
+      return coluna
+          .map(
+            (tf) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _kanbanTaskCard(tf, df),
+            ),
+          )
+          .toList();
+    }
+    return out;
+  }
+
+  Widget _kanbanDragHandle(_TaskFlat tf) {
+    return Draggable<_KanbanDragPayload>(
+      data: _KanbanDragPayload(tf),
+      feedback: Material(
+        elevation: 8,
+        borderRadius: BorderRadius.circular(8),
+        color: Colors.white,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.drag_indicator),
+            title: Text(tf.task.titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${tf.codigoEtapa} · ${tf.codigoEntrega} · tarefa ${tf.codigoTarefa}'),
+          ),
+        ),
+      ),
+      childWhenDragging: Icon(Icons.drag_indicator, color: Colors.grey.shade400),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.grab,
+        child: Tooltip(
+          message: 'Arrastar para outra coluna',
+          child: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Icon(Icons.drag_indicator, size: 22, color: Colors.grey.shade600),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kanbanTaskCard(_TaskFlat tf, DateFormat df) {
+    final t = tf.task;
+    final feito = t.status == TaskStatusProjeto.concluida;
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      elevation: 1,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$title (${tasks.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            if (tasks.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Nenhuma tarefa',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                ),
-              )
-            else
-              ...tasks.map(
-                (tf) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Material(
-                    color: SesProjetosTheme.pageBg,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            _kanbanDragHandle(tf),
+            SizedBox(
+              width: 36,
+              height: 40,
+              child: Checkbox(
+                value: feito,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: (v) {
+                  if (v == true) {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.concluida,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  } else if (v == false) {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.aberta,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  }
+                },
+              ),
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: () => _editarTarefaDialog(tf),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
-                          Text(tf.task.titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              _prioBadge(tf.task.titulo),
-                              const Spacer(),
-                              Text(df.format(tf.task.dataFim), style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                            ],
+                          _kanbanCodigoChip(tf.codigoEtapa, SesProjetosTheme.sidebarBg),
+                          _kanbanCodigoChip(tf.codigoEntrega, const Color(0xFF1565C0)),
+                          _kanbanCodigoChip(tf.codigoTarefa, const Color(0xFF2E7D32)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        t.titulo,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          decoration: feito ? TextDecoration.lineThrough : null,
+                          color: feito ? Colors.grey.shade700 : null,
+                        ),
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          _prioBadge(t.titulo),
+                          const Spacer(),
+                          Text(
+                            df.format(t.dataFim),
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                           ),
                         ],
                       ),
-                    ),
+                      if (_tree != null)
+                        preRequisitoEntregaCompacto(
+                          _tree!,
+                          t.dependsOnDemandId,
+                          prefixo: 'Tarefa após',
+                        ),
+                    ],
                   ),
                 ),
               ),
+            ),
+            PopupMenuButton<String>(
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.more_vert, size: 20),
+              onSelected: (v) {
+                if (v == 'done') {
+                  _atualizarTarefaStatus(
+                    t,
+                    TaskStatusProjeto.concluida,
+                    registrarMovimentacaoKanban: true,
+                    contextoPlano: tf,
+                  );
+                }
+                if (v == 'doing') {
+                  _atualizarTarefaStatus(
+                    t,
+                    TaskStatusProjeto.emAndamento,
+                    registrarMovimentacaoKanban: true,
+                    contextoPlano: tf,
+                  );
+                }
+                if (v == 'review') {
+                  _atualizarTarefaStatus(
+                    t,
+                    TaskStatusProjeto.revisao,
+                    registrarMovimentacaoKanban: true,
+                    contextoPlano: tf,
+                  );
+                }
+                if (v == 'todo') {
+                  _atualizarTarefaStatus(
+                    t,
+                    TaskStatusProjeto.aberta,
+                    registrarMovimentacaoKanban: true,
+                    contextoPlano: tf,
+                  );
+                }
+                if (v == 'edit') _editarTarefaDialog(tf);
+              },
+              itemBuilder: (ctx) => const [
+                PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
+                PopupMenuItem(value: 'doing', child: Text('Em andamento')),
+                PopupMenuItem(value: 'review', child: Text('Em revisão')),
+                PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
+                PopupMenuItem(value: 'edit', child: Text('Editar…')),
+              ],
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _kanbanCodigoChip(String label, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
+
+  Widget _kanbanCol(
+    String title,
+    List<_TaskFlat> tasks, {
+    required TaskStatusProjeto colunaStatus,
+    required bool internalScroll,
+    required Color washBg,
+    required Color washBorder,
+  }) {
+    final df = DateFormat('dd MMM', 'pt_BR');
+    final empty = Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'Nenhuma tarefa nesta coluna.\nArraste uma tarefa até aqui.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 13, height: 1.35),
+        ),
+      ),
+    );
+    final children = tasks.isEmpty ? <Widget>[] : _kanbanGrupoEtapas(tasks, df);
+    final list = tasks.isEmpty
+        ? empty
+        : ListView(
+            shrinkWrap: !internalScroll,
+            physics: internalScroll ? null : const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: children,
+          );
+
+    return DragTarget<_KanbanDragPayload>(
+      onWillAcceptWithDetails: (details) => details.data.flat.task.status != colunaStatus,
+      onAcceptWithDetails: (details) {
+        final tf = details.data.flat;
+        if (tf.task.status == colunaStatus) return;
+        _atualizarTarefaStatus(
+          tf.task,
+          colunaStatus,
+          registrarMovimentacaoKanban: true,
+          contextoPlano: tf,
+        );
+      },
+      builder: (context, candidate, rejected) {
+        final hover = candidate.isNotEmpty;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          decoration: BoxDecoration(
+            color: hover ? Color.lerp(washBg, SesProjetosTheme.sidebarActive, 0.08)! : washBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border(
+              left: BorderSide(color: washBorder, width: 4),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: hover ? 0.1 : 0.05),
+                blurRadius: hover ? 12 : 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${tasks.length}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          color: SesProjetosTheme.sidebarBg,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (internalScroll) Expanded(child: list) else list,
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -587,7 +1641,23 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Widget _tabRiscos(ProjectModel proj) {
     final risks = proj.riscosIniciais;
     if (risks.isEmpty) {
-      return const Center(child: Text('Nenhum risco no termo de abertura.'));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.shield_outlined, size: 48, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(
+                'Nenhum risco registrado no termo de abertura.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 15),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return LayoutBuilder(
@@ -818,22 +1888,34 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: LayoutBuilder(
-        builder: (context, c) {
-          final n = c.maxWidth > 1000 ? 4 : (c.maxWidth > 600 ? 2 : 1);
-          return GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: n,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.25,
-            ),
-            itemCount: data.length,
-            itemBuilder: (context, i) => _kpiCard(data[i]),
-          );
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _workspaceSectionTitle(Icons.insights_outlined, 'Indicadores (mock SES)'),
+          const SizedBox(height: 4),
+          Text(
+            'Valores ilustrativos para layout; conecte às fontes reais quando disponíveis.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, c) {
+              final n = c.maxWidth > 1000 ? 4 : (c.maxWidth > 600 ? 2 : 1);
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: n,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.25,
+                ),
+                itemCount: data.length,
+                itemBuilder: (context, i) => _kpiCard(data[i]),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -938,18 +2020,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.track_changes, color: SesProjetosTheme.sidebarBg),
-              const SizedBox(width: 8),
-              Text(
-                'Monitor MAE — Análise de foco',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-            ],
-          ),
+          _workspaceSectionTitle(Icons.track_changes, 'Monitor MAE — foco'),
+          const SizedBox(height: 4),
           Text(
-            'Onde devemos concentrar esforços neste projeto agora?',
+            'Onde concentrar esforços neste projeto agora?',
             style: TextStyle(color: Colors.grey.shade700),
           ),
           const SizedBox(height: 16),
@@ -1012,141 +2086,533 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Widget _tabHistorico() {
-    final entries = [
-      _Hist('Atualização de progresso', 'Progresso consolidado pelas tarefas. ${_tree?.tarefasConcluidas ?? 0} concluídas.',
-          _gerenteNome ?? 'Equipe', DateTime.now()),
-      _Hist('Alerta de prazo', 'Verifique tarefas com data próxima ao fim do projeto.', 'Sistema', DateTime.now().subtract(const Duration(days: 2))),
-      _Hist('Projeto criado', 'Registro conforme termo de abertura.', 'Admin SES', _project?.dataInicio ?? DateTime.now()),
-    ];
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
+    final dfHora = DateFormat('HH:mm', 'pt_BR');
+    final kanbanHists = _kanbanMovimentacaoLogs.map((k) {
+      final mat = k.matricula?.trim().isNotEmpty == true ? k.matricula!.trim() : '—';
+      return _Hist(
+        'Kanban · movimentação de tarefa',
+        '“${k.tarefaTitulo}” (${k.codigoTarefa}): coluna ${k.de} → ${k.para}.\n'
+        '${k.nome} · Mat. $mat · ${df.format(k.quando)} às ${dfHora.format(k.quando)}',
+        k.nome,
+        k.quando,
+      );
+    }).toList();
+    final estaticos = <_Hist>[
+      _Hist(
+        'Atualização de progresso',
+        'Entregas concluídas no plano e ${_tree?.tarefasConcluidas ?? 0} tarefa(s) concluída(s).',
+        _gerenteNome ?? 'Equipe',
+        DateTime.now(),
+      ),
+      _Hist(
+        'Alerta de prazo',
+        'Verifique tarefas com data próxima ao fim do projeto.',
+        'Sistema',
+        DateTime.now().subtract(const Duration(days: 2)),
+      ),
+      _Hist(
+        'Projeto criado',
+        'Registro conforme termo de abertura.',
+        'Admin SES',
+        _project?.dataInicio ?? DateTime.now(),
+      ),
+    ];
+    final entries = [...kanbanHists, ...estaticos];
+    entries.sort((a, b) => b.quando.compareTo(a.quando));
     return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: entries.length,
+      padding: const EdgeInsets.all(16),
+      itemCount: entries.length + 1,
       itemBuilder: (context, i) {
-        final e = entries[i];
+        if (i == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _workspaceSectionTitle(Icons.history, 'Linha do tempo'),
+                const SizedBox(height: 6),
+                Text(
+                  'Movimentações do Kanban nesta sessão aparecem primeiro quando existirem; depois, eventos fixos de exemplo.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+                ),
+              ],
+            ),
+          );
+        }
+        final e = entries[i - 1];
+        final idx = i - 1;
+        final isKanban = e.titulo.startsWith('Kanban');
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Material(
+            color: Colors.white,
+            elevation: 1,
+            shadowColor: Colors.black26,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: i == 0 ? SesProjetosTheme.sidebarBg : Colors.grey.shade400,
-                      shape: BoxShape.circle,
+                  Column(
+                    children: [
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: idx == 0 ? SesProjetosTheme.sidebarBg : (isKanban ? Colors.teal.shade400 : Colors.grey.shade400),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      if (idx < entries.length - 1)
+                        Container(width: 2, height: 40, color: Colors.grey.shade300),
+                    ],
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text(e.texto, style: TextStyle(color: Colors.grey.shade800, height: 1.35)),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${e.autor} · ${df.format(e.quando)} · ${dfHora.format(e.quando)}',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                      ],
                     ),
                   ),
-                  if (i < entries.length - 1) Container(width: 2, height: 48, color: Colors.grey.shade300),
                 ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text(e.texto, style: TextStyle(color: Colors.grey.shade800, height: 1.35)),
-                    const SizedBox(height: 6),
-                    Text('${e.autor} · ${df.format(e.quando)}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _tabComentarios() {
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: _comentarios.length,
-            itemBuilder: (context, i) {
-              final c = _comentarios[i];
-              final df = DateFormat('dd/MM/yyyy', 'pt_BR');
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: SesProjetosTheme.sidebarBg.withValues(alpha: 0.2),
-                      child: Text(c.iniciais, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(c.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
-                              const Spacer(),
-                              Text(df.format(c.data), style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(c.texto),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        Material(
-          color: Colors.white,
-          elevation: 4,
+  void _inserirTrechoComentario(String trecho) {
+    final c = _comentarioCtrl;
+    final t = c.text;
+    final sel = c.selection;
+    final start = sel.isValid ? sel.start.clamp(0, t.length) : t.length;
+    final end = sel.isValid ? sel.end.clamp(0, t.length) : t.length;
+    final a = start <= end ? start : end;
+    final b = start <= end ? end : start;
+    final insert = trecho.endsWith(' ') ? trecho : '$trecho ';
+    c.value = TextEditingValue(
+      text: t.replaceRange(a, b, insert),
+      selection: TextSelection.collapsed(offset: a + insert.length),
+    );
+    _comentarioFocus.requestFocus();
+  }
+
+  Future<void> _abrirCitacoesPlano() async {
+    final tree = _tree;
+    if (tree == null || tree.areas.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Carregue o plano do projeto ou cadastre etapas no TAP.')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
           child: Padding(
-            padding: EdgeInsets.only(
-              left: 12,
-              right: 12,
-              top: 8,
-              bottom: 8 + MediaQuery.paddingOf(context).bottom,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _comentarioCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Escreva um comentário…',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    minLines: 1,
-                    maxLines: 3,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: DefaultTabController(
+              length: 3,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Citar etapa, entrega ou tarefa',
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.send),
-                  color: SesProjetosTheme.sidebarBg,
-                  onPressed: () {
-                    final t = _comentarioCtrl.text.trim();
-                    if (t.isEmpty) return;
-                    setState(() {
-                      _comentarios.add(
-                        _ComentarioLocal(
-                          nome: widget.usuarioLogado?.nome ?? 'Usuário',
-                          texto: t,
-                          data: DateTime.now(),
+                  const SizedBox(height: 4),
+                  Text(
+                    'O trecho será inserido no comentário com destaque ao enviar.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  TabBar(
+                    labelColor: SesProjetosTheme.sidebarBg,
+                    tabs: const [
+                      Tab(text: 'Etapas'),
+                      Tab(text: 'Entregas'),
+                      Tab(text: 'Tarefas'),
+                    ],
+                  ),
+                  SizedBox(
+                    height: 360,
+                    child: TabBarView(
+                      children: [
+                        ListView(
+                          children: [
+                            for (final a in tree.areas)
+                              ListTile(
+                                leading: const Icon(Icons.view_timeline_outlined),
+                                title: Text(a.area.nome),
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  _inserirTrechoComentario(_tokenCitacao('etapa', a.area.nome));
+                                },
+                              ),
+                          ],
                         ),
-                      );
-                      _comentarioCtrl.clear();
-                    });
+                        ListView(
+                          children: [
+                            for (final ar in tree.areas)
+                              for (final d in ar.demands)
+                                ListTile(
+                                  leading: const Icon(Icons.inventory_2_outlined),
+                                  title: Text(d.demand.nome),
+                                  subtitle: Text(ar.area.nome),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    _inserirTrechoComentario(_tokenCitacao('entrega', d.demand.nome));
+                                  },
+                                ),
+                          ],
+                        ),
+                        ListView(
+                          children: [
+                            for (final ar in tree.areas)
+                              for (final d in ar.demands)
+                                for (final task in d.tasks)
+                                  ListTile(
+                                    leading: const Icon(Icons.task_alt),
+                                    title: Text(task.titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    subtitle: Text('${ar.area.nome} › ${d.demand.nome}'),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      _inserirTrechoComentario(_tokenCitacao('tarefa', task.titulo));
+                                    },
+                                  ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _abrirMencoesUsuarios() async {
+    List<UsuarioModel> list = [];
+    try {
+      if (_membrosTimesIds.isNotEmpty) {
+        list = await _userRepo.buscarUsuariosParaProjetos(
+          '',
+          limite: 200,
+          apenasIdsMembrosDeTimes: _membrosTimesIds,
+        );
+      }
+      final gid = _project?.gerenteProjetoId;
+      if (gid != null && !list.any((u) => u.id == gid)) {
+        final g = await _userRepo.getUsuarioById(gid);
+        if (g != null) list = [g, ...list];
+      }
+      list.sort((a, b) => a.nome.compareTo(b.nome));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível carregar usuários: $e')));
+      return;
+    }
+    if (!mounted) return;
+    final filtroCtrl = TextEditingController();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (ctx) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: StatefulBuilder(
+                  builder: (ctx, setModal) {
+                    final f = filtroCtrl.text.trim().toLowerCase();
+                    final vis = f.isEmpty
+                        ? list
+                        : list.where((u) {
+                            final mat = (u.matricula ?? '').toLowerCase();
+                            return u.nome.toLowerCase().contains(f) || mat.contains(f);
+                          }).toList();
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Mencionar usuário',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Gerente do projeto e integrantes em times (cadastro SES Projetos).',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: filtroCtrl,
+                          decoration: const InputDecoration(
+                            hintText: 'Filtrar por nome ou matrícula…',
+                            prefixIcon: Icon(Icons.search),
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onChanged: (_) => setModal(() {}),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 320,
+                          child: vis.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    list.isEmpty
+                                        ? 'Nenhum usuário vinculado a times. Inclua membros nos times do módulo.'
+                                        : 'Nenhum resultado para o filtro.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Colors.grey.shade600),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  itemCount: vis.length,
+                                  itemBuilder: (_, i) {
+                                    final u = vis[i];
+                                    final mat = u.matricula?.trim().isNotEmpty == true ? u.matricula!.trim() : '—';
+                                    return ListTile(
+                                      leading: Icon(Icons.person_outline, color: SesProjetosTheme.sidebarBg),
+                                      title: Text(u.nome),
+                                      subtitle: Text('Mat. $mat'),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        _inserirTrechoComentario(_tokenUsuarioMencao(u.nome, u.matricula));
+                                      },
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
+                    );
                   },
                 ),
-              ],
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      filtroCtrl.dispose();
+    }
+  }
+
+  Widget _tabComentarios() {
+    final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
+    final dfHora = DateFormat('HH:mm', 'pt_BR');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: _workspaceSectionTitle(Icons.chat_bubble_outline, 'Comentários da equipe'),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          child: Text(
+            'Discussões locais nesta sessão (não persistidas no servidor). '
+            'Use os botões # e @ para citar o plano ou mencionar quem está no projeto.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+          ),
+        ),
+        Expanded(
+          child: _comentarios.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.forum_outlined, size: 48, color: Colors.grey.shade400),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Nenhum comentário ainda.',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Use o campo abaixo. Botão # cita etapa, entrega ou tarefa; @ menciona usuário (com matrícula).',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.grey.shade600, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _comentarios.length,
+                  itemBuilder: (context, i) {
+                    final c = _comentarios[i];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Material(
+                        color: Colors.white,
+                        elevation: 1,
+                        shadowColor: Colors.black26,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: SesProjetosTheme.sidebarBg.withValues(alpha: 0.15),
+                                foregroundColor: SesProjetosTheme.sidebarBg,
+                                child: Text(c.iniciais, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(c.nome, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Mat. ${c.matricula?.trim().isNotEmpty == true ? c.matricula!.trim() : '—'}',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${dfData.format(c.data)} · ${dfHora.format(c.data)}',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text.rich(
+                                      TextSpan(
+                                        children: _spansComentarioTexto(
+                                          c.texto,
+                                          TextStyle(height: 1.45, color: Colors.grey.shade900, fontSize: 14),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        Material(
+          color: SesProjetosTheme.cardWhite,
+          elevation: 8,
+          shadowColor: Colors.black26,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Citar etapa, entrega ou tarefa do plano',
+                        icon: Icon(Icons.tag, color: SesProjetosTheme.sidebarBg),
+                        onPressed: _abrirCitacoesPlano,
+                      ),
+                      IconButton(
+                        tooltip: 'Mencionar usuário do projeto (nome e matrícula)',
+                        icon: Icon(Icons.alternate_email, color: SesProjetosTheme.sidebarBg),
+                        onPressed: _abrirMencoesUsuarios,
+                      ),
+                      Expanded(
+                        child: Text(
+                          '# cita o plano · @ menciona pessoa',
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _comentarioCtrl,
+                          focusNode: _comentarioFocus,
+                          decoration: InputDecoration(
+                            hintText: 'Escreva um comentário…',
+                            filled: true,
+                            fillColor: SesProjetosTheme.pageBg,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: Colors.grey.shade300),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: Colors.grey.shade300),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: SesProjetosTheme.sidebarBg, width: 1.5),
+                            ),
+                          ),
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.newline,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SesProjetosTheme.sidebarBg,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () {
+                          final t = _comentarioCtrl.text.trim();
+                          if (t.isEmpty) return;
+                          setState(() {
+                            _comentarios.add(
+                              _ComentarioLocal(
+                                nome: widget.usuarioLogado?.nome ?? 'Usuário',
+                                matricula: widget.usuarioLogado?.matricula,
+                                texto: t,
+                                data: DateTime.now(),
+                              ),
+                            );
+                            _comentarioCtrl.clear();
+                          });
+                        },
+                        child: const Icon(Icons.send_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1160,17 +2626,57 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         return 'A fazer';
       case TaskStatusProjeto.emAndamento:
         return 'Em andamento';
+      case TaskStatusProjeto.revisao:
+        return 'Em revisão';
       case TaskStatusProjeto.concluida:
         return 'Concluída';
     }
   }
 }
 
+class _KanbanDragPayload {
+  _KanbanDragPayload(this.flat);
+  final _TaskFlat flat;
+}
+
+class _KanbanMovimentacaoLog {
+  _KanbanMovimentacaoLog({
+    required this.quando,
+    required this.nome,
+    required this.matricula,
+    required this.tarefaTitulo,
+    required this.codigoTarefa,
+    required this.de,
+    required this.para,
+  });
+  final DateTime quando;
+  final String nome;
+  final String? matricula;
+  final String tarefaTitulo;
+  final String codigoTarefa;
+  final String de;
+  final String para;
+}
+
 class _TaskFlat {
-  _TaskFlat({required this.areaNome, required this.demandNome, required this.task});
+  _TaskFlat({
+    required this.areaNome,
+    required this.demandNome,
+    required this.task,
+    required this.etapaOrdem,
+    required this.demandOrdem,
+    required this.tarefaOrdem,
+  });
   final String areaNome;
   final String demandNome;
   final TaskProjetoModel task;
+  final int etapaOrdem;
+  final int demandOrdem;
+  final int tarefaOrdem;
+
+  String get codigoEtapa => 'Etapa $etapaOrdem';
+  String get codigoEntrega => 'Entrega $etapaOrdem.$demandOrdem';
+  String get codigoTarefa => '$etapaOrdem.$demandOrdem.$tarefaOrdem';
 }
 
 class _KpiData {
@@ -1182,8 +2688,14 @@ class _KpiData {
 }
 
 class _ComentarioLocal {
-  _ComentarioLocal({required this.nome, required this.texto, required this.data});
+  _ComentarioLocal({
+    required this.nome,
+    required this.matricula,
+    required this.texto,
+    required this.data,
+  });
   final String nome;
+  final String? matricula;
   final String texto;
   final DateTime data;
   String get iniciais {

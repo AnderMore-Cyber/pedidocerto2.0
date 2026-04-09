@@ -19,7 +19,7 @@ String? _fmtDataHora(DateTime? d) {
   return DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(d.toLocal());
 }
 
-/// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + equipe do projeto.
+/// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + pessoas no plano.
 class ProjetoCadastroScreen extends StatefulWidget {
   const ProjetoCadastroScreen({
     super.key,
@@ -75,15 +75,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
 
   String _projetoId = '';
   final List<ProjetoRiscoInicial> _riscos = [];
-  List<ProjectTeamMemberModel> _equipe = [];
-  bool _carregando = false;
   String? _erroForm;
 
   List<TeamModel> _times = [];
   ProjectTree? _planoArvore;
   bool _planoCarregando = false;
 
-  /// Usuários em `team_members` — único universo para patrocinador, gestor, RACI e responsáveis.
+  /// Cadastro de usuários para responsáveis do plano (cargo, matrícula).
+  Map<String, UsuarioModel> _usuariosResponsaveisPlano = {};
+  bool _carregandoDadosRespPlano = false;
+
+  /// Usuários em `team_members` — único universo para patrocinador, gestor e responsáveis do plano.
   Set<String> _membrosTimesIds = {};
 
   bool _projetoEstrategico = false;
@@ -118,7 +120,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _patrocinadorId = p.patrocinadorId;
       _gerenteId = p.gerenteProjetoId;
       _riscos.addAll(p.riscosIniciais);
-      _carregarEquipe();
       _carregarNomesResponsaveis();
       _carregarPlano();
       _projetoEstrategico = p.projetoEstrategico;
@@ -155,15 +156,128 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         _repo.listarUsuarioIdsMembrosDeAlgumTime(),
       ]);
       if (!mounted) return;
+      final tree = results[1] as ProjectTree?;
       setState(() {
         _times = results[0] as List<TeamModel>;
-        _planoArvore = results[1] as ProjectTree?;
+        _planoArvore = tree;
         _membrosTimesIds = results[2] as Set<String>;
         _planoCarregando = false;
       });
+      await _carregarDadosUsuariosDoPlano(tree);
     } catch (_) {
       if (mounted) setState(() => _planoCarregando = false);
     }
+  }
+
+  Set<String> _idsResponsaveisPlano(ProjectTree? tree) {
+    final ids = <String>{};
+    if (tree == null) return ids;
+    for (final at in tree.areas) {
+      final id = at.area.responsavelId?.trim();
+      if (id != null && id.isNotEmpty) ids.add(id);
+      for (final dt in at.demands) {
+        final id2 = dt.demand.responsavelId?.trim();
+        if (id2 != null && id2.isNotEmpty) ids.add(id2);
+        for (final tk in dt.tasks) {
+          final id3 = tk.responsavelId?.trim();
+          if (id3 != null && id3.isNotEmpty) ids.add(id3);
+        }
+      }
+    }
+    return ids;
+  }
+
+  Future<void> _carregarDadosUsuariosDoPlano(ProjectTree? tree) async {
+    final ids = _idsResponsaveisPlano(tree);
+    if (ids.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _usuariosResponsaveisPlano = {};
+          _carregandoDadosRespPlano = false;
+        });
+      }
+      return;
+    }
+    if (mounted) setState(() => _carregandoDadosRespPlano = true);
+    try {
+      final list = await _usuarioRepo.listarUsuariosPorIds(ids);
+      if (!mounted) return;
+      setState(() {
+        _usuariosResponsaveisPlano = {
+          for (final u in list)
+            if (u.id != null) u.id!: u,
+        };
+        _carregandoDadosRespPlano = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _usuariosResponsaveisPlano = {};
+          _carregandoDadosRespPlano = false;
+        });
+      }
+    }
+  }
+
+  List<_AggRespPlano> _agregadosResponsaveisDoPlano() {
+    final tree = _planoArvore;
+    final byKey = <String, _AggRespPlano>{};
+    if (tree == null) return [];
+
+    void add(String? uid, String? nome, String? team) {
+      final t = team?.trim();
+      final tid = uid?.trim();
+      final n = nome?.trim();
+      if ((tid == null || tid.isEmpty) && (n == null || n.isEmpty)) return;
+      final key = (tid != null && tid.isNotEmpty) ? tid : '__nome__${n!}';
+      byKey.putIfAbsent(
+        key,
+        () => _AggRespPlano(
+          chave: key,
+          usuarioId: tid != null && tid.isNotEmpty ? tid : null,
+          nomeFallback: n ?? '—',
+        ),
+      );
+      final row = byKey[key]!;
+      if (t != null && t.isNotEmpty) row.times.add(t);
+    }
+
+    for (final at in tree.areas) {
+      final team = at.area.teamNome;
+      add(at.area.responsavelId, at.area.responsavelNome, team);
+      for (final dt in at.demands) {
+        add(dt.demand.responsavelId, dt.demand.responsavelNome, team);
+        for (final tk in dt.tasks) {
+          add(tk.responsavelId, tk.responsavelNome, team);
+        }
+      }
+    }
+
+    final list = byKey.values.toList();
+    list.sort((a, b) {
+      final ua = a.usuarioId != null ? _usuariosResponsaveisPlano[a.usuarioId]?.nome : null;
+      final ub = b.usuarioId != null ? _usuariosResponsaveisPlano[b.usuarioId]?.nome : null;
+      final na = (ua ?? a.nomeFallback).toLowerCase();
+      final nb = (ub ?? b.nomeFallback).toLowerCase();
+      return na.compareTo(nb);
+    });
+    return list;
+  }
+
+  /// Rótulo "n.m Nome" da entrega pré-requisito no plano atual.
+  String? _legendaEntregaPredecessoraNoPlano(String? depDemandId) {
+    final tree = _planoArvore;
+    if (depDemandId == null || depDemandId.isEmpty || tree == null) return null;
+    for (var ai = 0; ai < tree.areas.length; ai++) {
+      final at = tree.areas[ai];
+      for (var di = 0; di < at.demands.length; di++) {
+        if (at.demands[di].demand.id == depDemandId) {
+          final cod = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
+          return '$cod ${at.demands[di].demand.nome}';
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> _recarregarProjetoDoServidor() async {
@@ -192,19 +306,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     if (_gerenteId != null) {
       final u = await _usuarioRepo.getUsuarioById(_gerenteId!);
       if (mounted) setState(() => _gerenteLabel = u?.nome);
-    }
-  }
-
-  Future<void> _carregarEquipe() async {
-    if (_projetoId.isEmpty) return;
-    setState(() => _carregando = true);
-    try {
-      final list = await _repo.listarEquipeProjeto(_projetoId);
-      if (mounted) setState(() => _equipe = list);
-    } catch (_) {
-      if (mounted) setState(() => _equipe = []);
-    } finally {
-      if (mounted) setState(() => _carregando = false);
     }
   }
 
@@ -334,7 +435,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           _projetoSalvo = novo;
           if (novo != null) _status = novo.status;
         });
-        await _carregarEquipe();
         await _carregarPlano();
         if (!mounted) return false;
         final planoOk = _planoMinimoParaEnvio(_planoArvore);
@@ -362,7 +462,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
             SnackBar(
               content: Text(
                 planoOk
-                    ? 'TAP gravado. Inclua a equipe na aba Equipe do projeto, se ainda não cadastrou.'
+                    ? 'TAP gravado. Defina responsáveis e vínculos no Plano, se ainda não cadastrou.'
                     : 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma etapa e uma entrega para poder enviar à análise.',
               ),
               action: planoOk
@@ -507,7 +607,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     if (!mounted || !ok) return;
     try {
       await _carregarPlano();
-      await _carregarEquipe();
       if (!mounted) return;
       final p = _projetoSalvo;
       if (p == null) return;
@@ -519,7 +618,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           builder: (ctx) => TapPdfPreviewScreen(
             projeto: p,
             arvore: _planoArvore,
-            equipe: _equipe,
             pdfFileName: 'tap-$slug.pdf',
           ),
         ),
@@ -679,225 +777,6 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     busca.dispose();
   }
 
-  Future<void> _dialogNovoMembro() async {
-    if (_projetoId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Salve o projeto na primeira aba antes de adicionar a equipe.')),
-      );
-      return;
-    }
-    if (_membrosTimesIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Não há usuários em times. Cadastre membros em Gestão de times (pessoas com acesso ao módulo) antes de montar a equipe do projeto.',
-          ),
-        ),
-      );
-      return;
-    }
-    final busca = TextEditingController();
-    UsuarioModel? escolhido;
-    final papel = TextEditingController(text: 'Membro');
-    final portaria = TextEditingController();
-    final obs = TextEditingController();
-    RaciCodigo raci = RaciCodigo.i;
-    DateTime? dataDes;
-    List<UsuarioModel> resultados = [];
-    var primeiraCargaRaci = true;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          if (primeiraCargaRaci) {
-            primeiraCargaRaci = false;
-            _usuarioRepo
-                .buscarUsuariosParaProjetos(
-                  '',
-                  apenasIdsMembrosDeTimes: _membrosTimesIds,
-                )
-                .then((r) {
-              if (ctx.mounted) setS(() => resultados = r);
-            });
-          }
-          return AlertDialog(
-            title: const Text('Adicionar à equipe'),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 420,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Apenas usuários que já estão em algum time (acesso ao módulo validado pelo fluxo de aprovação).',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: busca,
-                      decoration: const InputDecoration(
-                        labelText: 'Filtrar membro de time',
-                        prefixIcon: Icon(Icons.person_search),
-                      ),
-                      onChanged: (v) async {
-                        final r = await _usuarioRepo.buscarUsuariosParaProjetos(
-                          v,
-                          apenasIdsMembrosDeTimes: _membrosTimesIds,
-                        );
-                        setS(() {
-                          resultados = r;
-                          escolhido = null;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    if (escolhido != null)
-                      ListTile(
-                        dense: true,
-                        title: Text(escolhido!.nome, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                    SizedBox(
-                      height: 120,
-                      child: resultados.isEmpty
-                          ? Center(
-                              child: Text(
-                                busca.text.trim().isEmpty
-                                    ? 'Carregando ou nenhum membro em time.'
-                                    : 'Nenhum resultado para o filtro.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: resultados.length,
-                              itemBuilder: (_, i) {
-                                final u = resultados[i];
-                                return ListTile(
-                                  dense: true,
-                                  title: Text(u.nome),
-                                  onTap: () => setS(() => escolhido = u),
-                                );
-                              },
-                            ),
-                    ),
-                    TextField(
-                      controller: papel,
-                      decoration: const InputDecoration(labelText: 'Papel / função'),
-                    ),
-                    DropdownButtonFormField<RaciCodigo>(
-                      initialValue: raci,
-                      decoration: const InputDecoration(labelText: 'RACI (principal)'),
-                      items: RaciCodigo.values
-                          .map(
-                            (r) => DropdownMenuItem(
-                              value: r,
-                              child: Text('${r.dbValue} — ${_raciNome(r)}'),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) => setS(() => raci = v ?? RaciCodigo.i),
-                    ),
-                    ListTile(
-                      title: const Text('Data da designação'),
-                      subtitle: Text(dataDes == null ? 'Opcional' : _fmtData(dataDes!)),
-                      onTap: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: dataDes ?? DateTime.now(),
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                        );
-                        if (d != null) setS(() => dataDes = d);
-                      },
-                    ),
-                    TextField(
-                      controller: portaria,
-                      decoration: const InputDecoration(labelText: 'Portaria / ato de designação'),
-                    ),
-                    TextField(
-                      controller: obs,
-                      decoration: const InputDecoration(labelText: 'Observações'),
-                      maxLines: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-              FilledButton(
-                onPressed: () {
-                  if (escolhido?.id == null) return;
-                  Navigator.pop(ctx, true);
-                },
-                child: const Text('Incluir'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    if (ok != true || escolhido?.id == null) {
-      busca.dispose();
-      papel.dispose();
-      portaria.dispose();
-      obs.dispose();
-      return;
-    }
-
-    final papelStr = papel.text.trim().isEmpty ? 'Membro' : papel.text.trim();
-    final portStr = portaria.text.trim();
-    final obsStr = obs.text.trim();
-    final raciFinal = raci;
-    final dataFinal = dataDes;
-    final uSel = escolhido!;
-    busca.dispose();
-    papel.dispose();
-    portaria.dispose();
-    obs.dispose();
-
-    final m = ProjectTeamMemberModel(
-      id: '',
-      projectId: _projetoId,
-      usuarioId: uSel.id!,
-      papel: papelStr,
-      raciCodigo: raciFinal,
-      dataDesignacao: dataFinal,
-      portariaDesignacao: portStr.isEmpty ? null : portStr,
-      observacoes: obsStr.isEmpty ? null : obsStr,
-      usuarioNome: uSel.nome,
-    );
-    try {
-      await _repo.adicionarMembroProjeto(m);
-      await _carregarEquipe();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Membro adicionado.')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível adicionar (duplicado ou permissão): $e')),
-        );
-      }
-    }
-  }
-
-  String _raciNome(RaciCodigo r) {
-    switch (r) {
-      case RaciCodigo.r:
-        return 'Responsible';
-      case RaciCodigo.a:
-        return 'Accountable';
-      case RaciCodigo.c:
-        return 'Consulted';
-      case RaciCodigo.i:
-        return 'Informed';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final tabBar = TabBar(
@@ -906,7 +785,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       tabs: const [
         Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
         Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
-        Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe do projeto'),
+        Tab(icon: Icon(Icons.groups_outlined), text: 'Pessoas no plano'),
       ],
     );
     final view = TabBarView(
@@ -961,7 +840,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           tabs: const [
             Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
             Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
-            Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe do projeto'),
+            Tab(icon: Icon(Icons.groups_outlined), text: 'Pessoas no plano'),
           ],
         ),
         actions: [
@@ -1613,6 +1492,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   times: _times,
                   usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   usuarioRepo: _usuarioRepo,
+                  arvorePlano: _planoArvore,
                 );
                 if (a == null) return;
                 try {
@@ -1657,79 +1537,40 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   ) {
     final a = at.area;
     final codEtapa = TapHierarquiaCodigo.etapa(indiceEtapa1);
+    final depEtapa = _legendaEntregaPredecessoraNoPlano(a.dependsOnDemandId);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ExpansionTile(
         leading: const Icon(Icons.view_timeline_outlined),
-        title: Text('$codEtapa · ${a.nome}', overflow: TextOverflow.ellipsis),
+        title: Row(
+          children: [
+            Expanded(child: Text('$codEtapa · ${a.nome}', overflow: TextOverflow.ellipsis)),
+            if (podeEditar)
+              PopupMenuButton<String>(
+                tooltip: 'Ações da etapa',
+                onSelected: (v) async {
+                  if (v == 'edit') {
+                    await _editarAreaNoPlano(projeto, a);
+                  } else if (v == 'demand') {
+                    await _novaEntregaNaEtapa(a);
+                  }
+                },
+                itemBuilder: (ctx) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Editar etapa')),
+                  PopupMenuItem(value: 'demand', child: Text('Nova entrega')),
+                ],
+              ),
+          ],
+        ),
         subtitle: Text(
           'Etapa · ${_fmtData(a.dataInicio)} — ${_fmtData(a.dataFim)}'
           '${a.teamNome != null ? ' · ${a.teamNome}' : ''}'
-          '${a.responsavelNome != null ? ' · Resp.: ${a.responsavelNome}' : ''}',
+          '${a.responsavelNome != null ? ' · Resp.: ${a.responsavelNome}' : ''}'
+          '${depEtapa != null ? '\nApós entrega: $depEtapa' : ''}',
           style: const TextStyle(fontSize: 12),
         ),
         childrenPadding: const EdgeInsetsDirectional.only(start: 8),
         children: [
-          if (podeEditar)
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8, bottom: 4),
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: () async {
-                        final m = await showAreaFormDialog(
-                          context,
-                          projeto: projeto,
-                          times: _times,
-                          usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                          existente: a,
-                          usuarioRepo: _usuarioRepo,
-                        );
-                        if (m == null) return;
-                        try {
-                          await _repo.atualizarArea(m);
-                          await _carregarPlano();
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Etapa atualizada.')),
-                            );
-                          }
-                        } catch (e) {
-                          await _snack(e);
-                        }
-                      },
-                      child: const Text('Editar etapa'),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        final d = await showDemandaFormDialog(
-                          context,
-                          area: a,
-                          usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                          usuarioRepo: _usuarioRepo,
-                        );
-                        if (d == null) return;
-                        try {
-                          await _repo.criarDemanda(d);
-                          await _carregarPlano();
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Entrega criada.')),
-                            );
-                          }
-                        } catch (e) {
-                          await _snack(e);
-                        }
-                      },
-                      child: const Text('Nova entrega'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ...at.demands.asMap().entries.map(
                 (e) => _tilePlanoEntrega(
                   a,
@@ -1749,6 +1590,91 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
+  Future<void> _editarAreaNoPlano(ProjectModel projeto, ProjectAreaModel a) async {
+    final m = await showAreaFormDialog(
+      context,
+      projeto: projeto,
+      times: _times,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      existente: a,
+      usuarioRepo: _usuarioRepo,
+      arvorePlano: _planoArvore,
+    );
+    if (m == null) return;
+    try {
+      await _repo.atualizarArea(m);
+      await _carregarPlano();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Etapa atualizada.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _novaEntregaNaEtapa(ProjectAreaModel a) async {
+    final d = await showDemandaFormDialog(
+      context,
+      area: a,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      usuarioRepo: _usuarioRepo,
+      arvorePlano: _planoArvore,
+    );
+    if (d == null) return;
+    try {
+      await _repo.criarDemanda(d);
+      await _carregarPlano();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrega criada.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _editarDemandaNoPlano(ProjectAreaModel area, ProjectDemandModel d) async {
+    final m = await showDemandaFormDialog(
+      context,
+      area: area,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      existente: d,
+      usuarioRepo: _usuarioRepo,
+      arvorePlano: _planoArvore,
+    );
+    if (m == null) return;
+    try {
+      await _repo.atualizarDemanda(m);
+      await _carregarPlano();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrega atualizada.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _novaTarefaNaDemandaPlano(ProjectDemandModel d) async {
+    await fluxoNovaTarefaComOpcaoRepetir(
+      context: context,
+      demanda: d,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      usuarioRepo: _usuarioRepo,
+      persistir: (tk) async {
+        await _repo.criarTarefa(tk);
+        await _carregarPlano();
+      },
+      onErro: _snack,
+      responsaveisRapidosResolver: _responsaveisRapidosPlanoTarefa,
+      arvorePlano: _planoArvore,
+    );
+  }
+
   Widget _tilePlanoEntrega(
     ProjectAreaModel area,
     ProjectDemandTree dt,
@@ -1759,72 +1685,40 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     final d = dt.demand;
     final codEnt = TapHierarquiaCodigo.entrega(indiceEtapa1, indiceEntrega1);
     final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
+    final depEntrega = _legendaEntregaPredecessoraNoPlano(d.dependsOnDemandId);
     return ExpansionTile(
       leading: Icon(
         d.tipoRito == DemandaTipoRito.agile ? Icons.bolt_outlined : Icons.architecture_outlined,
         size: 22,
       ),
-      title: Text('$codEnt · ${d.nome}', overflow: TextOverflow.ellipsis),
+      title: Row(
+        children: [
+          Expanded(child: Text('$codEnt · ${d.nome}', overflow: TextOverflow.ellipsis)),
+          if (podeEditar)
+            PopupMenuButton<String>(
+              tooltip: 'Ações da entrega',
+              onSelected: (v) async {
+                if (v == 'edit') {
+                  await _editarDemandaNoPlano(area, d);
+                } else if (v == 'task') {
+                  await _novaTarefaNaDemandaPlano(d);
+                }
+              },
+              itemBuilder: (ctx) => const [
+                PopupMenuItem(value: 'edit', child: Text('Editar entrega')),
+                PopupMenuItem(value: 'task', child: Text('Nova tarefa')),
+              ],
+            ),
+        ],
+      ),
       subtitle: Text(
         'Entrega · $rito · ${_fmtData(d.dataInicio)} — ${_fmtData(d.dataFim)}'
-        '${d.responsavelNome != null ? ' · Resp.: ${d.responsavelNome}' : ''}',
+        '${d.responsavelNome != null ? ' · Resp.: ${d.responsavelNome}' : ''}'
+        '${depEntrega != null ? '\nApós entrega: $depEntrega' : ''}',
         style: const TextStyle(fontSize: 12),
       ),
       childrenPadding: const EdgeInsetsDirectional.only(start: 8),
       children: [
-        if (podeEditar)
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8, bottom: 4),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () async {
-                      final m = await showDemandaFormDialog(
-                        context,
-                        area: area,
-                        usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                        existente: d,
-                        usuarioRepo: _usuarioRepo,
-                      );
-                      if (m == null) return;
-                      try {
-                        await _repo.atualizarDemanda(m);
-                        await _carregarPlano();
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Entrega atualizada.')),
-                          );
-                        }
-                      } catch (e) {
-                        await _snack(e);
-                      }
-                    },
-                    child: const Text('Editar entrega'),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      await fluxoNovaTarefaComOpcaoRepetir(
-                        context: context,
-                        demanda: d,
-                        usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                        usuarioRepo: _usuarioRepo,
-                        persistir: (tk) async {
-                          await _repo.criarTarefa(tk);
-                          await _carregarPlano();
-                        },
-                        onErro: _snack,
-                        responsaveisRapidosResolver: _responsaveisRapidosPlanoTarefa,
-                      );
-                    },
-                    child: const Text('Nova tarefa'),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ...dt.tasks.asMap().entries.map(
               (e) => _linhaPlanoTarefa(
                 d,
@@ -1853,13 +1747,15 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     int indiceTarefa1,
   ) {
     final cod = TapHierarquiaCodigo.tarefa(indiceEtapa1, indiceEntrega1, indiceTarefa1);
+    final depTarefa = _legendaEntregaPredecessoraNoPlano(tk.dependsOnDemandId);
     return ListTile(
       dense: true,
       leading: const Icon(Icons.task_alt_outlined, size: 20),
       title: Text('$cod · ${tk.titulo}'),
       subtitle: Text(
         '${_fmtData(tk.dataInicio)} — ${_fmtData(tk.dataFim)}'
-        '${tk.responsavelNome != null ? ' · ${tk.responsavelNome}' : ''}',
+        '${tk.responsavelNome != null ? ' · ${tk.responsavelNome}' : ''}'
+        '${depTarefa != null ? '\nApós entrega: $depTarefa' : ''}',
       ),
       trailing: podeEditar
           ? IconButton(
@@ -1872,6 +1768,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   existente: tk,
                   usuarioRepo: _usuarioRepo,
                   responsaveisRapidosDoPlano: _responsaveisRapidosPlanoTarefa(),
+                  arvorePlano: _planoArvore,
                 );
                 if (m == null) return;
                 try {
@@ -1897,87 +1794,117 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'Salve o projeto na aba "Termo de abertura" para cadastrar a equipe e a matriz RACI.',
+            'Salve o projeto na aba "Termo de abertura" para ver os responsáveis do plano.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey.shade700),
           ),
         ),
       );
     }
-    if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
+    final tema = Theme.of(context);
+    final agregadosPlano = _agregadosResponsaveisDoPlano();
+    String timesPlanoStr(Set<String> s) {
+      if (s.isEmpty) return '—';
+      final l = s.toList()..sort();
+      return l.join(', ');
     }
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              FilledButton.icon(
-                onPressed: _dialogNovoMembro,
-                icon: const Icon(Icons.person_add_alt_1),
-                label: const Text('Adicionar membro'),
+              Text(
+                'Responsáveis no plano (TAP)',
+                style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Pessoas indicadas como responsáveis em etapas, entregas ou tarefas. '
+                'O time exibido é o da etapa onde a pessoa aparece no cronograma.',
+                style: tema.textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
+              ),
+              if (_planoCarregando || _carregandoDadosRespPlano) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(Colors.teal.shade50),
+                  columns: const [
+                    DataColumn(label: Text('Nome')),
+                    DataColumn(label: Text('Cargo')),
+                    DataColumn(label: Text('Matrícula')),
+                    DataColumn(label: Text('Time(s) no plano')),
+                  ],
+                  rows: agregadosPlano.isEmpty
+                      ? [
+                          DataRow(
+                            cells: [
+                              DataCell(
+                                Text(
+                                  _planoCarregando
+                                      ? 'Carregando plano…'
+                                      : 'Nenhum responsável definido nas etapas, entregas ou tarefas.',
+                                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                                ),
+                              ),
+                              const DataCell(SizedBox()),
+                              const DataCell(SizedBox()),
+                              const DataCell(SizedBox()),
+                            ],
+                          ),
+                        ]
+                      : agregadosPlano.map((a) {
+                          final u = a.usuarioId != null ? _usuariosResponsaveisPlano[a.usuarioId!] : null;
+                          final nome = u?.nome ?? a.nomeFallback;
+                          final cargo = (u?.cargo != null && u!.cargo!.trim().isNotEmpty) ? u.cargo! : '—';
+                          final mat =
+                              (u?.matricula != null && u!.matricula!.trim().isNotEmpty) ? u.matricula! : '—';
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(nome)),
+                              DataCell(Text(cargo)),
+                              DataCell(Text(mat)),
+                              DataCell(Text(timesPlanoStr(a.times))),
+                            ],
+                          );
+                        }).toList(),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Vínculos entre entregas',
+                style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Configure na aba Plano, ao editar etapa, entrega ou tarefa: campo '
+                '"Só concluir… após finalizar a entrega". O PDF do TAP lista esses pré-requisitos.',
+                style: tema.textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
               ),
             ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SingleChildScrollView(
-              child: DataTable(
-                headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
-                columns: const [
-                  DataColumn(label: Text('Nome')),
-                  DataColumn(label: Text('Papel')),
-                  DataColumn(label: Text('RACI')),
-                  DataColumn(label: Text('Portaria')),
-                  DataColumn(label: Text('Designação')),
-                  DataColumn(label: Text('Ações')),
-                ],
-                rows: _equipe.map((m) {
-                  return DataRow(
-                    cells: [
-                      DataCell(Text(m.usuarioNome ?? m.usuarioId)),
-                      DataCell(Text(m.papel)),
-                      DataCell(Text(m.raciCodigo.dbValue)),
-                      DataCell(Text(m.portariaDesignacao ?? '—')),
-                      DataCell(Text(m.dataDesignacao != null ? _fmtData(m.dataDesignacao!) : '—')),
-                      DataCell(
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 20),
-                          onPressed: () async {
-                            final ok = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('Remover membro?'),
-                                actions: [
-                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Não')),
-                                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sim')),
-                                ],
-                              ),
-                            );
-                            if (ok == true && m.id.isNotEmpty) {
-                              try {
-                                await _repo.removerMembroProjeto(m.id);
-                                await _carregarEquipe();
-                              } catch (e) {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-                                }
-                              }
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-              ),
-            ),
           ),
         ),
       ],
     );
   }
+}
+
+/// Agrega ocorrências de um mesmo responsável no plano (várias etapas / times).
+class _AggRespPlano {
+  _AggRespPlano({
+    required this.chave,
+    required this.usuarioId,
+    required this.nomeFallback,
+  });
+
+  final String chave;
+  final String? usuarioId;
+  final String nomeFallback;
+  final Set<String> times = {};
 }

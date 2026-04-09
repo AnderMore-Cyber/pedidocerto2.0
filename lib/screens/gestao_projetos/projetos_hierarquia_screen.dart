@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
+import '../../modules/gestao_projetos/services/plano_dependencia_ui.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../widgets/constrained_content.dart';
@@ -73,6 +74,13 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Erro: $e')),
     );
+  }
+
+  ProjectTree? _arvoreDoProjeto(String projectId) {
+    for (final t in _arvore) {
+      if (t.project.id == projectId) return t;
+    }
+    return null;
   }
 
   ProjectTree? _arvoreDoProjetoDaDemanda(String demandId) {
@@ -226,6 +234,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                     times: _times,
                     usuarioIdsMembrosDeTimes: _membrosTimesIds,
                     usuarioRepo: _usuarioRepo,
+                    arvorePlano: _arvoreDoProjeto(p.id),
                   );
                   if (a == null) return;
                   try {
@@ -266,8 +275,15 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
 
   Widget _tileArea(ProjectModel projeto, ProjectAreaTree at) {
     final a = at.area;
+    final tree = _arvoreDoProjeto(projeto.id);
     return ExpansionTile(
-      leading: const Icon(Icons.grid_view_outlined),
+      leading: etapaContemPreRequisitoEntrega(at)
+          ? Badge(
+              backgroundColor: Colors.deepOrange,
+              smallSize: 7,
+              child: const Icon(Icons.grid_view_outlined),
+            )
+          : const Icon(Icons.grid_view_outlined),
       title: Row(
         children: [
           Expanded(child: Text(a.nome, overflow: TextOverflow.ellipsis)),
@@ -281,6 +297,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   existente: a,
                   usuarioRepo: _usuarioRepo,
+                  arvorePlano: _arvoreDoProjeto(projeto.id),
                 );
                 if (m == null) return;
                 try {
@@ -300,6 +317,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   area: a,
                   usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   usuarioRepo: _usuarioRepo,
+                  arvorePlano: _arvoreDoProjeto(a.projectId),
                 );
                 if (d == null) return;
                 try {
@@ -322,10 +340,19 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
           ),
         ],
       ),
-      subtitle: Text(
-        '${_fmt(a.dataInicio)} — ${_fmt(a.dataFim)}'
-        '${a.teamNome != null ? ' · ${a.teamNome}' : ''}',
-      ),
+      subtitle: tree == null
+          ? Text(
+              '${_fmt(a.dataInicio)} — ${_fmt(a.dataFim)}'
+              '${a.teamNome != null ? ' · ${a.teamNome}' : ''}',
+            )
+          : subtituloComDependenciasEtapa(
+              tree,
+              at,
+              linhaBase: Text(
+                '${_fmt(a.dataInicio)} — ${_fmt(a.dataFim)}'
+                '${a.teamNome != null ? ' · ${a.teamNome}' : ''}',
+              ),
+            ),
       childrenPadding: const EdgeInsetsDirectional.only(start: 8),
       children: at.demands.isEmpty
           ? [
@@ -341,13 +368,25 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
   Widget _tileDemanda(ProjectAreaModel area, ProjectDemandTree dt) {
     final d = dt.demand;
     final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
+    final tree = _arvoreDoProjeto(area.projectId);
     return ExpansionTile(
-      leading: Icon(
-        d.tipoRito == DemandaTipoRito.agile
-            ? Icons.bolt_outlined
-            : Icons.architecture_outlined,
-        size: 22,
-      ),
+      leading: demandaOuTarefasComDependencia(dt)
+          ? Badge(
+              backgroundColor: Colors.deepOrange.shade700,
+              smallSize: 6,
+              child: Icon(
+                d.tipoRito == DemandaTipoRito.agile
+                    ? Icons.bolt_outlined
+                    : Icons.architecture_outlined,
+                size: 22,
+              ),
+            )
+          : Icon(
+              d.tipoRito == DemandaTipoRito.agile
+                  ? Icons.bolt_outlined
+                  : Icons.architecture_outlined,
+              size: 22,
+            ),
       title: Row(
         children: [
           Expanded(child: Text(d.nome, overflow: TextOverflow.ellipsis)),
@@ -360,6 +399,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   existente: d,
                   usuarioRepo: _usuarioRepo,
+                  arvorePlano: _arvoreDoProjeto(area.projectId),
                 );
                 if (m == null) return;
                 try {
@@ -385,6 +425,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   },
                   onErro: _snack,
                   responsaveisRapidosResolver: () => _responsaveisRapidosParaDemanda(d),
+                  arvorePlano: _arvoreDoProjeto(area.projectId),
                 );
               }
             },
@@ -395,7 +436,16 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
           ),
         ],
       ),
-      subtitle: Text('$rito · ${_fmt(d.dataInicio)} — ${_fmt(d.dataFim)}'),
+      subtitle: tree == null
+          ? Text('$rito · ${_fmt(d.dataInicio)} — ${_fmt(d.dataFim)}')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$rito · ${_fmt(d.dataInicio)} — ${_fmt(d.dataFim)}'),
+                preRequisitoEntregaBanner(tree, d.dependsOnDemandId),
+                avisoDemandaIncluiTarefasComPreRequisito(dt),
+              ],
+            ),
       childrenPadding: const EdgeInsetsDirectional.only(start: 8),
       children: [
         ...dt.tasks.map((tk) => _linhaTarefa(d, tk)),
@@ -409,11 +459,26 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
   }
 
   Widget _linhaTarefa(ProjectDemandModel demanda, TaskProjetoModel tk) {
+    final tree = _arvoreDoProjetoDaDemanda(demanda.id);
     return ListTile(
       dense: true,
-      leading: const Icon(Icons.check_circle_outline, size: 20),
+      leading: (tk.dependsOnDemandId ?? '').isNotEmpty
+          ? Badge(
+              backgroundColor: Colors.deepOrange,
+              smallSize: 6,
+              child: const Icon(Icons.check_circle_outline, size: 20),
+            )
+          : const Icon(Icons.check_circle_outline, size: 20),
       title: Text(tk.titulo),
-      subtitle: Text('${_fmt(tk.dataInicio)} — ${_fmt(tk.dataFim)}'),
+      subtitle: tree == null
+          ? Text('${_fmt(tk.dataInicio)} — ${_fmt(tk.dataFim)}')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${_fmt(tk.dataInicio)} — ${_fmt(tk.dataFim)}'),
+                preRequisitoEntregaBanner(tree, tk.dependsOnDemandId, prefixo: 'Tarefa só após'),
+              ],
+            ),
       trailing: IconButton(
         icon: const Icon(Icons.edit_outlined, size: 20),
         onPressed: () async {
@@ -424,6 +489,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
             existente: tk,
             usuarioRepo: _usuarioRepo,
             responsaveisRapidosDoPlano: _responsaveisRapidosParaDemanda(demanda),
+            arvorePlano: _arvoreDoProjetoDaDemanda(demanda.id),
           );
           if (m == null) return;
           try {

@@ -25,10 +25,10 @@ class GestaoProjetosRepository {
       *,
       teams ( id, nome ),
       resp_area:usuarios!project_areas_responsavel_id_fkey ( id, nome ),
-      project_demands (
+      project_demands!project_demands_area_id_fkey (
         *,
         resp_demanda:usuarios!project_demands_responsavel_id_fkey ( id, nome ),
-        tasks (
+        tasks!tasks_demand_id_fkey (
           *,
           resp_task:usuarios!tasks_responsavel_id_fkey ( id, nome )
         )
@@ -217,6 +217,7 @@ class GestaoProjetosRepository {
       'data_inicio': a.dataInicio.toIso8601String().split('T').first,
       'data_fim': a.dataFim.toIso8601String().split('T').first,
       'responsavel_id': a.responsavelId,
+      'depends_on_demand_id': a.dependsOnDemandId,
     }).eq('id', a.id);
   }
 
@@ -228,6 +229,7 @@ class GestaoProjetosRepository {
       'data_inicio': d.dataInicio.toIso8601String().split('T').first,
       'data_fim': d.dataFim.toIso8601String().split('T').first,
       'responsavel_id': d.responsavelId,
+      'depends_on_demand_id': d.dependsOnDemandId,
     }).eq('id', d.id);
   }
 
@@ -244,6 +246,7 @@ class GestaoProjetosRepository {
       'data_inicio': t.dataInicio.toIso8601String().split('T').first,
       'data_fim': t.dataFim.toIso8601String().split('T').first,
       'responsavel_id': t.responsavelId,
+      'depends_on_demand_id': t.dependsOnDemandId,
     }).eq('id', t.id);
   }
 

@@ -2,8 +2,42 @@ import 'package:flutter/material.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart';
+import '../../modules/gestao_projetos/services/tap_hierarquia_codigo.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
+
+/// Outras entregas do mesmo projeto como possível pré-requisito (concluir antes).
+List<DropdownMenuItem<String?>> dropdownEntregasPredecessoras(
+  ProjectTree? tree, {
+  String? excluirDemandId,
+}) {
+  final items = <DropdownMenuItem<String?>>[
+    const DropdownMenuItem<String?>(
+      value: null,
+      child: Text('Nenhuma'),
+    ),
+  ];
+  if (tree == null) return items;
+  for (var ai = 0; ai < tree.areas.length; ai++) {
+    final at = tree.areas[ai];
+    for (var di = 0; di < at.demands.length; di++) {
+      final d = at.demands[di].demand;
+      if (excluirDemandId != null && d.id == excluirDemandId) continue;
+      final cod = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
+      items.add(
+        DropdownMenuItem<String?>(
+          value: d.id,
+          child: Text(
+            '$cod ${d.nome}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+  }
+  return items;
+}
 
 /// Busca um usuário para definir como responsável (etapa, entrega ou tarefa).
 /// [usuarioIdsMembrosDeTimes] restringe a quem está em `team_members` (crivo do módulo).
@@ -254,6 +288,8 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   required Set<String> usuarioIdsMembrosDeTimes,
   ProjectAreaModel? existente,
   UsuarioRepository? usuarioRepo,
+  /// Plano do mesmo projeto (para escolher entrega pré-requisito).
+  ProjectTree? arvorePlano,
 }) async {
   if (times.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -272,6 +308,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   String? erro;
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
+  String? depOnDemandId = existente?.dependsOnDemandId;
 
   return showDialog<ProjectAreaModel>(
     context: context,
@@ -346,6 +383,19 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                         ],
                       ),
                     ),
+                ],
+                if (arvorePlano != null) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: depOnDemandId,
+                    decoration: const InputDecoration(
+                      labelText: 'Só concluir esta etapa após finalizar a entrega',
+                      helperText:
+                          'Opcional. Exige o término da entrega escolhida (todas as tarefas concluídas) antes desta etapa.',
+                    ),
+                    items: dropdownEntregasPredecessoras(arvorePlano),
+                    onChanged: (v) => setSt(() => depOnDemandId = v),
+                  ),
                 ],
                 ListTile(
                   title: const Text('Início'),
@@ -444,6 +494,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     dataFim: fim,
                     responsavelId: respId,
                     responsavelNome: respNome,
+                    dependsOnDemandId: depOnDemandId,
                   ),
                 );
               },
@@ -462,6 +513,7 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
   required Set<String> usuarioIdsMembrosDeTimes,
   ProjectDemandModel? existente,
   UsuarioRepository? usuarioRepo,
+  ProjectTree? arvorePlano,
 }) async {
   final nome = TextEditingController(text: existente?.nome ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
@@ -471,6 +523,7 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
   String? erro;
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
+  String? depOnDemandId = existente?.dependsOnDemandId;
 
   return showDialog<ProjectDemandModel>(
     context: context,
@@ -563,6 +616,22 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                         ],
                       ),
                     ),
+                ],
+                if (arvorePlano != null) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: depOnDemandId,
+                    decoration: const InputDecoration(
+                      labelText: 'Só concluir esta entrega após finalizar a entrega',
+                      helperText:
+                          'Opcional. Exige o término da outra entrega (todas as tarefas concluídas) antes desta.',
+                    ),
+                    items: dropdownEntregasPredecessoras(
+                      arvorePlano,
+                      excluirDemandId: existente?.id,
+                    ),
+                    onChanged: (v) => setSt(() => depOnDemandId = v),
+                  ),
                 ],
                 ListTile(
                   title: const Text('Início'),
@@ -663,6 +732,7 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     dataFim: fim,
                     responsavelId: respId,
                     responsavelNome: respNome,
+                    dependsOnDemandId: depOnDemandId,
                   ),
                 );
               },
@@ -719,6 +789,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
 
   /// id -> nome: pessoas já responsáveis em alguma etapa/entrega/tarefa (filtrado por times no chamador).
   Map<String, String> responsaveisRapidosDoPlano = const {},
+  ProjectTree? arvorePlano,
 }) async {
   final titulo = TextEditingController(text: existente?.titulo ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
@@ -728,6 +799,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
   String? erro;
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
+  String? depOnDemandId = existente?.dependsOnDemandId;
 
   return showDialog<TaskProjetoModel>(
     context: context,
@@ -861,6 +933,22 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     ),
                   ],
                 ],
+                if (arvorePlano != null) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: depOnDemandId,
+                    decoration: const InputDecoration(
+                      labelText: 'Só concluir esta tarefa após finalizar a entrega',
+                      helperText:
+                          'Opcional. Exige o término da entrega escolhida (todas as suas tarefas concluídas).',
+                    ),
+                    items: dropdownEntregasPredecessoras(
+                      arvorePlano,
+                      excluirDemandId: demanda.id,
+                    ),
+                    onChanged: (v) => setSt(() => depOnDemandId = v),
+                  ),
+                ],
                 DropdownButtonFormField<TaskStatusProjeto>(
                   initialValue: st,
                   decoration: const InputDecoration(labelText: 'Status'),
@@ -974,6 +1062,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     dataFim: fim,
                     responsavelId: respId,
                     responsavelNome: respNome,
+                    dependsOnDemandId: depOnDemandId,
                   ),
                 );
               },
@@ -999,6 +1088,7 @@ Future<void> fluxoNovaTarefaComOpcaoRepetir({
 
   /// Se informado, é chamado antes de cada abertura do formulário (ex.: após salvar, o plano recarrega e novos envolvidos aparecem).
   Map<String, String> Function()? responsaveisRapidosResolver,
+  ProjectTree? arvorePlano,
 }) async {
   while (true) {
     if (!context.mounted) return;
@@ -1009,6 +1099,7 @@ Future<void> fluxoNovaTarefaComOpcaoRepetir({
       usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
       usuarioRepo: usuarioRepo,
       responsaveisRapidosDoPlano: rapidos,
+      arvorePlano: arvorePlano,
     );
     if (tk == null) return;
     try {
@@ -1054,6 +1145,8 @@ String _rotuloStatusTarefa(TaskStatusProjeto s) {
       return 'Aberta';
     case TaskStatusProjeto.emAndamento:
       return 'Em andamento';
+    case TaskStatusProjeto.revisao:
+      return 'Em revisão';
     case TaskStatusProjeto.concluida:
       return 'Concluída';
   }

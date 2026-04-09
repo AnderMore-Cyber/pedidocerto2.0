@@ -5,11 +5,12 @@ import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.da
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../widgets/constrained_content.dart';
 import 'projeto_cadastro_screen.dart';
+import 'projetos_form_dialogs.dart';
 
 String _fmtData(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-/// Visualização consolidada do projeto + equipe RACI.
+/// Visualização consolidada do projeto (termo + responsáveis citados no plano).
 class ProjetoDetalheScreen extends StatefulWidget {
   const ProjetoDetalheScreen({super.key, required this.projetoId});
 
@@ -24,7 +25,7 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
   final _usuarioRepo = UsuarioRepository();
 
   ProjectModel? _p;
-  List<ProjectTeamMemberModel> _equipe = [];
+  List<String> _responsaveisPlanoNomes = [];
   String? _nomePatrocinador;
   String? _nomeGerente;
   bool _carregando = true;
@@ -47,7 +48,9 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
         if (mounted) setState(() => _erro = 'Projeto não encontrado.');
         return;
       }
-      final equipe = await _repo.listarEquipeProjeto(widget.projetoId);
+      final arvore = await _repo.carregarArvoreProjeto(widget.projetoId);
+      final respNomes = responsaveisUnicosDoPlano(arvore).values.toList()
+        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       String? pat;
       String? ger;
       if (proj.patrocinadorId != null) {
@@ -59,7 +62,7 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
       if (!mounted) return;
       setState(() {
         _p = proj;
-        _equipe = equipe;
+        _responsaveisPlanoNomes = respNomes;
         _nomePatrocinador = pat;
         _nomeGerente = ger;
         _carregando = false;
@@ -176,33 +179,20 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
                               _linha('SEI', _p!.seiNumeroProcesso ?? '—'),
                               _linha('PNCP', _p!.pncpIdentificador ?? '—'),
                             ]),
-                            Text('Equipe (RACI)', style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(height: 8),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: DataTable(
-                                columns: const [
-                                  DataColumn(label: Text('Nome')),
-                                  DataColumn(label: Text('Papel')),
-                                  DataColumn(label: Text('RACI')),
-                                  DataColumn(label: Text('Portaria')),
-                                  DataColumn(label: Text('Designação')),
-                                ],
-                                rows: _equipe
-                                    .map(
-                                      (m) => DataRow(
-                                        cells: [
-                                          DataCell(Text(m.usuarioNome ?? m.usuarioId)),
-                                          DataCell(Text(m.papel)),
-                                          DataCell(Text(m.raciCodigo.dbValue)),
-                                          DataCell(Text(m.portariaDesignacao ?? '—')),
-                                          DataCell(Text(m.dataDesignacao != null ? _fmtData(m.dataDesignacao!) : '—')),
-                                        ],
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                            ),
+                            _secao('Responsáveis no plano (TAP)', [
+                              if (_responsaveisPlanoNomes.isEmpty)
+                                Text(
+                                  'Nenhum responsável indicado em etapas, entregas ou tarefas.',
+                                  style: TextStyle(color: Colors.grey.shade700),
+                                )
+                              else
+                                ..._responsaveisPlanoNomes.map(
+                                  (n) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text('• $n'),
+                                  ),
+                                ),
+                            ]),
                           ],
                         ),
                       ),

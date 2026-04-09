@@ -164,6 +164,17 @@ class UsuarioRepository {
     return UsuarioModel.fromJson(response);
   }
 
+  /// Carga em lote para enriquecer responsáveis do plano (etapas / entregas / tarefas).
+  Future<List<UsuarioModel>> listarUsuariosPorIds(Set<String> ids) async {
+    if (ids.isEmpty) return [];
+    final list = ids.toList();
+    final response = await _supabase.from(_tableName).select().inFilter('id', list);
+    final raw = response as List<dynamic>;
+    return raw
+        .map((e) => UsuarioModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   Future<UsuarioModel?> getUsuarioByEmail(String email) async {
     final response = await _supabase
         .from(_tableName)

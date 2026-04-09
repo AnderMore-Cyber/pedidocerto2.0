@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.tasks (
   demand_id UUID NOT NULL REFERENCES public.project_demands(id) ON DELETE CASCADE,
   titulo TEXT NOT NULL,
   descricao TEXT,
-  status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'em_andamento', 'concluida')),
+  status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'em_andamento', 'revisao', 'concluida')),
   data_inicio DATE NOT NULL,
   data_fim DATE NOT NULL,
   responsavel_id UUID REFERENCES public.usuarios(id),

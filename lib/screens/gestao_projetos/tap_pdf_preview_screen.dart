@@ -15,13 +15,11 @@ class TapPdfPreviewScreen extends StatefulWidget {
     super.key,
     required this.projeto,
     required this.arvore,
-    required this.equipe,
     required this.pdfFileName,
   });
 
   final ProjectModel projeto;
   final ProjectTree? arvore;
-  final List<ProjectTeamMemberModel> equipe;
   final String pdfFileName;
 
   @override
@@ -43,7 +41,6 @@ class _TapPdfPreviewScreenState extends State<TapPdfPreviewScreen> {
       final b = await TapPdfExportService.gerar(
         projeto: widget.projeto,
         arvore: widget.arvore,
-        equipe: widget.equipe,
       );
       if (mounted) setState(() => _bytes = b);
     } catch (e) {

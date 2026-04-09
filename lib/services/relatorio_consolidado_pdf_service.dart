@@ -260,8 +260,8 @@ class RelatorioConsolidadoPdfService {
     );
     const marginPdf = pw.EdgeInsets.fromLTRB(20, 8, 20, 14);
     final subtitle = d.fonteRelatorioSgs
-        ? 'Indicadores consolidados — SGS (referência embutida) — Ano ${d.ano}'
-        : 'Indicadores consolidados — importações SGS — Ano ${d.ano}';
+        ? 'Custos consolidados — referência SES-MT (dados de apoio) — Ano ${d.ano}'
+        : 'Custos consolidados — importações ApuraSUS — Ano ${d.ano}';
     final obs = _pdfTextoSeguro(d.observacao);
     final mensaisSafe = d.mensais.length >= 12
         ? d.mensais
@@ -279,7 +279,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS',
+            'Painel Tático - ApuraSUS (custos)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -637,7 +637,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS',
+            'Painel Tático - ApuraSUS (custos)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -967,7 +967,7 @@ class RelatorioConsolidadoPdfService {
         margin: marginPdf,
         build: (context) => [
           pw.Text(
-            'Painel Tático - SGS',
+            'Painel Tático - ApuraSUS (custos)',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -1029,7 +1029,7 @@ class RelatorioConsolidadoPdfService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
-          _titulo('Macro Sigma-H — Painel Tático - SGS (consolidado)'),
+          _titulo('Macro Sigma-H — Painel Tático - SGS (indicadores consolidados)'),
           pw.SizedBox(height: 6),
           pw.Text(
             'Emitido em ${_fmtData.format(DateTime.now())}',

@@ -9,14 +9,14 @@ import '../../../shared/brazil_figma_map_data.dart';
 import '../models/gestao_projetos_models.dart';
 import 'tap_hierarquia_codigo.dart';
 
-/// Gera PDF do Termo de Abertura (dados do TAP + plano hierárquico + equipe RACI).
+/// Gera PDF do Termo de Abertura (dados do TAP + plano hierárquico + responsáveis e pré-requisitos).
 class TapPdfExportService {
   TapPdfExportService._();
 
-  /// Fontes PDF padrão (Helvetica) não cobrem setas, travessão tipográfico, etc. — normaliza para ASCII.
+  /// Fontes PDF padrão (Helvetica) não cobrem setas, travessão tipográfico, emoji, etc.
   static String _pdfSafe(String? text) {
     if (text == null || text.isEmpty) return '';
-    return text
+    var s = text
         .replaceAll('\u2192', '->')
         .replaceAll('\u2190', '<-')
         .replaceAll('\u2026', '...')
@@ -30,7 +30,40 @@ class TapPdfExportService {
         .replaceAll('\u2019', "'")
         .replaceAll('\u00A0', ' ')
         .replaceAll('\uFEFF', '');
+    return _removerRunesSemSuporteHelvetica(s);
   }
+
+  /// Evita quadrados (tofu) no PDF: remove emoji e pictogramas fora da fonte base.
+  static String _removerRunesSemSuporteHelvetica(String s) {
+    final out = StringBuffer();
+    for (final r in s.runes) {
+      if (_runeIndesejadoPdf(r)) continue;
+      out.writeCharCode(r);
+    }
+    return out
+        .toString()
+        .replaceAll(RegExp(r' {2,}'), ' ')
+        .trim();
+  }
+
+  static bool _runeIndesejadoPdf(int r) {
+    if (r == 0x200D || r == 0xFE0F || r == 0xFE0E) return true;
+    if (r >= 0x1F000 && r <= 0x1FAFF) return true;
+    if (r >= 0x2600 && r <= 0x27BF) return true;
+    if (r >= 0x2300 && r <= 0x23FF) return true;
+    if (r >= 0x2B00 && r <= 0x2BFF) return true;
+    return false;
+  }
+
+  static const pw.TextStyle _estiloCorpo =
+      pw.TextStyle(fontSize: 9.5, lineSpacing: 0.12);
+  static const pw.TextStyle _estiloCorpoPeq =
+      pw.TextStyle(fontSize: 8.8, lineSpacing: 0.1);
+  static pw.TextStyle get _estiloTituloSecao => pw.TextStyle(
+        fontSize: 10.5,
+        fontWeight: pw.FontWeight.bold,
+        color: PdfColors.teal900,
+      );
 
   static String _fmtData(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -113,7 +146,6 @@ class TapPdfExportService {
   static Future<Uint8List> gerar({
     required ProjectModel projeto,
     required ProjectTree? arvore,
-    required List<ProjectTeamMemberModel> equipe,
   }) async {
     final marcaDagua = await _marcaDaguaBrasilA4();
 
@@ -126,169 +158,134 @@ class TapPdfExportService {
       pw.MultiPage(
         pageTheme: pw.PageTheme(
           pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(40),
+          margin: const pw.EdgeInsets.symmetric(horizontal: 28, vertical: 30),
           buildBackground: (pw.Context context) => pw.FullPage(
             ignoreMargins: true,
             child: marcaDagua,
           ),
         ),
+        header: (ctx) => pw.Container(
+          padding: const pw.EdgeInsets.only(bottom: 5),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.35),
+            ),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  'SES Projetos · MT',
+                  style: pw.TextStyle(fontSize: 7.2, color: PdfColors.grey600),
+                ),
+              ),
+              pw.Expanded(
+                child: pw.Text(
+                  _pdfSafe(projeto.nome),
+                  textAlign: pw.TextAlign.right,
+                  maxLines: 2,
+                  style: pw.TextStyle(
+                    fontSize: 7.2,
+                    color: PdfColors.grey800,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        footer: (ctx) => pw.Container(
+          alignment: pw.Alignment.center,
+          padding: const pw.EdgeInsets.only(top: 6),
+          child: pw.Text(
+            'Página ${ctx.pageNumber} de ${ctx.pagesCount}',
+            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+          ),
+        ),
         build: (context) => [
           pw.Text(
             'Governo do Estado de Mato Grosso | Secretaria de Estado de Saúde | SES Projetos',
-            style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
           ),
-          pw.SizedBox(height: 4),
-          pw.Header(
-            level: 0,
+          pw.SizedBox(height: 3),
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.only(bottom: 6),
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(
+                bottom: pw.BorderSide(color: PdfColors.teal700, width: 1.2),
+              ),
+            ),
             child: pw.Text(
               'Termo de Abertura de Projeto (TAP)',
               style: pw.TextStyle(
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: pw.FontWeight.bold,
+                color: PdfColors.teal900,
               ),
             ),
           ),
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 6),
           pw.Text(
             _pdfSafe(projeto.nome),
             style: pw.TextStyle(
-              fontSize: 14,
+              fontSize: 12.5,
               fontWeight: pw.FontWeight.bold,
             ),
           ),
-          pw.SizedBox(height: 4),
+          pw.SizedBox(height: 3),
           pw.Text(
             'Status: ${_pdfSafe(StatusProjetoPublico.labelPt(projeto.status))} | '
             'Tipo: ${_tipoLabel(projeto)}',
-            style: const pw.TextStyle(fontSize: 10),
-          ),
-          pw.SizedBox(height: 12),
-          _bloco(
-            'Identificação e prazos',
-            [
-              _linhaOpt('Órgão / unidade', projeto.orgaoUnidade),
-              _linhaOpt(
-                'Período',
-                '${_fmtData(projeto.dataInicio)} a ${_fmtData(projeto.dataFim)}',
-              ),
-              if (projeto.orcamentoEstimado != null)
-                _linhaOpt(
-                  'Orçamento estimado (R\$)',
-                  projeto.orcamentoEstimado!.toStringAsFixed(2),
-                ),
-            ].whereType<pw.Widget>().toList(),
-          ),
-          _bloco(
-            'Descrição',
-            [
-              if (projeto.descricao != null && projeto.descricao!.trim().isNotEmpty)
-                pw.Text(_pdfSafe(projeto.descricao), style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          _bloco(
-            'Justificativa',
-            [
-              if (projeto.justificativa != null && projeto.justificativa!.trim().isNotEmpty)
-                pw.Text(_pdfSafe(projeto.justificativa), style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          _bloco(
-            'Objetivos',
-            [
-              if (projeto.objetivos != null && projeto.objetivos!.trim().isNotEmpty)
-                pw.Text(_pdfSafe(projeto.objetivos), style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          _bloco(
-            'Escopo',
-            [
-              if (projeto.escopo != null && projeto.escopo!.trim().isNotEmpty)
-                pw.Text(_pdfSafe(projeto.escopo), style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          _bloco(
-            'Alinhamento estratégico',
-            [
-              if (projeto.alinhamentoEstrategico != null &&
-                  projeto.alinhamentoEstrategico!.trim().isNotEmpty)
-                pw.Text(_pdfSafe(projeto.alinhamentoEstrategico), style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          if (projeto.riscosIniciais.isNotEmpty)
-            _bloco(
-              'Riscos iniciais',
-              projeto.riscosIniciais
-                  .map(
-                    (r) => pw.Padding(
-                      padding: const pw.EdgeInsets.only(bottom: 4),
-                      child: pw.Text('- ${_pdfSafe(r.descricao)}', style: const pw.TextStyle(fontSize: 10)),
-                    ),
-                  )
-                  .toList(),
-            ),
-          pw.NewPage(),
-          pw.Header(level: 1, text: 'Plano executivo (etapas -> entregas -> tarefas)'),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            'Numeração: etapa n.0; entregas n.1, n.2, ...; tarefas n.m.1, n.m.2, ...',
-            style: pw.TextStyle(fontSize: 9, fontStyle: pw.FontStyle.italic),
+            style: _estiloCorpoPeq,
           ),
           pw.SizedBox(height: 8),
-          if (arvore == null || arvore.areas.isEmpty)
-            pw.Text('Nenhuma etapa cadastrada.', style: const pw.TextStyle(fontSize: 10))
-          else
-            ..._planoPdf(arvore),
-          pw.NewPage(),
-          pw.Header(level: 1, text: 'Equipe envolvida no projeto'),
-          pw.SizedBox(height: 6),
-          pw.Text(
-            'Pessoas designadas para o TAP e execucao, com funcao e codigo de participacao na governanca (R/A/C/I).',
-            style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700, fontStyle: pw.FontStyle.italic),
-          ),
-          pw.SizedBox(height: 10),
-          if (equipe.isEmpty)
-            pw.Text('Nenhum membro cadastrado na equipe do projeto.', style: const pw.TextStyle(fontSize: 10))
-          else
-            pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
-              columnWidths: {
-                0: const pw.FlexColumnWidth(2.2),
-                1: const pw.FlexColumnWidth(1.4),
-                2: const pw.FlexColumnWidth(0.6),
-                3: const pw.FlexColumnWidth(1.2),
-              },
+          _secaoIdentificacao(projeto),
+          _secaoParagrafoRich('Descrição', projeto.descricao),
+          _secaoParagrafoRich('Justificativa', projeto.justificativa),
+          _secaoParagrafoRich('Objetivos', projeto.objetivos),
+          _secaoParagrafoRich('Escopo', projeto.escopo),
+          _secaoParagrafoRich('Alinhamento estratégico', projeto.alinhamentoEstrategico),
+          _secaoRiscos(projeto),
+          _divisorSecaoGrande(),
+          pw.Inseparable(
+            canSpan: false,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisSize: pw.MainAxisSize.min,
               children: [
-                pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.grey300),
-                  children: [
-                    _celCab('Nome'),
-                    _celCab('Funcao / papel'),
-                    _celCab('Cod. R A C I'),
-                    _celCab('Portaria'),
-                  ],
+                pw.Text(
+                  'Plano executivo (etapas -> entregas -> tarefas)',
+                  style: _estiloTituloSecao,
                 ),
-                ...equipe.map(
-                  (m) => pw.TableRow(
-                    children: [
-                      _cel(_pdfSafe(m.usuarioNome ?? m.usuarioId)),
-                      _cel(_pdfSafe(m.papel)),
-                      _cel(m.raciCodigo.dbValue),
-                      _cel(
-                        m.portariaDesignacao == null || m.portariaDesignacao!.trim().isEmpty
-                            ? '-'
-                            : _pdfSafe(m.portariaDesignacao),
-                      ),
-                    ],
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  'Numeração: etapa n.0; entregas n.1, n.2, ...; tarefas n.m.1, n.m.2, ...',
+                  style: pw.TextStyle(
+                    fontSize: 8.2,
+                    fontStyle: pw.FontStyle.italic,
+                    color: PdfColors.grey700,
+                    lineSpacing: 0.08,
                   ),
                 ),
+                pw.SizedBox(height: 4),
+                if (arvore != null && arvore.areas.isNotEmpty) _responsaveisNoPlanoPdf(arvore),
+                pw.SizedBox(height: 6),
+                if (arvore == null || arvore.areas.isEmpty)
+                  pw.Text('Nenhuma etapa cadastrada.', style: _estiloCorpo),
               ],
             ),
-          pw.SizedBox(height: 20),
+          ),
+          if (arvore != null && arvore.areas.isNotEmpty) ..._planoPdf(arvore),
+          if (arvore != null && arvore.areas.isNotEmpty) _secaoDependenciasResumoPdf(arvore),
+          pw.SizedBox(height: 10),
           pw.Text(
             'Documento gerado para impressão. Integrações SEI/PNCP (quando houver): '
             'SEI ${projeto.seiNumeroProcesso?.trim().isNotEmpty == true ? _pdfSafe(projeto.seiNumeroProcesso) : '-'} | '
             'PNCP ${projeto.pncpIdentificador?.trim().isNotEmpty == true ? _pdfSafe(projeto.pncpIdentificador) : '-'}',
-            style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700, lineSpacing: 0.06),
           ),
         ],
       ),
@@ -297,18 +294,179 @@ class TapPdfExportService {
     return doc.save();
   }
 
-  static pw.Widget _celCab(String t) => pw.Padding(
-        padding: const pw.EdgeInsets.all(4),
-        child: pw.Text(
-          t,
-          style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+  static pw.Widget _divisorSecaoGrande() => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 7),
+        child: pw.Container(
+          width: double.infinity,
+          height: 0.9,
+          color: PdfColors.grey500,
         ),
       );
 
-  static pw.Widget _cel(String t) => pw.Padding(
-        padding: const pw.EdgeInsets.all(4),
-        child: pw.Text(t, style: const pw.TextStyle(fontSize: 9)),
+  static pw.Widget _barraTituloSecao(String titulo) => pw.Container(
+        width: double.infinity,
+        padding: const pw.EdgeInsets.only(bottom: 3),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(
+            bottom: pw.BorderSide(color: PdfColors.teal600, width: 0.65),
+          ),
+        ),
+        child: pw.Text(titulo, style: _estiloTituloSecao),
       );
+
+  static pw.Widget _secaoIdentificacao(ProjectModel projeto) {
+    final lines = <pw.Widget?>[
+      _linhaOpt('Órgão / unidade', projeto.orgaoUnidade),
+      _linhaOpt(
+        'Período',
+        '${_fmtData(projeto.dataInicio)} a ${_fmtData(projeto.dataFim)}',
+      ),
+      if (projeto.orcamentoEstimado != null)
+        _linhaOpt(
+          'Orçamento estimado (R\$)',
+          projeto.orcamentoEstimado!.toStringAsFixed(2),
+        ),
+    ].whereType<pw.Widget>().toList();
+    if (lines.isEmpty) return pw.SizedBox();
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.Inseparable(
+        canSpan: false,
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            _barraTituloSecao('Identificação e prazos'),
+            pw.SizedBox(height: 3),
+            ...lines,
+          ],
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _secaoParagrafoRich(String tituloSecao, String? texto) {
+    if (texto == null || texto.trim().isEmpty) return pw.SizedBox();
+    final corpo = _pdfSafe(texto);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.RichText(
+        text: pw.TextSpan(
+          children: [
+            pw.TextSpan(text: '$tituloSecao\n', style: _estiloTituloSecao),
+            pw.TextSpan(text: corpo, style: _estiloCorpo),
+          ],
+        ),
+        textAlign: pw.TextAlign.left,
+        overflow: pw.TextOverflow.span,
+      ),
+    );
+  }
+
+  static pw.Widget _secaoRiscos(ProjectModel projeto) {
+    if (projeto.riscosIniciais.isEmpty) return pw.SizedBox();
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.RichText(
+        text: pw.TextSpan(
+          children: [
+            pw.TextSpan(text: 'Riscos iniciais\n', style: _estiloTituloSecao),
+            for (final r in projeto.riscosIniciais)
+              pw.TextSpan(
+                text: '- ${_pdfSafe(r.descricao)}\n',
+                style: _estiloCorpo,
+              ),
+          ],
+        ),
+        overflow: pw.TextOverflow.span,
+      ),
+    );
+  }
+
+  /// Código TAP + nome da entrega referenciada (ex.: 1.2 Nome).
+  static String? _legendaEntregaPredecessora(ProjectTree arvore, String? depId) {
+    if (depId == null || depId.isEmpty) return null;
+    for (var ai = 0; ai < arvore.areas.length; ai++) {
+      final at = arvore.areas[ai];
+      for (var di = 0; di < at.demands.length; di++) {
+        if (at.demands[di].demand.id == depId) {
+          final cod = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
+          return '$cod ${_pdfSafe(at.demands[di].demand.nome)}';
+        }
+      }
+    }
+    return null;
+  }
+
+  static pw.Widget _responsaveisNoPlanoPdf(ProjectTree arvore) {
+    final nomes = <String>{};
+    for (final at in arvore.areas) {
+      final n = at.area.responsavelNome?.trim();
+      if (n != null && n.isNotEmpty) nomes.add(_pdfSafe(n));
+      for (final dt in at.demands) {
+        final nd = dt.demand.responsavelNome?.trim();
+        if (nd != null && nd.isNotEmpty) nomes.add(_pdfSafe(nd));
+        for (final tk in dt.tasks) {
+          final nt = tk.responsavelNome?.trim();
+          if (nt != null && nt.isNotEmpty) nomes.add(_pdfSafe(nt));
+        }
+      }
+    }
+    if (nomes.isEmpty) return pw.SizedBox();
+    final sorted = nomes.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return pw.Text(
+      'Responsáveis citados no plano: ${sorted.join('; ')}',
+      style: pw.TextStyle(fontSize: 8.5, color: PdfColors.grey900, lineSpacing: 0.08),
+    );
+  }
+
+  static pw.Widget _secaoDependenciasResumoPdf(ProjectTree arvore) {
+    final linhas = <String>[];
+    for (var ai = 0; ai < arvore.areas.length; ai++) {
+      final at = arvore.areas[ai];
+      final ce = TapHierarquiaCodigo.etapa(ai + 1);
+      final depEt = _legendaEntregaPredecessora(arvore, at.area.dependsOnDemandId);
+      if (depEt != null) {
+        linhas.add('Etapa $ce depende da entrega $depEt');
+      }
+      for (var di = 0; di < at.demands.length; di++) {
+        final dt = at.demands[di];
+        final cd = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
+        final depD = _legendaEntregaPredecessora(arvore, dt.demand.dependsOnDemandId);
+        if (depD != null) {
+          linhas.add('Entrega $cd depende da entrega $depD');
+        }
+        for (var ti = 0; ti < dt.tasks.length; ti++) {
+          final tk = dt.tasks[ti];
+          final ct = TapHierarquiaCodigo.tarefa(ai + 1, di + 1, ti + 1);
+          final depT = _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
+          if (depT != null) {
+            linhas.add('Tarefa $ct depende da entrega $depT');
+          }
+        }
+      }
+    }
+    if (linhas.isEmpty) return pw.SizedBox();
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(top: 4, bottom: 6),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(
+            'Pré-requisitos (ordem entre entregas)',
+            style: _estiloTituloSecao,
+          ),
+          pw.SizedBox(height: 4),
+          ...linhas.map(
+            (l) => pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 2),
+              child: pw.Text('- $l', style: _estiloCorpoPeq),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   static List<pw.Widget> _planoPdf(ProjectTree arvore) {
     final out = <pw.Widget>[];
@@ -316,6 +474,7 @@ class TapPdfExportService {
       final at = arvore.areas[ai];
       final ce = TapHierarquiaCodigo.etapa(ai + 1);
       final a = at.area;
+      final depEtLeg = _legendaEntregaPredecessora(arvore, a.dependsOnDemandId);
       final linhaEtapa = <String>[
         'Período: ${_fmtPeriodo(a.dataInicio, a.dataFim)}',
         if (a.teamNome != null && a.teamNome!.trim().isNotEmpty) 'Time: ${_pdfSafe(a.teamNome)}',
@@ -325,11 +484,11 @@ class TapPdfExportService {
 
       out.add(
         pw.Container(
-          margin: const pw.EdgeInsets.only(bottom: 12),
-          padding: const pw.EdgeInsets.all(10),
+          margin: const pw.EdgeInsets.only(bottom: 6),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: PdfColors.grey500, width: 0.75),
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+            border: pw.Border.all(color: PdfColors.grey500, width: 0.55),
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
             color: PdfColors.grey100,
           ),
           child: pw.Column(
@@ -341,20 +500,40 @@ class TapPdfExportService {
                     pw.TextSpan(
                       text: 'ETAPA ',
                       style: pw.TextStyle(
-                        fontSize: 8,
+                        fontSize: 7.5,
                         fontWeight: pw.FontWeight.bold,
                         color: PdfColors.grey800,
                       ),
                     ),
                     pw.TextSpan(
                       text: '$ce  ${_pdfSafe(a.nome)}',
-                      style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+                      style: pw.TextStyle(
+                        fontSize: 10.2,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.teal900,
+                      ),
                     ),
                   ],
                 ),
               ),
-              pw.SizedBox(height: 4),
-              pw.Text(linhaEtapa, style: const pw.TextStyle(fontSize: 9)),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                linhaEtapa,
+                style: const pw.TextStyle(fontSize: 8.5, lineSpacing: 0.06),
+              ),
+              if (depEtLeg != null)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 3),
+                  child: pw.Text(
+                    'Pre-requisito: concluir antes a entrega $depEtLeg',
+                    style: pw.TextStyle(
+                      fontSize: 7.8,
+                      fontStyle: pw.FontStyle.italic,
+                      color: PdfColors.grey800,
+                      lineSpacing: 0.05,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -363,6 +542,7 @@ class TapPdfExportService {
         final dt = at.demands[di];
         final cd = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
         final d = dt.demand;
+        final depDLeg = _legendaEntregaPredecessora(arvore, d.dependsOnDemandId);
         final linhaEnt = <String>[
           _fmtPeriodo(d.dataInicio, d.dataFim),
           if (d.responsavelNome != null && d.responsavelNome!.trim().isNotEmpty)
@@ -371,15 +551,15 @@ class TapPdfExportService {
 
         out.add(
           pw.Padding(
-            padding: const pw.EdgeInsets.only(left: 8, bottom: 8),
+            padding: const pw.EdgeInsets.only(left: 6, bottom: 4),
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Container(
                   width: double.infinity,
-                  padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 0),
+                  padding: const pw.EdgeInsets.only(bottom: 2),
                   decoration: const pw.BoxDecoration(
-                    border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.5)),
+                    border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.45)),
                   ),
                   child: pw.RichText(
                     text: pw.TextSpan(
@@ -387,23 +567,39 @@ class TapPdfExportService {
                         pw.TextSpan(
                           text: 'Entrega ',
                           style: pw.TextStyle(
-                            fontSize: 8,
+                            fontSize: 7.5,
                             fontWeight: pw.FontWeight.bold,
                             color: PdfColors.teal800,
                           ),
                         ),
                         pw.TextSpan(
                           text: '$cd  ${_pdfSafe(d.nome)}',
-                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+                          style: pw.TextStyle(fontSize: 9.3, fontWeight: pw.FontWeight.bold),
                         ),
                       ],
                     ),
                   ),
                 ),
                 pw.Padding(
-                  padding: const pw.EdgeInsets.only(top: 4, left: 2),
-                  child: pw.Text(linhaEnt, style: const pw.TextStyle(fontSize: 8)),
+                  padding: const pw.EdgeInsets.only(top: 2, left: 1),
+                  child: pw.Text(
+                    linhaEnt,
+                    style: const pw.TextStyle(fontSize: 8, lineSpacing: 0.05),
+                  ),
                 ),
+                if (depDLeg != null)
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(top: 2, left: 1),
+                    child: pw.Text(
+                      'Pre-requisito: concluir antes a entrega $depDLeg',
+                      style: pw.TextStyle(
+                        fontSize: 7.6,
+                        fontStyle: pw.FontStyle.italic,
+                        color: PdfColors.grey800,
+                        lineSpacing: 0.05,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -411,24 +607,25 @@ class TapPdfExportService {
         for (var ti = 0; ti < dt.tasks.length; ti++) {
           final tk = dt.tasks[ti];
           final ct = TapHierarquiaCodigo.tarefa(ai + 1, di + 1, ti + 1);
+          final depTLeg = _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
           final linhaTar = <String>[
             _fmtPeriodo(tk.dataInicio, tk.dataFim),
             if (tk.responsavelNome != null && tk.responsavelNome!.trim().isNotEmpty)
-              _pdfSafe(tk.responsavelNome),
+              'Resp.: ${_pdfSafe(tk.responsavelNome)}',
           ].join(' | ');
 
           out.add(
             pw.Padding(
-              padding: const pw.EdgeInsets.only(left: 22, bottom: 6),
+              padding: const pw.EdgeInsets.only(left: 18, bottom: 3),
               child: pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Container(
-                    margin: const pw.EdgeInsets.only(top: 3, right: 6),
-                    width: 5,
-                    height: 5,
+                    margin: const pw.EdgeInsets.only(top: 2.5, right: 5),
+                    width: 4,
+                    height: 4,
                     decoration: const pw.BoxDecoration(
-                      color: PdfColors.grey600,
+                      color: PdfColors.teal700,
                       shape: pw.BoxShape.circle,
                     ),
                   ),
@@ -442,22 +639,39 @@ class TapPdfExportService {
                               pw.TextSpan(
                                 text: 'Tarefa ',
                                 style: pw.TextStyle(
-                                  fontSize: 7,
+                                  fontSize: 6.8,
                                   fontWeight: pw.FontWeight.bold,
                                   color: PdfColors.grey700,
                                 ),
                               ),
                               pw.TextSpan(
                                 text: '$ct  ${_pdfSafe(tk.titulo)}',
-                                style: const pw.TextStyle(fontSize: 9),
+                                style: const pw.TextStyle(fontSize: 8.6, lineSpacing: 0.06),
                               ),
                             ],
                           ),
                         ),
                         pw.Text(
                           linhaTar,
-                          style: pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+                          style: pw.TextStyle(
+                            fontSize: 7.8,
+                            color: PdfColors.grey800,
+                            lineSpacing: 0.04,
+                          ),
                         ),
+                        if (depTLeg != null)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 2),
+                            child: pw.Text(
+                              'Pre-requisito: concluir antes a entrega $depTLeg',
+                              style: pw.TextStyle(
+                                fontSize: 7.2,
+                                fontStyle: pw.FontStyle.italic,
+                                color: PdfColors.grey800,
+                                lineSpacing: 0.04,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -474,35 +688,21 @@ class TapPdfExportService {
   static pw.Widget? _linhaOpt(String rotulo, String? valor) {
     if (valor == null || valor.trim().isEmpty) return null;
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 4),
+      padding: const pw.EdgeInsets.only(bottom: 2.5),
       child: pw.RichText(
         text: pw.TextSpan(
           children: [
             pw.TextSpan(
               text: '$rotulo: ',
-              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.grey900,
+              ),
             ),
-            pw.TextSpan(text: _pdfSafe(valor), style: const pw.TextStyle(fontSize: 10)),
+            pw.TextSpan(text: _pdfSafe(valor), style: _estiloCorpo),
           ],
         ),
-      ),
-    );
-  }
-
-  static pw.Widget _bloco(String titulo, List<pw.Widget> children) {
-    if (children.isEmpty) return pw.SizedBox();
-    return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 12),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Text(
-            titulo,
-            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 4),
-          ...children,
-        ],
       ),
     );
   }

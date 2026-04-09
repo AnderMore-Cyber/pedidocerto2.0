@@ -93,18 +93,19 @@ class _SesMeuTrabalhoPageState extends State<SesMeuTrabalhoPage> {
           const SizedBox(height: 20),
           LayoutBuilder(
             builder: (context, c) {
-              final n = c.maxWidth > 900 ? 4 : (c.maxWidth > 500 ? 2 : 1);
+              final n = c.maxWidth > 1100 ? 5 : (c.maxWidth > 700 ? 3 : 2);
               return GridView.count(
                 crossAxisCount: n,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.8,
+                childAspectRatio: 1.75,
                 children: [
                   _miniKpi(Icons.checklist, 'Total', '$total'),
                   _miniKpi(Icons.radio_button_unchecked, 'A fazer', '${_count(TaskStatusProjeto.aberta)}'),
                   _miniKpi(Icons.schedule, 'Em andamento', '${_count(TaskStatusProjeto.emAndamento)}'),
+                  _miniKpi(Icons.rate_review_outlined, 'Revisão', '${_count(TaskStatusProjeto.revisao)}'),
                   _miniKpi(Icons.check_circle, 'Concluídas', '${_count(TaskStatusProjeto.concluida)}'),
                 ],
               );
@@ -147,6 +148,7 @@ class _SesMeuTrabalhoPageState extends State<SesMeuTrabalhoPage> {
               _chipFiltro(null, 'Todas ($total)'),
               _chipFiltro(TaskStatusProjeto.aberta, 'A fazer (${_count(TaskStatusProjeto.aberta)})'),
               _chipFiltro(TaskStatusProjeto.emAndamento, 'Em andamento (${_count(TaskStatusProjeto.emAndamento)})'),
+              _chipFiltro(TaskStatusProjeto.revisao, 'Revisão (${_count(TaskStatusProjeto.revisao)})'),
               _chipFiltro(TaskStatusProjeto.concluida, 'Concluídas (${_count(TaskStatusProjeto.concluida)})'),
             ],
           ),
@@ -273,6 +275,8 @@ class _SesMeuTrabalhoPageState extends State<SesMeuTrabalhoPage> {
         return 'A fazer';
       case TaskStatusProjeto.emAndamento:
         return 'Em andamento';
+      case TaskStatusProjeto.revisao:
+        return 'Em revisão';
       case TaskStatusProjeto.concluida:
         return 'Concluída';
     }
