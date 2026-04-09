@@ -2,6 +2,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/gestao_projetos_models.dart';
 
+bool _prioridadePortfolioColunasAusentes(Object e) {
+  if (e is! PostgrestException) return false;
+  if (e.code != 'PGRST204') return false;
+  final msg = e.message.toLowerCase();
+  return msg.contains('projeto_estrategico') ||
+      msg.contains('gut_gravidade') ||
+      msg.contains('gut_urgencia') ||
+      msg.contains('gut_tendencia');
+}
+
 /// Acesso aos dados do módulo (Supabase). Uma consulta aninhada monta a árvore.
 class GestaoProjetosRepository {
   GestaoProjetosRepository([SupabaseClient? client])
@@ -87,10 +97,14 @@ class GestaoProjetosRepository {
     StatusProjetoPublico? status,
     String? gerenteId,
     String? buscaNome,
+    String? createdBy,
   }) async {
     var q = _c.from('projects').select();
     if (status != null) {
       q = q.eq('status', status.dbValue);
+    }
+    if (createdBy != null && createdBy.isNotEmpty) {
+      q = q.eq('created_by', createdBy);
     }
     if (gerenteId != null && gerenteId.isNotEmpty) {
       q = q.eq('gerente_projeto_id', gerenteId);
@@ -109,13 +123,40 @@ class GestaoProjetosRepository {
         .toList();
   }
 
-  Future<String> criarProjeto(ProjectModel p) async {
-    final row = await _c.from('projects').insert(p.toJsonInsert()).select('id').single();
-    return row['id'] as String;
+  /// Cria projeto. Se o banco ainda não tiver as colunas de prioridade/GUT, grava sem elas
+  /// e retorna [prioridadeGravada] == false (rode a migration SQL no Supabase).
+  Future<({String id, bool prioridadeGravada})> criarProjeto(ProjectModel p) async {
+    try {
+      final row = await _c.from('projects').insert(p.toJsonInsert()).select('id').single();
+      return (id: row['id'] as String, prioridadeGravada: true);
+    } catch (e) {
+      if (_prioridadePortfolioColunasAusentes(e)) {
+        final row = await _c
+            .from('projects')
+            .insert(p.toJsonInsert(includePrioridadePortfolio: false))
+            .select('id')
+            .single();
+        return (id: row['id'] as String, prioridadeGravada: false);
+      }
+      rethrow;
+    }
   }
 
-  Future<void> atualizarProjeto(ProjectModel p) async {
-    await _c.from('projects').update(p.toJsonUpdate()).eq('id', p.id);
+  /// Atualiza projeto. Retorna [false] se salvou sem prioridade/GUT (colunas ausentes no PostgREST).
+  Future<bool> atualizarProjeto(ProjectModel p) async {
+    try {
+      await _c.from('projects').update(p.toJsonUpdate()).eq('id', p.id);
+      return true;
+    } catch (e) {
+      if (_prioridadePortfolioColunasAusentes(e)) {
+        await _c
+            .from('projects')
+            .update(p.toJsonUpdate(includePrioridadePortfolio: false))
+            .eq('id', p.id);
+        return false;
+      }
+      rethrow;
+    }
   }
 
   Future<void> excluirProjetoSoft(String projectId) async {
@@ -234,6 +275,10 @@ class GestaoProjetosRepository {
     return row['id'] as String;
   }
 
+  Future<void> atualizarTime(TeamModel t) async {
+    await _c.from('teams').update(t.toJsonUpdate()).eq('id', t.id);
+  }
+
   Future<void> excluirTime(String id) async {
     await _c.from('teams').delete().eq('id', id);
   }
@@ -254,6 +299,19 @@ class GestaoProjetosRepository {
 
   Future<void> removerMembro(String teamId, String usuarioId) async {
     await _c.from('team_members').delete().eq('team_id', teamId).eq('usuario_id', usuarioId);
+  }
+
+  /// Usuários que aparecem em pelo menos um time (`team_members`) — crivo para TAP / RACI / responsáveis.
+  Future<Set<String>> listarUsuarioIdsMembrosDeAlgumTime() async {
+    final res = await _c.from('team_members').select('usuario_id');
+    final list = res as List<dynamic>;
+    final out = <String>{};
+    for (final row in list) {
+      if (row is! Map) continue;
+      final id = row['usuario_id'];
+      if (id is String && id.isNotEmpty) out.add(id);
+    }
+    return out;
   }
 
   /// Árvore de um único projeto (detalhe / workspace).

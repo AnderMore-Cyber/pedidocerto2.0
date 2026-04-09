@@ -57,6 +57,55 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     }
   }
 
+  /// Só permite excluir do painel projetos ainda não em execução (rascunho / em análise).
+  bool _podeExcluirNoPainel(ProjectModel p) {
+    return p.status == StatusProjetoPublico.rascunho ||
+        p.status == StatusProjetoPublico.emAnalise;
+  }
+
+  Future<void> _confirmarExcluirProjeto(ProjectModel p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir projeto?'),
+        content: Text(
+          'O projeto "${p.nome}" sairá do portfólio (exclusão lógica). '
+          'Esta ação não pode ser desfeita pelo painel.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repo.excluirProjetoSoft(p.id);
+      await _refreshTudo();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Projeto excluído.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível excluir: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _carregarLista() async {
     setState(() {
       _loadingLista = true;
@@ -95,7 +144,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final total = _todos.length;
+    final totalPortf = _todos.where((p) => p.status != StatusProjetoPublico.rascunho).length;
     final emExec = _todos.where((p) => p.status == StatusProjetoPublico.emExecucao).length;
     final aprov = _todos.where((p) => p.status == StatusProjetoPublico.aprovado).length;
     final rasc = _todos.where((p) => p.status == StatusProjetoPublico.rascunho).length;
@@ -153,7 +202,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                       crossAxisSpacing: 12,
                       childAspectRatio: 1.55,
                       children: [
-                        _kpi(Icons.folder_open, 'Projetos', '$total', 'Total cadastrado'),
+                        _kpi(Icons.folder_open, 'Projetos', '$totalPortf', 'No portfólio (sem rascunhos)'),
                         _kpi(Icons.play_circle_outline, 'Em execução', '$emExec', 'Status operacional'),
                         _kpi(Icons.check_circle_outline, 'Aprovados', '$aprov', 'Prontos para planejar'),
                         _kpi(Icons.edit_note, 'Rascunhos', '$rasc', 'Em elaboração'),
@@ -169,7 +218,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Filtre por nome, tipo ou status e abra o workspace do projeto.',
+                      'Filtre por nome, tipo ou status e abra o workspace. '
+                      'Projetos em rascunho ou em análise podem ser excluídos (ícone da lixeira).',
                       style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                     ),
                     const SizedBox(height: 14),
@@ -316,7 +366,21 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                                   maxLines: 2,
                                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                                 ),
-                                trailing: Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_podeExcluirNoPainel(p))
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.delete_outline,
+                                          color: Theme.of(context).colorScheme.error,
+                                        ),
+                                        tooltip: 'Excluir projeto',
+                                        onPressed: () => _confirmarExcluirProjeto(p),
+                                      ),
+                                    Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                                  ],
+                                ),
                                 onTap: () {
                                   Navigator.of(context).push<void>(
                                     MaterialPageRoute<void>(

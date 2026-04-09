@@ -41,6 +41,7 @@ flutter:
     - assets/branding/
     - assets/coolblue/
     - assets/backgrounds/
+    - assets/world_map_figma_community/
     - assets/icons/svg/
     - assets/icons/png/
     - assets/illustrations/

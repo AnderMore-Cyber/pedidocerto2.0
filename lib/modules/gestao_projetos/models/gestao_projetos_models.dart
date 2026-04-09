@@ -205,6 +205,7 @@ class TeamModel {
     required this.nome,
     this.descricao,
     this.categoria,
+    this.imagemFundoUrl,
   });
 
   final String id;
@@ -212,20 +213,38 @@ class TeamModel {
   final String? descricao;
   final String? categoria;
 
+  /// URL pública da imagem de fundo do card (opcional).
+  final String? imagemFundoUrl;
+
   factory TeamModel.fromJson(Map<String, dynamic> json) {
     return TeamModel(
       id: json['id'] as String,
       nome: json['nome'] as String? ?? '',
       descricao: json['descricao'] as String?,
       categoria: json['categoria'] as String?,
+      imagemFundoUrl: json['imagem_fundo_url'] as String?,
     );
   }
 
-  Map<String, dynamic> toJsonInsert() => {
-        'nome': nome,
-        if (descricao != null) 'descricao': descricao,
-        if (categoria != null) 'categoria': categoria,
-      };
+  Map<String, dynamic> toJsonInsert() {
+    final img = imagemFundoUrl?.trim();
+    return {
+      'nome': nome,
+      if (descricao != null) 'descricao': descricao,
+      if (categoria != null) 'categoria': categoria,
+      if (img != null && img.isNotEmpty) 'imagem_fundo_url': img,
+    };
+  }
+
+  Map<String, dynamic> toJsonUpdate() {
+    final img = imagemFundoUrl?.trim();
+    return {
+      'nome': nome,
+      'descricao': descricao,
+      'categoria': categoria,
+      'imagem_fundo_url': (img == null || img.isEmpty) ? null : img,
+    };
+  }
 }
 
 class TeamMemberModel {
@@ -278,6 +297,10 @@ class ProjectModel {
     this.tapEnviadoEm,
     this.tapAprovadoEm,
     this.tapAprovadoPor,
+    this.projetoEstrategico = false,
+    this.gutGravidade,
+    this.gutUrgencia,
+    this.gutTendencia,
   });
 
   final String id;
@@ -311,6 +334,19 @@ class ProjectModel {
   final DateTime? tapEnviadoEm;
   final DateTime? tapAprovadoEm;
   final String? tapAprovadoPor;
+
+  /// Prioridade no portfólio (relatórios estratégicos).
+  final bool projetoEstrategico;
+
+  /// Matriz GUT (1–5 cada). [gutProduto] = G×U×T quando os três estão preenchidos.
+  final int? gutGravidade;
+  final int? gutUrgencia;
+  final int? gutTendencia;
+
+  int? get gutProduto {
+    if (gutGravidade == null || gutUrgencia == null || gutTendencia == null) return null;
+    return gutGravidade! * gutUrgencia! * gutTendencia!;
+  }
 
   static List<ProjetoRiscoInicial> _riscosFromJson(dynamic raw) {
     if (raw == null) return [];
@@ -374,65 +410,87 @@ class ProjectModel {
           ? DateTime.tryParse(json['tap_aprovado_em'].toString())
           : null,
       tapAprovadoPor: json['tap_aprovado_por'] as String?,
+      projetoEstrategico: json['projeto_estrategico'] as bool? ?? false,
+      gutGravidade: json['gut_gravidade'] as int?,
+      gutUrgencia: json['gut_urgencia'] as int?,
+      gutTendencia: json['gut_tendencia'] as int?,
     );
   }
 
-  Map<String, dynamic> toJsonInsert() => {
-        'nome': nome,
-        if (descricao != null) 'descricao': descricao,
-        if (tipoProjeto != null) 'tipo_projeto': tipoProjeto,
-        'data_inicio': dataInicio.toIso8601String().split('T').first,
-        'data_fim': dataFim.toIso8601String().split('T').first,
-        if (createdBy != null) 'created_by': createdBy,
-        if (orgaoUnidade != null) 'orgao_unidade': orgaoUnidade,
-        if (justificativa != null) 'justificativa': justificativa,
-        if (objetivos != null) 'objetivos': objetivos,
-        if (escopo != null) 'escopo': escopo,
-        if (orcamentoEstimado != null) 'orcamento_estimado': orcamentoEstimado,
-        if (patrocinadorId != null) 'patrocinador_id': patrocinadorId,
-        if (gerenteProjetoId != null) 'gerente_projeto_id': gerenteProjetoId,
-        if (alinhamentoEstrategico != null) 'alinhamento_estrategico': alinhamentoEstrategico,
-        'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
-        'status': status.dbValue,
-        if (seiNumeroProcesso != null) 'sei_numero_processo': seiNumeroProcesso,
-        if (pncpIdentificador != null) 'pncp_identificador': pncpIdentificador,
-        if (tapRegistroNome != null) 'tap_registro_nome': tapRegistroNome,
-        if (tapRegistroCargo != null) 'tap_registro_cargo': tapRegistroCargo,
-        if (tapRegistroMatricula != null) 'tap_registro_matricula': tapRegistroMatricula,
-        if (tapRegistroUnidade != null) 'tap_registro_unidade': tapRegistroUnidade,
-        if (tapRegistroEm != null) 'tap_registro_em': tapRegistroEm!.toUtc().toIso8601String(),
-        if (tapEnviadoEm != null) 'tap_enviado_em': tapEnviadoEm!.toUtc().toIso8601String(),
-        if (tapAprovadoEm != null) 'tap_aprovado_em': tapAprovadoEm!.toUtc().toIso8601String(),
-        if (tapAprovadoPor != null) 'tap_aprovado_por': tapAprovadoPor,
-      };
+  Map<String, dynamic> toJsonInsert({bool includePrioridadePortfolio = true}) {
+    final m = <String, dynamic>{
+      'nome': nome,
+      if (descricao != null) 'descricao': descricao,
+      if (tipoProjeto != null) 'tipo_projeto': tipoProjeto,
+      'data_inicio': dataInicio.toIso8601String().split('T').first,
+      'data_fim': dataFim.toIso8601String().split('T').first,
+      if (createdBy != null) 'created_by': createdBy,
+      if (orgaoUnidade != null) 'orgao_unidade': orgaoUnidade,
+      if (justificativa != null) 'justificativa': justificativa,
+      if (objetivos != null) 'objetivos': objetivos,
+      if (escopo != null) 'escopo': escopo,
+      if (orcamentoEstimado != null) 'orcamento_estimado': orcamentoEstimado,
+      if (patrocinadorId != null) 'patrocinador_id': patrocinadorId,
+      if (gerenteProjetoId != null) 'gerente_projeto_id': gerenteProjetoId,
+      if (alinhamentoEstrategico != null) 'alinhamento_estrategico': alinhamentoEstrategico,
+      'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
+      'status': status.dbValue,
+      if (seiNumeroProcesso != null) 'sei_numero_processo': seiNumeroProcesso,
+      if (pncpIdentificador != null) 'pncp_identificador': pncpIdentificador,
+      if (tapRegistroNome != null) 'tap_registro_nome': tapRegistroNome,
+      if (tapRegistroCargo != null) 'tap_registro_cargo': tapRegistroCargo,
+      if (tapRegistroMatricula != null) 'tap_registro_matricula': tapRegistroMatricula,
+      if (tapRegistroUnidade != null) 'tap_registro_unidade': tapRegistroUnidade,
+      if (tapRegistroEm != null) 'tap_registro_em': tapRegistroEm!.toUtc().toIso8601String(),
+      if (tapEnviadoEm != null) 'tap_enviado_em': tapEnviadoEm!.toUtc().toIso8601String(),
+      if (tapAprovadoEm != null) 'tap_aprovado_em': tapAprovadoEm!.toUtc().toIso8601String(),
+      if (tapAprovadoPor != null) 'tap_aprovado_por': tapAprovadoPor,
+    };
+    if (includePrioridadePortfolio) {
+      m['projeto_estrategico'] = projetoEstrategico;
+      if (gutGravidade != null) m['gut_gravidade'] = gutGravidade;
+      if (gutUrgencia != null) m['gut_urgencia'] = gutUrgencia;
+      if (gutTendencia != null) m['gut_tendencia'] = gutTendencia;
+    }
+    return m;
+  }
 
-  Map<String, dynamic> toJsonUpdate() => {
-        'nome': nome,
-        'descricao': descricao,
-        'tipo_projeto': tipoProjeto,
-        'data_inicio': dataInicio.toIso8601String().split('T').first,
-        'data_fim': dataFim.toIso8601String().split('T').first,
-        'orgao_unidade': orgaoUnidade,
-        'justificativa': justificativa,
-        'objetivos': objetivos,
-        'escopo': escopo,
-        'orcamento_estimado': orcamentoEstimado,
-        'patrocinador_id': patrocinadorId,
-        'gerente_projeto_id': gerenteProjetoId,
-        'alinhamento_estrategico': alinhamentoEstrategico,
-        'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
-        'status': status.dbValue,
-        'sei_numero_processo': seiNumeroProcesso,
-        'pncp_identificador': pncpIdentificador,
-        'tap_registro_nome': tapRegistroNome,
-        'tap_registro_cargo': tapRegistroCargo,
-        'tap_registro_matricula': tapRegistroMatricula,
-        'tap_registro_unidade': tapRegistroUnidade,
-        'tap_registro_em': tapRegistroEm?.toUtc().toIso8601String(),
-        'tap_enviado_em': tapEnviadoEm?.toUtc().toIso8601String(),
-        'tap_aprovado_em': tapAprovadoEm?.toUtc().toIso8601String(),
-        'tap_aprovado_por': tapAprovadoPor,
-      };
+  Map<String, dynamic> toJsonUpdate({bool includePrioridadePortfolio = true}) {
+    final m = <String, dynamic>{
+      'nome': nome,
+      'descricao': descricao,
+      'tipo_projeto': tipoProjeto,
+      'data_inicio': dataInicio.toIso8601String().split('T').first,
+      'data_fim': dataFim.toIso8601String().split('T').first,
+      'orgao_unidade': orgaoUnidade,
+      'justificativa': justificativa,
+      'objetivos': objetivos,
+      'escopo': escopo,
+      'orcamento_estimado': orcamentoEstimado,
+      'patrocinador_id': patrocinadorId,
+      'gerente_projeto_id': gerenteProjetoId,
+      'alinhamento_estrategico': alinhamentoEstrategico,
+      'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
+      'status': status.dbValue,
+      'sei_numero_processo': seiNumeroProcesso,
+      'pncp_identificador': pncpIdentificador,
+      'tap_registro_nome': tapRegistroNome,
+      'tap_registro_cargo': tapRegistroCargo,
+      'tap_registro_matricula': tapRegistroMatricula,
+      'tap_registro_unidade': tapRegistroUnidade,
+      'tap_registro_em': tapRegistroEm?.toUtc().toIso8601String(),
+      'tap_enviado_em': tapEnviadoEm?.toUtc().toIso8601String(),
+      'tap_aprovado_em': tapAprovadoEm?.toUtc().toIso8601String(),
+      'tap_aprovado_por': tapAprovadoPor,
+    };
+    if (includePrioridadePortfolio) {
+      m['projeto_estrategico'] = projetoEstrategico;
+      m['gut_gravidade'] = gutGravidade;
+      m['gut_urgencia'] = gutUrgencia;
+      m['gut_tendencia'] = gutTendencia;
+    }
+    return m;
+  }
 
   ProjectModel copyWith({
     String? id,
@@ -463,6 +521,10 @@ class ProjectModel {
     DateTime? tapEnviadoEm,
     DateTime? tapAprovadoEm,
     String? tapAprovadoPor,
+    bool? projetoEstrategico,
+    int? gutGravidade,
+    int? gutUrgencia,
+    int? gutTendencia,
   }) {
     return ProjectModel(
       id: id ?? this.id,
@@ -493,6 +555,10 @@ class ProjectModel {
       tapEnviadoEm: tapEnviadoEm ?? this.tapEnviadoEm,
       tapAprovadoEm: tapAprovadoEm ?? this.tapAprovadoEm,
       tapAprovadoPor: tapAprovadoPor ?? this.tapAprovadoPor,
+      projetoEstrategico: projetoEstrategico ?? this.projetoEstrategico,
+      gutGravidade: gutGravidade ?? this.gutGravidade,
+      gutUrgencia: gutUrgencia ?? this.gutUrgencia,
+      gutTendencia: gutTendencia ?? this.gutTendencia,
     );
   }
 }

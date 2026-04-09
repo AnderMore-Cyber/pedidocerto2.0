@@ -30,6 +30,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
   final _usuarioRepo = UsuarioRepository();
   List<ProjectTree> _arvore = [];
   List<TeamModel> _times = [];
+  Set<String> _membrosTimesIds = {};
   bool _carregando = true;
   String? _erro;
 
@@ -48,11 +49,13 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
       final results = await Future.wait([
         _repo.carregarArvoreCompleta(),
         _repo.listarTimes(),
+        _repo.listarUsuarioIdsMembrosDeAlgumTime(),
       ]);
       if (!mounted) return;
       setState(() {
         _arvore = results[0] as List<ProjectTree>;
         _times = results[1] as List<TeamModel>;
+        _membrosTimesIds = results[2] as Set<String>;
         _carregando = false;
       });
     } catch (e) {
@@ -71,6 +74,23 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
       SnackBar(content: Text('Erro: $e')),
     );
   }
+
+  ProjectTree? _arvoreDoProjetoDaDemanda(String demandId) {
+    for (final t in _arvore) {
+      for (final a in t.areas) {
+        for (final dt in a.demands) {
+          if (dt.demand.id == demandId) return t;
+        }
+      }
+    }
+    return null;
+  }
+
+  Map<String, String> _responsaveisRapidosParaDemanda(ProjectDemandModel d) =>
+      responsaveisPlanoVisiveisParaTarefa(
+        responsaveisUnicosDoPlano(_arvoreDoProjetoDaDemanda(d.id)),
+        _membrosTimesIds,
+      );
 
   Future<void> _novoProjeto() async {
     await Navigator.of(context).push<void>(
@@ -188,10 +208,23 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                     }
                     return;
                   }
+                  if (_membrosTimesIds.isEmpty) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Não há usuários em times. Inclua membros em Gestão de times antes de definir responsáveis nas áreas.',
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
                   final a = await showAreaFormDialog(
                     context,
                     projeto: p,
                     times: _times,
+                    usuarioIdsMembrosDeTimes: _membrosTimesIds,
                     usuarioRepo: _usuarioRepo,
                   );
                   if (a == null) return;
@@ -245,6 +278,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   context,
                   projeto: projeto,
                   times: _times,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   existente: a,
                   usuarioRepo: _usuarioRepo,
                 );
@@ -264,6 +298,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                 final d = await showDemandaFormDialog(
                   context,
                   area: a,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   usuarioRepo: _usuarioRepo,
                 );
                 if (d == null) return;
@@ -322,6 +357,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                 final m = await showDemandaFormDialog(
                   context,
                   area: area,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   existente: d,
                   usuarioRepo: _usuarioRepo,
                 );
@@ -338,23 +374,18 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   await _snack(e);
                 }
               } else if (v == 'task') {
-                final tk = await showTarefaFormDialog(
-                  context,
+                await fluxoNovaTarefaComOpcaoRepetir(
+                  context: context,
                   demanda: d,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   usuarioRepo: _usuarioRepo,
+                  persistir: (tk) async {
+                    await _repo.criarTarefa(tk);
+                    await _carregar();
+                  },
+                  onErro: _snack,
+                  responsaveisRapidosResolver: () => _responsaveisRapidosParaDemanda(d),
                 );
-                if (tk == null) return;
-                try {
-                  await _repo.criarTarefa(tk);
-                  await _carregar();
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Tarefa criada.')),
-                    );
-                  }
-                } catch (e) {
-                  await _snack(e);
-                }
               }
             },
             itemBuilder: (ctx) => const [
@@ -389,8 +420,10 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
           final m = await showTarefaFormDialog(
             context,
             demanda: demanda,
+            usuarioIdsMembrosDeTimes: _membrosTimesIds,
             existente: tk,
             usuarioRepo: _usuarioRepo,
+            responsaveisRapidosDoPlano: _responsaveisRapidosParaDemanda(demanda),
           );
           if (m == null) return;
           try {

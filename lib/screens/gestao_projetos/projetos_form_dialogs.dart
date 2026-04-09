@@ -6,10 +6,29 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 
 /// Busca um usuário para definir como responsável (etapa, entrega ou tarefa).
+/// [usuarioIdsMembrosDeTimes] restringe a quem está em `team_members` (crivo do módulo).
 Future<UsuarioModel?> showUsuarioResponsavelPicker(
   BuildContext context,
-  UsuarioRepository repo,
-) async {
+  UsuarioRepository repo, {
+  required Set<String> usuarioIdsMembrosDeTimes,
+}) async {
+  if (usuarioIdsMembrosDeTimes.isEmpty) {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Responsável'),
+        content: const Text(
+          'Não há usuários em times. Inclua pessoas com acesso ao módulo de projetos '
+          'em Gestão de times antes de definir responsáveis.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Ok')),
+        ],
+      ),
+    );
+    return null;
+  }
+
   final busca = TextEditingController();
   var resultados = <UsuarioModel>[];
   final picked = await showDialog<UsuarioModel>(
@@ -23,14 +42,22 @@ Future<UsuarioModel?> showUsuarioResponsavelPicker(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Text(
+                  'Apenas membros cadastrados em algum time (aprovados no módulo).',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: busca,
                   decoration: const InputDecoration(
-                    labelText: 'Nome, e-mail ou matrícula',
+                    labelText: 'Filtrar por nome, e-mail ou matrícula',
                     prefixIcon: Icon(Icons.search),
                   ),
                   onChanged: (v) async {
-                    final r = await repo.buscarUsuariosParaProjetos(v);
+                    final r = await repo.buscarUsuariosParaProjetos(
+                      v,
+                      apenasIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+                    );
                     setS(() => resultados = r);
                   },
                 ),
@@ -38,7 +65,14 @@ Future<UsuarioModel?> showUsuarioResponsavelPicker(
                 SizedBox(
                   height: 220,
                   child: resultados.isEmpty
-                      ? const Center(child: Text('Digite para buscar.'))
+                      ? Center(
+                          child: Text(
+                            busca.text.trim().isEmpty
+                                ? 'Digite para filtrar a lista de membros de times.'
+                                : 'Nenhum membro encontrado com esse filtro.',
+                            textAlign: TextAlign.center,
+                          ),
+                        )
                       : ListView.builder(
                           itemCount: resultados.length,
                           itemBuilder: (_, i) {
@@ -64,7 +98,9 @@ Future<UsuarioModel?> showUsuarioResponsavelPicker(
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Fechar')),
           ],
         );
       },
@@ -83,7 +119,8 @@ Future<ProjectModel?> showProjetoFormDialog(
   final desc = TextEditingController(text: existente?.descricao ?? '');
   final tipo = TextEditingController(text: existente?.tipoProjeto ?? '');
   DateTime ini = existente?.dataInicio ?? DateTime.now();
-  DateTime fim = existente?.dataFim ?? DateTime.now().add(const Duration(days: 90));
+  DateTime fim =
+      existente?.dataFim ?? DateTime.now().add(const Duration(days: 90));
   String? erro;
 
   return showDialog<ProjectModel>(
@@ -159,12 +196,16 @@ Future<ProjectModel?> showProjetoFormDialog(
                   },
                 ),
                 if (erro != null)
-                  Text(erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text(erro!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
                 final e = ProjetosDateBoundsService.validarIntervalo(
@@ -187,8 +228,10 @@ Future<ProjectModel?> showProjetoFormDialog(
                   ProjectModel(
                     id: existente?.id ?? '',
                     nome: nome.text.trim(),
-                    descricao: desc.text.trim().isEmpty ? null : desc.text.trim(),
-                    tipoProjeto: tipo.text.trim().isEmpty ? null : tipo.text.trim(),
+                    descricao:
+                        desc.text.trim().isEmpty ? null : desc.text.trim(),
+                    tipoProjeto:
+                        tipo.text.trim().isEmpty ? null : tipo.text.trim(),
                     dataInicio: ini,
                     dataFim: fim,
                     createdBy: existente?.createdBy ?? createdBy,
@@ -208,6 +251,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   BuildContext context, {
   required ProjectModel projeto,
   required List<TeamModel> times,
+  required Set<String> usuarioIdsMembrosDeTimes,
   ProjectAreaModel? existente,
   UsuarioRepository? usuarioRepo,
 }) async {
@@ -219,9 +263,10 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   }
   final nome = TextEditingController(text: existente?.nome ?? '');
   final teamInicial = existente?.teamId;
-  String? teamId = (teamInicial != null && times.any((t) => t.id == teamInicial))
-      ? teamInicial
-      : times.first.id;
+  String? teamId =
+      (teamInicial != null && times.any((t) => t.id == teamInicial))
+          ? teamInicial
+          : times.first.id;
   DateTime ini = existente?.dataInicio ?? projeto.dataInicio;
   DateTime fim = existente?.dataFim ?? projeto.dataFim;
   String? erro;
@@ -233,7 +278,8 @@ Future<ProjectAreaModel?> showAreaFormDialog(
     builder: (ctx) => StatefulBuilder(
       builder: (context, setSt) {
         return AlertDialog(
-          title: Text(existente == null ? 'Nova etapa (área)' : 'Editar etapa (área)'),
+          title: Text(
+              existente == null ? 'Nova etapa (área)' : 'Editar etapa (área)'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -244,48 +290,62 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: teamId,
-                  decoration: const InputDecoration(labelText: 'Time de execução'),
+                  decoration:
+                      const InputDecoration(labelText: 'Time de execução'),
                   items: times
-                      .map((t) => DropdownMenuItem(value: t.id, child: Text(t.nome)))
+                      .map((t) =>
+                          DropdownMenuItem(value: t.id, child: Text(t.nome)))
                       .toList(),
                   onChanged: (v) => setSt(() => teamId = v),
                 ),
                 if (usuarioRepo != null) ...[
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Responsável pela etapa',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        if (respNome != null)
-                          Chip(
-                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onDeleted: () => setSt(() {
-                              respId = null;
-                              respNome = null;
-                            }),
+                  if (usuarioIdsMembrosDeTimes.isEmpty)
+                    Text(
+                      'Responsável: inclua usuários em Gestão de times para poder escolher.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    )
+                  else
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Responsável pela etapa',
+                            style: Theme.of(context).textTheme.labelLarge,
                           ),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
-                            if (u?.id != null) {
-                              setSt(() {
-                                respId = u!.id;
-                                respNome = u.nome;
-                              });
-                            }
-                          },
-                          icon: const Icon(Icons.person_search_outlined, size: 18),
-                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
-                        ),
-                      ],
+                          if (respNome != null)
+                            Chip(
+                              label: Text(respNome!,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onDeleted: () => setSt(() {
+                                respId = null;
+                                respNome = null;
+                              }),
+                            ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final u = await showUsuarioResponsavelPicker(
+                                context,
+                                usuarioRepo,
+                                usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+                              );
+                              if (u?.id != null) {
+                                setSt(() {
+                                  respId = u!.id;
+                                  respNome = u.nome;
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.person_search_outlined,
+                                size: 18),
+                            label: Text(respNome == null ? 'Definir' : 'Alterar'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
                 ListTile(
                   title: const Text('Início'),
@@ -297,7 +357,8 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(ini, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          ini, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -325,7 +386,8 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(fim, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          fim, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -344,12 +406,16 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                   },
                 ),
                 if (erro != null)
-                  Text(erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text(erro!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
                 final e = ProjetosDateBoundsService.validarIntervalo(
@@ -393,6 +459,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
 Future<ProjectDemandModel?> showDemandaFormDialog(
   BuildContext context, {
   required ProjectAreaModel area,
+  required Set<String> usuarioIdsMembrosDeTimes,
   ProjectDemandModel? existente,
   UsuarioRepository? usuarioRepo,
 }) async {
@@ -410,7 +477,9 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
     builder: (ctx) => StatefulBuilder(
       builder: (context, setSt) {
         return AlertDialog(
-          title: Text(existente == null ? 'Nova entrega (demanda)' : 'Editar entrega (demanda)'),
+          title: Text(existente == null
+              ? 'Nova entrega (demanda)'
+              : 'Editar entrega (demanda)'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -418,7 +487,8 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
               children: [
                 TextField(
                   controller: nome,
-                  decoration: const InputDecoration(labelText: 'Nome da entrega'),
+                  decoration:
+                      const InputDecoration(labelText: 'Nome da entrega'),
                 ),
                 TextField(
                   controller: desc,
@@ -447,40 +517,52 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                 ),
                 if (usuarioRepo != null) ...[
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Responsável pela entrega',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        if (respNome != null)
-                          Chip(
-                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onDeleted: () => setSt(() {
-                              respId = null;
-                              respNome = null;
-                            }),
+                  if (usuarioIdsMembrosDeTimes.isEmpty)
+                    Text(
+                      'Responsável: inclua usuários em Gestão de times para poder escolher.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    )
+                  else
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Responsável pela entrega',
+                            style: Theme.of(context).textTheme.labelLarge,
                           ),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
-                            if (u?.id != null) {
-                              setSt(() {
-                                respId = u!.id;
-                                respNome = u.nome;
-                              });
-                            }
-                          },
-                          icon: const Icon(Icons.person_search_outlined, size: 18),
-                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
-                        ),
-                      ],
+                          if (respNome != null)
+                            Chip(
+                              label: Text(respNome!,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onDeleted: () => setSt(() {
+                                respId = null;
+                                respNome = null;
+                              }),
+                            ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final u = await showUsuarioResponsavelPicker(
+                                context,
+                                usuarioRepo,
+                                usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+                              );
+                              if (u?.id != null) {
+                                setSt(() {
+                                  respId = u!.id;
+                                  respNome = u.nome;
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.person_search_outlined,
+                                size: 18),
+                            label: Text(respNome == null ? 'Definir' : 'Alterar'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
                 ListTile(
                   title: const Text('Início'),
@@ -492,7 +574,8 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(ini, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          ini, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -520,7 +603,8 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(fim, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          fim, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -539,12 +623,16 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                   },
                 ),
                 if (erro != null)
-                  Text(erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text(erro!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
                 final e = ProjetosDateBoundsService.validarIntervalo(
@@ -568,7 +656,8 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     id: existente?.id ?? '',
                     areaId: area.id,
                     nome: nome.text.trim(),
-                    descricao: desc.text.trim().isEmpty ? null : desc.text.trim(),
+                    descricao:
+                        desc.text.trim().isEmpty ? null : desc.text.trim(),
                     tipoRito: rito,
                     dataInicio: ini,
                     dataFim: fim,
@@ -586,11 +675,50 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
   );
 }
 
+/// Responsáveis únicos já definidos em etapas, entregas ou tarefas do [tree].
+Map<String, String> responsaveisUnicosDoPlano(ProjectTree? tree) {
+  final out = <String, String>{};
+  if (tree == null) return out;
+  void put(String? id, String? nome) {
+    if (id == null || id.isEmpty) return;
+    final n = nome?.trim();
+    if (n == null || n.isEmpty) return;
+    out[id] = n;
+  }
+
+  for (final at in tree.areas) {
+    put(at.area.responsavelId, at.area.responsavelNome);
+    for (final dt in at.demands) {
+      put(dt.demand.responsavelId, dt.demand.responsavelNome);
+      for (final tk in dt.tasks) {
+        put(tk.responsavelId, tk.responsavelNome);
+      }
+    }
+  }
+  return out;
+}
+
+/// Restringe a quem está em times (crivo do módulo). Se [usuarioIdsMembrosDeTimes] estiver vazio, retorna vazio.
+Map<String, String> responsaveisPlanoVisiveisParaTarefa(
+  Map<String, String> doPlano,
+  Set<String> usuarioIdsMembrosDeTimes,
+) {
+  if (usuarioIdsMembrosDeTimes.isEmpty) return {};
+  return {
+    for (final e in doPlano.entries)
+      if (usuarioIdsMembrosDeTimes.contains(e.key)) e.key: e.value
+  };
+}
+
 Future<TaskProjetoModel?> showTarefaFormDialog(
   BuildContext context, {
   required ProjectDemandModel demanda,
+  required Set<String> usuarioIdsMembrosDeTimes,
   TaskProjetoModel? existente,
   UsuarioRepository? usuarioRepo,
+
+  /// id -> nome: pessoas já responsáveis em alguma etapa/entrega/tarefa (filtrado por times no chamador).
+  Map<String, String> responsaveisRapidosDoPlano = const {},
 }) async {
   final titulo = TextEditingController(text: existente?.titulo ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
@@ -621,40 +749,117 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                 ),
                 if (usuarioRepo != null) ...[
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Responsável pela tarefa',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        if (respNome != null)
-                          Chip(
-                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onDeleted: () => setSt(() {
-                              respId = null;
-                              respNome = null;
-                            }),
-                          ),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
-                            if (u?.id != null) {
-                              setSt(() {
-                                respId = u!.id;
-                                respNome = u.nome;
-                              });
-                            }
-                          },
-                          icon: const Icon(Icons.person_search_outlined, size: 18),
-                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
-                        ),
-                      ],
+                  if (usuarioIdsMembrosDeTimes.isEmpty)
+                    Text(
+                      'Responsável: inclua usuários em Gestão de times para poder escolher.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    )
+                  else ...[
+                    Text(
+                      'Responsável pela tarefa',
+                      style: Theme.of(context).textTheme.labelLarge,
                     ),
-                  ),
+                    if (responsaveisRapidosDoPlano.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Quem já figura como responsável em alguma etapa, entrega ou tarefa do plano — selecione sem buscar.',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                      const SizedBox(height: 8),
+                      Builder(
+                        builder: (context) {
+                          final sorted = responsaveisRapidosDoPlano.entries.toList()
+                            ..sort(
+                              (a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()),
+                            );
+                          final orphanBusca = respId != null &&
+                              respId!.isNotEmpty &&
+                              !responsaveisRapidosDoPlano.containsKey(respId);
+                          return InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Envolvidos no plano',
+                              border: OutlineInputBorder(),
+                            ),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String?>(
+                                isExpanded: true,
+                                value: respId,
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('Não definir'),
+                                  ),
+                                  ...sorted.map(
+                                    (e) => DropdownMenuItem<String?>(
+                                      value: e.key,
+                                      child: Text(e.value, overflow: TextOverflow.ellipsis),
+                                    ),
+                                  ),
+                                  if (orphanBusca)
+                                    DropdownMenuItem<String?>(
+                                      value: respId,
+                                      child: Text(
+                                        respNome ?? respId!,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) => setSt(() {
+                                  respId = v;
+                                  respNome = v == null
+                                      ? null
+                                      : (responsaveisRapidosDoPlano[v] ?? respNome);
+                                }),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (responsaveisRapidosDoPlano.isEmpty && respNome != null)
+                            Chip(
+                              label: Text(
+                                respNome!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onDeleted: () => setSt(() {
+                                respId = null;
+                                respNome = null;
+                              }),
+                            ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final u = await showUsuarioResponsavelPicker(
+                                context,
+                                usuarioRepo,
+                                usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+                              );
+                              if (u?.id != null) {
+                                setSt(() {
+                                  respId = u!.id;
+                                  respNome = u.nome;
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.person_search_outlined, size: 18),
+                            label: Text(
+                              responsaveisRapidosDoPlano.isEmpty
+                                  ? (respNome == null ? 'Definir' : 'Alterar')
+                                  : 'Outro membro de time (buscar)',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
                 DropdownButtonFormField<TaskStatusProjeto>(
                   initialValue: st,
@@ -667,7 +872,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                         ),
                       )
                       .toList(),
-                  onChanged: (v) => setSt(() => st = v ?? TaskStatusProjeto.aberta),
+                  onChanged: (v) =>
+                      setSt(() => st = v ?? TaskStatusProjeto.aberta),
                 ),
                 ListTile(
                   title: const Text('Início'),
@@ -679,7 +885,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(ini, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          ini, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -707,7 +914,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     );
                     final d = await showDatePicker(
                       context: context,
-                      initialDate: ProjetosDateBoundsService.clampPick(fim, r.start, r.end),
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          fim, r.start, r.end),
                       firstDate: r.start,
                       lastDate: r.end,
                     );
@@ -726,12 +934,16 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                   },
                 ),
                 if (erro != null)
-                  Text(erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text(erro!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
                 final e = ProjetosDateBoundsService.validarIntervalo(
@@ -755,7 +967,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     id: existente?.id ?? '',
                     demandId: demanda.id,
                     titulo: titulo.text.trim(),
-                    descricao: desc.text.trim().isEmpty ? null : desc.text.trim(),
+                    descricao:
+                        desc.text.trim().isEmpty ? null : desc.text.trim(),
                     status: st,
                     dataInicio: ini,
                     dataFim: fim,
@@ -771,6 +984,65 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
       },
     ),
   );
+}
+
+/// Após cada tarefa criada com sucesso, pergunta se deseja abrir de novo o formulário
+/// para a mesma entrega (evita clicar em "Nova tarefa" e reexpandir a árvore a cada item).
+Future<void> fluxoNovaTarefaComOpcaoRepetir({
+  required BuildContext context,
+  required ProjectDemandModel demanda,
+  required Set<String> usuarioIdsMembrosDeTimes,
+  required UsuarioRepository usuarioRepo,
+  required Future<void> Function(TaskProjetoModel tk) persistir,
+  Future<void> Function(Object e)? onErro,
+  Map<String, String> responsaveisRapidosDoPlano = const {},
+
+  /// Se informado, é chamado antes de cada abertura do formulário (ex.: após salvar, o plano recarrega e novos envolvidos aparecem).
+  Map<String, String> Function()? responsaveisRapidosResolver,
+}) async {
+  while (true) {
+    if (!context.mounted) return;
+    final rapidos = responsaveisRapidosResolver?.call() ?? responsaveisRapidosDoPlano;
+    final tk = await showTarefaFormDialog(
+      context,
+      demanda: demanda,
+      usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+      usuarioRepo: usuarioRepo,
+      responsaveisRapidosDoPlano: rapidos,
+    );
+    if (tk == null) return;
+    try {
+      await persistir(tk);
+    } catch (e) {
+      if (onErro != null) await onErro(e);
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Tarefa criada.')),
+    );
+    final continuar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cadastrar outra tarefa?'),
+        content: Text(
+          'Incluir outra tarefa na entrega "${demanda.nome}"?\n\n'
+          'Você continua no mesmo fluxo, sem precisar clicar de novo em "Nova tarefa".',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Não'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sim, cadastrar outra'),
+          ),
+        ],
+      ),
+    );
+    if (continuar != true) return;
+  }
 }
 
 String _fmt(DateTime d) =>

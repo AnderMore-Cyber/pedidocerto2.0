@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../audit/services/audit_log_service.dart';
+import '../../sistema/modulo_sistema.dart';
 import '../models/usuario_model.dart';
 
 class UsuarioRepository {
@@ -16,16 +17,27 @@ class UsuarioRepository {
   }
 
   /// Busca local (nome, documento, cargo, e-mail) para autocomplete em equipes de projeto.
-  Future<List<UsuarioModel>> buscarUsuariosParaProjetos(String filtro, {int limite = 60}) async {
+  /// Com [apenasIdsMembrosDeTimes], só retorna quem está em algum time (módulo projetos).
+  Future<List<UsuarioModel>> buscarUsuariosParaProjetos(
+    String filtro, {
+    int limite = 60,
+    Set<String>? apenasIdsMembrosDeTimes,
+  }) async {
     final todos = await getUsuarios();
+    var base = todos.where((u) => u.id != null).toList();
+    if (apenasIdsMembrosDeTimes != null) {
+      if (apenasIdsMembrosDeTimes.isEmpty) {
+        return [];
+      }
+      base = base.where((u) => apenasIdsMembrosDeTimes.contains(u.id)).toList();
+    }
     final f = filtro.trim().toLowerCase();
     if (f.isEmpty) {
-      final sorted = [...todos]..sort((a, b) => a.nome.compareTo(b.nome));
+      final sorted = [...base]..sort((a, b) => a.nome.compareTo(b.nome));
       return sorted.length > limite ? sorted.sublist(0, limite) : sorted;
     }
-    return todos
+    return base
         .where((u) {
-          if (u.id == null) return false;
           final n = u.nome.toLowerCase();
           final d = (u.documento ?? '').toLowerCase();
           final c = (u.cargo ?? '').toLowerCase();
@@ -182,6 +194,51 @@ class UsuarioRepository {
         .where((u) => u.modulosSolicitados.contains(moduloId))
         .toList()
       ..sort((a, b) => a.nome.compareTo(b.nome));
+  }
+
+  /// Pedido de adesão a um módulo SES-MT (portal / Meus dados). Idempotente.
+  Future<UsuarioModel> solicitarAcessoModuloSes({
+    required UsuarioModel usuario,
+    required String moduloId,
+  }) async {
+    if (!ModuloSistema.modulosSolicitaveisCadastro.contains(moduloId)) {
+      throw Exception('Solicitação não disponível para este módulo pelo portal.');
+    }
+    if (usuario.id == null) {
+      throw Exception('Usuário inválido.');
+    }
+    if (usuario.temAcessoModulo(moduloId)) {
+      return usuario;
+    }
+    if (usuario.modulosSolicitados.contains(moduloId)) {
+      return usuario;
+    }
+    final sols = List<String>.from(usuario.modulosSolicitados)..add(moduloId);
+    return updateUsuario(usuario.copyWith(modulosSolicitados: sols));
+  }
+
+  /// Conta pares usuário×módulo SES com pedido pendente (solicitado e ainda não liberado).
+  Future<({int projetos, int juridica, int pessoas})>
+      getResumoSolicitacoesPendentesModulosSes() async {
+    final todos = await getUsuarios();
+    var projetos = 0;
+    var juridica = 0;
+    var pessoas = 0;
+    for (final u in todos) {
+      if (u.modulosSolicitados.contains(ModuloSistema.projetosSes) &&
+          !u.modulosLiberados.contains(ModuloSistema.projetosSes)) {
+        projetos++;
+      }
+      if (u.modulosSolicitados.contains(ModuloSistema.juridicaSes) &&
+          !u.modulosLiberados.contains(ModuloSistema.juridicaSes)) {
+        juridica++;
+      }
+      if (u.modulosSolicitados.contains(ModuloSistema.pessoasSes) &&
+          !u.modulosLiberados.contains(ModuloSistema.pessoasSes)) {
+        pessoas++;
+      }
+    }
+    return (projetos: projetos, juridica: juridica, pessoas: pessoas);
   }
 
   /// Aprova acesso ao módulo SES-MT: retira de [modulos_solicitados] e inclui em [modulos_liberados].

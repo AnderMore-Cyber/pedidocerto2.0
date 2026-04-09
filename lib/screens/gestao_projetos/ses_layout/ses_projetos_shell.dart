@@ -5,6 +5,7 @@ import '../projeto_cadastro_screen.dart';
 import '../projetos_equipes_screen.dart';
 import 'ses_dashboard_page.dart';
 import 'ses_meu_trabalho_page.dart';
+import 'ses_rascunhos_page.dart';
 import 'ses_projetos_theme.dart';
 import 'ses_relatorios_page.dart';
 import 'ses_sprints_page.dart';
@@ -35,6 +36,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
   static const _titles = [
     'Painel',
     'TAP (Termo de Abertura de Projeto)',
+    'Meus rascunhos',
     'Gestão de times',
     'Meu trabalho',
     'Sprints',
@@ -58,15 +60,17 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
           embedded: true,
         );
       case 2:
+        return SesRascunhosPage(usuarioLogado: widget.usuarioLogado);
+      case 3:
         if (!widget.podeGerirEquipes) {
           return const _AcessoNegadoTimes();
         }
         return const ProjetosEquipesScreen(embedded: true);
-      case 3:
-        return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
       case 4:
-        return SesSprintsPage(usuarioLogado: widget.usuarioLogado);
+        return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
       case 5:
+        return SesSprintsPage(usuarioLogado: widget.usuarioLogado);
+      case 6:
         return const SesRelatoriosPage();
       default:
         return const SizedBox.shrink();
@@ -77,55 +81,59 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 760;
 
+    final sidebarTheme = SesProjetosTheme.sidebarListTileTheme(Theme.of(context));
+
     final drawer = Drawer(
-      child: Container(
-        color: SesProjetosTheme.sidebarBg,
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'SES Projetos',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                    Text(
-                      'Governo de Mato Grosso',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
-                    ),
-                  ],
+      child: Theme(
+        data: sidebarTheme,
+        child: Container(
+          color: SesProjetosTheme.sidebarBg,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'SES Projetos',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      Text(
+                        'Governo de Mato Grosso',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              _navItem(Icons.dashboard_outlined, 0, 'Painel'),
-              _navItem(
-                Icons.description_outlined,
-                1,
-                'TAP',
-                tooltip: 'Termo de Abertura de Projeto',
-              ),
-              _navItem(Icons.groups_outlined, 2, 'Times'),
-              const Divider(color: Colors.white24, height: 20),
-              _navItem(Icons.task_alt, 3, 'Meu trabalho'),
-              _navItem(Icons.bolt, 4, 'Sprints'),
-              _navItem(Icons.bar_chart, 5, 'Relatórios'),
-              const Spacer(),
-              _footerUser(),
-            ],
+                _navItem(Icons.dashboard_outlined, 0, 'Painel'),
+                _navItem(
+                  Icons.description_outlined,
+                  1,
+                  'TAP',
+                  tooltip: 'Termo de Abertura de Projeto',
+                ),
+                _navItem(Icons.drafts_outlined, 2, 'Meus rascunhos'),
+                _navItem(Icons.groups_outlined, 3, 'Times'),
+                const Divider(color: Colors.white24, height: 20),
+                _navItem(Icons.task_alt, 4, 'Meu trabalho'),
+                _navItem(Icons.bolt, 5, 'Sprints'),
+                _navItem(Icons.bar_chart, 6, 'Relatórios'),
+                const Spacer(),
+                _footerUser(),
+              ],
+            ),
           ),
         ),
       ),
     );
 
-    return Theme(
-      data: SesProjetosTheme.sidebarListTileTheme(Theme.of(context)),
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: SesProjetosTheme.pageBg,
         drawer: narrow ? drawer : null,
         appBar: AppBar(
@@ -190,47 +198,51 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!narrow)
-              SizedBox(
-                width: 240,
-                child: Material(
-                  color: SesProjetosTheme.sidebarBg,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'SES Projetos',
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                            ),
-                            Text(
-                              'Governo de Mato Grosso',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
-                            ),
-                          ],
+              Theme(
+                data: sidebarTheme,
+                child: SizedBox(
+                  width: 240,
+                  child: Material(
+                    color: SesProjetosTheme.sidebarBg,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'SES Projetos',
+                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                              Text(
+                                'Governo de Mato Grosso',
+                                style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      _navItem(Icons.dashboard_outlined, 0, 'Painel'),
-                      _navItem(
-                        Icons.description_outlined,
-                        1,
-                        'TAP',
-                        tooltip: 'Termo de Abertura de Projeto',
-                      ),
-                      _navItem(Icons.groups_outlined, 2, 'Times'),
-                      const Divider(color: Colors.white24, height: 20),
-                      _navItem(Icons.task_alt, 3, 'Meu trabalho'),
-                      _navItem(Icons.bolt, 4, 'Sprints'),
-                      _navItem(Icons.bar_chart, 5, 'Relatórios'),
-                      const Spacer(),
-                      _footerUser(),
-                    ],
+                        _navItem(Icons.dashboard_outlined, 0, 'Painel'),
+                        _navItem(
+                          Icons.description_outlined,
+                          1,
+                          'TAP',
+                          tooltip: 'Termo de Abertura de Projeto',
+                        ),
+                        _navItem(Icons.drafts_outlined, 2, 'Meus rascunhos'),
+                        _navItem(Icons.groups_outlined, 3, 'Times'),
+                        const Divider(color: Colors.white24, height: 20),
+                        _navItem(Icons.task_alt, 4, 'Meu trabalho'),
+                        _navItem(Icons.bolt, 5, 'Sprints'),
+                        _navItem(Icons.bar_chart, 6, 'Relatórios'),
+                        const Spacer(),
+                        _footerUser(),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -260,7 +272,6 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
             ),
           ],
         ),
-      ),
     );
   }
 

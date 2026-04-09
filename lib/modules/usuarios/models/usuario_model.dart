@@ -202,10 +202,14 @@ class UsuarioModel {
   bool get isPendenteAprovacao => perfilSistema == 'pendente_aprovacao';
   bool get isAdministrador => perfilSistema == 'administrador';
 
-  /// Administradores globais têm acesso a todos os módulos do portal.
+  /// Administradores globais e administradores do módulo podem abrir o bloco correspondente.
   bool temAcessoModulo(String moduloId) {
     if (isAdministrador &&
         ModuloSistema.todosModulosPortal.contains(moduloId)) {
+      return true;
+    }
+    if (ModuloSistema.todosModulosPortal.contains(moduloId) &&
+        ehAdministradorModulo(moduloId)) {
       return true;
     }
     return modulosLiberados.contains(moduloId);

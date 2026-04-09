@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart';
+import '../../modules/gestao_projetos/services/tap_hierarquia_codigo.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import 'projetos_form_dialogs.dart';
+import 'tap_pdf_preview_screen.dart';
 
 String _fmtData(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -18,7 +19,7 @@ String? _fmtDataHora(DateTime? d) {
   return DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(d.toLocal());
 }
 
-/// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + equipe RACI.
+/// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + equipe do projeto.
 class ProjetoCadastroScreen extends StatefulWidget {
   const ProjetoCadastroScreen({
     super.key,
@@ -82,6 +83,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   ProjectTree? _planoArvore;
   bool _planoCarregando = false;
 
+  /// Usuários em `team_members` — único universo para patrocinador, gestor, RACI e responsáveis.
+  Set<String> _membrosTimesIds = {};
+
+  bool _projetoEstrategico = false;
+  int? _gutGravidade;
+  int? _gutUrgencia;
+  int? _gutTendencia;
+
   @override
   void initState() {
     super.initState();
@@ -112,8 +121,26 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _carregarEquipe();
       _carregarNomesResponsaveis();
       _carregarPlano();
+      _projetoEstrategico = p.projetoEstrategico;
+      _gutGravidade = p.gutGravidade;
+      _gutUrgencia = p.gutUrgencia;
+      _gutTendencia = p.gutTendencia;
+    }
+    _carregarMembrosTimesIds();
+  }
+
+  Future<void> _carregarMembrosTimesIds() async {
+    try {
+      final s = await _repo.listarUsuarioIdsMembrosDeAlgumTime();
+      if (mounted) setState(() => _membrosTimesIds = s);
+    } catch (_) {
+      if (mounted) setState(() => _membrosTimesIds = {});
     }
   }
+
+  /// Responsáveis já usados no plano (etapa/entrega/tarefa), restritos a membros de times.
+  Map<String, String> _responsaveisRapidosPlanoTarefa() =>
+      responsaveisPlanoVisiveisParaTarefa(responsaveisUnicosDoPlano(_planoArvore), _membrosTimesIds);
 
   bool get _podeEditarPlanoNoTap =>
       _status == StatusProjetoPublico.rascunho || _status == StatusProjetoPublico.emAnalise;
@@ -125,11 +152,13 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       final results = await Future.wait([
         _repo.listarTimes(),
         _repo.carregarArvoreProjeto(_projetoId),
+        _repo.listarUsuarioIdsMembrosDeAlgumTime(),
       ]);
       if (!mounted) return;
       setState(() {
         _times = results[0] as List<TeamModel>;
         _planoArvore = results[1] as ProjectTree?;
+        _membrosTimesIds = results[2] as Set<String>;
         _planoCarregando = false;
       });
     } catch (_) {
@@ -146,6 +175,10 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _status = novo.status;
       _patrocinadorId = novo.patrocinadorId;
       _gerenteId = novo.gerenteProjetoId;
+      _projetoEstrategico = novo.projetoEstrategico;
+      _gutGravidade = novo.gutGravidade;
+      _gutUrgencia = novo.gutUrgencia;
+      _gutTendencia = novo.gutTendencia;
     });
     await _carregarNomesResponsaveis();
     await _carregarPlano();
@@ -244,11 +277,30 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       tapEnviadoEm: tapEnv,
       tapAprovadoEm: tapApv,
       tapAprovadoPor: tapApvPor,
+      projetoEstrategico: _projetoEstrategico,
+      gutGravidade: _gutGravidade,
+      gutUrgencia: _gutUrgencia,
+      gutTendencia: _gutTendencia,
     );
   }
 
+  /// Plano mínimo para enviar o TAP à análise: ≥1 etapa e ≥1 entrega.
+  bool _planoMinimoParaEnvio(ProjectTree? t) {
+    if (t == null || t.areas.isEmpty) return false;
+    for (final a in t.areas) {
+      if (a.demands.isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  /// Mantém o TAP como rascunho e salva (continuar depois em Meus rascunhos).
+  Future<void> _salvarComoRascunho() async {
+    setState(() => _status = StatusProjetoPublico.rascunho);
+    await _salvarProjeto(salvarComoRascunho: true);
+  }
+
   /// Retorna `true` se persistiu com sucesso.
-  Future<bool> _salvarProjeto() async {
+  Future<bool> _salvarProjeto({bool salvarComoRascunho = false}) async {
     setState(() {
       _erroForm = null;
     });
@@ -272,7 +324,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     final m = _montarModelo();
     try {
       if (_projetoId.isEmpty) {
-        final id = await _repo.criarProjeto(m);
+        final criado = await _repo.criarProjeto(m);
+        final id = criado.id;
+        final prioridadeOk = criado.prioridadeGravada;
         if (!mounted) return false;
         final novo = await _repo.getProjetoPorId(id);
         setState(() {
@@ -283,14 +337,49 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         await _carregarEquipe();
         await _carregarPlano();
         if (!mounted) return false;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('TAP gravado. Inclua o plano executivo e a equipe nas demais abas.'),
-          ),
-        );
+        final planoOk = _planoMinimoParaEnvio(_planoArvore);
+        if (salvarComoRascunho) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                planoOk
+                    ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
+                    : 'Rascunho salvo. Inclua no Plano pelo menos uma etapa e uma entrega antes de enviar. '
+                        'Retome pelo menu Meus rascunhos.',
+              ),
+              action: planoOk
+                  ? null
+                  : SnackBarAction(
+                      label: 'Abrir Plano',
+                      onPressed: () {
+                        if (_tabs.length > 1) _tabs.animateTo(1);
+                      },
+                    ),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                planoOk
+                    ? 'TAP gravado. Inclua a equipe na aba Equipe do projeto, se ainda não cadastrou.'
+                    : 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma etapa e uma entrega para poder enviar à análise.',
+              ),
+              action: planoOk
+                  ? null
+                  : SnackBarAction(
+                      label: 'Abrir Plano',
+                      onPressed: () {
+                        if (_tabs.length > 1) _tabs.animateTo(1);
+                      },
+                    ),
+            ),
+          );
+        }
+        if (!prioridadeOk) _snackMigracaoPrioridadePortfolio();
         return true;
       } else {
-        await _repo.atualizarProjeto(m.copyWith(id: _projetoId));
+        final prioridadeOk = await _repo.atualizarProjeto(m.copyWith(id: _projetoId));
         if (!mounted) return false;
         final novo = await _repo.getProjetoPorId(_projetoId);
         if (novo != null) {
@@ -301,7 +390,46 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         }
         await _carregarPlano();
         if (!mounted) return false;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('TAP atualizado.')));
+        final planoOk = _planoMinimoParaEnvio(_planoArvore);
+        if (salvarComoRascunho) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                planoOk
+                    ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
+                    : 'Rascunho salvo. Complete o plano (etapa + entrega) antes de enviar. '
+                        'Retome pelo menu Meus rascunhos.',
+              ),
+              action: planoOk
+                  ? null
+                  : SnackBarAction(
+                      label: 'Abrir Plano',
+                      onPressed: () {
+                        if (_tabs.length > 1) _tabs.animateTo(1);
+                      },
+                    ),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                planoOk
+                    ? 'TAP atualizado.'
+                    : 'TAP atualizado. Complete o plano na aba Plano (etapa + entrega) para enviar à análise.',
+              ),
+              action: planoOk
+                  ? null
+                  : SnackBarAction(
+                      label: 'Abrir Plano',
+                      onPressed: () {
+                        if (_tabs.length > 1) _tabs.animateTo(1);
+                      },
+                    ),
+            ),
+          );
+        }
+        if (!prioridadeOk) _snackMigracaoPrioridadePortfolio();
         return true;
       }
     } catch (e) {
@@ -326,10 +454,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       );
       return;
     }
-    if (_planoArvore == null || _planoArvore!.areas.isEmpty) {
+    await _carregarPlano();
+    if (!mounted) return;
+    if (!_planoMinimoParaEnvio(_planoArvore)) {
+      if (_tabs.length > 1) _tabs.animateTo(1);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Inclua pelo menos uma etapa no plano executivo (aba Plano).'),
+        SnackBar(
+          content: const Text(
+            'Monte o plano na aba Plano: é necessário pelo menos uma etapa e uma entrega antes de enviar à análise.',
+          ),
+          action: SnackBarAction(
+            label: 'Aba Plano',
+            onPressed: () {
+              if (_tabs.length > 1) _tabs.animateTo(1);
+            },
+          ),
         ),
       );
       return;
@@ -347,7 +487,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       await _recarregarProjetoDoServidor();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('TAP enviado para análise do patrocinador.')),
+        const SnackBar(content: Text('TAP enviado para análise dos gestores.')),
       );
     } catch (e) {
       if (mounted) {
@@ -356,14 +496,54 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     }
   }
 
+  Future<void> _exportarTapPdf() async {
+    if (_projetoId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Salve o TAP antes de gerar o PDF.')),
+      );
+      return;
+    }
+    final ok = await _salvarProjeto();
+    if (!mounted || !ok) return;
+    try {
+      await _carregarPlano();
+      await _carregarEquipe();
+      if (!mounted) return;
+      final p = _projetoSalvo;
+      if (p == null) return;
+      final nome = _nome.text.trim().replaceAll(RegExp(r'[^\w\-]+'), '_');
+      final slug = nome.isEmpty ? _projetoId.substring(0, 8) : nome;
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (ctx) => TapPdfPreviewScreen(
+            projeto: p,
+            arvore: _planoArvore,
+            equipe: _equipe,
+            pdfFileName: 'tap-$slug.pdf',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao gerar PDF: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _aprovarTapEIniciarExecucao() async {
     final u = widget.usuarioLogado;
     if (_projetoId.isEmpty || u?.id == null) return;
-    final pode = u!.id == _patrocinadorId || u.adminModuloProjetos;
+    final pode =
+        u!.id == _patrocinadorId || u.adminModuloProjetos || u.isAdministrador;
     if (!pode) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Apenas o patrocinador cadastrado (ou administrador do módulo) pode aprovar o TAP.'),
+          content: Text(
+            'Apenas o patrocinador cadastrado, administrador do sistema ou administrador do módulo pode aprovar o TAP.',
+          ),
         ),
       );
       return;
@@ -389,27 +569,60 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   }
 
   Future<void> _escolherUsuario({required bool patrocinador}) async {
+    if (_membrosTimesIds.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não há usuários em times. Inclua em Gestão de times apenas pessoas com acesso '
+            'aprovado ao módulo de projetos; depois defina patrocinador e gestor aqui.',
+          ),
+        ),
+      );
+      return;
+    }
     final busca = TextEditingController();
     List<UsuarioModel> resultados = [];
+    var primeiraCargaPatGer = true;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
+          if (primeiraCargaPatGer) {
+            primeiraCargaPatGer = false;
+            _usuarioRepo
+                .buscarUsuariosParaProjetos(
+                  '',
+                  apenasIdsMembrosDeTimes: _membrosTimesIds,
+                )
+                .then((r) {
+              if (ctx.mounted) setS(() => resultados = r);
+            });
+          }
           return AlertDialog(
             title: Text(patrocinador ? 'Patrocinador' : 'Gerente do projeto'),
             content: SizedBox(
               width: 400,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(
+                    'Somente membros cadastrados em algum time (crivo do módulo).',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: busca,
                     decoration: const InputDecoration(
-                      labelText: 'Buscar por nome, CPF, cargo ou e-mail',
+                      labelText: 'Filtrar por nome, CPF, cargo ou e-mail',
                       prefixIcon: Icon(Icons.search),
                     ),
                     onChanged: (v) async {
-                      final r = await _usuarioRepo.buscarUsuariosParaProjetos(v);
+                      final r = await _usuarioRepo.buscarUsuariosParaProjetos(
+                        v,
+                        apenasIdsMembrosDeTimes: _membrosTimesIds,
+                      );
                       setS(() => resultados = r);
                     },
                   ),
@@ -417,7 +630,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   SizedBox(
                     height: 220,
                     child: resultados.isEmpty
-                        ? const Center(child: Text('Digite para buscar.'))
+                        ? Center(
+                            child: Text(
+                              busca.text.trim().isEmpty
+                                  ? 'Carregando lista de membros de times…'
+                                  : 'Nenhum membro encontrado com esse filtro.',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
                         : ListView.builder(
                             itemCount: resultados.length,
                             itemBuilder: (_, i) {
@@ -466,6 +686,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       );
       return;
     }
+    if (_membrosTimesIds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não há usuários em times. Cadastre membros em Gestão de times (pessoas com acesso ao módulo) antes de montar a equipe do projeto.',
+          ),
+        ),
+      );
+      return;
+    }
     final busca = TextEditingController();
     UsuarioModel? escolhido;
     final papel = TextEditingController(text: 'Membro');
@@ -474,11 +704,23 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     RaciCodigo raci = RaciCodigo.i;
     DateTime? dataDes;
     List<UsuarioModel> resultados = [];
+    var primeiraCargaRaci = true;
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
+          if (primeiraCargaRaci) {
+            primeiraCargaRaci = false;
+            _usuarioRepo
+                .buscarUsuariosParaProjetos(
+                  '',
+                  apenasIdsMembrosDeTimes: _membrosTimesIds,
+                )
+                .then((r) {
+              if (ctx.mounted) setS(() => resultados = r);
+            });
+          }
           return AlertDialog(
             title: const Text('Adicionar à equipe'),
             content: SingleChildScrollView(
@@ -488,14 +730,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Text(
+                      'Apenas usuários que já estão em algum time (acesso ao módulo validado pelo fluxo de aprovação).',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: busca,
                       decoration: const InputDecoration(
-                        labelText: 'Buscar usuário',
+                        labelText: 'Filtrar membro de time',
                         prefixIcon: Icon(Icons.person_search),
                       ),
                       onChanged: (v) async {
-                        final r = await _usuarioRepo.buscarUsuariosParaProjetos(v);
+                        final r = await _usuarioRepo.buscarUsuariosParaProjetos(
+                          v,
+                          apenasIdsMembrosDeTimes: _membrosTimesIds,
+                        );
                         setS(() {
                           resultados = r;
                           escolhido = null;
@@ -511,7 +761,15 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     SizedBox(
                       height: 120,
                       child: resultados.isEmpty
-                          ? const SizedBox.shrink()
+                          ? Center(
+                              child: Text(
+                                busca.text.trim().isEmpty
+                                    ? 'Carregando ou nenhum membro em time.'
+                                    : 'Nenhum resultado para o filtro.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                              ),
+                            )
                           : ListView.builder(
                               itemCount: resultados.length,
                               itemBuilder: (_, i) {
@@ -648,7 +906,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       tabs: const [
         Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
         Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
-        Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe RACI'),
+        Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe do projeto'),
       ],
     );
     final view = TabBarView(
@@ -672,7 +930,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 children: [
                   Expanded(child: tabBar),
                   TextButton.icon(
-                    onPressed: _salvarProjeto,
+                    onPressed: _exportarTapPdf,
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
+                    label: const Text('PDF'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _salvarComoRascunho,
+                    icon: const Icon(Icons.drafts_outlined, size: 20),
+                    label: const Text('Salvar como rascunho'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _salvarProjeto(),
                     icon: const Icon(Icons.save_outlined, size: 20),
                     label: const Text('Salvar'),
                   ),
@@ -693,12 +961,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           tabs: const [
             Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
             Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
-            Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe RACI'),
+            Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe do projeto'),
           ],
         ),
         actions: [
           TextButton.icon(
-            onPressed: _salvarProjeto,
+            onPressed: _exportarTapPdf,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('PDF'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _salvarComoRascunho,
+            icon: const Icon(Icons.drafts_outlined),
+            label: const Text('Rascunho'),
+          ),
+          TextButton.icon(
+            onPressed: () => _salvarProjeto(),
             icon: const Icon(Icons.save_outlined),
             label: const Text('Salvar projeto'),
           ),
@@ -753,19 +1031,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 onChanged: (v) => setState(() => _tipo = v),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<StatusProjetoPublico>(
-                decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()),
-                initialValue: _status,
-                items: StatusProjetoPublico.values
-                    .map(
-                      (s) => DropdownMenuItem(
-                        value: s,
-                        child: Text(StatusProjetoPublico.labelPt(s)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) => setState(() => _status = v ?? StatusProjetoPublico.rascunho),
-              ),
+              _cardClassificacaoRelatorios(),
+              const SizedBox(height: 12),
+              _campoStatusTap(),
               const SizedBox(height: 12),
               TextField(
                 controller: _orgao,
@@ -1015,6 +1283,165 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
+  Widget _campoStatusTap() {
+    final admin = widget.usuarioLogado?.adminModuloProjetos == true ||
+        widget.usuarioLogado?.isAdministrador == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Status do TAP',
+            border: OutlineInputBorder(),
+            helperText:
+                'Fluxo: Rascunho (salvar e editar) → enviar à análise na trilha abaixo → gestores aprovam → '
+                'projeto em execução com etapas e cronogramas já definidos no Plano.',
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+            child: Text(
+              StatusProjetoPublico.labelPt(_status),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            ),
+          ),
+        ),
+        if (admin) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<StatusProjetoPublico>(
+            decoration: const InputDecoration(
+              labelText: 'Corrigir status (somente admin)',
+              border: OutlineInputBorder(),
+            ),
+            initialValue: _status,
+            items: StatusProjetoPublico.values
+                .map(
+                  (s) => DropdownMenuItem(
+                    value: s,
+                    child: Text(StatusProjetoPublico.labelPt(s)),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) => setState(() => _status = v ?? StatusProjetoPublico.rascunho),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _gutDropdownField(String label, int? v, ValueChanged<int?> onChanged) {
+    return DropdownButtonFormField<int?>(
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      initialValue: v,
+      items: [
+        const DropdownMenuItem<int?>(value: null, child: Text('Não informado')),
+        ...List.generate(
+          5,
+          (i) => DropdownMenuItem<int?>(value: i + 1, child: Text('${i + 1}')),
+        ),
+      ],
+      onChanged: onChanged,
+    );
+  }
+
+  Widget _cardClassificacaoRelatorios() {
+    final produto = (_gutGravidade != null && _gutUrgencia != null && _gutTendencia != null)
+        ? _gutGravidade! * _gutUrgencia! * _gutTendencia!
+        : null;
+    return ExpansionTile(
+      initiallyExpanded: _projetoEstrategico || _gutGravidade != null,
+      title: Text(
+        'Prioridade no portfólio (relatórios)',
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        'Marcação estratégica e matriz GUT (Gravidade, Urgência, Tendência)',
+        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Projeto estratégico'),
+                subtitle: const Text(
+                  'Usado nos painéis executivos: estes projetos aparecem como prioritários no portfólio.',
+                ),
+                value: _projetoEstrategico,
+                onChanged: (v) => setState(() => _projetoEstrategico = v),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Matriz GUT: escala 1 (baixo) a 5 (alto). Informe os três eixos para obter o produto G×U×T (prioridade relativa).',
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final row = c.maxWidth > 520;
+                  if (row) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _gutDropdownField(
+                            'Gravidade (G)',
+                            _gutGravidade,
+                            (x) => setState(() => _gutGravidade = x),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _gutDropdownField(
+                            'Urgência (U)',
+                            _gutUrgencia,
+                            (x) => setState(() => _gutUrgencia = x),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _gutDropdownField(
+                            'Tendência (T)',
+                            _gutTendencia,
+                            (x) => setState(() => _gutTendencia = x),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      _gutDropdownField('Gravidade (G)', _gutGravidade, (x) => setState(() => _gutGravidade = x)),
+                      const SizedBox(height: 8),
+                      _gutDropdownField('Urgência (U)', _gutUrgencia, (x) => setState(() => _gutUrgencia = x)),
+                      const SizedBox(height: 8),
+                      _gutDropdownField('Tendência (T)', _gutTendencia, (x) => setState(() => _gutTendencia = x)),
+                    ],
+                  );
+                },
+              ),
+              if (produto != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Produto GUT: $produto  (G×U×T)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _cardGovernancaInstitucional() {
     return ExpansionTile(
       initiallyExpanded: false,
@@ -1045,7 +1472,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     final podeAprovar = u != null &&
         _status == StatusProjetoPublico.emAnalise &&
         _projetoId.isNotEmpty &&
-        (u.id == _patrocinadorId || u.adminModuloProjetos);
+        (u.id == _patrocinadorId || u.adminModuloProjetos || u.isAdministrador);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1062,7 +1489,21 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               FilledButton.tonalIcon(
                 onPressed: _enviarTapParaAnalise,
                 icon: const Icon(Icons.send_outlined, size: 20),
-                label: const Text('Enviar para análise do patrocinador'),
+                label: const Text('Enviar para análise (gestores / patrocinador)'),
+              ),
+            if (enviar &&
+                _projetoId.isNotEmpty &&
+                !_planoMinimoParaEnvio(_planoArvore))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Obrigatório para o envio: aba Plano com pelo menos uma etapa e uma entrega.',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
               ),
             if (podeAprovar)
               FilledButton.icon(
@@ -1097,6 +1538,20 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   Future<void> _snack(Object e) async {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+  }
+
+  void _snackMigracaoPrioridadePortfolio() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'TAP salvo. Para gravar "projeto estratégico" e matriz GUT no banco, execute no Supabase (SQL Editor) o arquivo '
+          'supabase/migrations/20260407130000_projects_estrategico_gut.sql — ou scripts/gestao_projetos_relatorio_estrategico_gut.sql. '
+          'Depois salve de novo.',
+        ),
+        duration: Duration(seconds: 16),
+      ),
+    );
   }
 
   Widget _abaPlano() {
@@ -1142,7 +1597,8 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
             ),
           ),
         Text(
-          'Hierarquia: etapa (área) → entrega (demanda) → tarefa. Cada nível pode ter responsável.',
+          'Hierarquia numerada: etapa n.0 → entregas n.1, n.2… → tarefas n.m.p (ex.: 1.0 → 1.1 → 1.1.1). '
+          'Cada nível pode ter responsável.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
         ),
         const SizedBox(height: 12),
@@ -1155,6 +1611,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   context,
                   projeto: projeto,
                   times: _times,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   usuarioRepo: _usuarioRepo,
                 );
                 if (a == null) return;
@@ -1185,18 +1642,26 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
             ),
           )
         else
-          ...tree.areas.map((at) => _tilePlanoEtapa(projeto, at, podeEditar)),
+          ...tree.areas.asMap().entries.map(
+                (e) => _tilePlanoEtapa(projeto, e.value, podeEditar, e.key + 1),
+              ),
       ],
     );
   }
 
-  Widget _tilePlanoEtapa(ProjectModel projeto, ProjectAreaTree at, bool podeEditar) {
+  Widget _tilePlanoEtapa(
+    ProjectModel projeto,
+    ProjectAreaTree at,
+    bool podeEditar,
+    int indiceEtapa1,
+  ) {
     final a = at.area;
+    final codEtapa = TapHierarquiaCodigo.etapa(indiceEtapa1);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ExpansionTile(
         leading: const Icon(Icons.view_timeline_outlined),
-        title: Text(a.nome, overflow: TextOverflow.ellipsis),
+        title: Text('$codEtapa · ${a.nome}', overflow: TextOverflow.ellipsis),
         subtitle: Text(
           'Etapa · ${_fmtData(a.dataInicio)} — ${_fmtData(a.dataFim)}'
           '${a.teamNome != null ? ' · ${a.teamNome}' : ''}'
@@ -1219,6 +1684,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                           context,
                           projeto: projeto,
                           times: _times,
+                          usuarioIdsMembrosDeTimes: _membrosTimesIds,
                           existente: a,
                           usuarioRepo: _usuarioRepo,
                         );
@@ -1242,6 +1708,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                         final d = await showDemandaFormDialog(
                           context,
                           area: a,
+                          usuarioIdsMembrosDeTimes: _membrosTimesIds,
                           usuarioRepo: _usuarioRepo,
                         );
                         if (d == null) return;
@@ -1263,7 +1730,15 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 ),
               ),
             ),
-          ...at.demands.map((dt) => _tilePlanoEntrega(a, dt, podeEditar)),
+          ...at.demands.asMap().entries.map(
+                (e) => _tilePlanoEntrega(
+                  a,
+                  e.value,
+                  podeEditar,
+                  indiceEtapa1,
+                  e.key + 1,
+                ),
+              ),
           if (at.demands.isEmpty)
             const Padding(
               padding: EdgeInsets.all(12),
@@ -1274,15 +1749,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
-  Widget _tilePlanoEntrega(ProjectAreaModel area, ProjectDemandTree dt, bool podeEditar) {
+  Widget _tilePlanoEntrega(
+    ProjectAreaModel area,
+    ProjectDemandTree dt,
+    bool podeEditar,
+    int indiceEtapa1,
+    int indiceEntrega1,
+  ) {
     final d = dt.demand;
+    final codEnt = TapHierarquiaCodigo.entrega(indiceEtapa1, indiceEntrega1);
     final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
     return ExpansionTile(
       leading: Icon(
         d.tipoRito == DemandaTipoRito.agile ? Icons.bolt_outlined : Icons.architecture_outlined,
         size: 22,
       ),
-      title: Text(d.nome, overflow: TextOverflow.ellipsis),
+      title: Text('$codEnt · ${d.nome}', overflow: TextOverflow.ellipsis),
       subtitle: Text(
         'Entrega · $rito · ${_fmtData(d.dataInicio)} — ${_fmtData(d.dataFim)}'
         '${d.responsavelNome != null ? ' · Resp.: ${d.responsavelNome}' : ''}',
@@ -1303,6 +1785,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                       final m = await showDemandaFormDialog(
                         context,
                         area: area,
+                        usuarioIdsMembrosDeTimes: _membrosTimesIds,
                         existente: d,
                         usuarioRepo: _usuarioRepo,
                       );
@@ -1323,23 +1806,18 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   ),
                   TextButton(
                     onPressed: () async {
-                      final tk = await showTarefaFormDialog(
-                        context,
+                      await fluxoNovaTarefaComOpcaoRepetir(
+                        context: context,
                         demanda: d,
+                        usuarioIdsMembrosDeTimes: _membrosTimesIds,
                         usuarioRepo: _usuarioRepo,
+                        persistir: (tk) async {
+                          await _repo.criarTarefa(tk);
+                          await _carregarPlano();
+                        },
+                        onErro: _snack,
+                        responsaveisRapidosResolver: _responsaveisRapidosPlanoTarefa,
                       );
-                      if (tk == null) return;
-                      try {
-                        await _repo.criarTarefa(tk);
-                        await _carregarPlano();
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Tarefa criada.')),
-                          );
-                        }
-                      } catch (e) {
-                        await _snack(e);
-                      }
                     },
                     child: const Text('Nova tarefa'),
                   ),
@@ -1347,7 +1825,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               ),
             ),
           ),
-        ...dt.tasks.map((tk) => _linhaPlanoTarefa(d, tk, podeEditar)),
+        ...dt.tasks.asMap().entries.map(
+              (e) => _linhaPlanoTarefa(
+                d,
+                e.value,
+                podeEditar,
+                indiceEtapa1,
+                indiceEntrega1,
+                e.key + 1,
+              ),
+            ),
         if (dt.tasks.isEmpty)
           const Padding(
             padding: EdgeInsets.all(12),
@@ -1357,11 +1844,19 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
-  Widget _linhaPlanoTarefa(ProjectDemandModel demanda, TaskProjetoModel tk, bool podeEditar) {
+  Widget _linhaPlanoTarefa(
+    ProjectDemandModel demanda,
+    TaskProjetoModel tk,
+    bool podeEditar,
+    int indiceEtapa1,
+    int indiceEntrega1,
+    int indiceTarefa1,
+  ) {
+    final cod = TapHierarquiaCodigo.tarefa(indiceEtapa1, indiceEntrega1, indiceTarefa1);
     return ListTile(
       dense: true,
       leading: const Icon(Icons.task_alt_outlined, size: 20),
-      title: Text(tk.titulo),
+      title: Text('$cod · ${tk.titulo}'),
       subtitle: Text(
         '${_fmtData(tk.dataInicio)} — ${_fmtData(tk.dataFim)}'
         '${tk.responsavelNome != null ? ' · ${tk.responsavelNome}' : ''}',
@@ -1373,8 +1868,10 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 final m = await showTarefaFormDialog(
                   context,
                   demanda: demanda,
+                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
                   existente: tk,
                   usuarioRepo: _usuarioRepo,
+                  responsaveisRapidosDoPlano: _responsaveisRapidosPlanoTarefa(),
                 );
                 if (m == null) return;
                 try {
