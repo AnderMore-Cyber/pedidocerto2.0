@@ -3,15 +3,23 @@ import 'package:flutter/material.dart';
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
+import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../widgets/constrained_content.dart';
 import 'projeto_cadastro_screen.dart';
 import 'projetos_form_dialogs.dart';
 
 /// Árvore expansível: Projeto → Áreas → Demandas → Tarefas.
 class ProjetosHierarquiaScreen extends StatefulWidget {
-  const ProjetosHierarquiaScreen({super.key, required this.usuarioLogado});
+  const ProjetosHierarquiaScreen({
+    super.key,
+    required this.usuarioLogado,
+    this.embedded = false,
+  });
 
   final UsuarioModel? usuarioLogado;
+
+  /// Sem AppBar próprio (ex.: dentro do [SesProjetosShell]).
+  final bool embedded;
 
   @override
   State<ProjetosHierarquiaScreen> createState() => _ProjetosHierarquiaScreenState();
@@ -19,6 +27,7 @@ class ProjetosHierarquiaScreen extends StatefulWidget {
 
 class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
   final _repo = GestaoProjetosRepository();
+  final _usuarioRepo = UsuarioRepository();
   List<ProjectTree> _arvore = [];
   List<TeamModel> _times = [];
   bool _carregando = true;
@@ -63,8 +72,66 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     );
   }
 
+  Future<void> _novoProjeto() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (ctx) => ProjetoCadastroScreen(
+          usuarioLogado: widget.usuarioLogado,
+          createdBy: widget.usuarioLogado?.id,
+        ),
+      ),
+    );
+    await _carregar();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final corpo = _carregando
+        ? const Center(child: CircularProgressIndicator())
+        : _erro != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(_erro!, textAlign: TextAlign.center),
+                ),
+              )
+            : _arvore.isEmpty
+                ? const Center(child: Text('Nenhum projeto cadastrado.'))
+                : ConstrainedContent(
+                    maxWidth: 920,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                      children: _arvore.map(_tileProjeto).toList(),
+                    ),
+                  );
+
+    if (widget.embedded) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          corpo,
+          Positioned(
+            top: 4,
+            right: 8,
+            child: IconButton.filledTonal(
+              onPressed: _carregar,
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Atualizar',
+            ),
+          ),
+          Positioned(
+            bottom: 16,
+            right: 16,
+            child: FloatingActionButton.extended(
+              onPressed: _novoProjeto,
+              icon: const Icon(Icons.add),
+              label: const Text('Projeto'),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Projetos'),
@@ -77,37 +144,11 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          await Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (ctx) => ProjetoCadastroScreen(
-                createdBy: widget.usuarioLogado?.id,
-              ),
-            ),
-          );
-          await _carregar();
-        },
+        onPressed: _novoProjeto,
         icon: const Icon(Icons.add),
         label: const Text('Projeto'),
       ),
-      body: _carregando
-          ? const Center(child: CircularProgressIndicator())
-          : _erro != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(_erro!, textAlign: TextAlign.center),
-                  ),
-                )
-              : _arvore.isEmpty
-                  ? const Center(child: Text('Nenhum projeto cadastrado.'))
-                  : ConstrainedContent(
-                      maxWidth: 920,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                        children: _arvore.map(_tileProjeto).toList(),
-                      ),
-                    ),
+      body: corpo,
     );
   }
 
@@ -127,6 +168,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   await Navigator.of(context).push<void>(
                     MaterialPageRoute<void>(
                       builder: (ctx) => ProjetoCadastroScreen(
+                        usuarioLogado: widget.usuarioLogado,
                         projetoExistente: p,
                         createdBy: p.createdBy,
                       ),
@@ -150,6 +192,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                     context,
                     projeto: p,
                     times: _times,
+                    usuarioRepo: _usuarioRepo,
                   );
                   if (a == null) return;
                   try {
@@ -203,6 +246,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   projeto: projeto,
                   times: _times,
                   existente: a,
+                  usuarioRepo: _usuarioRepo,
                 );
                 if (m == null) return;
                 try {
@@ -217,7 +261,11 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   await _snack(e);
                 }
               } else if (v == 'demand') {
-                final d = await showDemandaFormDialog(context, area: a);
+                final d = await showDemandaFormDialog(
+                  context,
+                  area: a,
+                  usuarioRepo: _usuarioRepo,
+                );
                 if (d == null) return;
                 try {
                   await _repo.criarDemanda(d);
@@ -275,6 +323,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   context,
                   area: area,
                   existente: d,
+                  usuarioRepo: _usuarioRepo,
                 );
                 if (m == null) return;
                 try {
@@ -289,7 +338,11 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
                   await _snack(e);
                 }
               } else if (v == 'task') {
-                final tk = await showTarefaFormDialog(context, demanda: d);
+                final tk = await showTarefaFormDialog(
+                  context,
+                  demanda: d,
+                  usuarioRepo: _usuarioRepo,
+                );
                 if (tk == null) return;
                 try {
                   await _repo.criarTarefa(tk);
@@ -337,6 +390,7 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
             context,
             demanda: demanda,
             existente: tk,
+            usuarioRepo: _usuarioRepo,
           );
           if (m == null) return;
           try {

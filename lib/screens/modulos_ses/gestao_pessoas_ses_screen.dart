@@ -475,7 +475,7 @@ class _GestaoPessoasSesScreenState extends State<GestaoPessoasSesScreen> {
                                           .withValues(alpha: 0.09),
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: Icon(
+                                    child: const Icon(
                                       Icons.account_tree_outlined,
                                       color: PedidoCertoTheme.primaryBlue,
                                       size: 24,

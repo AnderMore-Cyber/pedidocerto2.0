@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
@@ -7,20 +8,34 @@ import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
+import 'projetos_form_dialogs.dart';
 
 String _fmtData(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-/// Cadastro / edição do Termo de Abertura + equipe RACI (abas).
+String? _fmtDataHora(DateTime? d) {
+  if (d == null) return null;
+  return DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(d.toLocal());
+}
+
+/// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + equipe RACI.
 class ProjetoCadastroScreen extends StatefulWidget {
   const ProjetoCadastroScreen({
     super.key,
     this.projetoExistente,
     this.createdBy,
+    this.embedded = false,
+    this.usuarioLogado,
   });
 
   final ProjectModel? projetoExistente;
   final String? createdBy;
+
+  /// Quando true, omitir AppBar (uso dentro do [SesProjetosShell]).
+  final bool embedded;
+
+  /// Usuário da sessão: registro do TAP (nome, cargo, matrícula, unidade) e trilha de aprovação.
+  final UsuarioModel? usuarioLogado;
 
   @override
   State<ProjetoCadastroScreen> createState() => _ProjetoCadastroScreenState();
@@ -32,6 +47,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   final _usuarioRepo = UsuarioRepository();
 
   late TabController _tabs;
+
+  /// Última versão persistida (inclui snapshot do TAP e trilha).
+  ProjectModel? _projetoSalvo;
 
   late TextEditingController _nome;
   late TextEditingController _descricao;
@@ -60,11 +78,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   bool _carregando = false;
   String? _erroForm;
 
+  List<TeamModel> _times = [];
+  ProjectTree? _planoArvore;
+  bool _planoCarregando = false;
+
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 3, vsync: this);
     final p = widget.projetoExistente;
+    _projetoSalvo = p;
     _nome = TextEditingController(text: p?.nome ?? '');
     _descricao = TextEditingController(text: p?.descricao ?? '');
     _orgao = TextEditingController(text: p?.orgaoUnidade ?? '');
@@ -88,7 +111,44 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _riscos.addAll(p.riscosIniciais);
       _carregarEquipe();
       _carregarNomesResponsaveis();
+      _carregarPlano();
     }
+  }
+
+  bool get _podeEditarPlanoNoTap =>
+      _status == StatusProjetoPublico.rascunho || _status == StatusProjetoPublico.emAnalise;
+
+  Future<void> _carregarPlano() async {
+    if (_projetoId.isEmpty) return;
+    setState(() => _planoCarregando = true);
+    try {
+      final results = await Future.wait([
+        _repo.listarTimes(),
+        _repo.carregarArvoreProjeto(_projetoId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _times = results[0] as List<TeamModel>;
+        _planoArvore = results[1] as ProjectTree?;
+        _planoCarregando = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _planoCarregando = false);
+    }
+  }
+
+  Future<void> _recarregarProjetoDoServidor() async {
+    if (_projetoId.isEmpty) return;
+    final novo = await _repo.getProjetoPorId(_projetoId);
+    if (!mounted || novo == null) return;
+    setState(() {
+      _projetoSalvo = novo;
+      _status = novo.status;
+      _patrocinadorId = novo.patrocinadorId;
+      _gerenteId = novo.gerenteProjetoId;
+    });
+    await _carregarNomesResponsaveis();
+    await _carregarPlano();
   }
 
   Future<void> _carregarNomesResponsaveis() async {
@@ -136,6 +196,26 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     final o = _orcamento.text.trim().replaceAll(',', '.');
     if (o.isNotEmpty) orc = double.tryParse(o);
 
+    final prev = _projetoSalvo ?? widget.projetoExistente;
+    final u = widget.usuarioLogado;
+
+    String? tapNome = prev?.tapRegistroNome;
+    String? tapCargo = prev?.tapRegistroCargo;
+    String? tapMat = prev?.tapRegistroMatricula;
+    String? tapUni = prev?.tapRegistroUnidade;
+    DateTime? tapEm = prev?.tapRegistroEm;
+    final tapEnv = prev?.tapEnviadoEm;
+    final tapApv = prev?.tapAprovadoEm;
+    final tapApvPor = prev?.tapAprovadoPor;
+
+    if (tapNome == null && u != null) {
+      tapNome = u.nome;
+      tapCargo = u.cargo;
+      tapMat = u.matricula;
+      tapUni = u.unidadeLotacao;
+      tapEm = DateTime.now().toUtc();
+    }
+
     return ProjectModel(
       id: _projetoId,
       nome: _nome.text.trim(),
@@ -143,7 +223,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       tipoProjeto: _tipo?.dbValue,
       dataInicio: _ini,
       dataFim: _fim,
-      createdBy: widget.projetoExistente?.createdBy ?? widget.createdBy,
+      createdBy: widget.projetoExistente?.createdBy ?? widget.createdBy ?? prev?.createdBy,
       orgaoUnidade: _orgao.text.trim().isEmpty ? null : _orgao.text.trim(),
       justificativa: _justificativa.text.trim().isEmpty ? null : _justificativa.text.trim(),
       objetivos: _objetivos.text.trim().isEmpty ? null : _objetivos.text.trim(),
@@ -156,17 +236,26 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       status: _status,
       seiNumeroProcesso: _sei.text.trim().isEmpty ? null : _sei.text.trim(),
       pncpIdentificador: _pncp.text.trim().isEmpty ? null : _pncp.text.trim(),
+      tapRegistroNome: tapNome,
+      tapRegistroCargo: tapCargo,
+      tapRegistroMatricula: tapMat,
+      tapRegistroUnidade: tapUni,
+      tapRegistroEm: tapEm,
+      tapEnviadoEm: tapEnv,
+      tapAprovadoEm: tapApv,
+      tapAprovadoPor: tapApvPor,
     );
   }
 
-  Future<void> _salvarProjeto() async {
+  /// Retorna `true` se persistiu com sucesso.
+  Future<bool> _salvarProjeto() async {
     setState(() {
       _erroForm = null;
     });
     final nome = _nome.text.trim();
     if (nome.isEmpty) {
       setState(() => _erroForm = 'Informe o nome do projeto.');
-      return;
+      return false;
     }
     final val = ProjetosDateBoundsService.validarIntervalo(
       inicio: _ini,
@@ -177,28 +266,125 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
     if (val != null) {
       setState(() => _erroForm = val);
-      return;
+      return false;
     }
 
     final m = _montarModelo();
     try {
       if (_projetoId.isEmpty) {
         final id = await _repo.criarProjeto(m);
-        if (!mounted) return;
-        setState(() => _projetoId = id);
+        if (!mounted) return false;
+        final novo = await _repo.getProjetoPorId(id);
+        setState(() {
+          _projetoId = id;
+          _projetoSalvo = novo;
+          if (novo != null) _status = novo.status;
+        });
+        await _carregarEquipe();
+        await _carregarPlano();
+        if (!mounted) return false;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Projeto cadastrado. Você pode incluir a equipe na segunda aba.')),
+          const SnackBar(
+            content: Text('TAP gravado. Inclua o plano executivo e a equipe nas demais abas.'),
+          ),
         );
+        return true;
       } else {
         await _repo.atualizarProjeto(m.copyWith(id: _projetoId));
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Projeto atualizado.')));
+        if (!mounted) return false;
+        final novo = await _repo.getProjetoPorId(_projetoId);
+        if (novo != null) {
+          setState(() {
+            _projetoSalvo = novo;
+            _status = novo.status;
+          });
+        }
+        await _carregarPlano();
+        if (!mounted) return false;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('TAP atualizado.')));
+        return true;
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Erro ao salvar: $e')),
       );
+      return false;
+    }
+  }
+
+  Future<void> _enviarTapParaAnalise() async {
+    if (_projetoId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Salve o TAP antes de enviar para análise.')),
+      );
+      return;
+    }
+    if (_patrocinadorId == null || _gerenteId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Defina patrocinador e gestor do projeto no termo.')),
+      );
+      return;
+    }
+    if (_planoArvore == null || _planoArvore!.areas.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Inclua pelo menos uma etapa no plano executivo (aba Plano).'),
+        ),
+      );
+      return;
+    }
+    if (_status != StatusProjetoPublico.rascunho) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Somente TAP em rascunho pode ser enviado para análise.')),
+      );
+      return;
+    }
+    final ok = await _salvarProjeto();
+    if (!mounted || !ok) return;
+    try {
+      await _repo.enviarTapParaAnalise(_projetoId);
+      await _recarregarProjetoDoServidor();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('TAP enviado para análise do patrocinador.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+      }
+    }
+  }
+
+  Future<void> _aprovarTapEIniciarExecucao() async {
+    final u = widget.usuarioLogado;
+    if (_projetoId.isEmpty || u?.id == null) return;
+    final pode = u!.id == _patrocinadorId || u.adminModuloProjetos;
+    if (!pode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Apenas o patrocinador cadastrado (ou administrador do módulo) pode aprovar o TAP.'),
+        ),
+      );
+      return;
+    }
+    if (_status != StatusProjetoPublico.emAnalise) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('O TAP precisa estar em análise para ser aprovado.')),
+      );
+      return;
+    }
+    try {
+      await _repo.aprovarTapIniciarExecucao(_projetoId, u.id!);
+      await _recarregarProjetoDoServidor();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('TAP aprovado. Projeto em execução.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+      }
     }
   }
 
@@ -343,7 +529,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                       decoration: const InputDecoration(labelText: 'Papel / função'),
                     ),
                     DropdownButtonFormField<RaciCodigo>(
-                      value: raci,
+                      initialValue: raci,
                       decoration: const InputDecoration(labelText: 'RACI (principal)'),
                       items: RaciCodigo.values
                           .map(
@@ -456,13 +642,57 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
 
   @override
   Widget build(BuildContext context) {
+    final tabBar = TabBar(
+      controller: _tabs,
+      isScrollable: true,
+      tabs: const [
+        Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
+        Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
+        Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe RACI'),
+      ],
+    );
+    final view = TabBarView(
+      controller: _tabs,
+      children: [
+        _abaTermo(),
+        _abaPlano(),
+        _abaEquipe(),
+      ],
+    );
+
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Row(
+                children: [
+                  Expanded(child: tabBar),
+                  TextButton.icon(
+                    onPressed: _salvarProjeto,
+                    icon: const Icon(Icons.save_outlined, size: 20),
+                    label: const Text('Salvar'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(child: view),
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.projetoExistente == null ? 'Novo projeto' : 'Editar projeto'),
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
-            Tab(icon: Icon(Icons.description_outlined), text: 'Termo de abertura'),
+            Tab(icon: Icon(Icons.description_outlined), text: 'Termo'),
+            Tab(icon: Icon(Icons.account_tree_outlined), text: 'Plano'),
             Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe RACI'),
           ],
         ),
@@ -474,13 +704,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           ),
         ],
       ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          _abaTermo(),
-          _abaEquipe(),
-        ],
-      ),
+      body: view,
     );
   }
 
@@ -498,6 +722,12 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(_erroForm!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
+              _cardRegistroTap(),
+              const SizedBox(height: 12),
+              _cardGovernancaInstitucional(),
+              const SizedBox(height: 16),
+              _fluxoAprovacaoTap(),
+              const SizedBox(height: 20),
               TextField(
                 controller: _nome,
                 decoration: const InputDecoration(labelText: 'Nome do projeto *', border: OutlineInputBorder()),
@@ -511,7 +741,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 12),
               DropdownButtonFormField<TipoProjetoPublico>(
                 decoration: const InputDecoration(labelText: 'Tipo de projeto', border: OutlineInputBorder()),
-                value: _tipo,
+                initialValue: _tipo,
                 items: TipoProjetoPublico.values
                     .map(
                       (t) => DropdownMenuItem(
@@ -525,7 +755,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 12),
               DropdownButtonFormField<StatusProjetoPublico>(
                 decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()),
-                value: _status,
+                initialValue: _status,
                 items: StatusProjetoPublico.values
                     .map(
                       (s) => DropdownMenuItem(
@@ -721,6 +951,446 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _cardRegistroTap() {
+    final p = _projetoSalvo;
+    final nome = p?.tapRegistroNome;
+    final em = _fmtDataHora(p?.tapRegistroEm);
+    if (widget.usuarioLogado == null && nome == null) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      elevation: 0,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.badge_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Registro do cadastro do TAP',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              nome != null
+                  ? 'Gravado em nome de $nome.'
+                  : 'Após o primeiro salvamento, constará nome, cargo, matrícula e unidade de quem cadastrou.',
+              style: TextStyle(color: Colors.grey.shade800, height: 1.35),
+            ),
+            if (nome != null) ...[
+              const SizedBox(height: 8),
+              _linhaInfoRegistro('Cargo', p?.tapRegistroCargo ?? '—'),
+              _linhaInfoRegistro('Matrícula', p?.tapRegistroMatricula ?? '—'),
+              _linhaInfoRegistro('Unidade', p?.tapRegistroUnidade ?? '—'),
+              _linhaInfoRegistro('Data e hora do cadastro', em ?? '—'),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _linhaInfoRegistro(String rotulo, String valor) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Text(rotulo, style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+          ),
+          Expanded(child: Text(valor, style: const TextStyle(fontWeight: FontWeight.w500))),
+        ],
+      ),
+    );
+  }
+
+  Widget _cardGovernancaInstitucional() {
+    return ExpansionTile(
+      initiallyExpanded: false,
+      title: Text(
+        'Governança e papéis (setor público)',
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Text(
+            'Patrocinador e alta gestão: autoridade política e orçamentária; aprova o TAP e alinha ao PPA.\n\n'
+            'Gestor do projeto: coordena prazos, riscos e comunicação com a equipe e normas de contratação.\n\n'
+            'Equipe técnica e parceiros: execução (servidores ou contratos licitados), reporte ao gestor.\n\n'
+            'Órgãos de controle: Controladoria, Jurídico, TCE/TCU e MP — transparência e legalidade.\n\n'
+            'Stakeholders: órgãos e conselhos impactados; consulta na abertura.\n\n'
+            'Beneficiário final: cidadão ou servidor usuário; requisitos levantados na fase de abertura.',
+            style: TextStyle(color: Colors.grey.shade800, height: 1.45, fontSize: 13.5),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fluxoAprovacaoTap() {
+    final enviar = _status == StatusProjetoPublico.rascunho && _projetoId.isNotEmpty;
+    final u = widget.usuarioLogado;
+    final podeAprovar = u != null &&
+        _status == StatusProjetoPublico.emAnalise &&
+        _projetoId.isNotEmpty &&
+        (u.id == _patrocinadorId || u.adminModuloProjetos);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Trilha do TAP',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (enviar)
+              FilledButton.tonalIcon(
+                onPressed: _enviarTapParaAnalise,
+                icon: const Icon(Icons.send_outlined, size: 20),
+                label: const Text('Enviar para análise do patrocinador'),
+              ),
+            if (podeAprovar)
+              FilledButton.icon(
+                onPressed: _aprovarTapEIniciarExecucao,
+                icon: const Icon(Icons.verified_outlined, size: 20),
+                label: const Text('Aprovar TAP e iniciar o projeto'),
+              ),
+          ],
+        ),
+        if (_projetoSalvo?.tapEnviadoEm != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Enviado para análise em ${_fmtDataHora(_projetoSalvo!.tapEnviadoEm) ?? '—'}',
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+            ),
+          ),
+        if (_projetoSalvo?.tapAprovadoEm != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'TAP aprovado em ${_fmtDataHora(_projetoSalvo!.tapAprovadoEm) ?? '—'}',
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  ProjectModel _projetoParaPlano() => _montarModelo().copyWith(id: _projetoId.isEmpty ? '' : _projetoId);
+
+  Future<void> _snack(Object e) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+  }
+
+  Widget _abaPlano() {
+    if (_projetoId.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Salve o termo na primeira aba para montar etapas, entregas e tarefas.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade700),
+          ),
+        ),
+      );
+    }
+    if (_planoCarregando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_times.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Cadastre um time em Gestão de times antes de vincular etapas.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade700),
+          ),
+        ),
+      );
+    }
+    final tree = _planoArvore;
+    final projeto = _projetoParaPlano();
+    final podeEditar = _podeEditarPlanoNoTap;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        if (!podeEditar)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Plano liberado para acompanhamento no workspace. Edição ampliada pelo fluxo do projeto após aprovação.',
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+            ),
+          ),
+        Text(
+          'Hierarquia: etapa (área) → entrega (demanda) → tarefa. Cada nível pode ter responsável.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
+        ),
+        const SizedBox(height: 12),
+        if (podeEditar)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: () async {
+                final a = await showAreaFormDialog(
+                  context,
+                  projeto: projeto,
+                  times: _times,
+                  usuarioRepo: _usuarioRepo,
+                );
+                if (a == null) return;
+                try {
+                  await _repo.criarArea(a);
+                  await _carregarPlano();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Etapa criada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              },
+              icon: const Icon(Icons.add, size: 20),
+              label: const Text('Nova etapa'),
+            ),
+          ),
+        const SizedBox(height: 8),
+        if (tree == null || tree.areas.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              podeEditar ? 'Nenhuma etapa ainda. Use "Nova etapa".' : 'Sem etapas cadastradas.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          )
+        else
+          ...tree.areas.map((at) => _tilePlanoEtapa(projeto, at, podeEditar)),
+      ],
+    );
+  }
+
+  Widget _tilePlanoEtapa(ProjectModel projeto, ProjectAreaTree at, bool podeEditar) {
+    final a = at.area;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ExpansionTile(
+        leading: const Icon(Icons.view_timeline_outlined),
+        title: Text(a.nome, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          'Etapa · ${_fmtData(a.dataInicio)} — ${_fmtData(a.dataFim)}'
+          '${a.teamNome != null ? ' · ${a.teamNome}' : ''}'
+          '${a.responsavelNome != null ? ' · Resp.: ${a.responsavelNome}' : ''}',
+          style: const TextStyle(fontSize: 12),
+        ),
+        childrenPadding: const EdgeInsetsDirectional.only(start: 8),
+        children: [
+          if (podeEditar)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 4),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () async {
+                        final m = await showAreaFormDialog(
+                          context,
+                          projeto: projeto,
+                          times: _times,
+                          existente: a,
+                          usuarioRepo: _usuarioRepo,
+                        );
+                        if (m == null) return;
+                        try {
+                          await _repo.atualizarArea(m);
+                          await _carregarPlano();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Etapa atualizada.')),
+                            );
+                          }
+                        } catch (e) {
+                          await _snack(e);
+                        }
+                      },
+                      child: const Text('Editar etapa'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final d = await showDemandaFormDialog(
+                          context,
+                          area: a,
+                          usuarioRepo: _usuarioRepo,
+                        );
+                        if (d == null) return;
+                        try {
+                          await _repo.criarDemanda(d);
+                          await _carregarPlano();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Entrega criada.')),
+                            );
+                          }
+                        } catch (e) {
+                          await _snack(e);
+                        }
+                      },
+                      child: const Text('Nova entrega'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ...at.demands.map((dt) => _tilePlanoEntrega(a, dt, podeEditar)),
+          if (at.demands.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Sem entregas.', style: TextStyle(color: Colors.grey)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tilePlanoEntrega(ProjectAreaModel area, ProjectDemandTree dt, bool podeEditar) {
+    final d = dt.demand;
+    final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
+    return ExpansionTile(
+      leading: Icon(
+        d.tipoRito == DemandaTipoRito.agile ? Icons.bolt_outlined : Icons.architecture_outlined,
+        size: 22,
+      ),
+      title: Text(d.nome, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        'Entrega · $rito · ${_fmtData(d.dataInicio)} — ${_fmtData(d.dataFim)}'
+        '${d.responsavelNome != null ? ' · Resp.: ${d.responsavelNome}' : ''}',
+        style: const TextStyle(fontSize: 12),
+      ),
+      childrenPadding: const EdgeInsetsDirectional.only(start: 8),
+      children: [
+        if (podeEditar)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8, bottom: 4),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () async {
+                      final m = await showDemandaFormDialog(
+                        context,
+                        area: area,
+                        existente: d,
+                        usuarioRepo: _usuarioRepo,
+                      );
+                      if (m == null) return;
+                      try {
+                        await _repo.atualizarDemanda(m);
+                        await _carregarPlano();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Entrega atualizada.')),
+                          );
+                        }
+                      } catch (e) {
+                        await _snack(e);
+                      }
+                    },
+                    child: const Text('Editar entrega'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final tk = await showTarefaFormDialog(
+                        context,
+                        demanda: d,
+                        usuarioRepo: _usuarioRepo,
+                      );
+                      if (tk == null) return;
+                      try {
+                        await _repo.criarTarefa(tk);
+                        await _carregarPlano();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Tarefa criada.')),
+                          );
+                        }
+                      } catch (e) {
+                        await _snack(e);
+                      }
+                    },
+                    child: const Text('Nova tarefa'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ...dt.tasks.map((tk) => _linhaPlanoTarefa(d, tk, podeEditar)),
+        if (dt.tasks.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Nenhuma tarefa.', style: TextStyle(color: Colors.grey)),
+          ),
+      ],
+    );
+  }
+
+  Widget _linhaPlanoTarefa(ProjectDemandModel demanda, TaskProjetoModel tk, bool podeEditar) {
+    return ListTile(
+      dense: true,
+      leading: const Icon(Icons.task_alt_outlined, size: 20),
+      title: Text(tk.titulo),
+      subtitle: Text(
+        '${_fmtData(tk.dataInicio)} — ${_fmtData(tk.dataFim)}'
+        '${tk.responsavelNome != null ? ' · ${tk.responsavelNome}' : ''}',
+      ),
+      trailing: podeEditar
+          ? IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: () async {
+                final m = await showTarefaFormDialog(
+                  context,
+                  demanda: demanda,
+                  existente: tk,
+                  usuarioRepo: _usuarioRepo,
+                );
+                if (m == null) return;
+                try {
+                  await _repo.atualizarTarefa(m);
+                  await _carregarPlano();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Tarefa atualizada.')),
+                    );
+                  }
+                } catch (e) {
+                  await _snack(e);
+                }
+              },
+            )
+          : null,
     );
   }
 

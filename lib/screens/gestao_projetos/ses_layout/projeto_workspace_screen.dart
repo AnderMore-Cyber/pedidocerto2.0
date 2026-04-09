@@ -940,7 +940,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         children: [
           Row(
             children: [
-              Icon(Icons.track_changes, color: SesProjetosTheme.sidebarBg),
+              const Icon(Icons.track_changes, color: SesProjetosTheme.sidebarBg),
               const SizedBox(width: 8),
               Text(
                 'Monitor MAE — Análise de foco',

@@ -88,7 +88,7 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _sel?.id,
+                  initialValue: _sel?.id,
                   decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
                   items: [
                     for (final p in _projetos)

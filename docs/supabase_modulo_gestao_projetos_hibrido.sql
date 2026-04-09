@@ -295,16 +295,23 @@ ALTER TABLE public.project_demands ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
 
 -- Usuário autenticado: leitura/escrita (restrinja depois por time/projeto)
+-- DROP antes do CREATE permite reexecutar o script sem erro 42710.
+DROP POLICY IF EXISTS gp_teams_all ON public.teams;
 CREATE POLICY gp_teams_all ON public.teams FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS gp_team_members_all ON public.team_members;
 CREATE POLICY gp_team_members_all ON public.team_members FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS gp_projects_all ON public.projects;
 CREATE POLICY gp_projects_all ON public.projects FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS gp_project_areas_all ON public.project_areas;
 CREATE POLICY gp_project_areas_all ON public.project_areas FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS gp_project_demands_all ON public.project_demands;
 CREATE POLICY gp_project_demands_all ON public.project_demands FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS gp_tasks_all ON public.tasks;
 CREATE POLICY gp_tasks_all ON public.tasks FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 

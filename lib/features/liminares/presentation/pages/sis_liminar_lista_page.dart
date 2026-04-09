@@ -99,7 +99,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                               SizedBox(
                                 width: c.maxWidth > 500 ? 200 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
-                                  value: _comarca,
+                                  initialValue: _comarca,
                                   decoration: const InputDecoration(labelText: 'Comarca', border: OutlineInputBorder()),
                                   items: [
                                     const DropdownMenuItem<String?>(value: null, child: Text('Todas')),
@@ -114,7 +114,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                               SizedBox(
                                 width: c.maxWidth > 500 ? 220 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
-                                  value: _assessor,
+                                  initialValue: _assessor,
                                   decoration: const InputDecoration(labelText: 'Assessor', border: OutlineInputBorder()),
                                   items: [
                                     const DropdownMenuItem<String?>(value: null, child: Text('Todos')),
@@ -129,7 +129,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                               SizedBox(
                                 width: c.maxWidth > 500 ? 180 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
-                                  value: _prioridade,
+                                  initialValue: _prioridade,
                                   decoration: const InputDecoration(labelText: 'Prioridade', border: OutlineInputBorder()),
                                   items: [
                                     const DropdownMenuItem<String?>(value: null, child: Text('Todas')),

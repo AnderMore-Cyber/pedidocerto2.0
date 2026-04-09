@@ -2,6 +2,77 @@ import 'package:flutter/material.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart';
+import '../../modules/usuarios/models/usuario_model.dart';
+import '../../modules/usuarios/repositories/usuario_repository.dart';
+
+/// Busca um usuário para definir como responsável (etapa, entrega ou tarefa).
+Future<UsuarioModel?> showUsuarioResponsavelPicker(
+  BuildContext context,
+  UsuarioRepository repo,
+) async {
+  final busca = TextEditingController();
+  var resultados = <UsuarioModel>[];
+  final picked = await showDialog<UsuarioModel>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) {
+        return AlertDialog(
+          title: const Text('Responsável'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: busca,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome, e-mail ou matrícula',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (v) async {
+                    final r = await repo.buscarUsuariosParaProjetos(v);
+                    setS(() => resultados = r);
+                  },
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 220,
+                  child: resultados.isEmpty
+                      ? const Center(child: Text('Digite para buscar.'))
+                      : ListView.builder(
+                          itemCount: resultados.length,
+                          itemBuilder: (_, i) {
+                            final u = resultados[i];
+                            return ListTile(
+                              title: Text(u.nome),
+                              subtitle: Text(
+                                [u.cargo, u.matricula, u.email]
+                                    .whereType<String>()
+                                    .where((s) => s.isNotEmpty)
+                                    .join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () {
+                                if (u.id != null) Navigator.pop(ctx, u);
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
+          ],
+        );
+      },
+    ),
+  );
+  busca.dispose();
+  return picked;
+}
 
 Future<ProjectModel?> showProjetoFormDialog(
   BuildContext context, {
@@ -138,6 +209,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   required ProjectModel projeto,
   required List<TeamModel> times,
   ProjectAreaModel? existente,
+  UsuarioRepository? usuarioRepo,
 }) async {
   if (times.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -153,29 +225,68 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   DateTime ini = existente?.dataInicio ?? projeto.dataInicio;
   DateTime fim = existente?.dataFim ?? projeto.dataFim;
   String? erro;
+  String? respId = existente?.responsavelId;
+  String? respNome = existente?.responsavelNome;
 
   return showDialog<ProjectAreaModel>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (context, setSt) {
         return AlertDialog(
-          title: Text(existente == null ? 'Nova área' : 'Editar área'),
+          title: Text(existente == null ? 'Nova etapa (área)' : 'Editar etapa (área)'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: nome,
-                  decoration: const InputDecoration(labelText: 'Nome da área'),
+                  decoration: const InputDecoration(labelText: 'Nome da etapa'),
                 ),
                 DropdownButtonFormField<String>(
-                  value: teamId,
-                  decoration: const InputDecoration(labelText: 'Time responsável'),
+                  initialValue: teamId,
+                  decoration: const InputDecoration(labelText: 'Time de execução'),
                   items: times
                       .map((t) => DropdownMenuItem(value: t.id, child: Text(t.nome)))
                       .toList(),
                   onChanged: (v) => setSt(() => teamId = v),
                 ),
+                if (usuarioRepo != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Responsável pela etapa',
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                        if (respNome != null)
+                          Chip(
+                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onDeleted: () => setSt(() {
+                              respId = null;
+                              respNome = null;
+                            }),
+                          ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
+                            if (u?.id != null) {
+                              setSt(() {
+                                respId = u!.id;
+                                respNome = u.nome;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.person_search_outlined, size: 18),
+                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 ListTile(
                   title: const Text('Início'),
                   subtitle: Text(_fmt(ini)),
@@ -265,6 +376,8 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     nome: nome.text.trim(),
                     dataInicio: ini,
                     dataFim: fim,
+                    responsavelId: respId,
+                    responsavelNome: respNome,
                   ),
                 );
               },
@@ -281,6 +394,7 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
   BuildContext context, {
   required ProjectAreaModel area,
   ProjectDemandModel? existente,
+  UsuarioRepository? usuarioRepo,
 }) async {
   final nome = TextEditingController(text: existente?.nome ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
@@ -288,13 +402,15 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
   DateTime ini = existente?.dataInicio ?? area.dataInicio;
   DateTime fim = existente?.dataFim ?? area.dataFim;
   String? erro;
+  String? respId = existente?.responsavelId;
+  String? respNome = existente?.responsavelNome;
 
   return showDialog<ProjectDemandModel>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (context, setSt) {
         return AlertDialog(
-          title: Text(existente == null ? 'Nova demanda' : 'Editar demanda'),
+          title: Text(existente == null ? 'Nova entrega (demanda)' : 'Editar entrega (demanda)'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -302,7 +418,7 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
               children: [
                 TextField(
                   controller: nome,
-                  decoration: const InputDecoration(labelText: 'Nome (sprint/etapa)'),
+                  decoration: const InputDecoration(labelText: 'Nome da entrega'),
                 ),
                 TextField(
                   controller: desc,
@@ -329,6 +445,43 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     setSt(() => rito = s.first);
                   },
                 ),
+                if (usuarioRepo != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Responsável pela entrega',
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                        if (respNome != null)
+                          Chip(
+                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onDeleted: () => setSt(() {
+                              respId = null;
+                              respNome = null;
+                            }),
+                          ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
+                            if (u?.id != null) {
+                              setSt(() {
+                                respId = u!.id;
+                                respNome = u.nome;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.person_search_outlined, size: 18),
+                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 ListTile(
                   title: const Text('Início'),
                   subtitle: Text(_fmt(ini)),
@@ -419,6 +572,8 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     tipoRito: rito,
                     dataInicio: ini,
                     dataFim: fim,
+                    responsavelId: respId,
+                    responsavelNome: respNome,
                   ),
                 );
               },
@@ -435,6 +590,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
   BuildContext context, {
   required ProjectDemandModel demanda,
   TaskProjetoModel? existente,
+  UsuarioRepository? usuarioRepo,
 }) async {
   final titulo = TextEditingController(text: existente?.titulo ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
@@ -442,6 +598,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
   DateTime ini = existente?.dataInicio ?? demanda.dataInicio;
   DateTime fim = existente?.dataFim ?? demanda.dataFim;
   String? erro;
+  String? respId = existente?.responsavelId;
+  String? respNome = existente?.responsavelNome;
 
   return showDialog<TaskProjetoModel>(
     context: context,
@@ -461,8 +619,45 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                   controller: desc,
                   decoration: const InputDecoration(labelText: 'Descrição'),
                 ),
+                if (usuarioRepo != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Responsável pela tarefa',
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                        if (respNome != null)
+                          Chip(
+                            label: Text(respNome!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onDeleted: () => setSt(() {
+                              respId = null;
+                              respNome = null;
+                            }),
+                          ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final u = await showUsuarioResponsavelPicker(context, usuarioRepo);
+                            if (u?.id != null) {
+                              setSt(() {
+                                respId = u!.id;
+                                respNome = u.nome;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.person_search_outlined, size: 18),
+                          label: Text(respNome == null ? 'Definir' : 'Alterar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 DropdownButtonFormField<TaskStatusProjeto>(
-                  value: st,
+                  initialValue: st,
                   decoration: const InputDecoration(labelText: 'Status'),
                   items: TaskStatusProjeto.values
                       .map(
@@ -564,7 +759,8 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     status: st,
                     dataInicio: ini,
                     dataFim: fim,
-                    responsavelId: existente?.responsavelId,
+                    responsavelId: respId,
+                    responsavelNome: respNome,
                   ),
                 );
               },

@@ -1,18 +1,28 @@
 import 'package:flutter/material.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
+import '../projeto_cadastro_screen.dart';
+import '../projetos_equipes_screen.dart';
 import 'ses_dashboard_page.dart';
 import 'ses_meu_trabalho_page.dart';
-import 'ses_portfolio_page.dart';
 import 'ses_projetos_theme.dart';
 import 'ses_relatorios_page.dart';
 import 'ses_sprints_page.dart';
 
-/// Shell SES: sidebar (drawer no mobile) + área de conteúdo.
+/// Shell SES: sidebar + conteúdo (Painel com KPI + lista, TAP, times, …).
 class SesProjetosShell extends StatefulWidget {
-  const SesProjetosShell({super.key, this.usuarioLogado});
+  const SesProjetosShell({
+    super.key,
+    this.usuarioLogado,
+    this.onVoltarPortal,
+    this.onAbrirAdmin,
+    this.podeGerirEquipes = false,
+  });
 
   final UsuarioModel? usuarioLogado;
+  final VoidCallback? onVoltarPortal;
+  final VoidCallback? onAbrirAdmin;
+  final bool podeGerirEquipes;
 
   @override
   State<SesProjetosShell> createState() => _SesProjetosShellState();
@@ -23,8 +33,9 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
   final _searchCtrl = TextEditingController();
 
   static const _titles = [
-    'Dashboard',
-    'Projetos',
+    'Painel',
+    'TAP (Termo de Abertura de Projeto)',
+    'Gestão de times',
     'Meu trabalho',
     'Sprints',
     'Relatórios',
@@ -36,26 +47,35 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
     super.dispose();
   }
 
+  Widget _page() {
+    switch (_index) {
+      case 0:
+        return const SesDashboardPage();
+      case 1:
+        return ProjetoCadastroScreen(
+          usuarioLogado: widget.usuarioLogado,
+          createdBy: widget.usuarioLogado?.id,
+          embedded: true,
+        );
+      case 2:
+        if (!widget.podeGerirEquipes) {
+          return const _AcessoNegadoTimes();
+        }
+        return const ProjetosEquipesScreen(embedded: true);
+      case 3:
+        return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
+      case 4:
+        return SesSprintsPage(usuarioLogado: widget.usuarioLogado);
+      case 5:
+        return const SesRelatoriosPage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 760;
-
-    Widget page() {
-      switch (_index) {
-        case 0:
-          return const SesDashboardPage();
-        case 1:
-          return SesPortfolioPage(usuarioLogado: widget.usuarioLogado);
-        case 2:
-          return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
-        case 3:
-          return SesSprintsPage(usuarioLogado: widget.usuarioLogado);
-        case 4:
-          return const SesRelatoriosPage();
-        default:
-          return const SizedBox.shrink();
-      }
-    }
 
     final drawer = Drawer(
       child: Container(
@@ -83,11 +103,18 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                   ],
                 ),
               ),
-              _navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
-              _navItem(Icons.work_outline, 1, 'Projetos'),
-              _navItem(Icons.task_alt, 2, 'Meu trabalho'),
-              _navItem(Icons.bolt, 3, 'Sprints'),
-              _navItem(Icons.bar_chart, 4, 'Relatórios'),
+              _navItem(Icons.dashboard_outlined, 0, 'Painel'),
+              _navItem(
+                Icons.description_outlined,
+                1,
+                'TAP',
+                tooltip: 'Termo de Abertura de Projeto',
+              ),
+              _navItem(Icons.groups_outlined, 2, 'Times'),
+              const Divider(color: Colors.white24, height: 20),
+              _navItem(Icons.task_alt, 3, 'Meu trabalho'),
+              _navItem(Icons.bolt, 4, 'Sprints'),
+              _navItem(Icons.bar_chart, 5, 'Relatórios'),
               const Spacer(),
               _footerUser(),
             ],
@@ -105,18 +132,38 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
           backgroundColor: SesProjetosTheme.cardWhite,
           foregroundColor: Colors.black87,
           elevation: 0,
+          surfaceTintColor: Colors.transparent,
           title: Text(_titles[_index]),
           leading: narrow
               ? Builder(
                   builder: (ctx) => IconButton(
                     icon: const Icon(Icons.menu),
                     onPressed: () => Scaffold.of(ctx).openDrawer(),
+                    tooltip: 'Menu',
                   ),
                 )
-              : null,
+              : (widget.onVoltarPortal != null
+                  ? IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      tooltip: 'Portal de módulos',
+                      onPressed: widget.onVoltarPortal,
+                    )
+                  : null),
           actions: [
+            if (widget.onVoltarPortal != null && narrow)
+              IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Portal de módulos',
+                onPressed: widget.onVoltarPortal,
+              ),
+            if (widget.onAbrirAdmin != null)
+              TextButton.icon(
+                onPressed: widget.onAbrirAdmin,
+                icon: const Icon(Icons.admin_panel_settings_outlined, size: 20),
+                label: const Text('Administração'),
+              ),
             SizedBox(
-              width: narrow ? 120 : 220,
+              width: narrow ? 120 : 200,
               child: TextField(
                 controller: _searchCtrl,
                 decoration: const InputDecoration(
@@ -169,11 +216,18 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                           ],
                         ),
                       ),
-                      _navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
-                      _navItem(Icons.work_outline, 1, 'Projetos'),
-                      _navItem(Icons.task_alt, 2, 'Meu trabalho'),
-                      _navItem(Icons.bolt, 3, 'Sprints'),
-                      _navItem(Icons.bar_chart, 4, 'Relatórios'),
+                      _navItem(Icons.dashboard_outlined, 0, 'Painel'),
+                      _navItem(
+                        Icons.description_outlined,
+                        1,
+                        'TAP',
+                        tooltip: 'Termo de Abertura de Projeto',
+                      ),
+                      _navItem(Icons.groups_outlined, 2, 'Times'),
+                      const Divider(color: Colors.white24, height: 20),
+                      _navItem(Icons.task_alt, 3, 'Meu trabalho'),
+                      _navItem(Icons.bolt, 4, 'Sprints'),
+                      _navItem(Icons.bar_chart, 5, 'Relatórios'),
                       const Spacer(),
                       _footerUser(),
                     ],
@@ -185,9 +239,22 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                 duration: const Duration(milliseconds: 320),
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
+                // Padrão do AnimatedSwitcher é Stack com Alignment.center — empurra o
+                // conteúdo para o meio da tela e deixa faixa vazia em cima.
+                layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+                  return Stack(
+                    alignment: Alignment.topCenter,
+                    fit: StackFit.expand,
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      ...previousChildren,
+                      if (currentChild != null) currentChild,
+                    ],
+                  );
+                },
                 child: KeyedSubtree(
                   key: ValueKey<int>(_index),
-                  child: page(),
+                  child: _page(),
                 ),
               ),
             ),
@@ -197,16 +264,21 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
     );
   }
 
-  Widget _navItem(IconData icon, int i, String label) {
+  Widget _navItem(IconData icon, int i, String label, {String? tooltip}) {
     final sel = _index == i;
-    return Padding(
+    final tile = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Material(
         color: sel ? Colors.white12 : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: ListTile(
           leading: Icon(icon, color: Colors.white),
-          title: Text(label, style: const TextStyle(color: Colors.white)),
+          title: Text(
+            label,
+            style: const TextStyle(color: Colors.white),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           selected: sel,
           onTap: () {
             setState(() => _index = i);
@@ -215,6 +287,13 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
         ),
       ),
     );
+    if (tooltip != null && tooltip.isNotEmpty) {
+      return Tooltip(
+        message: tooltip,
+        child: tile,
+      );
+    }
+    return tile;
   }
 
   Widget _footerUser() {
@@ -259,5 +338,24 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
     final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
     if (p.isEmpty) return '?';
     return p.map((e) => e[0].toUpperCase()).join();
+  }
+}
+
+class _AcessoNegadoTimes extends StatelessWidget {
+  const _AcessoNegadoTimes();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Text(
+          'Sem permissão para gestão de times. Um administrador do módulo '
+          'Gerenciamento de Projetos pode liberar essa função no seu perfil.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey.shade800, height: 1.45),
+        ),
+      ),
+    );
   }
 }

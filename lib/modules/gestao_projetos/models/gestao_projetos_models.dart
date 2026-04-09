@@ -270,6 +270,14 @@ class ProjectModel {
     this.deletedAt,
     this.seiNumeroProcesso,
     this.pncpIdentificador,
+    this.tapRegistroNome,
+    this.tapRegistroCargo,
+    this.tapRegistroMatricula,
+    this.tapRegistroUnidade,
+    this.tapRegistroEm,
+    this.tapEnviadoEm,
+    this.tapAprovadoEm,
+    this.tapAprovadoPor,
   });
 
   final String id;
@@ -293,6 +301,16 @@ class ProjectModel {
   final DateTime? deletedAt;
   final String? seiNumeroProcesso;
   final String? pncpIdentificador;
+
+  /// Snapshot de quem cadastrou o TAP (imutável após primeiro salvamento).
+  final String? tapRegistroNome;
+  final String? tapRegistroCargo;
+  final String? tapRegistroMatricula;
+  final String? tapRegistroUnidade;
+  final DateTime? tapRegistroEm;
+  final DateTime? tapEnviadoEm;
+  final DateTime? tapAprovadoEm;
+  final String? tapAprovadoPor;
 
   static List<ProjetoRiscoInicial> _riscosFromJson(dynamic raw) {
     if (raw == null) return [];
@@ -342,6 +360,20 @@ class ProjectModel {
       deletedAt: json['deleted_at'] != null ? DateTime.tryParse(json['deleted_at'].toString()) : null,
       seiNumeroProcesso: json['sei_numero_processo'] as String?,
       pncpIdentificador: json['pncp_identificador'] as String?,
+      tapRegistroNome: json['tap_registro_nome'] as String?,
+      tapRegistroCargo: json['tap_registro_cargo'] as String?,
+      tapRegistroMatricula: json['tap_registro_matricula'] as String?,
+      tapRegistroUnidade: json['tap_registro_unidade'] as String?,
+      tapRegistroEm: json['tap_registro_em'] != null
+          ? DateTime.tryParse(json['tap_registro_em'].toString())
+          : null,
+      tapEnviadoEm: json['tap_enviado_em'] != null
+          ? DateTime.tryParse(json['tap_enviado_em'].toString())
+          : null,
+      tapAprovadoEm: json['tap_aprovado_em'] != null
+          ? DateTime.tryParse(json['tap_aprovado_em'].toString())
+          : null,
+      tapAprovadoPor: json['tap_aprovado_por'] as String?,
     );
   }
 
@@ -364,6 +396,14 @@ class ProjectModel {
         'status': status.dbValue,
         if (seiNumeroProcesso != null) 'sei_numero_processo': seiNumeroProcesso,
         if (pncpIdentificador != null) 'pncp_identificador': pncpIdentificador,
+        if (tapRegistroNome != null) 'tap_registro_nome': tapRegistroNome,
+        if (tapRegistroCargo != null) 'tap_registro_cargo': tapRegistroCargo,
+        if (tapRegistroMatricula != null) 'tap_registro_matricula': tapRegistroMatricula,
+        if (tapRegistroUnidade != null) 'tap_registro_unidade': tapRegistroUnidade,
+        if (tapRegistroEm != null) 'tap_registro_em': tapRegistroEm!.toUtc().toIso8601String(),
+        if (tapEnviadoEm != null) 'tap_enviado_em': tapEnviadoEm!.toUtc().toIso8601String(),
+        if (tapAprovadoEm != null) 'tap_aprovado_em': tapAprovadoEm!.toUtc().toIso8601String(),
+        if (tapAprovadoPor != null) 'tap_aprovado_por': tapAprovadoPor,
       };
 
   Map<String, dynamic> toJsonUpdate() => {
@@ -384,6 +424,14 @@ class ProjectModel {
         'status': status.dbValue,
         'sei_numero_processo': seiNumeroProcesso,
         'pncp_identificador': pncpIdentificador,
+        'tap_registro_nome': tapRegistroNome,
+        'tap_registro_cargo': tapRegistroCargo,
+        'tap_registro_matricula': tapRegistroMatricula,
+        'tap_registro_unidade': tapRegistroUnidade,
+        'tap_registro_em': tapRegistroEm?.toUtc().toIso8601String(),
+        'tap_enviado_em': tapEnviadoEm?.toUtc().toIso8601String(),
+        'tap_aprovado_em': tapAprovadoEm?.toUtc().toIso8601String(),
+        'tap_aprovado_por': tapAprovadoPor,
       };
 
   ProjectModel copyWith({
@@ -407,6 +455,14 @@ class ProjectModel {
     DateTime? deletedAt,
     String? seiNumeroProcesso,
     String? pncpIdentificador,
+    String? tapRegistroNome,
+    String? tapRegistroCargo,
+    String? tapRegistroMatricula,
+    String? tapRegistroUnidade,
+    DateTime? tapRegistroEm,
+    DateTime? tapEnviadoEm,
+    DateTime? tapAprovadoEm,
+    String? tapAprovadoPor,
   }) {
     return ProjectModel(
       id: id ?? this.id,
@@ -429,6 +485,14 @@ class ProjectModel {
       deletedAt: deletedAt ?? this.deletedAt,
       seiNumeroProcesso: seiNumeroProcesso ?? this.seiNumeroProcesso,
       pncpIdentificador: pncpIdentificador ?? this.pncpIdentificador,
+      tapRegistroNome: tapRegistroNome ?? this.tapRegistroNome,
+      tapRegistroCargo: tapRegistroCargo ?? this.tapRegistroCargo,
+      tapRegistroMatricula: tapRegistroMatricula ?? this.tapRegistroMatricula,
+      tapRegistroUnidade: tapRegistroUnidade ?? this.tapRegistroUnidade,
+      tapRegistroEm: tapRegistroEm ?? this.tapRegistroEm,
+      tapEnviadoEm: tapEnviadoEm ?? this.tapEnviadoEm,
+      tapAprovadoEm: tapAprovadoEm ?? this.tapAprovadoEm,
+      tapAprovadoPor: tapAprovadoPor ?? this.tapAprovadoPor,
     );
   }
 }
@@ -525,6 +589,8 @@ class ProjectAreaModel {
     required this.dataInicio,
     required this.dataFim,
     this.teamNome,
+    this.responsavelId,
+    this.responsavelNome,
   });
 
   final String id;
@@ -534,12 +600,22 @@ class ProjectAreaModel {
   final DateTime dataInicio;
   final DateTime dataFim;
   final String? teamNome;
+  /// Servidor responsável pela etapa (fase).
+  final String? responsavelId;
+  final String? responsavelNome;
 
   factory ProjectAreaModel.fromJson(Map<String, dynamic> json) {
     String? teamNome;
     final t = json['teams'];
     if (t is Map<String, dynamic>) {
       teamNome = t['nome'] as String?;
+    }
+    String? respNome;
+    String? respId;
+    final ra = json['resp_area'];
+    if (ra is Map<String, dynamic>) {
+      respNome = ra['nome'] as String?;
+      respId = ra['id'] as String?;
     }
     return ProjectAreaModel(
       id: json['id'] as String,
@@ -549,6 +625,8 @@ class ProjectAreaModel {
       dataInicio: DateTime.parse(json['data_inicio'] as String),
       dataFim: DateTime.parse(json['data_fim'] as String),
       teamNome: teamNome,
+      responsavelId: (json['responsavel_id'] as String?) ?? respId,
+      responsavelNome: respNome,
     );
   }
 
@@ -558,6 +636,7 @@ class ProjectAreaModel {
         'nome': nome,
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
+        if (responsavelId != null) 'responsavel_id': responsavelId,
       };
 }
 
@@ -581,6 +660,8 @@ class ProjectDemandModel {
     required this.tipoRito,
     required this.dataInicio,
     required this.dataFim,
+    this.responsavelId,
+    this.responsavelNome,
   });
 
   final String id;
@@ -590,8 +671,18 @@ class ProjectDemandModel {
   final DemandaTipoRito tipoRito;
   final DateTime dataInicio;
   final DateTime dataFim;
+  /// Servidor responsável pela entrega.
+  final String? responsavelId;
+  final String? responsavelNome;
 
   factory ProjectDemandModel.fromJson(Map<String, dynamic> json) {
+    String? respNome;
+    String? respId;
+    final rd = json['resp_demanda'];
+    if (rd is Map<String, dynamic>) {
+      respNome = rd['nome'] as String?;
+      respId = rd['id'] as String?;
+    }
     return ProjectDemandModel(
       id: json['id'] as String,
       areaId: json['area_id'] as String,
@@ -600,6 +691,8 @@ class ProjectDemandModel {
       tipoRito: DemandaTipoRitoX.fromDb(json['tipo_rito'] as String?),
       dataInicio: DateTime.parse(json['data_inicio'] as String),
       dataFim: DateTime.parse(json['data_fim'] as String),
+      responsavelId: (json['responsavel_id'] as String?) ?? respId,
+      responsavelNome: respNome,
     );
   }
 
@@ -610,6 +703,7 @@ class ProjectDemandModel {
         'tipo_rito': tipoRito.dbValue,
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
+        if (responsavelId != null) 'responsavel_id': responsavelId,
       };
 }
 
@@ -649,6 +743,7 @@ class TaskProjetoModel {
     required this.dataInicio,
     required this.dataFim,
     this.responsavelId,
+    this.responsavelNome,
   });
 
   final String id;
@@ -659,8 +754,16 @@ class TaskProjetoModel {
   final DateTime dataInicio;
   final DateTime dataFim;
   final String? responsavelId;
+  final String? responsavelNome;
 
   factory TaskProjetoModel.fromJson(Map<String, dynamic> json) {
+    String? respNome;
+    String? respId;
+    final rt = json['resp_task'];
+    if (rt is Map<String, dynamic>) {
+      respNome = rt['nome'] as String?;
+      respId = rt['id'] as String?;
+    }
     return TaskProjetoModel(
       id: json['id'] as String,
       demandId: json['demand_id'] as String,
@@ -669,7 +772,8 @@ class TaskProjetoModel {
       status: TaskStatusProjetoX.fromDb(json['status'] as String?),
       dataInicio: DateTime.parse(json['data_inicio'] as String),
       dataFim: DateTime.parse(json['data_fim'] as String),
-      responsavelId: json['responsavel_id'] as String?,
+      responsavelId: (json['responsavel_id'] as String?) ?? respId,
+      responsavelNome: respNome,
     );
   }
 

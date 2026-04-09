@@ -362,14 +362,14 @@ class OrganogramaTreeExpansivel extends StatelessWidget {
                               child: Image.network(
                                 govLogo,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Icon(
+                                errorBuilder: (_, __, ___) => const Icon(
                                   Icons.account_balance_outlined,
                                   color: PedidoCertoTheme.primaryBlue,
                                   size: 26,
                                 ),
                               ),
                             )
-                          : Icon(
+                          : const Icon(
                               Icons.account_balance_outlined,
                               color: PedidoCertoTheme.primaryBlue,
                               size: 26,
@@ -714,7 +714,7 @@ class _SecretariaTile extends StatelessWidget {
                           PedidoCertoTheme.successGreen.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(
+                    child: const Icon(
                       Icons.warehouse_outlined,
                       color: PedidoCertoTheme.successGreen,
                       size: 22,

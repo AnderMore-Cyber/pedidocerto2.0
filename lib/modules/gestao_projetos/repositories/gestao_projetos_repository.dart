@@ -14,9 +14,14 @@ class GestaoProjetosRepository {
     project_areas (
       *,
       teams ( id, nome ),
+      resp_area:usuarios!project_areas_responsavel_id_fkey ( id, nome ),
       project_demands (
         *,
-        tasks (*)
+        resp_demanda:usuarios!project_demands_responsavel_id_fkey ( id, nome ),
+        tasks (
+          *,
+          resp_task:usuarios!tasks_responsavel_id_fkey ( id, nome )
+        )
       )
     )
   ''';
@@ -170,6 +175,7 @@ class GestaoProjetosRepository {
       'nome': a.nome,
       'data_inicio': a.dataInicio.toIso8601String().split('T').first,
       'data_fim': a.dataFim.toIso8601String().split('T').first,
+      'responsavel_id': a.responsavelId,
     }).eq('id', a.id);
   }
 
@@ -180,6 +186,7 @@ class GestaoProjetosRepository {
       'tipo_rito': d.tipoRito.dbValue,
       'data_inicio': d.dataInicio.toIso8601String().split('T').first,
       'data_fim': d.dataFim.toIso8601String().split('T').first,
+      'responsavel_id': d.responsavelId,
     }).eq('id', d.id);
   }
 
@@ -195,8 +202,25 @@ class GestaoProjetosRepository {
       'status': t.status.dbValue,
       'data_inicio': t.dataInicio.toIso8601String().split('T').first,
       'data_fim': t.dataFim.toIso8601String().split('T').first,
-      if (t.responsavelId != null) 'responsavel_id': t.responsavelId,
+      'responsavel_id': t.responsavelId,
     }).eq('id', t.id);
+  }
+
+  /// TAP em [rascunho] → [em_analise] (trilha de envio).
+  Future<void> enviarTapParaAnalise(String projectId) async {
+    await _c.from('projects').update({
+      'status': StatusProjetoPublico.emAnalise.dbValue,
+      'tap_enviado_em': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', projectId);
+  }
+
+  /// Aprovação pelo patrocinador: TAP [em_analise] → projeto [em_execucao].
+  Future<void> aprovarTapIniciarExecucao(String projectId, String aprovadorUsuarioId) async {
+    await _c.from('projects').update({
+      'status': StatusProjetoPublico.emExecucao.dbValue,
+      'tap_aprovado_em': DateTime.now().toUtc().toIso8601String(),
+      'tap_aprovado_por': aprovadorUsuarioId,
+    }).eq('id', projectId);
   }
 
   Future<List<TeamModel>> listarTimes() async {

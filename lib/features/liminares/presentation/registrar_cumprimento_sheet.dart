@@ -104,7 +104,7 @@ class _RegCumpBodyState extends State<_RegCumpBody> {
               ),
             ),
             DropdownButtonFormField<String>(
-              value: _tipo,
+              initialValue: _tipo,
               decoration: const InputDecoration(labelText: 'Tipo de cumprimento', border: OutlineInputBorder()),
               items: TipoCumprimento.values
                   .map((e) => DropdownMenuItem(value: e.labelPt, child: Text(e.labelPt)))
@@ -113,7 +113,7 @@ class _RegCumpBodyState extends State<_RegCumpBody> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _setor,
+              initialValue: _setor,
               decoration: const InputDecoration(labelText: 'Setor responsável', border: OutlineInputBorder()),
               items: const [
                 DropdownMenuItem(value: 'DPMT', child: Text('DPMT')),

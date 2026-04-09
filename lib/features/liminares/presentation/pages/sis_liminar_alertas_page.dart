@@ -37,11 +37,11 @@ class _SisLiminarAlertasPageState extends State<SisLiminarAlertasPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  const Row(
                     children: [
-                      const Icon(Icons.settings, color: SisLiminarTheme.primaryBlue),
-                      const SizedBox(width: 8),
-                      const Text('Configuração de alertas', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                      Icon(Icons.settings, color: SisLiminarTheme.primaryBlue),
+                      SizedBox(width: 8),
+                      Text('Configuração de alertas', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                     ],
                   ),
                   const SizedBox(height: 12),

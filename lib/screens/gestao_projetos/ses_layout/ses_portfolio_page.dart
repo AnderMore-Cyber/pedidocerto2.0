@@ -81,7 +81,10 @@ class _SesPortfolioPageState extends State<SesPortfolioPage> {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (ctx) => ProjetoCadastroScreen(createdBy: widget.usuarioLogado?.id),
+                      builder: (ctx) => ProjetoCadastroScreen(
+                        usuarioLogado: widget.usuarioLogado,
+                        createdBy: widget.usuarioLogado?.id,
+                      ),
                     ),
                   ).then((_) => _load());
                 },
@@ -149,7 +152,7 @@ class _SesPortfolioPageState extends State<SesPortfolioPage> {
                                             color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.08),
                                             borderRadius: BorderRadius.circular(10),
                                           ),
-                                          child: Icon(Icons.folder_special, color: SesProjetosTheme.sidebarBg),
+                                          child: const Icon(Icons.folder_special, color: SesProjetosTheme.sidebarBg),
                                         ),
                                         const SizedBox(width: 16),
                                         Expanded(

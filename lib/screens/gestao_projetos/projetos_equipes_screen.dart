@@ -5,10 +5,13 @@ import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.da
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../widgets/constrained_content.dart';
+import 'ses_layout/ses_projetos_theme.dart';
 
 /// Administrador: times e vínculo de usuários (tabela `usuarios`).
 class ProjetosEquipesScreen extends StatefulWidget {
-  const ProjetosEquipesScreen({super.key});
+  const ProjetosEquipesScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<ProjetosEquipesScreen> createState() => _ProjetosEquipesScreenState();
@@ -72,14 +75,15 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
           children: [
             TextField(
               controller: nome,
-              decoration: const InputDecoration(labelText: 'Nome'),
+              decoration: const InputDecoration(labelText: 'Nome do time'),
               autofocus: true,
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: cat,
               decoration: const InputDecoration(
                 labelText: 'Categoria (opcional)',
-                hintText: 'TI, Obras…',
+                hintText: 'TI, Obras, Aquisições…',
               ),
             ),
           ],
@@ -122,7 +126,7 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
         title: const Text('Excluir time'),
         content: Text(
           'Excluir "${t.nome}"? Áreas que usam este time precisarão ser '
-          'reassociadas no banco antes, ou a exclusão falhará por FK.',
+          'reassociadas antes, ou a exclusão falhará.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -260,8 +264,282 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
     return id;
   }
 
+  String _inicialNome(String s) {
+    final t = s.trim();
+    if (t.isEmpty) return '?';
+    return t[0].toUpperCase();
+  }
+
+  Widget _corpo() {
+    if (_carregando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_erro != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_erro!)));
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+      child: ConstrainedContent(
+        maxWidth: 920,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    SesProjetosTheme.sidebarBg.withValues(alpha: 0.08),
+                    SesProjetosTheme.cardWhite,
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.15)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.info_outline, color: Color(0xFF0F172A), size: 26),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Times e áreas de projeto',
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A),
+                                ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Os usuários vêm da tabela de perfis. Cada time pode ser definido como '
+                            'responsável por áreas na hierarquia do projeto (áreas → demandas → tarefas).',
+                            style: TextStyle(
+                              color: Colors.grey.shade800,
+                              height: 1.45,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_times.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  child: Column(
+                    children: [
+                      Icon(Icons.groups_2_outlined, size: 72, color: Colors.grey.shade400),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Nenhum time cadastrado',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: Colors.grey.shade800,
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Crie um time para associar colaboradores e vinculá-lo às áreas dos projetos.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey.shade600, height: 1.4),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SesProjetosTheme.sidebarBg,
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                        ),
+                        onPressed: _novoTime,
+                        icon: const Icon(Icons.group_add_outlined),
+                        label: const Text('Criar primeiro time'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ..._times.map((t) {
+                final mems = _membros[t.id] ?? [];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: SesProjetosTheme.cardWhite,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border(
+                        left: BorderSide(color: SesProjetosTheme.sidebarBg, width: 5),
+                        top: BorderSide(color: Colors.grey.shade200),
+                        right: BorderSide(color: Colors.grey.shade200),
+                        bottom: BorderSide(color: Colors.grey.shade200),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.06),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      t.nome,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 17,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (t.categoria != null && t.categoria!.isNotEmpty)
+                                          Chip(
+                                            label: Text(t.categoria!),
+                                            visualDensity: VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            labelStyle: const TextStyle(fontSize: 12),
+                                          ),
+                                        Chip(
+                                          label: Text('${mems.length} membro(s)'),
+                                          visualDensity: VisualDensity.compact,
+                                          avatar: Icon(
+                                            Icons.people_outline,
+                                            size: 16,
+                                            color: Colors.grey.shade700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton.filledTonal(
+                                tooltip: 'Adicionar membro',
+                                onPressed: () => _adicionarMembro(t),
+                                icon: const Icon(Icons.person_add_alt_outlined),
+                              ),
+                              IconButton(
+                                tooltip: 'Excluir time',
+                                onPressed: () => _excluirTime(t),
+                                icon: Icon(Icons.delete_outline, color: Colors.red.shade400),
+                              ),
+                            ],
+                          ),
+                          if (mems.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Divider(height: 1, color: Colors.grey.shade200),
+                            const SizedBox(height: 8),
+                            ...mems.map(
+                              (m) => ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                leading: CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12),
+                                  child: Text(
+                                    _inicialNome(_nomeUsuario(m.usuarioId) ?? m.usuarioId),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  _nomeUsuario(m.usuarioId) ?? m.usuarioId,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text('Papel: ${m.papel}'),
+                                trailing: IconButton(
+                                  icon: Icon(Icons.remove_circle_outline, color: Colors.grey.shade600),
+                                  onPressed: () => _removerMembro(t.id, m.usuarioId),
+                                  tooltip: 'Remover',
+                                ),
+                              ),
+                            ),
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                'Nenhum membro ainda — use o botão + para convidar.',
+                                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final lista = _corpo();
+
+    if (widget.embedded) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          lista,
+          if (_times.isNotEmpty)
+            Positioned(
+              top: 4,
+              right: 8,
+              child: IconButton.filledTonal(
+                onPressed: _carregar,
+                icon: const Icon(Icons.refresh),
+                tooltip: 'Atualizar',
+              ),
+            ),
+          if (_times.isNotEmpty)
+            Positioned(
+              bottom: 16,
+              right: 16,
+              child: FloatingActionButton.extended(
+                onPressed: _novoTime,
+                icon: const Icon(Icons.group_add_outlined),
+                label: const Text('Novo time'),
+              ),
+            ),
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Gestão de times'),
@@ -269,95 +547,14 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _carregar),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _novoTime,
-        icon: const Icon(Icons.group_add_outlined),
-        label: const Text('Novo time'),
-      ),
-      body: _carregando
-          ? const Center(child: CircularProgressIndicator())
-          : _erro != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_erro!)))
-              : ConstrainedContent(
-                  maxWidth: 720,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                    children: [
-                      Text(
-                        'Usuários vêm da tabela de perfis existente; aqui você apenas '
-                        'organiza times para responsabilizar áreas de projeto.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Colors.grey.shade700,
-                              height: 1.35,
-                            ),
-                      ),
-                      const SizedBox(height: 16),
-                      ..._times.map((t) {
-                        final mems = _membros[t.id] ?? [];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ExpansionTile(
-                            leading: const Icon(Icons.groups_outlined),
-                            title: Row(
-                              children: [
-                                Expanded(child: Text(t.nome)),
-                                PopupMenuButton<String>(
-                                  onSelected: (v) {
-                                    if (v == 'add') _adicionarMembro(t);
-                                    if (v == 'del') _excluirTime(t);
-                                  },
-                                  itemBuilder: (ctx) => const [
-                                    PopupMenuItem(
-                                      value: 'add',
-                                      child: Text('Adicionar membro'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'del',
-                                      child: Text('Excluir time'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            subtitle: Text(
-                              [
-                                if (t.categoria != null) t.categoria!,
-                                '${mems.length} membro(s)',
-                              ].join(' · '),
-                            ),
-                            children: [
-                              if (mems.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: Text(
-                                    'Sem membros.',
-                                    style: TextStyle(color: Colors.grey),
-                                  ),
-                                )
-                              else
-                                ...mems.map(
-                                  (m) => ListTile(
-                                    dense: true,
-                                    title: Text(_nomeUsuario(m.usuarioId) ?? m.usuarioId),
-                                    subtitle: Text('Papel: ${m.papel}'),
-                                    trailing: IconButton(
-                                      icon: const Icon(Icons.remove_circle_outline),
-                                      onPressed: () => _removerMembro(t.id, m.usuarioId),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      }),
-                      if (_times.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text('Nenhum time cadastrado.'),
-                        ),
-                    ],
-                  ),
-                ),
+      floatingActionButton: _times.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _novoTime,
+              icon: const Icon(Icons.group_add_outlined),
+              label: const Text('Novo time'),
+            ),
+      body: lista,
     );
   }
 }

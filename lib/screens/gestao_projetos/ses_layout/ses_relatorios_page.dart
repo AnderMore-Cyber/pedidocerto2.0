@@ -470,7 +470,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                   DataCell(Text(p.nome, overflow: TextOverflow.ellipsis)),
                   DataCell(Text(p.tipoProjeto ?? '—')),
                   DataCell(Text(StatusProjetoPublico.labelPt(p.status))),
-                  DataCell(Text('—')),
+                  const DataCell(Text('—')),
                 ],
               ),
           ],

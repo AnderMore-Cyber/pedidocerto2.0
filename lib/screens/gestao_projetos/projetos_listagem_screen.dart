@@ -7,7 +7,9 @@ import 'ses_layout/projeto_workspace_screen.dart';
 
 /// Listagem de projetos com filtros (tipo, status, nome).
 class ProjetosListagemScreen extends StatefulWidget {
-  const ProjetosListagemScreen({super.key});
+  const ProjetosListagemScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<ProjetosListagemScreen> createState() => _ProjetosListagemScreenState();
@@ -68,14 +70,7 @@ class _ProjetosListagemScreenState extends State<ProjetosListagemScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Projetos (lista)'),
-        actions: [
-          IconButton(onPressed: _carregar, icon: const Icon(Icons.refresh), tooltip: 'Atualizar'),
-        ],
-      ),
-      body: Column(
+    final conteudo = Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -107,7 +102,7 @@ class _ProjetosListagemScreenState extends State<ProjetosListagemScreen> {
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      value: _filtroTipo,
+                      initialValue: _filtroTipo,
                       items: [
                         const DropdownMenuItem<TipoProjetoPublico?>(value: null, child: Text('Todos')),
                         ...TipoProjetoPublico.values.map(
@@ -128,7 +123,7 @@ class _ProjetosListagemScreenState extends State<ProjetosListagemScreen> {
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      value: _filtroStatus,
+                      initialValue: _filtroStatus,
                       items: [
                         const DropdownMenuItem<StatusProjetoPublico?>(value: null, child: Text('Todos')),
                         ...StatusProjetoPublico.values.map(
@@ -188,7 +183,41 @@ class _ProjetosListagemScreenState extends State<ProjetosListagemScreen> {
                           ),
           ),
         ],
+      );
+
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    onPressed: _carregar,
+                    icon: const Icon(Icons.refresh),
+                    tooltip: 'Atualizar',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(child: conteudo),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Projetos (lista)'),
+        actions: [
+          IconButton(onPressed: _carregar, icon: const Icon(Icons.refresh), tooltip: 'Atualizar'),
+        ],
       ),
+      body: conteudo,
     );
   }
 }
