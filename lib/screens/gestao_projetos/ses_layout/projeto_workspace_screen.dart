@@ -9,6 +9,7 @@ import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../projetos_form_dialogs.dart';
+import '../tap_pdf_preview_screen.dart';
 import 'ses_projetos_theme.dart';
 
 /// Insere referência a etapa / entrega / tarefa (renderizada como destaque no texto).
@@ -897,6 +898,34 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  String _tapPdfSlugNome(ProjectModel proj) {
+    final nome = proj.nome.trim().replaceAll(RegExp(r'[^\w\-]+'), '_');
+    if (nome.isNotEmpty) return nome;
+    final id = widget.projetoId;
+    return id.length <= 8 ? id : id.substring(0, 8);
+  }
+
+  Future<void> _abrirDownloadTapPdf(ProjectModel proj) async {
+    if (!mounted) return;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (ctx) => TapPdfPreviewScreen(
+            projeto: proj,
+            arvore: _tree,
+            pdfFileName: 'tap-${_tapPdfSlugNome(proj)}.pdf',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao abrir PDF do TAP: $e')),
+        );
+      }
+    }
+  }
+
   Widget _tabVisaoGeral(ProjectModel proj, int progPct) {
     final tipo = TipoProjetoPublico.label(
       TipoProjetoPublico.fromDb(proj.tipoProjeto) ?? TipoProjetoPublico.outros,
@@ -906,7 +935,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _workspaceSectionTitle(Icons.summarize_outlined, 'Resumo executivo'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: _workspaceSectionTitle(Icons.summarize_outlined, 'Resumo executivo')),
+              IconButton(
+                tooltip: 'Baixar PDF do TAP',
+                icon: const Icon(Icons.picture_as_pdf_outlined, color: SesProjetosTheme.sidebarBg),
+                onPressed: () => _abrirDownloadTapPdf(proj),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           Material(
             color: Colors.white,
