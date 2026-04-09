@@ -1,0 +1,13 @@
+import 'package:flutter/material.dart';
+
+/// Tema visual SisLiminar (sidebar escura, azuis institucionais).
+abstract final class SisLiminarTheme {
+  static const Color sidebarBg = Color(0xFF1a2332);
+  static const Color sidebarActive = Color(0xFF2563EB);
+  static const Color pageBg = Color(0xFFF3F4F6);
+  static const Color primaryBlue = Color(0xFF2196F3);
+  static const Color success = Color(0xFF10b981);
+  static const Color danger = Color(0xFFef4444);
+  static const Color warning = Color(0xFFeab308);
+  static const Color purple = Color(0xFF9333ea);
+}

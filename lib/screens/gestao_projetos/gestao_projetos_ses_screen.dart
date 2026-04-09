@@ -4,8 +4,11 @@ import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
+import 'projeto_cadastro_screen.dart';
 import 'projetos_equipes_screen.dart';
 import 'projetos_hierarquia_screen.dart';
+import 'projetos_listagem_screen.dart';
+import 'ses_layout/ses_projetos_shell.dart';
 
 /// Entrada do módulo SES-MT de projetos (hierarquia + times).
 ///
@@ -110,6 +113,47 @@ class GestaoProjetosSesScreen extends StatelessWidget {
                   ),
             ),
             const SizedBox(height: 20),
+            _HubCard(
+              icon: Icons.dashboard_customize_outlined,
+              title: 'Painel SES Projetos',
+              subtitle: 'Dashboard, portfólio, meu trabalho, sprints e relatórios (layout institucional)',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (ctx) => SesProjetosShell(usuarioLogado: usuarioLogado),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            _HubCard(
+              icon: Icons.note_add_outlined,
+              title: 'Cadastro (Termo de Abertura)',
+              subtitle: 'Dados do projeto, equipe RACI, SEI e PNCP',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (ctx) => ProjetoCadastroScreen(
+                      createdBy: usuarioLogado?.id,
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            _HubCard(
+              icon: Icons.view_list_outlined,
+              title: 'Lista de projetos',
+              subtitle: 'Filtros por tipo, status e nome',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (ctx) => const ProjetosListagemScreen(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
             _HubCard(
               icon: Icons.account_tree_outlined,
               title: 'Árvore de projetos',

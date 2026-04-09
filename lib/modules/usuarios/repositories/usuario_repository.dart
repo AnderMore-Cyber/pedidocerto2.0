@@ -15,6 +15,28 @@ class UsuarioRepository {
         .toList();
   }
 
+  /// Busca local (nome, documento, cargo, e-mail) para autocomplete em equipes de projeto.
+  Future<List<UsuarioModel>> buscarUsuariosParaProjetos(String filtro, {int limite = 60}) async {
+    final todos = await getUsuarios();
+    final f = filtro.trim().toLowerCase();
+    if (f.isEmpty) {
+      final sorted = [...todos]..sort((a, b) => a.nome.compareTo(b.nome));
+      return sorted.length > limite ? sorted.sublist(0, limite) : sorted;
+    }
+    return todos
+        .where((u) {
+          if (u.id == null) return false;
+          final n = u.nome.toLowerCase();
+          final d = (u.documento ?? '').toLowerCase();
+          final c = (u.cargo ?? '').toLowerCase();
+          final e = (u.email ?? '').toLowerCase();
+          return n.contains(f) || d.contains(f) || c.contains(f) || e.contains(f);
+        })
+        .take(limite)
+        .toList()
+      ..sort((a, b) => a.nome.compareTo(b.nome));
+  }
+
   Future<void> _verificarDuplicidade(UsuarioModel usuario) async {
     // Verifica email
     if (usuario.email != null && usuario.email!.trim().isNotEmpty) {

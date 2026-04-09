@@ -1,4 +1,203 @@
-/// Modelos do módulo Gestão de Projetos (Supabase: projects, project_areas, …).
+// Modelos do módulo Gestão de Projetos (Supabase: projects, project_areas, …).
+
+import 'dart:convert';
+
+// --- Termo de Abertura / setor público ---
+
+/// obra | ti | hibrido | outros (legado: obras, aquisicoes mapeados no [dbValue] / [fromDb])
+enum TipoProjetoPublico {
+  obra,
+  ti,
+  hibrido,
+  outros;
+
+  String get dbValue {
+    switch (this) {
+      case TipoProjetoPublico.obra:
+        return 'obra';
+      case TipoProjetoPublico.ti:
+        return 'ti';
+      case TipoProjetoPublico.hibrido:
+        return 'hibrido';
+      case TipoProjetoPublico.outros:
+        return 'outros';
+    }
+  }
+
+  static TipoProjetoPublico? fromDb(String? v) {
+    if (v == null || v.isEmpty) return null;
+    switch (v) {
+      case 'obra':
+      case 'obras':
+        return TipoProjetoPublico.obra;
+      case 'ti':
+        return TipoProjetoPublico.ti;
+      case 'hibrido':
+        return TipoProjetoPublico.hibrido;
+      case 'outros':
+      case 'aquisicoes':
+        return TipoProjetoPublico.outros;
+      default:
+        return null;
+    }
+  }
+
+  static String label(TipoProjetoPublico t) {
+    switch (t) {
+      case TipoProjetoPublico.obra:
+        return 'Obra';
+      case TipoProjetoPublico.ti:
+        return 'TI';
+      case TipoProjetoPublico.hibrido:
+        return 'Híbrido';
+      case TipoProjetoPublico.outros:
+        return 'Outros';
+    }
+  }
+}
+
+enum StatusProjetoPublico {
+  rascunho,
+  emAnalise,
+  aprovado,
+  emExecucao,
+  suspenso,
+  encerrado,
+  cancelado;
+
+  String get dbValue {
+    switch (this) {
+      case StatusProjetoPublico.rascunho:
+        return 'rascunho';
+      case StatusProjetoPublico.emAnalise:
+        return 'em_analise';
+      case StatusProjetoPublico.aprovado:
+        return 'aprovado';
+      case StatusProjetoPublico.emExecucao:
+        return 'em_execucao';
+      case StatusProjetoPublico.suspenso:
+        return 'suspenso';
+      case StatusProjetoPublico.encerrado:
+        return 'encerrado';
+      case StatusProjetoPublico.cancelado:
+        return 'cancelado';
+    }
+  }
+
+  static StatusProjetoPublico fromDb(String? v) {
+    switch (v) {
+      case 'em_analise':
+        return StatusProjetoPublico.emAnalise;
+      case 'aprovado':
+        return StatusProjetoPublico.aprovado;
+      case 'em_execucao':
+        return StatusProjetoPublico.emExecucao;
+      case 'suspenso':
+        return StatusProjetoPublico.suspenso;
+      case 'encerrado':
+        return StatusProjetoPublico.encerrado;
+      case 'cancelado':
+        return StatusProjetoPublico.cancelado;
+      default:
+        return StatusProjetoPublico.rascunho;
+    }
+  }
+
+  static String labelPt(StatusProjetoPublico s) {
+    switch (s) {
+      case StatusProjetoPublico.rascunho:
+        return 'Rascunho';
+      case StatusProjetoPublico.emAnalise:
+        return 'Em análise';
+      case StatusProjetoPublico.aprovado:
+        return 'Aprovado';
+      case StatusProjetoPublico.emExecucao:
+        return 'Em execução';
+      case StatusProjetoPublico.suspenso:
+        return 'Suspenso';
+      case StatusProjetoPublico.encerrado:
+        return 'Encerrado';
+      case StatusProjetoPublico.cancelado:
+        return 'Cancelado';
+    }
+  }
+}
+
+enum RaciCodigo { r, a, c, i }
+
+extension RaciCodigoX on RaciCodigo {
+  String get dbValue {
+    switch (this) {
+      case RaciCodigo.r:
+        return 'R';
+      case RaciCodigo.a:
+        return 'A';
+      case RaciCodigo.c:
+        return 'C';
+      case RaciCodigo.i:
+        return 'I';
+    }
+  }
+
+  static RaciCodigo fromDb(String? v) {
+    switch (v) {
+      case 'R':
+        return RaciCodigo.r;
+      case 'A':
+        return RaciCodigo.a;
+      case 'C':
+        return RaciCodigo.c;
+      default:
+        return RaciCodigo.i;
+    }
+  }
+}
+
+class ProjetoRiscoInicial {
+  ProjetoRiscoInicial({
+    required this.descricao,
+    this.tipo,
+    this.probabilidade,
+    this.impacto,
+    this.status,
+  });
+
+  final String descricao;
+  final String? tipo;
+  /// 1–5 para matriz 5×5 (mapa de riscos).
+  final int? probabilidade;
+  final int? impacto;
+  /// aberto | mitigado
+  final String? status;
+
+  int get score {
+    final p = probabilidade ?? 3;
+    final i = impacto ?? 3;
+    return p * i;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'descricao': descricao,
+        if (tipo != null) 'tipo': tipo,
+        if (probabilidade != null) 'probabilidade': probabilidade,
+        if (impacto != null) 'impacto': impacto,
+        if (status != null) 'status': status,
+      };
+
+  factory ProjetoRiscoInicial.fromJson(Map<String, dynamic> json) {
+    return ProjetoRiscoInicial(
+      descricao: json['descricao'] as String? ?? '',
+      tipo: json['tipo'] as String?,
+      probabilidade: json['probabilidade'] is int
+          ? json['probabilidade'] as int
+          : int.tryParse('${json['probabilidade']}'),
+      impacto: json['impacto'] is int
+          ? json['impacto'] as int
+          : int.tryParse('${json['impacto']}'),
+      status: json['status'] as String?,
+    );
+  }
+}
 
 class TeamModel {
   TeamModel({
@@ -58,6 +257,19 @@ class ProjectModel {
     required this.dataInicio,
     required this.dataFim,
     this.createdBy,
+    this.orgaoUnidade,
+    this.justificativa,
+    this.objetivos,
+    this.escopo,
+    this.orcamentoEstimado,
+    this.patrocinadorId,
+    this.gerenteProjetoId,
+    this.alinhamentoEstrategico,
+    this.riscosIniciais = const [],
+    this.status = StatusProjetoPublico.rascunho,
+    this.deletedAt,
+    this.seiNumeroProcesso,
+    this.pncpIdentificador,
   });
 
   final String id;
@@ -68,7 +280,43 @@ class ProjectModel {
   final DateTime dataFim;
   final String? createdBy;
 
+  final String? orgaoUnidade;
+  final String? justificativa;
+  final String? objetivos;
+  final String? escopo;
+  final double? orcamentoEstimado;
+  final String? patrocinadorId;
+  final String? gerenteProjetoId;
+  final String? alinhamentoEstrategico;
+  final List<ProjetoRiscoInicial> riscosIniciais;
+  final StatusProjetoPublico status;
+  final DateTime? deletedAt;
+  final String? seiNumeroProcesso;
+  final String? pncpIdentificador;
+
+  static List<ProjetoRiscoInicial> _riscosFromJson(dynamic raw) {
+    if (raw == null) return [];
+    if (raw is String) {
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>?;
+        if (decoded == null) return [];
+        return decoded
+            .map((e) => ProjetoRiscoInicial.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {
+        return [];
+      }
+    }
+    if (raw is List) {
+      return raw
+          .map((e) => ProjetoRiscoInicial.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+    return [];
+  }
+
   factory ProjectModel.fromJson(Map<String, dynamic> json) {
+    final statusStr = json['status'] as String?;
     return ProjectModel(
       id: json['id'] as String,
       nome: json['nome'] as String? ?? '',
@@ -77,6 +325,23 @@ class ProjectModel {
       dataInicio: DateTime.parse(json['data_inicio'] as String),
       dataFim: DateTime.parse(json['data_fim'] as String),
       createdBy: json['created_by'] as String?,
+      orgaoUnidade: json['orgao_unidade'] as String?,
+      justificativa: json['justificativa'] as String?,
+      objetivos: json['objetivos'] as String?,
+      escopo: json['escopo'] as String?,
+      orcamentoEstimado: json['orcamento_estimado'] != null
+          ? (json['orcamento_estimado'] is num
+              ? (json['orcamento_estimado'] as num).toDouble()
+              : double.tryParse(json['orcamento_estimado'].toString()))
+          : null,
+      patrocinadorId: json['patrocinador_id'] as String?,
+      gerenteProjetoId: json['gerente_projeto_id'] as String?,
+      alinhamentoEstrategico: json['alinhamento_estrategico'] as String?,
+      riscosIniciais: _riscosFromJson(json['riscos_iniciais']),
+      status: StatusProjetoPublico.fromDb(statusStr),
+      deletedAt: json['deleted_at'] != null ? DateTime.tryParse(json['deleted_at'].toString()) : null,
+      seiNumeroProcesso: json['sei_numero_processo'] as String?,
+      pncpIdentificador: json['pncp_identificador'] as String?,
     );
   }
 
@@ -87,6 +352,167 @@ class ProjectModel {
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (createdBy != null) 'created_by': createdBy,
+        if (orgaoUnidade != null) 'orgao_unidade': orgaoUnidade,
+        if (justificativa != null) 'justificativa': justificativa,
+        if (objetivos != null) 'objetivos': objetivos,
+        if (escopo != null) 'escopo': escopo,
+        if (orcamentoEstimado != null) 'orcamento_estimado': orcamentoEstimado,
+        if (patrocinadorId != null) 'patrocinador_id': patrocinadorId,
+        if (gerenteProjetoId != null) 'gerente_projeto_id': gerenteProjetoId,
+        if (alinhamentoEstrategico != null) 'alinhamento_estrategico': alinhamentoEstrategico,
+        'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
+        'status': status.dbValue,
+        if (seiNumeroProcesso != null) 'sei_numero_processo': seiNumeroProcesso,
+        if (pncpIdentificador != null) 'pncp_identificador': pncpIdentificador,
+      };
+
+  Map<String, dynamic> toJsonUpdate() => {
+        'nome': nome,
+        'descricao': descricao,
+        'tipo_projeto': tipoProjeto,
+        'data_inicio': dataInicio.toIso8601String().split('T').first,
+        'data_fim': dataFim.toIso8601String().split('T').first,
+        'orgao_unidade': orgaoUnidade,
+        'justificativa': justificativa,
+        'objetivos': objetivos,
+        'escopo': escopo,
+        'orcamento_estimado': orcamentoEstimado,
+        'patrocinador_id': patrocinadorId,
+        'gerente_projeto_id': gerenteProjetoId,
+        'alinhamento_estrategico': alinhamentoEstrategico,
+        'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
+        'status': status.dbValue,
+        'sei_numero_processo': seiNumeroProcesso,
+        'pncp_identificador': pncpIdentificador,
+      };
+
+  ProjectModel copyWith({
+    String? id,
+    String? nome,
+    String? descricao,
+    String? tipoProjeto,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String? createdBy,
+    String? orgaoUnidade,
+    String? justificativa,
+    String? objetivos,
+    String? escopo,
+    double? orcamentoEstimado,
+    String? patrocinadorId,
+    String? gerenteProjetoId,
+    String? alinhamentoEstrategico,
+    List<ProjetoRiscoInicial>? riscosIniciais,
+    StatusProjetoPublico? status,
+    DateTime? deletedAt,
+    String? seiNumeroProcesso,
+    String? pncpIdentificador,
+  }) {
+    return ProjectModel(
+      id: id ?? this.id,
+      nome: nome ?? this.nome,
+      descricao: descricao ?? this.descricao,
+      tipoProjeto: tipoProjeto ?? this.tipoProjeto,
+      dataInicio: dataInicio ?? this.dataInicio,
+      dataFim: dataFim ?? this.dataFim,
+      createdBy: createdBy ?? this.createdBy,
+      orgaoUnidade: orgaoUnidade ?? this.orgaoUnidade,
+      justificativa: justificativa ?? this.justificativa,
+      objetivos: objetivos ?? this.objetivos,
+      escopo: escopo ?? this.escopo,
+      orcamentoEstimado: orcamentoEstimado ?? this.orcamentoEstimado,
+      patrocinadorId: patrocinadorId ?? this.patrocinadorId,
+      gerenteProjetoId: gerenteProjetoId ?? this.gerenteProjetoId,
+      alinhamentoEstrategico: alinhamentoEstrategico ?? this.alinhamentoEstrategico,
+      riscosIniciais: riscosIniciais ?? this.riscosIniciais,
+      status: status ?? this.status,
+      deletedAt: deletedAt ?? this.deletedAt,
+      seiNumeroProcesso: seiNumeroProcesso ?? this.seiNumeroProcesso,
+      pncpIdentificador: pncpIdentificador ?? this.pncpIdentificador,
+    );
+  }
+}
+
+/// Membro da equipe do projeto (matriz RACI).
+class ProjectTeamMemberModel {
+  ProjectTeamMemberModel({
+    required this.id,
+    required this.projectId,
+    required this.usuarioId,
+    this.papel = 'Membro',
+    this.raciCodigo = RaciCodigo.i,
+    this.responsabilidadesRaci = const <String, dynamic>{},
+    this.dataDesignacao,
+    this.portariaDesignacao,
+    this.observacoes,
+    this.usuarioNome,
+    this.usuarioEmail,
+    this.usuarioCargo,
+  });
+
+  final String id;
+  final String projectId;
+  final String usuarioId;
+  final String papel;
+  final RaciCodigo raciCodigo;
+  final Map<String, dynamic> responsabilidadesRaci;
+  final DateTime? dataDesignacao;
+  final String? portariaDesignacao;
+  final String? observacoes;
+  final String? usuarioNome;
+  final String? usuarioEmail;
+  final String? usuarioCargo;
+
+  factory ProjectTeamMemberModel.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> extra = {};
+    final rr = json['responsabilidades_raci'];
+    if (rr is Map) {
+      extra = Map<String, dynamic>.from(rr);
+    }
+    String? nome;
+    String? email;
+    String? cargo;
+    final u = json['usuarios'];
+    if (u is Map<String, dynamic>) {
+      nome = u['nome'] as String?;
+      email = u['email'] as String?;
+      cargo = u['cargo'] as String?;
+    }
+    return ProjectTeamMemberModel(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      usuarioId: json['usuario_id'] as String,
+      papel: json['papel'] as String? ?? 'Membro',
+      raciCodigo: RaciCodigoX.fromDb(json['raci_codigo'] as String?),
+      responsabilidadesRaci: extra,
+      dataDesignacao:
+          json['data_designacao'] != null ? DateTime.tryParse(json['data_designacao'].toString()) : null,
+      portariaDesignacao: json['portaria_designacao'] as String?,
+      observacoes: json['observacoes'] as String?,
+      usuarioNome: nome,
+      usuarioEmail: email,
+      usuarioCargo: cargo,
+    );
+  }
+
+  Map<String, dynamic> toJsonInsert() => {
+        'project_id': projectId,
+        'usuario_id': usuarioId,
+        'papel': papel,
+        'raci_codigo': raciCodigo.dbValue,
+        'responsabilidades_raci': responsabilidadesRaci,
+        if (dataDesignacao != null) 'data_designacao': dataDesignacao!.toIso8601String().split('T').first,
+        if (portariaDesignacao != null) 'portaria_designacao': portariaDesignacao,
+        if (observacoes != null) 'observacoes': observacoes,
+      };
+
+  Map<String, dynamic> toJsonUpdate() => {
+        'papel': papel,
+        'raci_codigo': raciCodigo.dbValue,
+        'responsabilidades_raci': responsabilidadesRaci,
+        'data_designacao': dataDesignacao?.toIso8601String().split('T').first,
+        'portaria_designacao': portariaDesignacao,
+        'observacoes': observacoes,
       };
 }
 
@@ -287,4 +713,44 @@ class ProjectTree {
 
   final ProjectModel project;
   final List<ProjectAreaTree> areas;
+
+  /// Tarefas totais na árvore.
+  int get totalTarefas {
+    var n = 0;
+    for (final a in areas) {
+      for (final d in a.demands) {
+        n += d.tasks.length;
+      }
+    }
+    return n;
+  }
+
+  int get tarefasConcluidas {
+    var n = 0;
+    for (final a in areas) {
+      for (final d in a.demands) {
+        for (final t in d.tasks) {
+          if (t.status == TaskStatusProjeto.concluida) n++;
+        }
+      }
+    }
+    return n;
+  }
+}
+
+/// Tarefa com contexto para "Meu trabalho".
+class TarefaComContexto {
+  TarefaComContexto({
+    required this.projectId,
+    required this.projectNome,
+    required this.areaNome,
+    required this.demandNome,
+    required this.task,
+  });
+
+  final String projectId;
+  final String projectNome;
+  final String areaNome;
+  final String demandNome;
+  final TaskProjetoModel task;
 }

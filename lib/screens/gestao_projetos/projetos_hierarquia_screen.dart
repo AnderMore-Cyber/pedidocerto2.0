@@ -4,6 +4,7 @@ import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../widgets/constrained_content.dart';
+import 'projeto_cadastro_screen.dart';
 import 'projetos_form_dialogs.dart';
 
 /// Árvore expansível: Projeto → Áreas → Demandas → Tarefas.
@@ -62,24 +63,6 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     );
   }
 
-  Future<void> _salvarProjeto(ProjectModel m) async {
-    try {
-      if (m.id.isEmpty) {
-        await _repo.criarProjeto(m);
-      } else {
-        await _repo.atualizarProjeto(m);
-      }
-      await _carregar();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Projeto salvo.')),
-        );
-      }
-    } catch (e) {
-      await _snack(e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -95,11 +78,14 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          final m = await showProjetoFormDialog(
-            context,
-            createdBy: widget.usuarioLogado?.id,
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (ctx) => ProjetoCadastroScreen(
+                createdBy: widget.usuarioLogado?.id,
+              ),
+            ),
           );
-          if (m != null) await _salvarProjeto(m);
+          await _carregar();
         },
         icon: const Icon(Icons.add),
         label: const Text('Projeto'),
@@ -138,12 +124,15 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
               tooltip: 'Ações',
               onSelected: (v) async {
                 if (v == 'edit') {
-                  final m = await showProjetoFormDialog(
-                    context,
-                    existente: p,
-                    createdBy: p.createdBy,
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (ctx) => ProjetoCadastroScreen(
+                        projetoExistente: p,
+                        createdBy: p.createdBy,
+                      ),
+                    ),
                   );
-                  if (m != null) await _salvarProjeto(m);
+                  await _carregar();
                 } else if (v == 'area') {
                   if (_times.isEmpty) {
                     if (mounted) {

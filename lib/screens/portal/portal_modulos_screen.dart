@@ -6,7 +6,7 @@ import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 import '../modulos_ses/gestao_pessoas_ses_screen.dart';
 import '../gestao_projetos/gestao_projetos_ses_screen.dart';
-import '../modulos_ses/modulo_ses_placeholder_screen.dart';
+import '../gestao_juridica/gestao_juridica_ses_screen.dart';
 import '../profile/atualizar_dados_screen.dart';
 import '../usuarios/usuarios_screen.dart';
 import '../admin/aprovacao_modulos_admin_screen.dart';
@@ -89,17 +89,17 @@ class PortalModulosScreen extends StatelessWidget {
   void _abrirJuridica(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => ModuloSesPlaceholderScreen(
-          moduloId: ModuloSistema.juridicaSes,
-          onVoltarAoPortal: () => Navigator.of(context).pop(),
+        builder: (ctx) => GestaoJuridicaSesScreen(
+          usuarioLogado: usuarioLogado,
+          onVoltarAoPortal: () => Navigator.of(ctx).pop(),
           onAbrirAdmin: _podeAdministrarModuloSes(
             usuarioLogado,
             ModuloSistema.juridicaSes,
           )
               ? () {
-                  Navigator.of(context).push(
+                  Navigator.of(ctx).push(
                     MaterialPageRoute<void>(
-                      builder: (ctx) => AprovacaoModulosAdminScreen(
+                      builder: (ctx2) => AprovacaoModulosAdminScreen(
                         moduloId: ModuloSistema.juridicaSes,
                         usuarioLogado: usuarioLogado,
                         onConcluido: () => onPerfilAtualizado?.call(),

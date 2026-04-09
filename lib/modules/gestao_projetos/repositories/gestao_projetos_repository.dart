@@ -21,13 +21,17 @@ class GestaoProjetosRepository {
     )
   ''';
 
+  /// Projetos não excluídos (soft delete); sem filtro quando coluna [deleted_at] não existir no JSON.
   Future<List<ProjectTree>> carregarArvoreCompleta() async {
-    final res = await _c
-        .from('projects')
-        .select(_selTree)
-        .order('data_inicio', ascending: true);
+    final res = await _c.from('projects').select(_selTree).order('data_inicio', ascending: true);
     final list = res as List<dynamic>;
-    return list.map((e) => _parseProjectTree(Map<String, dynamic>.from(e as Map))).toList();
+    final out = <ProjectTree>[];
+    for (final e in list) {
+      final m = Map<String, dynamic>.from(e as Map);
+      if (m['deleted_at'] != null) continue;
+      out.add(_parseProjectTree(m));
+    }
+    return out;
   }
 
   ProjectTree _parseProjectTree(Map<String, dynamic> json) {
@@ -66,19 +70,87 @@ class GestaoProjetosRepository {
     return ProjectTree(project: project, areas: areas);
   }
 
+  Future<ProjectModel?> getProjetoPorId(String id) async {
+    final row = await _c.from('projects').select().eq('id', id).maybeSingle();
+    if (row == null) return null;
+    return ProjectModel.fromJson(Map<String, dynamic>.from(row));
+  }
+
+  /// Listagem com filtros (colunas novas exigem migration aplicada).
+  Future<List<ProjectModel>> listarProjetos({
+    String? tipoProjeto,
+    StatusProjetoPublico? status,
+    String? gerenteId,
+    String? buscaNome,
+  }) async {
+    var q = _c.from('projects').select();
+    if (status != null) {
+      q = q.eq('status', status.dbValue);
+    }
+    if (gerenteId != null && gerenteId.isNotEmpty) {
+      q = q.eq('gerente_projeto_id', gerenteId);
+    }
+    if (tipoProjeto != null && tipoProjeto.isNotEmpty) {
+      q = q.eq('tipo_projeto', tipoProjeto);
+    }
+    if (buscaNome != null && buscaNome.trim().isNotEmpty) {
+      q = q.ilike('nome', '%${buscaNome.trim()}%');
+    }
+    final res = await q.order('data_inicio', ascending: false);
+    final list = res as List<dynamic>;
+    return list
+        .map((e) => ProjectModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .where((p) => p.deletedAt == null)
+        .toList();
+  }
+
   Future<String> criarProjeto(ProjectModel p) async {
     final row = await _c.from('projects').insert(p.toJsonInsert()).select('id').single();
     return row['id'] as String;
   }
 
   Future<void> atualizarProjeto(ProjectModel p) async {
+    await _c.from('projects').update(p.toJsonUpdate()).eq('id', p.id);
+  }
+
+  Future<void> excluirProjetoSoft(String projectId) async {
     await _c.from('projects').update({
-      'nome': p.nome,
-      if (p.descricao != null) 'descricao': p.descricao,
-      if (p.tipoProjeto != null) 'tipo_projeto': p.tipoProjeto,
-      'data_inicio': p.dataInicio.toIso8601String().split('T').first,
-      'data_fim': p.dataFim.toIso8601String().split('T').first,
-    }).eq('id', p.id);
+      'deleted_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', projectId);
+  }
+
+  Future<List<ProjectTeamMemberModel>> listarEquipeProjeto(String projectId) async {
+    try {
+      final res = await _c
+          .from('project_team_members')
+          .select('*, usuarios(nome, email, cargo)')
+          .eq('project_id', projectId)
+          .order('papel');
+      final list = res as List<dynamic>;
+      return list
+          .map((e) => ProjectTeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      final res = await _c.from('project_team_members').select().eq('project_id', projectId).order('papel');
+      final list = res as List<dynamic>;
+      return list
+          .map((e) => ProjectTeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+  }
+
+  Future<String> adicionarMembroProjeto(ProjectTeamMemberModel m) async {
+    final row =
+        await _c.from('project_team_members').insert(m.toJsonInsert()).select('id').single();
+    return row['id'] as String;
+  }
+
+  Future<void> atualizarMembroProjeto(ProjectTeamMemberModel m) async {
+    await _c.from('project_team_members').update(m.toJsonUpdate()).eq('id', m.id);
+  }
+
+  Future<void> removerMembroProjeto(String membroId) async {
+    await _c.from('project_team_members').delete().eq('id', membroId);
   }
 
   Future<String> criarArea(ProjectAreaModel a) async {
@@ -88,11 +160,7 @@ class GestaoProjetosRepository {
   }
 
   Future<String> criarDemanda(ProjectDemandModel d) async {
-    final row = await _c
-        .from('project_demands')
-        .insert(d.toJsonInsert())
-        .select('id')
-        .single();
+    final row = await _c.from('project_demands').insert(d.toJsonInsert()).select('id').single();
     return row['id'] as String;
   }
 
@@ -116,8 +184,7 @@ class GestaoProjetosRepository {
   }
 
   Future<String> criarTarefa(TaskProjetoModel t) async {
-    final row =
-        await _c.from('tasks').insert(t.toJsonInsert()).select('id').single();
+    final row = await _c.from('tasks').insert(t.toJsonInsert()).select('id').single();
     return row['id'] as String;
   }
 
@@ -135,9 +202,7 @@ class GestaoProjetosRepository {
   Future<List<TeamModel>> listarTimes() async {
     final res = await _c.from('teams').select().order('nome');
     final list = res as List<dynamic>;
-    return list
-        .map((e) => TeamModel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+    return list.map((e) => TeamModel.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<String> criarTime(TeamModel t) async {
@@ -152,9 +217,7 @@ class GestaoProjetosRepository {
   Future<List<TeamMemberModel>> membrosDoTime(String teamId) async {
     final res = await _c.from('team_members').select().eq('team_id', teamId);
     final list = res as List<dynamic>;
-    return list
-        .map((e) => TeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+    return list.map((e) => TeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<void> adicionarMembro(String teamId, String usuarioId, {String papel = 'membro'}) async {
@@ -166,10 +229,40 @@ class GestaoProjetosRepository {
   }
 
   Future<void> removerMembro(String teamId, String usuarioId) async {
-    await _c
-        .from('team_members')
-        .delete()
-        .eq('team_id', teamId)
-        .eq('usuario_id', usuarioId);
+    await _c.from('team_members').delete().eq('team_id', teamId).eq('usuario_id', usuarioId);
+  }
+
+  /// Árvore de um único projeto (detalhe / workspace).
+  Future<ProjectTree?> carregarArvoreProjeto(String projectId) async {
+    final row = await _c.from('projects').select(_selTree).eq('id', projectId).maybeSingle();
+    if (row == null) return null;
+    final m = Map<String, dynamic>.from(row);
+    if (m['deleted_at'] != null) return null;
+    return _parseProjectTree(m);
+  }
+
+  /// Tarefas em que o usuário é responsável (Meu trabalho).
+  Future<List<TarefaComContexto>> listarTarefasDoUsuario(String usuarioId) async {
+    final trees = await carregarArvoreCompleta();
+    final out = <TarefaComContexto>[];
+    for (final t in trees) {
+      for (final at in t.areas) {
+        for (final dt in at.demands) {
+          for (final task in dt.tasks) {
+            if (task.responsavelId == usuarioId) {
+              out.add(TarefaComContexto(
+                projectId: t.project.id,
+                projectNome: t.project.nome,
+                areaNome: at.area.nome,
+                demandNome: dt.demand.nome,
+                task: task,
+              ));
+            }
+          }
+        }
+      }
+    }
+    out.sort((a, b) => a.task.dataFim.compareTo(b.task.dataFim));
+    return out;
   }
 }
