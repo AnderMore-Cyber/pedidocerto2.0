@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -97,6 +98,17 @@ abstract final class _KanbanColores {
   static const Color revBorder = Color(0xFFBDBDBD);
   static const Color doneBg = Color(0xFFE8EEF7);
   static const Color doneBorder = Color(0xFF90CAF9);
+}
+
+/// Sem arrastar com **mouse** nos eixos do scroll: na web isso roubava o gesto do [Draggable].
+/// Toque/trackpad continuam rolando; mouse usa roda para rolar listas horizontais/verticais.
+class _KanbanScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+      };
 }
 
 /// Detalhe do projeto: cabeçalho azul, abas (mock SES) e conteúdos com dados reais + complementos locais.
@@ -1182,8 +1194,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final hint = Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Text(
-            'Arraste pelo ícone ⋮≡ ao lado do checkbox para mudar de coluna. '
-            'Cada movimentação fica registrada na aba Histórico (nome, matrícula, data e hora).',
+            'Arraste o cartão para outra coluna (clique e arraste em qualquer área do cartão, exceto checkbox e menu ⋮). '
+            'Na web, use a roda do mouse para rolar as listas. Movimentações ficam em Histórico.',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
           ),
         );
@@ -1216,12 +1228,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   for (final w in children) Padding(padding: const EdgeInsets.only(bottom: 16), child: w),
                 ],
               );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            hint,
-            Expanded(child: board),
-          ],
+        return ScrollConfiguration(
+          behavior: _KanbanScrollBehavior(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              hint,
+              Expanded(child: board),
+            ],
+          ),
         );
       },
     );
@@ -1336,38 +1351,60 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return out;
   }
 
-  Widget _kanbanDragHandle(_TaskFlat tf) {
+  Widget _kanbanTaskCard(_TaskFlat tf, DateFormat df) {
+    final card = _kanbanTaskCardBody(tf, df);
     return Draggable<_KanbanDragPayload>(
       data: _KanbanDragPayload(tf),
+      maxSimultaneousDrags: 1,
       feedback: Material(
-        elevation: 8,
-        borderRadius: BorderRadius.circular(8),
+        elevation: 12,
+        borderRadius: BorderRadius.circular(10),
         color: Colors.white,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: ListTile(
-            dense: true,
-            leading: const Icon(Icons.drag_indicator),
-            title: Text(tf.task.titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${tf.codigoEtapa} · ${tf.codigoEntrega} · tarefa ${tf.codigoTarefa}'),
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.drag_indicator, size: 18, color: Colors.grey.shade700),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        tf.task.titulo,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${tf.codigoEtapa} · ${tf.codigoEntrega} · ${tf.codigoTarefa}',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-      childWhenDragging: Icon(Icons.drag_indicator, color: Colors.grey.shade400),
+      childWhenDragging: Opacity(
+        opacity: 0.38,
+        child: IgnorePointer(child: card),
+      ),
       child: MouseRegion(
         cursor: SystemMouseCursors.grab,
-        child: Tooltip(
-          message: 'Arrastar para outra coluna',
-          child: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Icon(Icons.drag_indicator, size: 22, color: Colors.grey.shade600),
-          ),
-        ),
+        child: card,
       ),
     );
   }
 
-  Widget _kanbanTaskCard(_TaskFlat tf, DateFormat df) {
+  /// Corpo visual do cartão; o [Draggable] envolve tudo — toques rápidos no checkbox/menu competem com o reconhecedor de arraste.
+  Widget _kanbanTaskCardBody(_TaskFlat tf, DateFormat df) {
     final t = tf.task;
     final feito = t.status == TaskStatusProjeto.concluida;
     return Material(
@@ -1382,7 +1419,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _kanbanDragHandle(tf),
+            Tooltip(
+              message: 'Arrastar cartão',
+              child: Padding(
+                padding: const EdgeInsets.only(left: 2, top: 6, right: 2),
+                child: Icon(Icons.drag_indicator, size: 20, color: Colors.grey.shade600),
+              ),
+            ),
             SizedBox(
               width: 36,
               height: 40,
