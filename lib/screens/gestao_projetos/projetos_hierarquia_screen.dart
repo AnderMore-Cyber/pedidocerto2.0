@@ -278,10 +278,10 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     final tree = _arvoreDoProjeto(projeto.id);
     return ExpansionTile(
       leading: etapaContemPreRequisitoEntrega(at)
-          ? Badge(
+          ? const Badge(
               backgroundColor: Colors.deepOrange,
               smallSize: 7,
-              child: const Icon(Icons.grid_view_outlined),
+              child: Icon(Icons.grid_view_outlined),
             )
           : const Icon(Icons.grid_view_outlined),
       title: Row(
@@ -463,10 +463,10 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     return ListTile(
       dense: true,
       leading: (tk.dependsOnDemandId ?? '').isNotEmpty
-          ? Badge(
+          ? const Badge(
               backgroundColor: Colors.deepOrange,
               smallSize: 6,
-              child: const Icon(Icons.check_circle_outline, size: 20),
+              child: Icon(Icons.check_circle_outline, size: 20),
             )
           : const Icon(Icons.check_circle_outline, size: 20),
       title: Text(tk.titulo),

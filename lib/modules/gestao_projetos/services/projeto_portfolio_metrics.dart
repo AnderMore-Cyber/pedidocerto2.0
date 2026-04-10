@@ -71,3 +71,34 @@ int contarProjetosProjecaoAposPrazo(
   }
   return n;
 }
+
+/// Rótulo da coluna do Kanban (mesma nomenclatura do workspace).
+String labelColunaKanbanPt(TaskStatusProjeto s) {
+  switch (s) {
+    case TaskStatusProjeto.aberta:
+      return 'A fazer';
+    case TaskStatusProjeto.emAndamento:
+      return 'Em andamento';
+    case TaskStatusProjeto.revisao:
+      return 'Revisão';
+    case TaskStatusProjeto.concluida:
+      return 'Concluído';
+  }
+}
+
+/// Tarefas por status de Kanban, somando todas as árvores carregadas do portfólio.
+Map<TaskStatusProjeto, int> contarTarefasKanbanConsolidado(Iterable<ProjectTree> trees) {
+  final m = <TaskStatusProjeto, int>{
+    for (final k in TaskStatusProjeto.values) k: 0,
+  };
+  for (final tree in trees) {
+    for (final a in tree.areas) {
+      for (final d in a.demands) {
+        for (final t in d.tasks) {
+          m[t.status] = (m[t.status] ?? 0) + 1;
+        }
+      }
+    }
+  }
+  return m;
+}

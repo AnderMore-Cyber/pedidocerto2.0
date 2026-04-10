@@ -834,19 +834,44 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     bool valorSolicitacao,
     ValueChanged<bool?> onChanged,
   ) {
-    final liberado =
-        _usuario?.modulosLiberados.contains(moduloId) ?? false;
+    final u = _usuario;
+    final liberado = u?.temAcessoModulo(moduloId) ?? false;
+    final aguardando =
+        !liberado && (u?.modulosSolicitados.contains(moduloId) ?? false);
+
+    if (liberado) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(Icons.check_circle, color: Colors.green.shade700, size: 28),
+        title: Text(ModuloSistema.titulo(moduloId)),
+        subtitle: Text(
+          'Acesso liberado',
+          style: TextStyle(fontSize: 12, color: Colors.green.shade800, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
+    if (aguardando) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(Icons.hourglass_top_rounded, color: Colors.orange.shade800, size: 28),
+        title: Text(ModuloSistema.titulo(moduloId)),
+        subtitle: Text(
+          'Pedido enviado — aguardando análise do administrador',
+          style: TextStyle(fontSize: 12, color: Colors.orange.shade900, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
     return CheckboxListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(ModuloSistema.titulo(moduloId)),
-      subtitle: liberado
-          ? Text(
-              'Acesso liberado',
-              style: TextStyle(fontSize: 12, color: Colors.green.shade800),
-            )
-          : null,
-      value: liberado ? true : valorSolicitacao,
-      onChanged: liberado ? null : onChanged,
+      subtitle: Text(
+        'Marque para solicitar acesso',
+        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+      ),
+      value: valorSolicitacao,
+      onChanged: onChanged,
       controlAffinity: ListTileControlAffinity.leading,
     );
   }

@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_models.dart';
+import '../sis_liminar_nova_liminar_dialog.dart';
+import '../sis_liminar_theme.dart';
 
 class SisLiminarListaPage extends StatefulWidget {
   const SisLiminarListaPage({
     super.key,
     required this.repo,
+    this.usuarioLogado,
     required this.onAbrirLiminar,
   });
 
   final LiminaresRepository repo;
+  final UsuarioModel? usuarioLogado;
   final void Function(String liminarId) onAbrirLiminar;
 
   @override
@@ -19,7 +24,7 @@ class SisLiminarListaPage extends StatefulWidget {
 
 class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   final _busca = TextEditingController();
-  Set<StatusLiminar> _statusSel = {};
+  final Set<StatusLiminar> _statusSel = {};
   String? _comarca;
   String? _assessor;
   String? _prioridade;
@@ -39,12 +44,31 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       assessorId: _assessor,
       prioridades: _prioridade == null
           ? []
-          : [PrioridadeLiminar.values.firstWhere((e) => e.dbValue == _prioridade, orElse: () => PrioridadeLiminar.eletivo)],
+          : [
+              PrioridadeLiminar.values.firstWhere(
+                  (e) => e.dbValue == _prioridade,
+                  orElse: () => PrioridadeLiminar.eletivo)
+            ],
       buscaTexto: _busca.text,
       page: _page,
       pageSize: _pageSize,
       sortColumn: 'prazo',
       sortAsc: true,
+    );
+  }
+
+  Future<void> _abrirNovaLiminar() async {
+    await showNovaLiminarDialog(
+      context,
+      repo: widget.repo,
+      usuarioLogado: widget.usuarioLogado,
+      onCadastrado: () {
+        if (!mounted) return;
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Liminar cadastrada com sucesso.')),
+        );
+      },
     );
   }
 
@@ -54,7 +78,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     final comarcas = widget.repo.comarcasDistintas;
     final assessores = widget.repo.assessoresDistintos;
 
-    return Column(
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -64,7 +92,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
             borderRadius: BorderRadius.circular(12),
             elevation: 1,
             child: ExpansionTile(
-              title: const Text('Filtros avançados', style: TextStyle(fontWeight: FontWeight.w700)),
+              title: const Text('Filtros avançados',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
               children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
@@ -100,10 +129,15 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 width: c.maxWidth > 500 ? 200 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
                                   initialValue: _comarca,
-                                  decoration: const InputDecoration(labelText: 'Comarca', border: OutlineInputBorder()),
+                                  decoration: const InputDecoration(
+                                      labelText: 'Comarca',
+                                      border: OutlineInputBorder()),
                                   items: [
-                                    const DropdownMenuItem<String?>(value: null, child: Text('Todas')),
-                                    ...comarcas.map((e) => DropdownMenuItem<String?>(value: e, child: Text(e))),
+                                    const DropdownMenuItem<String?>(
+                                        value: null, child: Text('Todas')),
+                                    ...comarcas.map((e) =>
+                                        DropdownMenuItem<String?>(
+                                            value: e, child: Text(e))),
                                   ],
                                   onChanged: (v) => setState(() {
                                     _comarca = v;
@@ -115,10 +149,15 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 width: c.maxWidth > 500 ? 220 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
                                   initialValue: _assessor,
-                                  decoration: const InputDecoration(labelText: 'Assessor', border: OutlineInputBorder()),
+                                  decoration: const InputDecoration(
+                                      labelText: 'Assessor',
+                                      border: OutlineInputBorder()),
                                   items: [
-                                    const DropdownMenuItem<String?>(value: null, child: Text('Todos')),
-                                    ...assessores.map((e) => DropdownMenuItem<String?>(value: e.$1, child: Text(e.$2))),
+                                    const DropdownMenuItem<String?>(
+                                        value: null, child: Text('Todos')),
+                                    ...assessores.map((e) =>
+                                        DropdownMenuItem<String?>(
+                                            value: e.$1, child: Text(e.$2))),
                                   ],
                                   onChanged: (v) => setState(() {
                                     _assessor = v;
@@ -130,11 +169,16 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 width: c.maxWidth > 500 ? 180 : double.infinity,
                                 child: DropdownButtonFormField<String?>(
                                   initialValue: _prioridade,
-                                  decoration: const InputDecoration(labelText: 'Prioridade', border: OutlineInputBorder()),
+                                  decoration: const InputDecoration(
+                                      labelText: 'Prioridade',
+                                      border: OutlineInputBorder()),
                                   items: [
-                                    const DropdownMenuItem<String?>(value: null, child: Text('Todas')),
+                                    const DropdownMenuItem<String?>(
+                                        value: null, child: Text('Todas')),
                                     ...PrioridadeLiminar.values.map(
-                                      (p) => DropdownMenuItem<String?>(value: p.dbValue, child: Text(p.labelPt)),
+                                      (p) => DropdownMenuItem<String?>(
+                                          value: p.dbValue,
+                                          child: Text(p.labelPt)),
                                     ),
                                   ],
                                   onChanged: (v) => setState(() {
@@ -163,7 +207,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               prefixIcon: const Icon(Icons.search),
               filled: true,
               fillColor: Colors.white,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.clear),
                 onPressed: () {
@@ -188,8 +233,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                     final l = res.items[i];
                     return Card(
                       child: ListTile(
-                        title: Text(l.processoSigadoc, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${l.nomePaciente}\n${l.comarca} · ${l.status.labelPt}'),
+                        title: Text(l.processoSigadoc,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                            '${l.nomePaciente}\n${l.comarca} · ${l.status.labelPt}'),
                         isThreeLine: true,
                         trailing: IconButton(
                           icon: const Icon(Icons.chevron_right),
@@ -207,7 +255,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minWidth: c.maxWidth - 32),
                   child: DataTable(
-                    headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
+                    headingRowColor:
+                        WidgetStateProperty.all(Colors.grey.shade100),
                     columns: const [
                       DataColumn(label: Text('SIGADOC')),
                       DataColumn(label: Text('Paciente')),
@@ -221,10 +270,16 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                       for (final l in res.items)
                         DataRow(
                           cells: [
-                            DataCell(TextButton(onPressed: () => widget.onAbrirLiminar(l.id), child: Text(l.processoSigadoc))),
+                            DataCell(TextButton(
+                                onPressed: () => widget.onAbrirLiminar(l.id),
+                                child: Text(l.processoSigadoc))),
                             DataCell(Text(l.nomePaciente)),
                             DataCell(Text(l.comarca)),
-                            DataCell(Text(l.prazoFinal?.toIso8601String().split('T').first ?? '—')),
+                            DataCell(Text(l.prazoFinal
+                                    ?.toIso8601String()
+                                    .split('T')
+                                    .first ??
+                                '—')),
                             DataCell(Text(l.status.labelPt)),
                             DataCell(Text(l.assessorJuridicoNome)),
                             DataCell(
@@ -232,8 +287,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    icon: const Icon(Icons.visibility, size: 20),
-                                    onPressed: () => widget.onAbrirLiminar(l.id),
+                                    icon:
+                                        const Icon(Icons.visibility, size: 20),
+                                    onPressed: () =>
+                                        widget.onAbrirLiminar(l.id),
                                   ),
                                   IconButton(
                                     icon: const Icon(Icons.edit, size: 20),
@@ -262,10 +319,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 child: const Text('Anterior'),
               ),
               TextButton(
-                onPressed: (_page + 1) * _pageSize < res.total ? () => setState(() => _page++) : null,
+                onPressed: (_page + 1) * _pageSize < res.total
+                    ? () => setState(() => _page++)
+                    : null,
                 child: const Text('Próxima'),
               ),
             ],
+          ),
+        ),
+      ],
+    ),
+        ),
+        Positioned(
+          right: 20,
+          bottom: 72,
+          child: FloatingActionButton.extended(
+            onPressed: _abrirNovaLiminar,
+            backgroundColor: SisLiminarTheme.sidebarBg,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.add),
+            label: const Text('Nova liminar'),
           ),
         ),
       ],

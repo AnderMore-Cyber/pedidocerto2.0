@@ -223,8 +223,8 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                     controller: img,
                     textFieldDecoration: const InputDecoration(
                       labelText: 'Imagem de fundo (opcional)',
-                      hintText: 'URL ou use o botão abaixo para enviar',
-                      helperText: 'Faixa superior do card com 45% de opacidade',
+                      helperText:
+                          'Envie pelo botão abaixo. Faixa superior do card com 45% de opacidade.',
                     ),
                   ),
                 ],
@@ -402,9 +402,8 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                     controller: img,
                     textFieldDecoration: const InputDecoration(
                       labelText: 'Imagem de fundo (opcional)',
-                      hintText: 'URL ou use o botão abaixo para enviar',
                       helperText:
-                          'Deixe vazio para remover. Faixa com 45% de opacidade.',
+                          'Suba uma imagem ou use Remover imagem. Faixa com 45% de opacidade.',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -693,8 +692,8 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                 ),
                 SizedBox(height: 8),
                 Text(
-                  'Os cards aparecem em grade. Ao criar/editar o time, use Subir imagem ou cole uma URL — '
-                  'a faixa superior do card usa 45% de opacidade. '
+                  'Os cards aparecem em grade. Ao criar/editar o time, envie a imagem pelo botão no diálogo '
+                  '(ou remova com “Remover imagem”) — a faixa superior do card usa 45% de opacidade. '
                   'Toque em “N membro(s)” para ver a lista; + para adicionar; lápis e lixeira para editar ou excluir o time. '
                   'Os times podem ser usados no TAP (áreas → entregas → tarefas).',
                   style: TextStyle(

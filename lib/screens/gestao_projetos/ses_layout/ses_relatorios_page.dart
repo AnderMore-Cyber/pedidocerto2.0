@@ -118,7 +118,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     }
   }
 
-  bool get _portifolioLiberado => _projetos.any((p) => tapVirouProjeto(p.status));
+  bool get _portifolioLiberado =>
+      _projetos.any((p) => tapVirouProjeto(p.status));
 
   List<ProjectModel> get _filtrados {
     return _projetos.where((p) {
@@ -147,11 +148,15 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.lock_clock_outlined, size: 48, color: Colors.grey.shade600),
+                  Icon(Icons.lock_clock_outlined,
+                      size: 48, color: Colors.grey.shade600),
                   const SizedBox(height: 16),
                   Text(
                     'Relatórios executivos',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -192,10 +197,11 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                     final wideHeader = c.maxWidth >= 640;
                     final titulo = Text(
                       'Relatórios do portfólio',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
-                          ),
+                      style:
+                          Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF0F172A),
+                              ),
                     );
                     final subtitulo = Text(
                       'Estratégico, tático e operacional · KPIs, % de entregas, projeção e matriz GUT.',
@@ -209,7 +215,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                       onPressed: () {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Exportação Excel em evolução (dados já filtrados na tela).'),
+                            content: Text(
+                                'Exportação Excel em evolução (dados já filtrados na tela).'),
                           ),
                         );
                       },
@@ -217,10 +224,13 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                       label: const Text('Excel'),
                     );
                     final pdf = FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: SesProjetosTheme.sidebarBg),
+                      style: FilledButton.styleFrom(
+                          backgroundColor: SesProjetosTheme.sidebarBg),
                       onPressed: () {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Exportação PDF consolidado em evolução.')),
+                          const SnackBar(
+                              content: Text(
+                                  'Exportação PDF consolidado em evolução.')),
                         );
                       },
                       icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
@@ -266,66 +276,85 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                     );
                   },
                 ),
-            const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (context, c) {
-                final rowInfo = c.maxWidth >= 480;
-                final infoText = Text(
-                  'Indicadores usam tarefas do plano. A projeção considera prazo macro, tempo decorrido e tarefas com fim vencido.',
-                  style: TextStyle(fontSize: 12.5, height: 1.4, color: Colors.grey.shade800),
-                );
-                return Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.2)),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final rowInfo = c.maxWidth >= 480;
+                    final infoText = Text(
+                      'Indicadores usam tarefas do plano. A projeção considera prazo macro, tempo decorrido e tarefas com fim vencido.',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: Colors.grey.shade800),
+                    );
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color:
+                            SesProjetosTheme.sidebarBg.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: SesProjetosTheme.sidebarBg
+                                .withValues(alpha: 0.2)),
+                      ),
+                      child: rowInfo
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_outline,
+                                    size: 20,
+                                    color: SesProjetosTheme.sidebarBg),
+                                const SizedBox(width: 10),
+                                Expanded(child: infoText),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_outline,
+                                    size: 20,
+                                    color: SesProjetosTheme.sidebarBg),
+                                const SizedBox(height: 8),
+                                infoText,
+                              ],
+                            ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                _filtros(),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final row = c.maxWidth > 720;
+                    final cards = [
+                      _nivelCard(0, Icons.public, 'Estratégico',
+                          'Portfólio, GUT, prioridades'),
+                      _nivelCard(1, Icons.hub_outlined, 'Tático',
+                          'Tipos, orçamento, ritmo'),
+                      _nivelCard(2, Icons.precision_manufacturing_outlined,
+                          'Operacional', 'Entregas e prazos'),
+                    ];
+                    if (row) {
+                      return Row(children: [
+                        for (final w in cards) Expanded(child: w)
+                      ]);
+                    }
+                    return Column(children: [
+                      for (final w in cards)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 8), child: w)
+                    ]);
+                  },
+                ),
+                const SizedBox(height: 20),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 380),
+                  child: KeyedSubtree(
+                    key: ValueKey<int>(_nivel),
+                    child: _conteudoNivel(),
                   ),
-                  child: rowInfo
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.info_outline, size: 20, color: SesProjetosTheme.sidebarBg),
-                            const SizedBox(width: 10),
-                            Expanded(child: infoText),
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.info_outline, size: 20, color: SesProjetosTheme.sidebarBg),
-                            const SizedBox(height: 8),
-                            infoText,
-                          ],
-                        ),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            _filtros(),
-            const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (context, c) {
-                final row = c.maxWidth > 720;
-                final cards = [
-                  _nivelCard(0, Icons.public, 'Estratégico', 'Portfólio, GUT, prioridades'),
-                  _nivelCard(1, Icons.hub_outlined, 'Tático', 'Tipos, orçamento, ritmo'),
-                  _nivelCard(2, Icons.precision_manufacturing_outlined, 'Operacional', 'Entregas e prazos'),
-                ];
-                if (row) {
-                  return Row(children: [for (final w in cards) Expanded(child: w)]);
-                }
-                return Column(children: [for (final w in cards) Padding(padding: const EdgeInsets.only(bottom: 8), child: w)]);
-              },
-            ),
-            const SizedBox(height: 20),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 380),
-              child: KeyedSubtree(
-                key: ValueKey<int>(_nivel),
-                child: _conteudoNivel(),
-              ),
-            ),
+                ),
               ],
             ),
           ),
@@ -355,21 +384,25 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
           final stack = c.maxWidth < 520;
           final anoField = DropdownButtonFormField<int>(
             decoration: dec.copyWith(labelText: 'Ano'),
-            value: _ano,
-            items: anos.map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+            initialValue: _ano,
+            items: anos
+                .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                .toList(),
             onChanged: (v) => setState(() => _ano = v ?? _ano),
           );
           final projField = DropdownButtonFormField<String?>(
             decoration: dec.copyWith(labelText: 'Projeto'),
-            value: _filtroProjetoId,
+            initialValue: _filtroProjetoId,
             hint: const Text('Todos os projetos'),
             isExpanded: true,
             items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('Todos os projetos')),
+              const DropdownMenuItem<String?>(
+                  value: null, child: Text('Todos os projetos')),
               ..._projetos.map(
                 (p) => DropdownMenuItem(
                   value: p.id,
-                  child: Text(p.nome, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(p.nome,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ],
@@ -383,11 +416,14 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.filter_list, size: 22, color: SesProjetosTheme.sidebarBg),
+                          const Icon(Icons.filter_list,
+                              size: 22, color: SesProjetosTheme.sidebarBg),
                           const SizedBox(width: 8),
                           Text(
                             'Recorte',
-                            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade800),
                           ),
                         ],
                       ),
@@ -400,7 +436,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Icon(Icons.filter_list, size: 22, color: SesProjetosTheme.sidebarBg),
+                      const Icon(Icons.filter_list,
+                          size: 22, color: SesProjetosTheme.sidebarBg),
                       const SizedBox(width: 10),
                       SizedBox(width: 110, child: anoField),
                       const SizedBox(width: 12),
@@ -418,7 +455,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     return Padding(
       padding: const EdgeInsets.all(4),
       child: Material(
-        color: sel ? SesProjetosTheme.sidebarBg.withValues(alpha: 0.08) : Colors.white,
+        color: sel
+            ? SesProjetosTheme.sidebarBg.withValues(alpha: 0.08)
+            : Colors.white,
         elevation: sel ? 2 : 1,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
@@ -428,7 +467,10 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: sel ? SesProjetosTheme.sidebarBg : Colors.grey.shade300, width: sel ? 2 : 1),
+              border: Border.all(
+                  color:
+                      sel ? SesProjetosTheme.sidebarBg : Colors.grey.shade300,
+                  width: sel ? 2 : 1),
             ),
             child: Row(
               children: [
@@ -438,8 +480,12 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(t, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                      Text(sub, style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                      Text(t,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13)),
+                      Text(sub,
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade700)),
                     ],
                   ),
                 ),
@@ -470,8 +516,10 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     final comGut = base.where((p) => p.gutProduto != null).toList();
     final mediaGut = comGut.isEmpty
         ? 0.0
-        : comGut.map((p) => p.gutProduto!).reduce((a, b) => a + b) / comGut.length;
-    final treesRecorte = base.map((p) => _arvores[p.id]).whereType<ProjectTree>();
+        : comGut.map((p) => p.gutProduto!).reduce((a, b) => a + b) /
+            comGut.length;
+    final treesRecorte =
+        base.map((p) => _arvores[p.id]).whereType<ProjectTree>();
     final agg = agregarTarefasPortfolio(treesRecorte);
     final pctEntrega =
         agg.total == 0 ? null : (100.0 * agg.concluidas / agg.total);
@@ -487,8 +535,10 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               '${base.length}',
               'No recorte de ano${_filtroProjetoId != null ? ' / projeto' : ''}',
             ),
-            _KpiData('Em execução / suspenso / encerrado', '${exec.length}', 'Com TAP virado projeto'),
-            _KpiData('Projetos estratégicos', '$estr', 'Prioridade no portfólio'),
+            _KpiData('Em execução / suspenso / encerrado', '${exec.length}',
+                'Com TAP virado projeto'),
+            _KpiData(
+                'Projetos estratégicos', '$estr', 'Prioridade no portfólio'),
             _KpiData(
               'Média GUT (produto)',
               comGut.isEmpty ? '—' : mediaGut.toStringAsFixed(1),
@@ -506,7 +556,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               'Risco (projeção linear)',
               '$nRiscoLinear',
               'Em execução com término projetado após data fim',
-              accent: nRiscoLinear > 0 ? SesProjetosTheme.danger : SesProjetosTheme.success,
+              accent: nRiscoLinear > 0
+                  ? SesProjetosTheme.danger
+                  : SesProjetosTheme.success,
             ),
           ],
         ),
@@ -561,17 +613,26 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
   Widget _tatico() {
     final base = _filtradosExecucao;
     final orcamentos = base.where((p) => p.orcamentoEstimado != null).toList();
-    final somaOrc = orcamentos.fold<double>(0, (s, p) => s + p.orcamentoEstimado!);
+    final somaOrc =
+        orcamentos.fold<double>(0, (s, p) => s + p.orcamentoEstimado!);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _kpiWrap(
           [
-            _KpiData('Projetos em curso (filtro)', '${base.length}', 'Execução / suspenso / encerrado'),
-            _KpiData('Com orçamento estimado', '${orcamentos.length}', 'De ${base.length} no recorte'),
-            _KpiData('Soma orçamentos', somaOrc <= 0 ? '—' : 'R\$ ${somaOrc.toStringAsFixed(0)}', 'Valores cadastrados no TAP'),
-            _KpiData('Estratégicos no recorte', '${base.where((p) => p.projetoEstrategico).length}', 'Demanda maior de governança'),
+            _KpiData('Projetos em curso (filtro)', '${base.length}',
+                'Execução / suspenso / encerrado'),
+            _KpiData('Com orçamento estimado', '${orcamentos.length}',
+                'De ${base.length} no recorte'),
+            _KpiData(
+                'Soma orçamentos',
+                somaOrc <= 0 ? '—' : 'R\$ ${somaOrc.toStringAsFixed(0)}',
+                'Valores cadastrados no TAP'),
+            _KpiData(
+                'Estratégicos no recorte',
+                '${base.where((p) => p.projetoEstrategico).length}',
+                'Demanda maior de governança'),
           ],
         ),
         const SizedBox(height: 16),
@@ -583,7 +644,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         const SizedBox(height: 16),
         _card(
           title: 'Ritmo temporal: tempo decorrido do prazo macro (%)',
-          subtitle: 'Média dos projetos em curso no filtro (hoje vs início–fim do projeto).',
+          subtitle:
+              'Média dos projetos em curso no filtro (hoje vs início–fim do projeto).',
           child: SizedBox(
             height: 240,
             child: _lineTempoMedio(base),
@@ -596,15 +658,18 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
   Widget _operacional() {
     final base = _filtradosExecucao;
     final nRiscoLin = contarProjetosProjecaoAposPrazo(base, _arvores);
-    final aggOp = agregarTarefasPortfolio(base.map((p) => _arvores[p.id]).whereType<ProjectTree>());
-    final pctOp = aggOp.total == 0 ? null : 100.0 * aggOp.concluidas / aggOp.total;
+    final aggOp = agregarTarefasPortfolio(
+        base.map((p) => _arvores[p.id]).whereType<ProjectTree>());
+    final pctOp =
+        aggOp.total == 0 ? null : 100.0 * aggOp.concluidas / aggOp.total;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _card(
           title: 'Painel de desempenho e projeção de entregas',
-          subtitle: 'Tarefas com data fim antes de hoje são contadas como “fim vencido” (indicador de atraso potencial).',
+          subtitle:
+              'Tarefas com data fim antes de hoje são contadas como “fim vencido” (indicador de atraso potencial).',
           child: Column(
             children: [
               _kpiWrap(
@@ -631,7 +696,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                     'Prazo macro estourado',
                     '${base.where((p) {
                       final h = DateTime.now();
-                      final f = DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
+                      final f = DateTime(
+                          p.dataFim.year, p.dataFim.month, p.dataFim.day);
                       return f.isBefore(DateTime(h.year, h.month, h.day));
                     }).length}',
                     'Data fim do projeto',
@@ -639,14 +705,18 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                   _KpiData(
                     '% concluído (tarefas)',
                     pctOp == null ? '—' : '${pctOp.toStringAsFixed(0)}%',
-                    aggOp.total == 0 ? 'Sem tarefas' : '${aggOp.concluidas} / ${aggOp.total}',
+                    aggOp.total == 0
+                        ? 'Sem tarefas'
+                        : '${aggOp.concluidas} / ${aggOp.total}',
                     progress: pctOp == null ? null : pctOp / 100.0,
                   ),
                   _KpiData(
                     'Projeção após prazo',
                     '$nRiscoLin',
                     'Ritmo linear (em execução)',
-                    accent: nRiscoLin > 0 ? SesProjetosTheme.danger : SesProjetosTheme.success,
+                    accent: nRiscoLin > 0
+                        ? SesProjetosTheme.danger
+                        : SesProjetosTheme.success,
                   ),
                 ],
               ),
@@ -680,20 +750,33 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                     final (tot, atr) = _contarTarefas(tree);
                     final pctEnt = percentualTarefasConcluidas(tree);
                     final h = DateTime.now();
-                    final f = DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
-                    final dias = f.difference(DateTime(h.year, h.month, h.day)).inDays;
-                    final pctT = (_pctTempoDecorrido(p) * 100).clamp(0, 100).toStringAsFixed(0);
+                    final f = DateTime(
+                        p.dataFim.year, p.dataFim.month, p.dataFim.day);
+                    final dias =
+                        f.difference(DateTime(h.year, h.month, h.day)).inDays;
+                    final pctT = (_pctTempoDecorrido(p) * 100)
+                        .clamp(0, 100)
+                        .toStringAsFixed(0);
                     return DataRow(
                       cells: [
-                        DataCell(SizedBox(width: 200, child: Text(p.nome, overflow: TextOverflow.ellipsis))),
+                        DataCell(SizedBox(
+                            width: 200,
+                            child:
+                                Text(p.nome, overflow: TextOverflow.ellipsis))),
                         DataCell(Text(StatusProjetoPublico.labelPt(p.status))),
-                        DataCell(Text('${p.dataFim.day.toString().padLeft(2, '0')}/${p.dataFim.month.toString().padLeft(2, '0')}/${p.dataFim.year}')),
+                        DataCell(Text(
+                            '${p.dataFim.day.toString().padLeft(2, '0')}/${p.dataFim.month.toString().padLeft(2, '0')}/${p.dataFim.year}')),
                         DataCell(Text(dias < 0 ? '$dias' : '$dias')),
                         DataCell(Text('$tot')),
-                        DataCell(Text(pctEnt == null ? '—' : '${pctEnt.toStringAsFixed(0)}%')),
+                        DataCell(Text(pctEnt == null
+                            ? '—'
+                            : '${pctEnt.toStringAsFixed(0)}%')),
                         DataCell(Text('$atr')),
                         DataCell(Text('$pctT%')),
-                        DataCell(SizedBox(width: 280, child: Text(_projecaoPrazo(p, tree), style: const TextStyle(fontSize: 12)))),
+                        DataCell(SizedBox(
+                            width: 280,
+                            child: Text(_projecaoPrazo(p, tree),
+                                style: const TextStyle(fontSize: 12)))),
                         DataCell(Text(p.projetoEstrategico ? 'Sim' : '—')),
                         DataCell(Text(p.gutProduto?.toString() ?? '—')),
                       ],
@@ -727,15 +810,18 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
             padding: const EdgeInsets.only(bottom: 12),
             child: ListTile(
               tileColor: Colors.grey.shade50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              title: Text(p.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+              title: Text(p.nome,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final r in p.riscosIniciais)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text('• ${r.descricao} (${r.tipo ?? '—'}) · score ${r.score}'),
+                      child: Text(
+                          '• ${r.descricao} (${r.tipo ?? '—'}) · score ${r.score}'),
                     ),
                 ],
               ),
@@ -827,7 +913,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     if (base.isEmpty) return const Center(child: Text('Sem dados'));
     final tipos = <String, int>{};
     for (final p in base) {
-      final t = (p.tipoProjeto == null || p.tipoProjeto!.isEmpty) ? 'Não informado' : p.tipoProjeto!;
+      final t = (p.tipoProjeto == null || p.tipoProjeto!.isEmpty)
+          ? 'Não informado'
+          : p.tipoProjeto!;
       tipos[t] = (tipos[t] ?? 0) + 1;
     }
     final keys = tipos.keys.toList()..sort();
@@ -878,8 +966,10 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               },
             ),
           ),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
         borderData: FlBorderData(show: true),
         barGroups: [
@@ -901,7 +991,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
   }
 
   Widget _barOrcamento(List<ProjectModel> base) {
-    if (base.isEmpty) return const Center(child: Text('Nenhum projeto em curso no filtro'));
+    if (base.isEmpty)
+      return const Center(child: Text('Nenhum projeto em curso no filtro'));
     final maxY = base.fold<double>(
       1,
       (s, p) => math.max(s, p.orcamentoEstimado ?? 0),
@@ -934,13 +1025,17 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               showTitles: true,
               reservedSize: 40,
               getTitlesWidget: (v, m) => Text(
-                v >= 1e6 ? '${(v / 1e6).toStringAsFixed(1)}M' : '${(v / 1000).toStringAsFixed(0)}k',
+                v >= 1e6
+                    ? '${(v / 1e6).toStringAsFixed(1)}M'
+                    : '${(v / 1000).toStringAsFixed(0)}k',
                 style: const TextStyle(fontSize: 9),
               ),
             ),
           ),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
         borderData: FlBorderData(show: true),
         barGroups: [
@@ -951,7 +1046,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                 BarChartRodData(
                   toY: base[i].orcamentoEstimado ?? 0,
                   width: 14,
-                  color: base[i].projetoEstrategico ? Colors.deepOrange : SesProjetosTheme.sidebarBg,
+                  color: base[i].projetoEstrategico
+                      ? Colors.deepOrange
+                      : SesProjetosTheme.sidebarBg,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ],
@@ -965,7 +1062,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     if (base.isEmpty) return const Center(child: Text('Sem projetos'));
     final pts = <FlSpot>[];
     for (var i = 0; i < base.length; i++) {
-      pts.add(FlSpot(i.toDouble(), (_pctTempoDecorrido(base[i]) * 100).clamp(0, 100)));
+      pts.add(FlSpot(
+          i.toDouble(), (_pctTempoDecorrido(base[i]) * 100).clamp(0, 100)));
     }
     return LineChart(
       LineChartData(
@@ -980,7 +1078,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                 final i = v.toInt();
                 if (i < 0 || i >= base.length) return const SizedBox.shrink();
                 final n = base[i].nome;
-                return Text(n.length > 6 ? '${n.substring(0, 5)}…' : n, style: const TextStyle(fontSize: 8));
+                return Text(n.length > 6 ? '${n.substring(0, 5)}…' : n,
+                    style: const TextStyle(fontSize: 8));
               },
             ),
           ),
@@ -988,11 +1087,14 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 32,
-              getTitlesWidget: (v, m) => Text('${v.toInt()}%', style: const TextStyle(fontSize: 10)),
+              getTitlesWidget: (v, m) =>
+                  Text('${v.toInt()}%', style: const TextStyle(fontSize: 10)),
             ),
           ),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
         borderData: FlBorderData(show: true),
         lineBarsData: [
@@ -1050,7 +1152,8 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     );
   }
 
-  Widget _card({required String title, String? subtitle, required Widget child}) {
+  Widget _card(
+      {required String title, String? subtitle, required Widget child}) {
     return Material(
       color: Colors.white,
       elevation: 1,
@@ -1062,13 +1165,17 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
           children: [
             Text(
               title,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF0F172A)),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: Color(0xFF0F172A)),
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700),
+                style: TextStyle(
+                    fontSize: 12, height: 1.35, color: Colors.grey.shade700),
               ),
             ],
             const SizedBox(height: 12),
@@ -1090,7 +1197,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         return Wrap(
           spacing: gap,
           runSpacing: gap,
-          children: [for (final k in items) SizedBox(width: cellW, child: _kpiTile(k))],
+          children: [
+            for (final k in items) SizedBox(width: cellW, child: _kpiTile(k))
+          ],
         );
       },
     );
@@ -1139,7 +1248,10 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               Expanded(
                 child: Text(
                   d.titulo,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5, height: 1.25),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                      height: 1.25),
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1149,12 +1261,16 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
           const SizedBox(height: 8),
           Text(
             d.valor,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+            style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A)),
           ),
           const SizedBox(height: 4),
           Text(
             d.sub,
-            style: TextStyle(fontSize: 10.5, height: 1.3, color: Colors.grey.shade700),
+            style: TextStyle(
+                fontSize: 10.5, height: 1.3, color: Colors.grey.shade700),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),

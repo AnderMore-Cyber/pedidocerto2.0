@@ -11,7 +11,8 @@ List<EtapaFluxoLiminar> etapasFluxoDe(Liminar l) {
 
   final r1 = l.dataRecebimento;
   final r2 = l.dataRecebimentoAssessor;
-  final docOk = l.documentoElaborado != null && l.documentoElaborado!.isNotEmpty;
+  final docOk =
+      l.documentoElaborado != null && l.documentoElaborado!.isNotEmpty;
   final enc = l.dataEncaminhamentoSetor;
   final ret = l.dataRetornoSetor;
   final cumpr = l.dataProtocoloCumprimento;
@@ -38,8 +39,12 @@ List<EtapaFluxoLiminar> etapasFluxoDe(Liminar l) {
     EtapaFluxoLiminar(
       ordem: 3,
       titulo: 'Documento elaborado',
-      subtitulo: docOk ? l.documentoElaborado! : 'Pendente · ${l.tecnicoResponsavelNome ?? '—'}',
-      dataRealizada: docOk ? l.dataEncaminhamentoSetor?.subtract(const Duration(days: 1)) : null,
+      subtitulo: docOk
+          ? l.documentoElaborado!
+          : 'Pendente · ${l.tecnicoResponsavelNome ?? '—'}',
+      dataRealizada: docOk
+          ? l.dataEncaminhamentoSetor?.subtract(const Duration(days: 1))
+          : null,
       situacao: sit(docOk, !docOk && enc != null, atrasGeral && !docOk),
     ),
     EtapaFluxoLiminar(
@@ -47,22 +52,26 @@ List<EtapaFluxoLiminar> etapasFluxoDe(Liminar l) {
       titulo: 'Encaminhamento ao setor',
       subtitulo: enc != null
           ? '${enc.day}/${enc.month}/${enc.year} · ${l.setorCompetente ?? '—'} · prazo ${l.prazoDadoSetorDias ?? '—'} d'
-          : '${l.setorCompetente ?? '—'}',
+          : l.setorCompetente ?? '—',
       dataPrevista: enc,
       dataRealizada: enc,
-      situacao: sit(enc != null, enc == null && docOk, atrasGeral && enc == null && docOk),
+      situacao: sit(enc != null, enc == null && docOk,
+          atrasGeral && enc == null && docOk),
     ),
     EtapaFluxoLiminar(
       ordem: 5,
       titulo: 'Retorno do setor',
-      subtitulo: ret != null ? 'Retorno ${ret.day}/${ret.month}/${ret.year}' : 'Aguardando',
+      subtitulo: ret != null
+          ? 'Retorno ${ret.day}/${ret.month}/${ret.year}'
+          : 'Aguardando',
       dataRealizada: ret,
       situacao: sit(ret != null, enc != null && ret == null, false),
     ),
     EtapaFluxoLiminar(
       ordem: 6,
       titulo: 'Cumprimento',
-      subtitulo: cumpr != null ? 'Protocolo ${l.numeroProtocolo ?? '—'}' : 'Pendente',
+      subtitulo:
+          cumpr != null ? 'Protocolo ${l.numeroProtocolo ?? '—'}' : 'Pendente',
       dataRealizada: cumpr,
       situacao: sit(cumpr != null, false, atrasGeral && cumpr == null),
     ),

@@ -202,6 +202,16 @@ class UsuarioModel {
   bool get isPendenteAprovacao => perfilSistema == 'pendente_aprovacao';
   bool get isAdministrador => perfilSistema == 'administrador';
 
+  /// Cadastro analisado no Macro Sigma-H (não está em `pendente_aprovacao`).
+  bool get cadastroAprovadoNoSistema => !isPendenteAprovacao;
+
+  /// Assessores em liminares: cadastro aprovado no Macro Sigma-H **e** acesso ao módulo Gestão Jurídica
+  /// (solicitação em Meus dados + liberação pelo administrador do módulo, ou perfil admin do módulo).
+  bool get podeSerAssessorLiminares =>
+      cadastroAprovadoNoSistema &&
+      (id != null && id!.isNotEmpty) &&
+      temAcessoModulo(ModuloSistema.juridicaSes);
+
   /// Administradores globais e administradores do módulo podem abrir o bloco correspondente.
   bool temAcessoModulo(String moduloId) {
     if (isAdministrador &&

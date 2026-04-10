@@ -40,10 +40,7 @@ class TapPdfExportService {
       if (_runeIndesejadoPdf(r)) continue;
       out.writeCharCode(r);
     }
-    return out
-        .toString()
-        .replaceAll(RegExp(r' {2,}'), ' ')
-        .trim();
+    return out.toString().replaceAll(RegExp(r' {2,}'), ' ').trim();
   }
 
   static bool _runeIndesejadoPdf(int r) {
@@ -82,7 +79,8 @@ class TapPdfExportService {
   /// Cada PNG é carregado com tolerância a falha (Web/deploy/cache): estados ausentes
   /// são omitidos para o PDF não quebrar inteiro.
   static Future<pw.Widget> _marcaDaguaBrasilA4() async {
-    final sorted = [...kBrazilFigmaStates]..sort((a, b) => b.area.compareTo(a.area));
+    final sorted = [...kBrazilFigmaStates]
+      ..sort((a, b) => b.area.compareTo(a.area));
 
     const fmt = PdfPageFormat.a4;
     final pageW = fmt.width;
@@ -95,7 +93,8 @@ class TapPdfExportService {
 
     final children = <pw.Widget>[
       pw.Positioned.fill(
-        child: pw.Container(color: PdfColor(232 / 255, 238 / 255, 244 / 255)),
+        child: pw.Container(
+            color: const PdfColor(232 / 255, 238 / 255, 244 / 255)),
       ),
     ];
     for (final e in sorted) {
@@ -178,7 +177,8 @@ class TapPdfExportService {
               pw.Expanded(
                 child: pw.Text(
                   'SES Projetos · MT',
-                  style: pw.TextStyle(fontSize: 7.2, color: PdfColors.grey600),
+                  style: const pw.TextStyle(
+                      fontSize: 7.2, color: PdfColors.grey600),
                 ),
               ),
               pw.Expanded(
@@ -201,13 +201,13 @@ class TapPdfExportService {
           padding: const pw.EdgeInsets.only(top: 6),
           child: pw.Text(
             'Página ${ctx.pageNumber} de ${ctx.pagesCount}',
-            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
           ),
         ),
         build: (context) => [
           pw.Text(
             'Governo do Estado de Mato Grosso | Secretaria de Estado de Saúde | SES Projetos',
-            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
           ),
           pw.SizedBox(height: 3),
           pw.Container(
@@ -247,7 +247,8 @@ class TapPdfExportService {
           _secaoParagrafoRich('Justificativa', projeto.justificativa),
           _secaoParagrafoRich('Objetivos', projeto.objetivos),
           _secaoParagrafoRich('Escopo', projeto.escopo),
-          _secaoParagrafoRich('Alinhamento estratégico', projeto.alinhamentoEstrategico),
+          _secaoParagrafoRich(
+              'Alinhamento estratégico', projeto.alinhamentoEstrategico),
           _secaoRiscos(projeto),
           _divisorSecaoGrande(),
           pw.Inseparable(
@@ -271,7 +272,8 @@ class TapPdfExportService {
                   ),
                 ),
                 pw.SizedBox(height: 4),
-                if (arvore != null && arvore.areas.isNotEmpty) _responsaveisNoPlanoPdf(arvore),
+                if (arvore != null && arvore.areas.isNotEmpty)
+                  _responsaveisNoPlanoPdf(arvore),
                 pw.SizedBox(height: 6),
                 if (arvore == null || arvore.areas.isEmpty)
                   pw.Text('Nenhuma etapa cadastrada.', style: _estiloCorpo),
@@ -279,13 +281,15 @@ class TapPdfExportService {
             ),
           ),
           if (arvore != null && arvore.areas.isNotEmpty) ..._planoPdf(arvore),
-          if (arvore != null && arvore.areas.isNotEmpty) _secaoDependenciasResumoPdf(arvore),
+          if (arvore != null && arvore.areas.isNotEmpty)
+            _secaoDependenciasResumoPdf(arvore),
           pw.SizedBox(height: 10),
           pw.Text(
             'Documento gerado para impressão. Integrações SEI/PNCP (quando houver): '
             'SEI ${projeto.seiNumeroProcesso?.trim().isNotEmpty == true ? _pdfSafe(projeto.seiNumeroProcesso) : '-'} | '
             'PNCP ${projeto.pncpIdentificador?.trim().isNotEmpty == true ? _pdfSafe(projeto.pncpIdentificador) : '-'}',
-            style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700, lineSpacing: 0.06),
+            style: const pw.TextStyle(
+                fontSize: 7.5, color: PdfColors.grey700, lineSpacing: 0.06),
           ),
         ],
       ),
@@ -383,7 +387,8 @@ class TapPdfExportService {
   }
 
   /// Código TAP + nome da entrega referenciada (ex.: 1.2 Nome).
-  static String? _legendaEntregaPredecessora(ProjectTree arvore, String? depId) {
+  static String? _legendaEntregaPredecessora(
+      ProjectTree arvore, String? depId) {
     if (depId == null || depId.isEmpty) return null;
     for (var ai = 0; ai < arvore.areas.length; ai++) {
       final at = arvore.areas[ai];
@@ -416,7 +421,8 @@ class TapPdfExportService {
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return pw.Text(
       'Responsáveis citados no plano: ${sorted.join('; ')}',
-      style: pw.TextStyle(fontSize: 8.5, color: PdfColors.grey900, lineSpacing: 0.08),
+      style: const pw.TextStyle(
+          fontSize: 8.5, color: PdfColors.grey900, lineSpacing: 0.08),
     );
   }
 
@@ -425,21 +431,24 @@ class TapPdfExportService {
     for (var ai = 0; ai < arvore.areas.length; ai++) {
       final at = arvore.areas[ai];
       final ce = TapHierarquiaCodigo.etapa(ai + 1);
-      final depEt = _legendaEntregaPredecessora(arvore, at.area.dependsOnDemandId);
+      final depEt =
+          _legendaEntregaPredecessora(arvore, at.area.dependsOnDemandId);
       if (depEt != null) {
         linhas.add('Etapa $ce depende da entrega $depEt');
       }
       for (var di = 0; di < at.demands.length; di++) {
         final dt = at.demands[di];
         final cd = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
-        final depD = _legendaEntregaPredecessora(arvore, dt.demand.dependsOnDemandId);
+        final depD =
+            _legendaEntregaPredecessora(arvore, dt.demand.dependsOnDemandId);
         if (depD != null) {
           linhas.add('Entrega $cd depende da entrega $depD');
         }
         for (var ti = 0; ti < dt.tasks.length; ti++) {
           final tk = dt.tasks[ti];
           final ct = TapHierarquiaCodigo.tarefa(ai + 1, di + 1, ti + 1);
-          final depT = _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
+          final depT =
+              _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
           if (depT != null) {
             linhas.add('Tarefa $ct depende da entrega $depT');
           }
@@ -477,7 +486,8 @@ class TapPdfExportService {
       final depEtLeg = _legendaEntregaPredecessora(arvore, a.dependsOnDemandId);
       final linhaEtapa = <String>[
         'Período: ${_fmtPeriodo(a.dataInicio, a.dataFim)}',
-        if (a.teamNome != null && a.teamNome!.trim().isNotEmpty) 'Time: ${_pdfSafe(a.teamNome)}',
+        if (a.teamNome != null && a.teamNome!.trim().isNotEmpty)
+          'Time: ${_pdfSafe(a.teamNome)}',
         if (a.responsavelNome != null && a.responsavelNome!.trim().isNotEmpty)
           'Resp.: ${_pdfSafe(a.responsavelNome)}',
       ].join(' | ');
@@ -542,7 +552,8 @@ class TapPdfExportService {
         final dt = at.demands[di];
         final cd = TapHierarquiaCodigo.entrega(ai + 1, di + 1);
         final d = dt.demand;
-        final depDLeg = _legendaEntregaPredecessora(arvore, d.dependsOnDemandId);
+        final depDLeg =
+            _legendaEntregaPredecessora(arvore, d.dependsOnDemandId);
         final linhaEnt = <String>[
           _fmtPeriodo(d.dataInicio, d.dataFim),
           if (d.responsavelNome != null && d.responsavelNome!.trim().isNotEmpty)
@@ -559,7 +570,9 @@ class TapPdfExportService {
                   width: double.infinity,
                   padding: const pw.EdgeInsets.only(bottom: 2),
                   decoration: const pw.BoxDecoration(
-                    border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.45)),
+                    border: pw.Border(
+                        bottom: pw.BorderSide(
+                            color: PdfColors.grey400, width: 0.45)),
                   ),
                   child: pw.RichText(
                     text: pw.TextSpan(
@@ -574,7 +587,8 @@ class TapPdfExportService {
                         ),
                         pw.TextSpan(
                           text: '$cd  ${_pdfSafe(d.nome)}',
-                          style: pw.TextStyle(fontSize: 9.3, fontWeight: pw.FontWeight.bold),
+                          style: pw.TextStyle(
+                              fontSize: 9.3, fontWeight: pw.FontWeight.bold),
                         ),
                       ],
                     ),
@@ -607,10 +621,12 @@ class TapPdfExportService {
         for (var ti = 0; ti < dt.tasks.length; ti++) {
           final tk = dt.tasks[ti];
           final ct = TapHierarquiaCodigo.tarefa(ai + 1, di + 1, ti + 1);
-          final depTLeg = _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
+          final depTLeg =
+              _legendaEntregaPredecessora(arvore, tk.dependsOnDemandId);
           final linhaTar = <String>[
             _fmtPeriodo(tk.dataInicio, tk.dataFim),
-            if (tk.responsavelNome != null && tk.responsavelNome!.trim().isNotEmpty)
+            if (tk.responsavelNome != null &&
+                tk.responsavelNome!.trim().isNotEmpty)
               'Resp.: ${_pdfSafe(tk.responsavelNome)}',
           ].join(' | ');
 
@@ -646,14 +662,15 @@ class TapPdfExportService {
                               ),
                               pw.TextSpan(
                                 text: '$ct  ${_pdfSafe(tk.titulo)}',
-                                style: const pw.TextStyle(fontSize: 8.6, lineSpacing: 0.06),
+                                style: const pw.TextStyle(
+                                    fontSize: 8.6, lineSpacing: 0.06),
                               ),
                             ],
                           ),
                         ),
                         pw.Text(
                           linhaTar,
-                          style: pw.TextStyle(
+                          style: const pw.TextStyle(
                             fontSize: 7.8,
                             color: PdfColors.grey800,
                             lineSpacing: 0.04,

@@ -140,6 +140,14 @@ class _AuthWrapperState extends State<AuthWrapper> {
     setState(() {});
   }
 
+  /// Encerra sessão Supabase e reconstrói a árvore (volta ao login).
+  void _sair() {
+    PermissaoService.limparCache();
+    Supabase.instance.client.auth.signOut().whenComplete(() {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = Supabase.instance.client.auth.currentSession;
@@ -152,7 +160,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
       );
     }
     if (session != null) {
-      return LoggedInWrapper(onSair: _goToLoggedIn);
+      return LoggedInWrapper(onSair: _sair);
     }
     if (_showRegister) {
       return RegisterScreen(

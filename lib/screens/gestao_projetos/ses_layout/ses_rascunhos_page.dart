@@ -105,7 +105,8 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(_erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          child: Text(_erro!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ),
       );
     }
@@ -130,7 +131,10 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                         children: [
                           Text(
                             'Meus rascunhos',
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(
                                   fontWeight: FontWeight.w800,
                                   color: const Color(0xFF0F172A),
                                 ),
@@ -138,7 +142,8 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                           const SizedBox(height: 4),
                           Text(
                             'TAPs salvos como rascunho. Toque para continuar a edição.',
-                            style: TextStyle(color: Colors.grey.shade700, fontSize: 14),
+                            style: TextStyle(
+                                color: Colors.grey.shade700, fontSize: 14),
                           ),
                         ],
                       ),
@@ -156,17 +161,20 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     child: Column(
                       children: [
-                        Icon(Icons.edit_note_outlined, size: 56, color: Colors.grey.shade400),
+                        Icon(Icons.edit_note_outlined,
+                            size: 56, color: Colors.grey.shade400),
                         const SizedBox(height: 16),
                         Text(
                           'Nenhum rascunho seu ainda.',
-                          style: TextStyle(color: Colors.grey.shade700, fontSize: 16),
+                          style: TextStyle(
+                              color: Colors.grey.shade700, fontSize: 16),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           'Use o menu TAP, preencha o termo e use Salvar como rascunho ou Salvar.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                          style: TextStyle(
+                              color: Colors.grey.shade600, fontSize: 13),
                         ),
                       ],
                     ),
@@ -184,25 +192,32 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _lista.length,
-                        separatorBuilder: (_, __) => Divider(height: 1, color: Colors.grey.shade200),
+                        separatorBuilder: (_, __) =>
+                            Divider(height: 1, color: Colors.grey.shade200),
                         itemBuilder: (context, i) {
                           final p = _lista[i];
                           return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 6),
                             leading: CircleAvatar(
-                              backgroundColor: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12),
-                              child: Icon(Icons.description_outlined, color: SesProjetosTheme.sidebarBg),
+                              backgroundColor: SesProjetosTheme.sidebarBg
+                                  .withValues(alpha: 0.12),
+                              child: const Icon(Icons.description_outlined,
+                                  color: SesProjetosTheme.sidebarBg),
                             ),
                             title: Text(
                               p.nome.isEmpty ? '(Sem nome)' : p.nome,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
                               '${p.dataInicio.toIso8601String().split('T').first} → '
                               '${p.dataFim.toIso8601String().split('T').first} · ${_tipoLabel(p.tipoProjeto)}',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey.shade700),
                             ),
-                            trailing: Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                            trailing: Icon(Icons.chevron_right,
+                                color: Colors.grey.shade400),
                             onTap: () => _abrirRascunho(p),
                           );
                         },

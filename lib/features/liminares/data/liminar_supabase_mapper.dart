@@ -126,6 +126,66 @@ List<Map<String, dynamic>> historicoToJsonList(List<HistoricoAlteracaoLiminar> l
       .toList();
 }
 
+String? _nullIfEmpty(String? s) {
+  if (s == null) return null;
+  final t = s.trim();
+  return t.isEmpty ? null : t;
+}
+
+/// Monta o payload de `INSERT` em `public.liminares`.
+Map<String, dynamic> liminarCadastroToInsertRow(
+  LiminarCadastroDto dto, {
+  required DateTime prazoFinal,
+  required String historicoAutorNome,
+  String? createdByUuid,
+}) {
+  final hist = <Map<String, dynamic>>[
+    {
+      'id': 'h-${DateTime.now().millisecondsSinceEpoch}',
+      'quando': DateTime.now().toUtc().toIso8601String(),
+      'usuario': historicoAutorNome,
+      'campo': 'cadastro',
+      'valor_anterior': '',
+      'valor_novo': 'Liminar cadastrada no SisLiminar',
+    },
+  ];
+  final aid = _nullIfEmpty(dto.assessorJuridicoId);
+  final row = <String, dynamic>{
+    'processo_sigadoc': dto.processoSigadoc.trim(),
+    'processo_apenso': _nullIfEmpty(dto.processoApenso),
+    'valor_causa': dto.valorCausa,
+    'nome_paciente': dto.nomePaciente.trim(),
+    'cpf_cns': _nullIfEmpty(dto.cpfCns),
+    'representante': _nullIfEmpty(dto.representante),
+    'componente': _nullIfEmpty(dto.componente),
+    'especialidade': dto.especialidade.trim(),
+    'procedimento': dto.procedimento.trim(),
+    'prioridade': dto.prioridade.dbValue,
+    'faixa_etaria': _nullIfEmpty(dto.faixaEtaria),
+    'processo_judicial': dto.processoJudicial.trim(),
+    'natureza': dto.natureza.trim(),
+    'patrono': _nullIfEmpty(dto.patrono),
+    'vara': dto.vara.trim(),
+    'comarca': dto.comarca.trim(),
+    'assessor_juridico_id': aid,
+    'assessor_juridico_nome':
+        dto.assessorJuridicoNome.trim().isEmpty ? '—' : dto.assessorJuridicoNome.trim(),
+    'setor_competente': _nullIfEmpty(dto.setorCompetente),
+    'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
+    'meio_recebimento': dto.meioRecebimento.trim(),
+    'prazo_final': prazoFinal.toUtc().toIso8601String(),
+    'status': StatusLiminar.aCumprir.dbValue,
+    'andamento': 'Cadastrada no sistema',
+    'situacao_atual': 'Aguardando análise e distribuição',
+    'urgencia': dto.urgencia,
+    'anexos_json': <dynamic>[],
+    'historico_json': hist,
+  };
+  final cb = _nullIfEmpty(createdByUuid);
+  if (cb != null) row['created_by'] = cb;
+  return row;
+}
+
 AlertaLiminar alertaFromSupabaseRow(Map<String, dynamic> row) {
   final criado = _parseTs(row['created_at']) ?? DateTime.now();
   return AlertaLiminar(

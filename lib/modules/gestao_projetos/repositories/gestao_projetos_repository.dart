@@ -98,6 +98,8 @@ class GestaoProjetosRepository {
     String? gerenteId,
     String? buscaNome,
     String? createdBy,
+    String? projectId,
+    bool? projetoEstrategico,
   }) async {
     var q = _c.from('projects').select();
     if (status != null) {
@@ -114,6 +116,12 @@ class GestaoProjetosRepository {
     }
     if (buscaNome != null && buscaNome.trim().isNotEmpty) {
       q = q.ilike('nome', '%${buscaNome.trim()}%');
+    }
+    if (projectId != null && projectId.trim().isNotEmpty) {
+      q = q.eq('id', projectId.trim());
+    }
+    if (projetoEstrategico != null) {
+      q = q.eq('projeto_estrategico', projetoEstrategico);
     }
     final res = await q.order('data_inicio', ascending: false);
     final list = res as List<dynamic>;

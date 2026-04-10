@@ -63,7 +63,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 2, child: _tabelaCriticas(context, criticas)),
+                    Expanded(
+                        flex: 2, child: _tabelaCriticas(context, criticas)),
                     const SizedBox(width: 16),
                     Expanded(child: _proximos7(context, prox7)),
                   ],
@@ -109,7 +110,10 @@ class SisLiminarDashboardPage extends StatelessWidget {
                     value: e.value.toDouble(),
                     title: '${e.value}',
                     radius: 52,
-                    titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
+                    titleStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white),
                   );
                 }),
               ),
@@ -130,7 +134,7 @@ class SisLiminarDashboardPage extends StatelessWidget {
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
                 maxY: (take.isEmpty ? 1 : take.first.value).toDouble() + 2,
-                gridData: FlGridData(show: true),
+                gridData: const FlGridData(show: true),
                 titlesData: FlTitlesData(
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
@@ -138,7 +142,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
                       reservedSize: 28,
                       getTitlesWidget: (v, _) {
                         final i = v.toInt();
-                        if (i < 0 || i >= take.length) return const SizedBox.shrink();
+                        if (i < 0 || i >= take.length)
+                          return const SizedBox.shrink();
                         final name = take[i].key;
                         return Padding(
                           padding: const EdgeInsets.only(top: 6),
@@ -150,11 +155,13 @@ class SisLiminarDashboardPage extends StatelessWidget {
                       },
                     ),
                   ),
-                  leftTitles: AxisTitles(
+                  leftTitles: const AxisTitles(
                     sideTitles: SideTitles(showTitles: true, reservedSize: 24),
                   ),
-                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
                 ),
                 borderData: FlBorderData(show: true),
                 barGroups: List.generate(
@@ -166,7 +173,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
                         toY: take[i].value.toDouble(),
                         width: 18,
                         color: SisLiminarTheme.primaryBlue,
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(4)),
                       ),
                     ],
                   ),
@@ -184,26 +192,31 @@ class SisLiminarDashboardPage extends StatelessWidget {
     for (var i = 0; i < keys.length; i++) {
       final k = keys[i];
       spotsE.add(FlSpot(i.toDouble(), (m.entradasPorDia[k] ?? 0).toDouble()));
-      spotsC.add(FlSpot(i.toDouble(), (m.cumprimentosPorDia[k] ?? 0).toDouble()));
+      spotsC
+          .add(FlSpot(i.toDouble(), (m.cumprimentosPorDia[k] ?? 0).toDouble()));
     }
     return _chartCard(
       title: 'Entradas vs. cumprimentos (30 dias)',
       height: 240,
       child: LineChart(
         LineChartData(
-          gridData: FlGridData(show: true),
+          gridData: const FlGridData(show: true),
           titlesData: FlTitlesData(
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
                 reservedSize: 22,
                 interval: 5,
-                getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 9)),
+                getTitlesWidget: (v, _) =>
+                    Text('${v.toInt()}', style: const TextStyle(fontSize: 9)),
               ),
             ),
-            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 28)),
-            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: true, reservedSize: 28)),
+            topTitles:
+                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles:
+                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           ),
           borderData: FlBorderData(show: true),
           lineBarsData: [
@@ -226,7 +239,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _chartCard({required String title, required double height, required Widget child}) {
+  Widget _chartCard(
+      {required String title, required double height, required Widget child}) {
     return Material(
       color: Colors.white,
       elevation: 1,
@@ -256,7 +270,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Text('Liminares críticas', style: TextStyle(fontWeight: FontWeight.w800)),
+                const Text('Liminares críticas',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
                 const Spacer(),
                 TextButton(onPressed: () {}, child: const Text('Ver todas →')),
               ],
@@ -271,7 +286,8 @@ class SisLiminarDashboardPage extends StatelessWidget {
                           (l) => Card(
                             child: ListTile(
                               title: Text(l.processoSigadoc),
-                              subtitle: Text('${l.nomePaciente} · ${l.comarca}'),
+                              subtitle:
+                                  Text('${l.nomePaciente} · ${l.comarca}'),
                               trailing: FilledButton(
                                 onPressed: () => onAbrirLiminar(l.id),
                                 child: const Text('Registrar'),
@@ -304,8 +320,13 @@ class SisLiminarDashboardPage extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Text(l.processoSigadoc, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                    Text(l.nomePaciente, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                                    Text(l.processoSigadoc,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600)),
+                                    Text(l.nomePaciente,
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade700)),
                                   ],
                                 ),
                               ),
@@ -317,7 +338,9 @@ class SisLiminarDashboardPage extends StatelessWidget {
                             DataCell(
                               FilledButton(
                                 onPressed: () => onAbrirLiminar(l.id),
-                                style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.primaryBlue),
+                                style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        SisLiminarTheme.primaryBlue),
                                 child: const Text('Registrar'),
                               ),
                             ),
@@ -365,7 +388,9 @@ class SisLiminarDashboardPage extends StatelessWidget {
         border: Border.all(color: c),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(s.labelPt, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
+      child: Text(s.labelPt,
+          style:
+              TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
 
@@ -380,19 +405,24 @@ class SisLiminarDashboardPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Próximos 7 dias', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text('Próximos 7 dias',
+                style: TextStyle(fontWeight: FontWeight.w800)),
             const Divider(),
             if (list.isEmpty)
-              Text('Nenhum vencimento.', style: TextStyle(color: Colors.grey.shade600))
+              Text('Nenhum vencimento.',
+                  style: TextStyle(color: Colors.grey.shade600))
             else
               ...list.take(6).map(
                     (l) => ListTile(
                       dense: true,
-                      title: Text(l.nomePaciente, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${l.processoSigadoc} · ${l.especialidade} · ${l.comarca}'),
+                      title: Text(l.nomePaciente,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                          '${l.processoSigadoc} · ${l.especialidade} · ${l.comarca}'),
                       trailing: Chip(
                         label: Text(df.format(l.prazoFinal ?? DateTime.now())),
-                        backgroundColor: SisLiminarTheme.warning.withValues(alpha: 0.25),
+                        backgroundColor:
+                            SisLiminarTheme.warning.withValues(alpha: 0.25),
                       ),
                       onTap: () => onAbrirLiminar(l.id),
                     ),
@@ -414,14 +444,20 @@ class _KpiGrid extends StatelessWidget {
     final m = metrics;
     final fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ');
     final items = <_KpiItem>[
-      _KpiItem('Liminares ativas', '${m.totalAtivas}', Icons.balance, SisLiminarTheme.primaryBlue, null),
-      _KpiItem('Vencendo em 24h', '${m.vencendo24h}', Icons.warning_amber, SisLiminarTheme.danger, SisLiminarTheme.danger),
-      _KpiItem('Vencendo em 72h', '${m.vencendo72h}', Icons.schedule, SisLiminarTheme.warning, SisLiminarTheme.warning),
-      _KpiItem('Cumpridas (semana)', '${m.cumpridasSemana}', Icons.check_circle, SisLiminarTheme.success,
-          SisLiminarTheme.success),
-      _KpiItem('Em atraso', '${m.emAtraso}', Icons.gavel, SisLiminarTheme.danger, SisLiminarTheme.danger),
-      _KpiItem('Aguard. manifestação', '${m.aguardandoManifestacao}', Icons.trending_up, SisLiminarTheme.purple, null),
-      _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money, Colors.grey.shade700, null),
+      _KpiItem('Liminares ativas', '${m.totalAtivas}', Icons.balance,
+          SisLiminarTheme.primaryBlue, null),
+      _KpiItem('Vencendo em 24h', '${m.vencendo24h}', Icons.warning_amber,
+          SisLiminarTheme.danger, SisLiminarTheme.danger),
+      _KpiItem('Vencendo em 72h', '${m.vencendo72h}', Icons.schedule,
+          SisLiminarTheme.warning, SisLiminarTheme.warning),
+      _KpiItem('Cumpridas (semana)', '${m.cumpridasSemana}', Icons.check_circle,
+          SisLiminarTheme.success, SisLiminarTheme.success),
+      _KpiItem('Em atraso', '${m.emAtraso}', Icons.gavel,
+          SisLiminarTheme.danger, SisLiminarTheme.danger),
+      _KpiItem('Aguard. manifestação', '${m.aguardandoManifestacao}',
+          Icons.trending_up, SisLiminarTheme.purple, null),
+      _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money,
+          Colors.grey.shade700, null),
     ];
 
     return LayoutBuilder(
@@ -448,7 +484,8 @@ class _KpiGrid extends StatelessWidget {
                 decoration: it.borderTop != null
                     ? BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        border: Border(top: BorderSide(color: it.borderTop!, width: 3)),
+                        border: Border(
+                            top: BorderSide(color: it.borderTop!, width: 3)),
                       )
                     : null,
                 padding: const EdgeInsets.all(12),
@@ -462,10 +499,13 @@ class _KpiGrid extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(it.valor,
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w800),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis),
-                          Text(it.titulo, style: TextStyle(fontSize: 10, color: Colors.grey.shade700)),
+                          Text(it.titulo,
+                              style: TextStyle(
+                                  fontSize: 10, color: Colors.grey.shade700)),
                         ],
                       ),
                     ),

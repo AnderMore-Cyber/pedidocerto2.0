@@ -140,6 +140,30 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<String> criarLiminar(
+    LiminarCadastroDto dto, {
+    String operadorNome = 'Usuário',
+    String? operadorId,
+  }) async {
+    final prazo =
+        calcularPrazoFinalPorPrioridade(dto.dataRecebimento, dto.prioridade);
+    final row = liminarCadastroToInsertRow(
+      dto,
+      prazoFinal: prazo,
+      historicoAutorNome: operadorNome,
+      createdByUuid: operadorId,
+    );
+    final ins = await _c.from(_tLim).insert(row).select('id').single();
+    final id = ins['id']?.toString();
+    if (id == null || id.isEmpty) {
+      throw Exception('Resposta sem id ao cadastrar liminar.');
+    }
+    await _reloadFromDb();
+    _notify();
+    return id;
+  }
+
+  @override
   Future<void> registrarCumprimento(RegistroCumprimentoDto dto) async {
     final l = getById(dto.liminarId);
     if (l == null) return;
@@ -188,7 +212,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   List<(String id, String nome)> get assessoresDistintos {
     final m = <String, String>{};
     for (final l in _items) {
-      m[l.assessorJuridicoId] = l.assessorJuridicoNome;
+      final id = l.assessorJuridicoId.trim();
+      if (id.isEmpty) continue;
+      m[id] = l.assessorJuridicoNome;
     }
     return m.entries.map((e) => (e.key, e.value)).toList();
   }

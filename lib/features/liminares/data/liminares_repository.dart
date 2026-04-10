@@ -28,6 +28,14 @@ abstract class LiminaresRepository {
 
   Future<void> registrarCumprimento(RegistroCumprimentoDto dto);
 
+  /// Cria registro no banco (ou mock) e devolve o `id` da liminar.
+  /// [operadorNome] / [operadorId] vêm do usuário logado no Macro Sigma-H.
+  Future<String> criarLiminar(
+    LiminarCadastroDto dto, {
+    String operadorNome = 'Usuário',
+    String? operadorId,
+  });
+
   List<String> get comarcasDistintas;
 
   List<String> get especialidadesDistintas;

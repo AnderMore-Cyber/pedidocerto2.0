@@ -12,7 +12,8 @@ class SisLiminarRelatoriosPage extends StatefulWidget {
   final LiminaresRepository repo;
 
   @override
-  State<SisLiminarRelatoriosPage> createState() => _SisLiminarRelatoriosPageState();
+  State<SisLiminarRelatoriosPage> createState() =>
+      _SisLiminarRelatoriosPageState();
 }
 
 class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
@@ -38,7 +39,10 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
               SizedBox(
                 width: 140,
                 child: TextFormField(
-                  decoration: const InputDecoration(labelText: 'De', border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                      labelText: 'De',
+                      border: OutlineInputBorder(),
+                      isDense: true),
                   readOnly: true,
                   controller: TextEditingController(text: '01/01/2025'),
                 ),
@@ -46,25 +50,34 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
               SizedBox(
                 width: 140,
                 child: TextFormField(
-                  decoration: const InputDecoration(labelText: 'Até', border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                      labelText: 'Até',
+                      border: OutlineInputBorder(),
+                      isDense: true),
                   readOnly: true,
-                  controller: TextEditingController(text: DateFormat('dd/MM/yyyy').format(DateTime.now())),
+                  controller: TextEditingController(
+                      text: DateFormat('dd/MM/yyyy').format(DateTime.now())),
                 ),
               ),
               DropdownButton<String>(
                 value: 'todos',
                 items: const [
-                  DropdownMenuItem(value: 'todos', child: Text('Todos os assessores')),
+                  DropdownMenuItem(
+                      value: 'todos', child: Text('Todos os assessores')),
                 ],
                 onChanged: (_) => setState(() {}),
               ),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.sidebarBg),
+                style: FilledButton.styleFrom(
+                    backgroundColor: SisLiminarTheme.sidebarBg),
                 onPressed: () {},
                 icon: const Icon(Icons.download),
                 label: const Text('Exportar Excel'),
               ),
-              OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF')),
+              OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('PDF')),
             ],
           ),
           const SizedBox(height: 16),
@@ -79,12 +92,20 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
                 mainAxisSpacing: 12,
                 childAspectRatio: 1.6,
                 children: [
-                  _kpi('Total recebidas', '$total', 'Período selecionado', Icons.show_chart, SisLiminarTheme.primaryBlue),
-                  _kpi('Cumpridas', '$cumpridas', 'Taxa: ${taxa.toStringAsFixed(1)}%', Icons.trending_up, SisLiminarTheme.success),
-                  _kpi('Em atraso', '$atraso', 'Sem cumprimento', Icons.trending_down, SisLiminarTheme.danger),
+                  _kpi('Total recebidas', '$total', 'Período selecionado',
+                      Icons.show_chart, SisLiminarTheme.primaryBlue),
+                  _kpi(
+                      'Cumpridas',
+                      '$cumpridas',
+                      'Taxa: ${taxa.toStringAsFixed(1)}%',
+                      Icons.trending_up,
+                      SisLiminarTheme.success),
+                  _kpi('Em atraso', '$atraso', 'Sem cumprimento',
+                      Icons.trending_down, SisLiminarTheme.danger),
                   _kpi(
                     'Valor em risco',
-                    NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ').format(m.valorEmRisco),
+                    NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ')
+                        .format(m.valorEmRisco),
                     'Processos atrasados',
                     Icons.attach_money,
                     Colors.grey.shade700,
@@ -107,8 +128,11 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
             child: _aba == 0
                 ? _graficoCumprimento(m)
                 : _aba == 1
-                    ? const Center(child: Text('Relatório de prazos — use os filtros e exporte.'))
-                    : const Center(child: Text('Relatório de bloqueios — em evolução.')),
+                    ? const Center(
+                        child: Text(
+                            'Relatório de prazos — use os filtros e exporte.'))
+                    : const Center(
+                        child: Text('Relatório de bloqueios — em evolução.')),
           ),
         ],
       ),
@@ -140,9 +164,12 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
           children: [
             Icon(ic, color: col),
             const Spacer(),
-            Text(v, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Text(v,
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
             Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(sub, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+            Text(sub,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
           ],
         ),
       ),
@@ -160,37 +187,49 @@ class _SisLiminarRelatoriosPageState extends State<SisLiminarRelatoriosPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Evolução mensal (recebidas vs cumpridas vs atrasadas)', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text('Evolução mensal (recebidas vs cumpridas vs atrasadas)',
+                style: TextStyle(fontWeight: FontWeight.w800)),
             SizedBox(
               height: 220,
               child: LineChart(
                 LineChartData(
-                  gridData: FlGridData(show: true),
-                  titlesData: FlTitlesData(
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 22)),
-                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 28)),
-                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  gridData: const FlGridData(show: true),
+                  titlesData: const FlTitlesData(
+                    bottomTitles: AxisTitles(
+                        sideTitles:
+                            SideTitles(showTitles: true, reservedSize: 22)),
+                    leftTitles: AxisTitles(
+                        sideTitles:
+                            SideTitles(showTitles: true, reservedSize: 28)),
+                    topTitles:
+                        AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    rightTitles:
+                        AxisTitles(sideTitles: SideTitles(showTitles: false)),
                   ),
                   borderData: FlBorderData(show: true),
                   lineBarsData: [
                     LineChartBarData(
-                      spots: List.generate(6, (i) => FlSpot(i.toDouble(), 10 + i * 2.0)),
+                      spots: List.generate(
+                          6, (i) => FlSpot(i.toDouble(), 10 + i * 2.0)),
                       color: SisLiminarTheme.primaryBlue,
                     ),
                     LineChartBarData(
-                      spots: List.generate(6, (i) => FlSpot(i.toDouble(), 5 + i * 1.5)),
+                      spots: List.generate(
+                          6, (i) => FlSpot(i.toDouble(), 5 + i * 1.5)),
                       color: SisLiminarTheme.success,
                     ),
                     LineChartBarData(
-                      spots: List.generate(6, (i) => FlSpot(i.toDouble(), 2 + i * 0.8)),
+                      spots: List.generate(
+                          6, (i) => FlSpot(i.toDouble(), 2 + i * 0.8)),
                       color: SisLiminarTheme.danger,
                     ),
                   ],
                 ),
               ),
             ),
-            const Text('Legenda: azul = recebidas · verde = cumpridas · vermelho = atrasadas', style: TextStyle(fontSize: 11)),
+            const Text(
+                'Legenda: azul = recebidas · verde = cumpridas · vermelho = atrasadas',
+                style: TextStyle(fontSize: 11)),
           ],
         ),
       ),

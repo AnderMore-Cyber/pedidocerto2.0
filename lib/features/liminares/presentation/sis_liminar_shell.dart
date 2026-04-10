@@ -58,7 +58,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 0:
           return SisLiminarDashboardPage(repo: widget.repo, onAbrirLiminar: _abrirDetalhe);
         case 1:
-          return SisLiminarListaPage(repo: widget.repo, onAbrirLiminar: _abrirDetalhe);
+          return SisLiminarListaPage(
+            repo: widget.repo,
+            usuarioLogado: widget.usuarioLogado,
+            onAbrirLiminar: _abrirDetalhe,
+          );
         case 2:
           return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
         case 3:

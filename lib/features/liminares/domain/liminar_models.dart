@@ -249,6 +249,57 @@ class RegistroCumprimentoDto {
   final String? observacoes;
 }
 
+/// Dados para nova liminar (persistência em `public.liminares`).
+class LiminarCadastroDto {
+  LiminarCadastroDto({
+    required this.processoSigadoc,
+    required this.nomePaciente,
+    this.cpfCns,
+    this.representante,
+    this.componente,
+    required this.especialidade,
+    required this.procedimento,
+    required this.prioridade,
+    this.faixaEtaria,
+    required this.processoJudicial,
+    required this.natureza,
+    this.patrono,
+    required this.vara,
+    required this.comarca,
+    this.assessorJuridicoId,
+    required this.assessorJuridicoNome,
+    required this.dataRecebimento,
+    required this.meioRecebimento,
+    this.processoApenso,
+    this.valorCausa,
+    this.setorCompetente,
+    this.urgencia = false,
+  });
+
+  final String processoSigadoc;
+  final String nomePaciente;
+  final String? cpfCns;
+  final String? representante;
+  final String? componente;
+  final String especialidade;
+  final String procedimento;
+  final PrioridadeLiminar prioridade;
+  final String? faixaEtaria;
+  final String processoJudicial;
+  final String natureza;
+  final String? patrono;
+  final String vara;
+  final String comarca;
+  final String? assessorJuridicoId;
+  final String assessorJuridicoNome;
+  final DateTime dataRecebimento;
+  final String meioRecebimento;
+  final String? processoApenso;
+  final double? valorCausa;
+  final String? setorCompetente;
+  final bool urgencia;
+}
+
 class FiltroLiminaresDto {
   FiltroLiminaresDto({
     this.status = const [],

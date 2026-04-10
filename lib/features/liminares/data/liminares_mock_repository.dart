@@ -112,6 +112,82 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<String> criarLiminar(
+    LiminarCadastroDto dto, {
+    String operadorNome = 'Usuário',
+    String? operadorId,
+  }) async {
+    final prazo =
+        calcularPrazoFinalPorPrioridade(dto.dataRecebimento, dto.prioridade);
+    final id = 'lim-${DateTime.now().millisecondsSinceEpoch}';
+    final assessorId = dto.assessorJuridicoId?.trim();
+    String? opt(String? s) {
+      if (s == null) return null;
+      final t = s.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final l = Liminar(
+      id: id,
+      processoSigadoc: dto.processoSigadoc.trim(),
+      processoApenso: opt(dto.processoApenso),
+      valorCausa: dto.valorCausa,
+      nomePaciente: dto.nomePaciente.trim(),
+      cpfCns: opt(dto.cpfCns),
+      representante: opt(dto.representante),
+      componente: opt(dto.componente),
+      especialidade: dto.especialidade.trim(),
+      procedimento: dto.procedimento.trim(),
+      prioridade: dto.prioridade,
+      faixaEtaria: opt(dto.faixaEtaria),
+      processoJudicial: dto.processoJudicial.trim(),
+      natureza: dto.natureza.trim(),
+      patrono: opt(dto.patrono),
+      vara: dto.vara.trim(),
+      comarca: dto.comarca.trim(),
+      assessorJuridicoId: (assessorId == null || assessorId.isEmpty) ? '' : assessorId,
+      assessorJuridicoNome: dto.assessorJuridicoNome.trim().isEmpty
+          ? '—'
+          : dto.assessorJuridicoNome.trim(),
+      tecnicoResponsavelId: null,
+      tecnicoResponsavelNome: null,
+      setorCompetente: opt(dto.setorCompetente),
+      dataRecebimento: dto.dataRecebimento,
+      meioRecebimento: dto.meioRecebimento.trim(),
+      dataRecebimentoAssessor: null,
+      prazoFinal: prazo,
+      documentoElaborado: null,
+      dataEncaminhamentoSetor: null,
+      prazoDadoSetorDias: null,
+      dataRetornoSetor: null,
+      manifestacaoSetor: null,
+      status: StatusLiminar.aCumprir,
+      andamento: 'Cadastrada no sistema',
+      situacaoAtual: 'Aguardando análise e distribuição',
+      dataProtocoloCumprimento: null,
+      tipoCumprimento: null,
+      numeroProtocolo: null,
+      observacoesCumprimento: null,
+      dataManifestacaoAutos: null,
+      urgencia: dto.urgencia,
+      historico: [
+        HistoricoAlteracaoLiminar(
+          id: 'h-${DateTime.now().millisecondsSinceEpoch}',
+          quando: DateTime.now(),
+          usuario: operadorNome,
+          campo: 'cadastro',
+          valorAnterior: '',
+          valorNovo: 'Liminar cadastrada no SisLiminar',
+        ),
+      ],
+    );
+    _items.insert(0, l);
+    _syncStatuses();
+    _notify();
+    return id;
+  }
+
+  @override
   Future<void> registrarCumprimento(RegistroCumprimentoDto dto) async {
     final l = getById(dto.liminarId);
     if (l == null) return;
@@ -170,7 +246,9 @@ class LiminaresMockRepository implements LiminaresRepository {
   List<(String id, String nome)> get assessoresDistintos {
     final m = <String, String>{};
     for (final l in _items) {
-      m[l.assessorJuridicoId] = l.assessorJuridicoNome;
+      final id = l.assessorJuridicoId.trim();
+      if (id.isEmpty) continue;
+      m[id] = l.assessorJuridicoNome;
     }
     return m.entries.map((e) => (e.key, e.value)).toList();
   }

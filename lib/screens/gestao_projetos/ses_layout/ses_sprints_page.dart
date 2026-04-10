@@ -34,7 +34,9 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
       final list = await _repo.listarProjetos();
       if (mounted) {
         setState(() {
-          _projetos = list.where((p) => p.tipoProjeto == 'ti' || p.tipoProjeto == 'hibrido').toList();
+          _projetos = list
+              .where((p) => p.tipoProjeto == 'ti' || p.tipoProjeto == 'hibrido')
+              .toList();
           if (_projetos.isEmpty) _projetos = list;
           _sel = _projetos.isNotEmpty ? _projetos.first : null;
         });
@@ -48,7 +50,8 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_projetos.isEmpty) {
-      return const Center(child: Text('Nenhum projeto cadastrado para sprints.'));
+      return const Center(
+          child: Text('Nenhum projeto cadastrado para sprints.'));
     }
 
     return SingleChildScrollView(
@@ -64,7 +67,10 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                   children: [
                     Text(
                       'Gerenciamento de sprints',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     Text(
                       'Sprints de 30 dias para projetos de TI — metodologia Scrum',
@@ -74,7 +80,8 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                 ),
               ),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: SesProjetosTheme.sidebarBg),
+                style: FilledButton.styleFrom(
+                    backgroundColor: SesProjetosTheme.sidebarBg),
                 onPressed: () {},
                 icon: const Icon(Icons.add),
                 label: const Text('Nova sprint'),
@@ -89,14 +96,18 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _sel?.id,
-                  decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                      border: OutlineInputBorder(), isDense: true),
                   items: [
                     for (final p in _projetos)
-                      DropdownMenuItem(value: p.id, child: Text(p.nome, overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(
+                          value: p.id,
+                          child: Text(p.nome, overflow: TextOverflow.ellipsis)),
                   ],
                   onChanged: (id) {
                     if (id == null) return;
-                    setState(() => _sel = _projetos.firstWhere((p) => p.id == id));
+                    setState(
+                        () => _sel = _projetos.firstWhere((p) => p.id == id));
                   },
                 ),
               ),
@@ -114,10 +125,20 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                 mainAxisSpacing: 12,
                 childAspectRatio: 1.7,
                 children: const [
-                  _MiniCard(icon: Icons.bolt, titulo: 'Total de sprints', valor: '3'),
-                  _MiniCard(icon: Icons.schedule, titulo: 'Sprint ativa', valor: 'Integração'),
-                  _MiniCard(icon: Icons.trending_up, titulo: 'Velocity média', valor: '40 pts'),
-                  _MiniCard(icon: Icons.star, titulo: 'Conclusão geral', valor: '42%'),
+                  _MiniCard(
+                      icon: Icons.bolt, titulo: 'Total de sprints', valor: '3'),
+                  _MiniCard(
+                      icon: Icons.schedule,
+                      titulo: 'Sprint ativa',
+                      valor: 'Integração'),
+                  _MiniCard(
+                      icon: Icons.trending_up,
+                      titulo: 'Velocity média',
+                      valor: '40 pts'),
+                  _MiniCard(
+                      icon: Icons.star,
+                      titulo: 'Conclusão geral',
+                      valor: '42%'),
                 ],
               );
             },
@@ -134,7 +155,10 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                 children: [
                   Text(
                     'Burndown — sprint ativa (ilustrativo)',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 16),
                   SizedBox(
@@ -143,29 +167,34 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                       LineChartData(
                         minY: 0,
                         maxY: 60,
-                        gridData: FlGridData(show: true),
+                        gridData: const FlGridData(show: true),
                         titlesData: FlTitlesData(
                           bottomTitles: AxisTitles(
                             sideTitles: SideTitles(
                               showTitles: true,
                               reservedSize: 28,
-                              getTitlesWidget: (v, m) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)),
+                              getTitlesWidget: (v, m) => Text('${v.toInt()}',
+                                  style: const TextStyle(fontSize: 10)),
                             ),
                           ),
                           leftTitles: AxisTitles(
                             sideTitles: SideTitles(
                               showTitles: true,
                               reservedSize: 32,
-                              getTitlesWidget: (v, m) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)),
+                              getTitlesWidget: (v, m) => Text('${v.toInt()}',
+                                  style: const TextStyle(fontSize: 10)),
                             ),
                           ),
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          topTitles: const AxisTitles(
+                              sideTitles: SideTitles(showTitles: false)),
+                          rightTitles: const AxisTitles(
+                              sideTitles: SideTitles(showTitles: false)),
                         ),
                         borderData: FlBorderData(show: true),
                         lineBarsData: [
                           LineChartBarData(
-                            spots: List.generate(30, (i) => FlSpot(i.toDouble(), 50 - i * 1.4)),
+                            spots: List.generate(
+                                30, (i) => FlSpot(i.toDouble(), 50 - i * 1.4)),
                             isCurved: true,
                             color: Colors.grey,
                             dashArray: [6, 4],
@@ -174,7 +203,8 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                           LineChartBarData(
                             spots: List.generate(
                               30,
-                              (i) => FlSpot(i.toDouble(), (50 - i * 1.1 + (i % 3) * 2).clamp(0, 60)),
+                              (i) => FlSpot(i.toDouble(),
+                                  (50 - i * 1.1 + (i % 3) * 2).clamp(0, 60)),
                             ),
                             isCurved: true,
                             color: SesProjetosTheme.sidebarBg,
@@ -182,7 +212,7 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
                             dotData: const FlDotData(show: true),
                           ),
                         ],
-                        lineTouchData: LineTouchData(enabled: true),
+                        lineTouchData: const LineTouchData(enabled: true),
                       ),
                       duration: const Duration(milliseconds: 600),
                       curve: Curves.easeOutCubic,
@@ -199,7 +229,8 @@ class _SesSprintsPageState extends State<SesSprintsPage> {
 }
 
 class _MiniCard extends StatelessWidget {
-  const _MiniCard({required this.icon, required this.titulo, required this.valor});
+  const _MiniCard(
+      {required this.icon, required this.titulo, required this.valor});
 
   final IconData icon;
   final String titulo;
@@ -222,8 +253,12 @@ class _MiniCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(valor, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-                  Text(titulo, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  Text(valor,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 18)),
+                  Text(titulo,
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                 ],
               ),
             ),

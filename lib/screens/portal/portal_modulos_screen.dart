@@ -477,11 +477,17 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
             label: const Text('Meus dados'),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: IconButton(
-              tooltip: 'Sair',
-              icon: const Icon(Icons.logout_outlined),
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF1F2937),
+                backgroundColor: const Color(0xFFF3F4F6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              ),
               onPressed: widget.onSair,
+              icon: const Icon(Icons.logout_outlined, size: 20),
+              label: const Text('Sair'),
             ),
           ),
         ],

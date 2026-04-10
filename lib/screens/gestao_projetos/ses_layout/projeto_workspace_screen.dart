@@ -21,10 +21,11 @@ String _tokenCitacao(String tipo, String texto) {
 /// Insere menção a usuário (nome + matrícula visíveis no comentário).
 String _tokenUsuarioMencao(String nome, String? matricula) {
   final n = nome.replaceAll('[', '‹').replaceAll(']', '›').replaceAll('|', '¦');
-  final m = (matricula == null || matricula.trim().isEmpty ? '—' : matricula.trim())
-      .replaceAll('[', '‹')
-      .replaceAll(']', '›')
-      .replaceAll('|', '¦');
+  final m =
+      (matricula == null || matricula.trim().isEmpty ? '—' : matricula.trim())
+          .replaceAll('[', '‹')
+          .replaceAll(']', '›')
+          .replaceAll('|', '¦');
   return '[[user:$n|$m]]';
 }
 
@@ -59,8 +60,10 @@ List<InlineSpan> _spansComentarioTexto(String texto, TextStyle base) {
         break;
       case 'user':
         final pipe = raw.indexOf('|');
-        final nomeVis = (pipe >= 0 ? raw.substring(0, pipe) : raw).replaceAll('¦', '|');
-        final matVis = (pipe >= 0 ? raw.substring(pipe + 1) : '—').replaceAll('¦', '|');
+        final nomeVis =
+            (pipe >= 0 ? raw.substring(0, pipe) : raw).replaceAll('¦', '|');
+        final matVis =
+            (pipe >= 0 ? raw.substring(pipe + 1) : '—').replaceAll('¦', '|');
         display = '@$nomeVis · mat. $matVis';
         fg = const Color(0xFF6A1B9A);
         bg = fg.withValues(alpha: 0.12);
@@ -123,6 +126,7 @@ class ProjetoWorkspaceScreen extends StatefulWidget {
 
   final String projetoId;
   final UsuarioModel? usuarioLogado;
+
   /// 0 Visão geral … 7 Comentários
   final int initialTab;
 
@@ -166,7 +170,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   void initState() {
     super.initState();
     final idx = widget.initialTab.clamp(0, _tabLabels.length - 1);
-    _tabController = TabController(length: _tabLabels.length, vsync: this, initialIndex: idx);
+    _tabController = TabController(
+        length: _tabLabels.length, vsync: this, initialIndex: idx);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging && mounted) setState(() {});
     });
@@ -205,27 +210,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
   }
 
-  /// Progresso pelo **encerramento de entregas**: entrega conta concluída quando todas as tarefas estão concluídas.
-  double get _progressEntregas {
-    final t = _tree;
-    if (t == null) return 0;
-    var total = 0;
-    var done = 0;
-    for (final a in t.areas) {
-      for (final d in a.demands) {
-        if (d.tasks.isEmpty) continue;
-        total++;
-        if (d.tasks.every((tk) => tk.status == TaskStatusProjeto.concluida)) {
-          done++;
-        }
-      }
-    }
-    if (total == 0) return 0;
-    return done / total;
-  }
-
   double _pctTempoDecorridoProjeto(ProjectModel p) {
-    final ini = DateTime(p.dataInicio.year, p.dataInicio.month, p.dataInicio.day);
+    final ini =
+        DateTime(p.dataInicio.year, p.dataInicio.month, p.dataInicio.day);
     final fim = DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
     final hoje = DateTime.now();
     final h = DateTime(hoje.year, hoje.month, hoje.day);
@@ -271,14 +258,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return null;
   }
 
-  Map<String, String> _responsaveisRapidosPlano() => responsaveisPlanoVisiveisParaTarefa(
+  Map<String, String> _responsaveisRapidosPlano() =>
+      responsaveisPlanoVisiveisParaTarefa(
         responsaveisUnicosDoPlano(_tree),
         _membrosTimesIds,
       );
 
   Future<void> _snackErro(Object e) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Erro: $e')));
   }
 
   Future<void> _atualizarTarefaStatus(
@@ -339,7 +328,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       await _repo.atualizarTarefa(m);
       await _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tarefa atualizada.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Tarefa atualizada.')));
       }
     } catch (e) {
       await _snackErro(e);
@@ -359,7 +349,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Cadastre etapas e entregas no TAP (editar projeto) antes de criar tarefas.'),
+            content: Text(
+                'Cadastre etapas e entregas no TAP (editar projeto) antes de criar tarefas.'),
           ),
         );
       }
@@ -377,14 +368,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             itemBuilder: (_, i) {
               final e = itens[i];
               return ListTile(
-                title: Text(e.label, maxLines: 3, overflow: TextOverflow.ellipsis),
+                title:
+                    Text(e.label, maxLines: 3, overflow: TextOverflow.ellipsis),
                 onTap: () => Navigator.pop(ctx, e.d),
               );
             },
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
         ],
       ),
     );
@@ -423,8 +417,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final hoje = DateTime.now();
-    final diasRest = proj.dataFim.difference(DateTime(hoje.year, hoje.month, hoje.day)).inDays;
-    final progPct = (_progressEntregas * 100).round();
+    final diasRest = proj.dataFim
+        .difference(DateTime(hoje.year, hoje.month, hoje.day))
+        .inDays;
+    final pctTarefas = percentualTarefasConcluidas(_tree);
+    final progPct = (pctTarefas ?? 0).round().clamp(0, 100);
     final orcPct = proj.orcamentoEstimado != null && proj.orcamentoEstimado! > 0
         ? (progPct.clamp(0, 100))
         : 66;
@@ -451,13 +448,19 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           children: [
             Text(
               'Workspace · SES Projetos',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w600),
             ),
             Text(
               proj.nome,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.black87),
+              style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.black87),
             ),
           ],
         ),
@@ -497,11 +500,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               dividerColor: Colors.transparent,
               labelColor: SesProjetosTheme.sidebarBg,
               unselectedLabelColor: Colors.grey.shade600,
-              labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-              indicator: UnderlineTabIndicator(
-                borderSide: const BorderSide(width: 3, color: SesProjetosTheme.sidebarBg),
-                insets: const EdgeInsets.symmetric(horizontal: 10),
+              labelStyle:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              unselectedLabelStyle:
+                  const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+              indicator: const UnderlineTabIndicator(
+                borderSide:
+                    BorderSide(width: 3, color: SesProjetosTheme.sidebarBg),
+                insets: EdgeInsets.symmetric(horizontal: 10),
               ),
               tabs: [for (final l in _tabLabels) Tab(text: l)],
             ),
@@ -534,7 +540,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final pctDec = _pctTempoDecorridoProjeto(proj);
     final projecao = dataProjecaoFimPorRitmo(proj, tree);
     final atrRitmo = projecaoAposPrazoPlanejado(proj, tree);
-    final alertaPrazo = diasRest < 30 && proj.status == StatusProjetoPublico.emExecucao;
+    final alertaPrazo =
+        diasRest < 30 && proj.status == StatusProjetoPublico.emExecucao;
     final risco = atrRitmo || alertaPrazo;
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
 
@@ -552,7 +559,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         children: [
           Row(
             children: [
-              Icon(Icons.schedule, size: 16, color: Colors.white.withValues(alpha: 0.88)),
+              Icon(Icons.schedule,
+                  size: 16, color: Colors.white.withValues(alpha: 0.88)),
               const SizedBox(width: 8),
               Text(
                 'Linha do tempo',
@@ -565,7 +573,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               const Spacer(),
               Text(
                 '${(pctDec * 100).round()}% do prazo decorrido',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 11),
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72), fontSize: 11),
               ),
             ],
           ),
@@ -576,7 +585,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               value: pctDec.clamp(0.0, 1.0),
               minHeight: 6,
               backgroundColor: Colors.white24,
-              color: risco ? SesProjetosTheme.accentOrange : Colors.lightGreenAccent.shade400,
+              color: risco
+                  ? SesProjetosTheme.accentOrange
+                  : Colors.lightGreenAccent.shade400,
             ),
           ),
           if (projecao != null) ...[
@@ -610,14 +621,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.warning_amber_rounded, size: 15, color: Colors.orange.shade100),
+                Icon(Icons.warning_amber_rounded,
+                    size: 15, color: Colors.orange.shade100),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     atrRitmo
                         ? 'Ritmo atual não fecha no prazo — revise escopo ou recursos.'
                         : 'Prazo próximo — revise o cronograma e prioridades.',
-                    style: TextStyle(color: Colors.orange.shade50, fontSize: 11.5, height: 1.3),
+                    style: TextStyle(
+                        color: Colors.orange.shade50,
+                        fontSize: 11.5,
+                        height: 1.3),
                   ),
                 ),
               ],
@@ -642,7 +657,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final narrow = c.maxWidth < 720;
         return Container(
           width: double.infinity,
-          padding: EdgeInsets.fromLTRB(narrow ? 12 : 18, narrow ? 10 : 12, narrow ? 12 : 18, 10),
+          padding: EdgeInsets.fromLTRB(
+              narrow ? 12 : 18, narrow ? 10 : 12, narrow ? 12 : 18, 10),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [SesProjetosTheme.headerHero, Color(0xFF243B6B)],
@@ -668,7 +684,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   children: [
                     _ring(progPct),
                     const SizedBox(width: 16),
-                    Expanded(child: _heroTextBlock(context, proj, df, diasRest)),
+                    Expanded(
+                        child: _heroTextBlock(context, proj, df, diasRest)),
                     const SizedBox(width: 12),
                     // Largura finita: o bloco de KPIs usa Row + Expanded; sem isso o layout
                     // quebra (restrição horizontal ilimitada) e o body pode ficar em branco no web.
@@ -758,7 +775,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               ),
               child: Text(
                 StatusProjetoPublico.labelPt(proj.status),
-                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600),
               ),
             ),
           ],
@@ -775,11 +795,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   desc,
                   maxLines: _heroDescExpanded ? 8 : 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), height: 1.35, fontSize: 13.5),
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      height: 1.35,
+                      fontSize: 13.5),
                 ),
                 if (long)
                   TextButton(
-                    onPressed: () => setState(() => _heroDescExpanded = !_heroDescExpanded),
+                    onPressed: () =>
+                        setState(() => _heroDescExpanded = !_heroDescExpanded),
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
@@ -787,8 +811,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       foregroundColor: Colors.white70,
                     ),
                     child: Text(
-                      _heroDescExpanded ? 'Ver menos' : 'Ver descrição completa',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      _heroDescExpanded
+                          ? 'Ver menos'
+                          : 'Ver descrição completa',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
               ],
@@ -817,8 +844,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(k, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
-        Text(v, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        Text(k,
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
+        Text(v,
+            style: const TextStyle(
+                color: Colors.white, fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -842,18 +873,25 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 const Spacer(),
                 Text(
                   v,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16),
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            Text(t, style: TextStyle(color: Colors.white.withValues(alpha: 0.78), fontSize: 10.5)),
+            Text(t,
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    fontSize: 10.5)),
           ],
         ),
       );
     }
 
-    final wTarefas = '${_tree?.tarefasConcluidas ?? 0}/${_tree?.totalTarefas ?? 0}';
+    final wTarefas =
+        '${_tree?.tarefasConcluidas ?? 0}/${_tree?.totalTarefas ?? 0}';
     final cards = <Widget>[
       card(Icons.checklist, 'Tarefas no plano', wTarefas),
       card(Icons.warning_amber_outlined, 'Riscos (termo)', '$riscoCount'),
@@ -893,7 +931,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       children: [
         Icon(icon, size: 22, color: SesProjetosTheme.sidebarBg),
         const SizedBox(width: 8),
-        Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text(title,
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
       ],
     );
   }
@@ -938,10 +980,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: _workspaceSectionTitle(Icons.summarize_outlined, 'Resumo executivo')),
+              Expanded(
+                  child: _workspaceSectionTitle(
+                      Icons.summarize_outlined, 'Resumo executivo')),
               IconButton(
                 tooltip: 'Baixar PDF do TAP',
-                icon: const Icon(Icons.picture_as_pdf_outlined, color: SesProjetosTheme.sidebarBg),
+                icon: const Icon(Icons.picture_as_pdf_outlined,
+                    color: SesProjetosTheme.sidebarBg),
                 onPressed: () => _abrirDownloadTapPdf(proj),
               ),
             ],
@@ -958,8 +1003,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Entregas concluídas no plano: $progPct%',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    'Tarefas concluídas no plano: $progPct%',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                   const SizedBox(height: 8),
                   ClipRRect(
@@ -973,8 +1019,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Tipo de projeto: $tipo. O percentual do cabeçalho reflete entregas totalmente concluídas '
-                    '(todas as tarefas da entrega em “Concluído”). Use Tarefas e Kanban para operar.',
+                    'Tipo de projeto: $tipo. O percentual do cabeçalho é a proporção de tarefas em “Concluído” '
+                    'sobre o total do plano (mesma base do contador e do Kanban).',
                     style: TextStyle(color: Colors.grey.shade800, height: 1.45),
                   ),
                 ],
@@ -983,7 +1029,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           ),
           if ((proj.alinhamentoEstrategico ?? '').isNotEmpty) ...[
             const SizedBox(height: 20),
-            _workspaceSectionTitle(Icons.alt_route_outlined, 'Alinhamento estratégico'),
+            _workspaceSectionTitle(
+                Icons.alt_route_outlined, 'Alinhamento estratégico'),
             const SizedBox(height: 10),
             Material(
               color: Colors.white,
@@ -1010,7 +1057,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('Nenhuma etapa no plano. Edite o projeto no TAP (cronograma).'),
+          child: Text(
+              'Nenhuma etapa no plano. Edite o projeto no TAP (cronograma).'),
         ),
       );
     }
@@ -1051,10 +1099,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               elevation: 1,
               child: ExpansionTile(
                 leading: etapaContemPreRequisitoEntrega(tree.areas[ai])
-                    ? Badge(
+                    ? const Badge(
                         backgroundColor: Colors.deepOrange,
                         smallSize: 7,
-                        child: const Icon(Icons.view_timeline_outlined),
+                        child: Icon(Icons.view_timeline_outlined),
                       )
                     : const Icon(Icons.view_timeline_outlined),
                 title: Text(
@@ -1073,21 +1121,26 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   for (var di = 0; di < tree.areas[ai].demands.length; di++)
                     if (tree.areas[ai].demands[di].tasks.isNotEmpty)
                       Theme(
-                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        data: Theme.of(context)
+                            .copyWith(dividerColor: Colors.transparent),
                         child: ExpansionTile(
-                          leading: demandaOuTarefasComDependencia(tree.areas[ai].demands[di])
+                          leading: demandaOuTarefasComDependencia(
+                                  tree.areas[ai].demands[di])
                               ? Badge(
                                   backgroundColor: Colors.deepOrange.shade700,
                                   smallSize: 6,
                                   child: Icon(
-                                    tree.areas[ai].demands[di].demand.tipoRito == DemandaTipoRito.agile
+                                    tree.areas[ai].demands[di].demand
+                                                .tipoRito ==
+                                            DemandaTipoRito.agile
                                         ? Icons.bolt_outlined
                                         : Icons.architecture_outlined,
                                     size: 20,
                                   ),
                                 )
                               : Icon(
-                                  tree.areas[ai].demands[di].demand.tipoRito == DemandaTipoRito.agile
+                                  tree.areas[ai].demands[di].demand.tipoRito ==
+                                          DemandaTipoRito.agile
                                       ? Icons.bolt_outlined
                                       : Icons.architecture_outlined,
                                   size: 20,
@@ -1099,17 +1152,25 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${tree.areas[ai].demands[di].tasks.length} tarefa(s)'),
-                              preRequisitoEntregaBanner(tree, tree.areas[ai].demands[di].demand.dependsOnDemandId),
-                              avisoDemandaIncluiTarefasComPreRequisito(tree.areas[ai].demands[di]),
+                              Text(
+                                  '${tree.areas[ai].demands[di].tasks.length} tarefa(s)'),
+                              preRequisitoEntregaBanner(
+                                  tree,
+                                  tree.areas[ai].demands[di].demand
+                                      .dependsOnDemandId),
+                              avisoDemandaIncluiTarefasComPreRequisito(
+                                  tree.areas[ai].demands[di]),
                             ],
                           ),
                           children: [
-                            for (var ti = 0; ti < tree.areas[ai].demands[di].tasks.length; ti++)
+                            for (var ti = 0;
+                                ti < tree.areas[ai].demands[di].tasks.length;
+                                ti++)
                               _tarefaPlanoTile(
                                 _TaskFlat(
                                   areaNome: tree.areas[ai].area.nome,
-                                  demandNome: tree.areas[ai].demands[di].demand.nome,
+                                  demandNome:
+                                      tree.areas[ai].demands[di].demand.nome,
                                   task: tree.areas[ai].demands[di].tasks[ti],
                                   etapaOrdem: ai + 1,
                                   demandOrdem: di + 1,
@@ -1161,16 +1222,21 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             if (_tree != null)
-              preRequisitoEntregaBanner(_tree!, t.dependsOnDemandId, prefixo: 'Tarefa só após'),
+              preRequisitoEntregaBanner(_tree!, t.dependsOnDemandId,
+                  prefixo: 'Tarefa só após'),
           ],
         ),
         trailing: PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert),
           onSelected: (v) {
-            if (v == 'done') _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
-            if (v == 'doing') _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
-            if (v == 'review') _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
-            if (v == 'todo') _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
+            if (v == 'done')
+              _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
+            if (v == 'doing')
+              _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
+            if (v == 'review')
+              _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
+            if (v == 'todo')
+              _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
             if (v == 'edit') _editarTarefaDialog(tf);
           },
           itemBuilder: (ctx) => const [
@@ -1188,10 +1254,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   Widget _tabKanban() {
     final list = _tasksFlat;
-    final aFazer = list.where((e) => e.task.status == TaskStatusProjeto.aberta).toList();
-    final and = list.where((e) => e.task.status == TaskStatusProjeto.emAndamento).toList();
-    final rev = list.where((e) => e.task.status == TaskStatusProjeto.revisao).toList();
-    final done = list.where((e) => e.task.status == TaskStatusProjeto.concluida).toList();
+    final aFazer =
+        list.where((e) => e.task.status == TaskStatusProjeto.aberta).toList();
+    final and = list
+        .where((e) => e.task.status == TaskStatusProjeto.emAndamento)
+        .toList();
+    final rev =
+        list.where((e) => e.task.status == TaskStatusProjeto.revisao).toList();
+    final done = list
+        .where((e) => e.task.status == TaskStatusProjeto.concluida)
+        .toList();
 
     return LayoutBuilder(
       builder: (context, c) {
@@ -1235,13 +1307,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           child: Text(
             'Arraste o cartão para outra coluna (clique e arraste em qualquer área do cartão, exceto checkbox e menu ⋮). '
             'Na web, use a roda do mouse para rolar as listas. Movimentações ficam em Histórico.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+            style: TextStyle(
+                fontSize: 12, color: Colors.grey.shade700, height: 1.35),
           ),
         );
         final board = horizontal
             ? LayoutBuilder(
                 builder: (context, lc) {
-                  final h = lc.maxHeight.isFinite ? lc.maxHeight : MediaQuery.sizeOf(context).height * 0.55;
+                  final h = lc.maxHeight.isFinite
+                      ? lc.maxHeight
+                      : MediaQuery.sizeOf(context).height * 0.55;
                   return SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -1253,7 +1328,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           for (final w in children)
                             SizedBox(
                               width: 288,
-                              child: Padding(padding: const EdgeInsets.only(right: 12), child: w),
+                              child: Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: w),
                             ),
                         ],
                       ),
@@ -1264,7 +1341,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             : ListView(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 children: [
-                  for (final w in children) Padding(padding: const EdgeInsets.only(bottom: 16), child: w),
+                  for (final w in children)
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 16), child: w),
                 ],
               );
         return ScrollConfiguration(
@@ -1301,7 +1380,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       final blocosEntrega = <Widget>[];
       for (var di = 0; di < at.demands.length; di++) {
         final dt = at.demands[di];
-        final nestaColuna = dt.tasks.where((tk) => ids.contains(tk.id)).toList();
+        final nestaColuna =
+            dt.tasks.where((tk) => ids.contains(tk.id)).toList();
         if (nestaColuna.isEmpty) continue;
         blocosEntrega.add(
           Theme(
@@ -1311,12 +1391,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               leading: demandaOuTarefasComDependencia(dt)
                   ? Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.link, size: 18, color: Colors.deepOrange.shade700),
+                      child: Icon(Icons.link,
+                          size: 18, color: Colors.deepOrange.shade700),
                     )
                   : null,
               title: Text(
                 '${dt.demand.nome} · Entrega ${ai + 1}.${di + 1}',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1327,7 +1409,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     '${nestaColuna.length} nesta coluna',
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
-                  preRequisitoEntregaCompacto(tree, dt.demand.dependsOnDemandId),
+                  preRequisitoEntregaCompacto(
+                      tree, dt.demand.dependsOnDemandId),
                   avisoDemandaIncluiTarefasComPreRequisito(dt, compact: true),
                 ],
               ),
@@ -1353,12 +1436,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               leading: etapaContemPreRequisitoEntrega(at)
                   ? Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.account_tree, size: 20, color: Colors.deepOrange.shade700),
+                      child: Icon(Icons.account_tree,
+                          size: 20, color: Colors.deepOrange.shade700),
                     )
                   : null,
               title: Text(
                 '${at.area.nome} · Etapa ${ai + 1}',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1409,14 +1494,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               children: [
                 Row(
                   children: [
-                    Icon(Icons.drag_indicator, size: 18, color: Colors.grey.shade700),
+                    Icon(Icons.drag_indicator,
+                        size: 18, color: Colors.grey.shade700),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         tf.task.titulo,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
                   ],
@@ -1462,7 +1549,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               message: 'Arrastar cartão',
               child: Padding(
                 padding: const EdgeInsets.only(left: 2, top: 6, right: 2),
-                child: Icon(Icons.drag_indicator, size: 20, color: Colors.grey.shade600),
+                child: Icon(Icons.drag_indicator,
+                    size: 20, color: Colors.grey.shade600),
               ),
             ),
             SizedBox(
@@ -1495,7 +1583,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 onTap: () => _editarTarefaDialog(tf),
                 borderRadius: BorderRadius.circular(6),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -1504,9 +1593,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          _kanbanCodigoChip(tf.codigoEtapa, SesProjetosTheme.sidebarBg),
-                          _kanbanCodigoChip(tf.codigoEntrega, const Color(0xFF1565C0)),
-                          _kanbanCodigoChip(tf.codigoTarefa, const Color(0xFF2E7D32)),
+                          _kanbanCodigoChip(
+                              tf.codigoEtapa, SesProjetosTheme.sidebarBg),
+                          _kanbanCodigoChip(
+                              tf.codigoEntrega, const Color(0xFF1565C0)),
+                          _kanbanCodigoChip(
+                              tf.codigoTarefa, const Color(0xFF2E7D32)),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -1527,7 +1619,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           const Spacer(),
                           Text(
                             df.format(t.dataFim),
-                            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade700),
                           ),
                         ],
                       ),
@@ -1624,7 +1717,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         child: Text(
           'Nenhuma tarefa nesta coluna.\nArraste uma tarefa até aqui.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.grey.shade600, fontSize: 13, height: 1.35),
+          style: TextStyle(
+              color: Colors.grey.shade600, fontSize: 13, height: 1.35),
         ),
       ),
     );
@@ -1633,13 +1727,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ? empty
         : ListView(
             shrinkWrap: !internalScroll,
-            physics: internalScroll ? null : const NeverScrollableScrollPhysics(),
+            physics:
+                internalScroll ? null : const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.zero,
             children: children,
           );
 
     return DragTarget<_KanbanDragPayload>(
-      onWillAcceptWithDetails: (details) => details.data.flat.task.status != colunaStatus,
+      onWillAcceptWithDetails: (details) =>
+          details.data.flat.task.status != colunaStatus,
       onAcceptWithDetails: (details) {
         final tf = details.data.flat;
         if (tf.task.status == colunaStatus) return;
@@ -1655,7 +1751,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         return AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           decoration: BoxDecoration(
-            color: hover ? Color.lerp(washBg, SesProjetosTheme.sidebarActive, 0.08)! : washBg,
+            color: hover
+                ? Color.lerp(washBg, SesProjetosTheme.sidebarActive, 0.08)!
+                : washBg,
             borderRadius: BorderRadius.circular(12),
             border: Border(
               left: BorderSide(color: washBorder, width: 4),
@@ -1675,16 +1773,20 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                    Expanded(
+                        child: Text(title,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 14))),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
                         '${tasks.length}',
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 12,
                           color: SesProjetosTheme.sidebarBg,
@@ -1716,7 +1818,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(6),
       ),
-      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+      child: Text(label,
+          style: TextStyle(
+              color: color, fontSize: 11, fontWeight: FontWeight.w700)),
     );
   }
 
@@ -1729,7 +1833,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.shield_outlined, size: 48, color: Colors.grey.shade400),
+              Icon(Icons.shield_outlined,
+                  size: 48, color: Colors.grey.shade400),
               const SizedBox(height: 12),
               Text(
                 'Nenhum risco registrado no termo de abertura.',
@@ -1775,7 +1880,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Matriz de riscos 5×5', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text('Matriz de riscos 5×5',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         _riskLegend(),
         const SizedBox(height: 8),
@@ -1783,7 +1892,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           aspectRatio: 1,
           child: GridView.builder(
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 5),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 5),
             itemCount: 25,
             itemBuilder: (context, i) {
               final col = i % 5;
@@ -1814,9 +1924,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       ),
                       ...List<Widget>.generate(risks.length, (ri) {
                         final r = risks[ri];
-                        final p = r.probabilidade ?? (1 + r.descricao.hashCode.abs() % 5);
-                        final im = r.impacto ?? (1 + (r.descricao.hashCode ~/ 7).abs() % 5);
-                        if (p != prob || im != impact) return const SizedBox.shrink();
+                        final p = r.probabilidade ??
+                            (1 + r.descricao.hashCode.abs() % 5);
+                        final im = r.impacto ??
+                            (1 + (r.descricao.hashCode ~/ 7).abs() % 5);
+                        if (p != prob || im != impact)
+                          return const SizedBox.shrink();
                         final sel = _riskSelected == ri;
                         return Positioned(
                           right: 2,
@@ -1829,7 +1942,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                               decoration: BoxDecoration(
                                 color: sel ? Colors.white : Colors.red.shade700,
                                 shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: sel ? 2 : 0),
+                                border: Border.all(
+                                    color: Colors.white, width: sel ? 2 : 0),
                               ),
                               child: Text(
                                 '${ri + 1}',
@@ -1878,7 +1992,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 12, height: 12, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2))),
+        Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+                color: c, borderRadius: BorderRadius.circular(2))),
         const SizedBox(width: 4),
         Text(t, style: const TextStyle(fontSize: 11)),
       ],
@@ -1889,7 +2007,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Lista de riscos', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text('Lista de riscos',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         ...List.generate(risks.length, (i) {
           final r = risks[i];
@@ -1914,32 +2036,42 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: aberto ? SesProjetosTheme.danger : SesProjetosTheme.success,
+                              color: aberto
+                                  ? SesProjetosTheme.danger
+                                  : SesProjetosTheme.success,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               'Risco ${i + 1}',
-                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700),
                             ),
                           ),
                           const Spacer(),
                           Text(
                             aberto ? 'Aberto' : 'Mitigado',
                             style: TextStyle(
-                              color: aberto ? SesProjetosTheme.danger : SesProjetosTheme.success,
+                              color: aberto
+                                  ? SesProjetosTheme.danger
+                                  : SesProjetosTheme.success,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text(r.descricao, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(r.descricao,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 4),
                       Text(
                         'Prob: $p — Impacto: $im — ${r.tipo ?? '—'}',
-                        style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                        style: TextStyle(
+                            fontSize: 13, color: Colors.grey.shade800),
                       ),
                     ],
                   ),
@@ -1953,16 +2085,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Widget _tabKpis(int progFisico) {
-    final metaFis = 70.0;
-    final metaFin = 65.0;
-    final metaPrazo = 75.0;
-    final metaQ = 90.0;
+    const metaFis = 70.0;
+    const metaFin = 65.0;
+    const metaPrazo = 75.0;
+    const metaQ = 90.0;
     final fin = (progFisico * 0.99).clamp(0, 100).toDouble();
     final prazo = (progFisico * 1.07).clamp(0, 100).toDouble();
-    final qual = 94.0;
+    const qual = 94.0;
 
     final data = [
-      _KpiData('Execução física', progFisico.toDouble(), metaFis, progFisico >= metaFis),
+      _KpiData('Execução física', progFisico.toDouble(), metaFis,
+          progFisico >= metaFis),
       _KpiData('Execução financeira', fin, metaFin, fin >= metaFin),
       _KpiData('Prazo cumprido', prazo, metaPrazo, prazo >= metaPrazo),
       _KpiData('Qualidade (QA)', qual, metaQ, qual >= metaQ),
@@ -1973,7 +2106,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _workspaceSectionTitle(Icons.insights_outlined, 'Indicadores (mock SES)'),
+          _workspaceSectionTitle(
+              Icons.insights_outlined, 'Indicadores (mock SES)'),
           const SizedBox(height: 4),
           Text(
             'Valores ilustrativos para layout; conecte às fontes reais quando disponíveis.',
@@ -2016,10 +2150,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           children: [
             Row(
               children: [
-                Expanded(child: Text(d.nome, style: const TextStyle(fontWeight: FontWeight.w700))),
+                Expanded(
+                    child: Text(d.nome,
+                        style: const TextStyle(fontWeight: FontWeight.w700))),
                 Icon(
                   d.trendUp ? Icons.trending_up : Icons.trending_down,
-                  color: d.trendUp ? SesProjetosTheme.success : SesProjetosTheme.danger,
+                  color: d.trendUp
+                      ? SesProjetosTheme.success
+                      : SesProjetosTheme.danger,
                   size: 20,
                 ),
               ],
@@ -2032,11 +2170,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               builder: (context, v, _) {
                 return Text(
                   '${v.toStringAsFixed(1)}%',
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                      fontSize: 28, fontWeight: FontWeight.w800),
                 );
               },
             ),
-            Text('Meta: ${d.meta.toStringAsFixed(0)}%', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+            Text('Meta: ${d.meta.toStringAsFixed(0)}%',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
             const SizedBox(height: 8),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: ratio.clamp(0, 1)),
@@ -2049,7 +2189,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     value: v,
                     minHeight: 8,
                     backgroundColor: Colors.grey.shade300,
-                    color: ok ? SesProjetosTheme.success : SesProjetosTheme.accentOrange,
+                    color: ok
+                        ? SesProjetosTheme.success
+                        : SesProjetosTheme.accentOrange,
                   ),
                 );
               },
@@ -2067,9 +2209,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   Widget _tabMae() {
     final list = _tasksFlat;
-    final alta = list.where((e) => e.task.status != TaskStatusProjeto.concluida).take(2).toList();
-    final medio = list.where((e) => e.task.status == TaskStatusProjeto.aberta).take(2).toList();
-    final bom = list.where((e) => e.task.status == TaskStatusProjeto.concluida).take(2).toList();
+    final alta = list
+        .where((e) => e.task.status != TaskStatusProjeto.concluida)
+        .take(2)
+        .toList();
+    final medio = list
+        .where((e) => e.task.status == TaskStatusProjeto.aberta)
+        .take(2)
+        .toList();
+    final bom = list
+        .where((e) => e.task.status == TaskStatusProjeto.concluida)
+        .take(2)
+        .toList();
 
     Widget col(String t, Color bg, List<_TaskFlat> items) {
       return Container(
@@ -2088,10 +2239,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             ...items.map(
               (e) => Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Text('• ${e.task.titulo}', style: const TextStyle(fontSize: 13)),
+                child: Text('• ${e.task.titulo}',
+                    style: const TextStyle(fontSize: 13)),
               ),
             ),
-            if (items.isEmpty) Text('—', style: TextStyle(color: Colors.grey.shade600)),
+            if (items.isEmpty)
+              Text('—', style: TextStyle(color: Colors.grey.shade600)),
           ],
         ),
       );
@@ -2171,11 +2324,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final dfHora = DateFormat('HH:mm', 'pt_BR');
     final kanbanHists = _kanbanMovimentacaoLogs.map((k) {
-      final mat = k.matricula?.trim().isNotEmpty == true ? k.matricula!.trim() : '—';
+      final mat =
+          k.matricula?.trim().isNotEmpty == true ? k.matricula!.trim() : '—';
       return _Hist(
         'Kanban · movimentação de tarefa',
         '“${k.tarefaTitulo}” (${k.codigoTarefa}): coluna ${k.de} → ${k.para}.\n'
-        '${k.nome} · Mat. $mat · ${df.format(k.quando)} às ${dfHora.format(k.quando)}',
+            '${k.nome} · Mat. $mat · ${df.format(k.quando)} às ${dfHora.format(k.quando)}',
         k.nome,
         k.quando,
       );
@@ -2183,7 +2337,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final estaticos = <_Hist>[
       _Hist(
         'Atualização de progresso',
-        'Entregas concluídas no plano e ${_tree?.tarefasConcluidas ?? 0} tarefa(s) concluída(s).',
+        'Progresso do plano: ${(percentualTarefasConcluidas(_tree) ?? 0).round()}% '
+            '(${_tree?.tarefasConcluidas ?? 0} tarefa(s) concluída(s)).',
         _gerenteNome ?? 'Equipe',
         DateTime.now(),
       ),
@@ -2216,7 +2371,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 const SizedBox(height: 6),
                 Text(
                   'Movimentações do Kanban nesta sessão aparecem primeiro quando existirem; depois, eventos fixos de exemplo.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+                  style: TextStyle(
+                      fontSize: 12, color: Colors.grey.shade600, height: 1.35),
                 ),
               ],
             ),
@@ -2243,12 +2399,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         width: 12,
                         height: 12,
                         decoration: BoxDecoration(
-                          color: idx == 0 ? SesProjetosTheme.sidebarBg : (isKanban ? Colors.teal.shade400 : Colors.grey.shade400),
+                          color: idx == 0
+                              ? SesProjetosTheme.sidebarBg
+                              : (isKanban
+                                  ? Colors.teal.shade400
+                                  : Colors.grey.shade400),
                           shape: BoxShape.circle,
                         ),
                       ),
                       if (idx < entries.length - 1)
-                        Container(width: 2, height: 40, color: Colors.grey.shade300),
+                        Container(
+                            width: 2, height: 40, color: Colors.grey.shade300),
                     ],
                   ),
                   const SizedBox(width: 12),
@@ -2256,13 +2417,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w800)),
+                        Text(e.titulo,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 4),
-                        Text(e.texto, style: TextStyle(color: Colors.grey.shade800, height: 1.35)),
+                        Text(e.texto,
+                            style: TextStyle(
+                                color: Colors.grey.shade800, height: 1.35)),
                         const SizedBox(height: 6),
                         Text(
                           '${e.autor} · ${df.format(e.quando)} · ${dfHora.format(e.quando)}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade600),
                         ),
                       ],
                     ),
@@ -2297,7 +2463,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (tree == null || tree.areas.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Carregue o plano do projeto ou cadastre etapas no TAP.')),
+        const SnackBar(
+            content:
+                Text('Carregue o plano do projeto ou cadastre etapas no TAP.')),
       );
       return;
     }
@@ -2317,16 +2485,19 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 children: [
                   Text(
                     'Citar etapa, entrega ou tarefa',
-                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'O trecho será inserido no comentário com destaque ao enviar.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
-                  TabBar(
+                  const TabBar(
                     labelColor: SesProjetosTheme.sidebarBg,
-                    tabs: const [
+                    tabs: [
                       Tab(text: 'Etapas'),
                       Tab(text: 'Entregas'),
                       Tab(text: 'Tarefas'),
@@ -2340,11 +2511,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           children: [
                             for (final a in tree.areas)
                               ListTile(
-                                leading: const Icon(Icons.view_timeline_outlined),
+                                leading:
+                                    const Icon(Icons.view_timeline_outlined),
                                 title: Text(a.area.nome),
                                 onTap: () {
                                   Navigator.pop(ctx);
-                                  _inserirTrechoComentario(_tokenCitacao('etapa', a.area.nome));
+                                  _inserirTrechoComentario(
+                                      _tokenCitacao('etapa', a.area.nome));
                                 },
                               ),
                           ],
@@ -2354,12 +2527,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             for (final ar in tree.areas)
                               for (final d in ar.demands)
                                 ListTile(
-                                  leading: const Icon(Icons.inventory_2_outlined),
+                                  leading:
+                                      const Icon(Icons.inventory_2_outlined),
                                   title: Text(d.demand.nome),
                                   subtitle: Text(ar.area.nome),
                                   onTap: () {
                                     Navigator.pop(ctx);
-                                    _inserirTrechoComentario(_tokenCitacao('entrega', d.demand.nome));
+                                    _inserirTrechoComentario(_tokenCitacao(
+                                        'entrega', d.demand.nome));
                                   },
                                 ),
                           ],
@@ -2371,11 +2546,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                 for (final task in d.tasks)
                                   ListTile(
                                     leading: const Icon(Icons.task_alt),
-                                    title: Text(task.titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
-                                    subtitle: Text('${ar.area.nome} › ${d.demand.nome}'),
+                                    title: Text(task.titulo,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis),
+                                    subtitle: Text(
+                                        '${ar.area.nome} › ${d.demand.nome}'),
                                     onTap: () {
                                       Navigator.pop(ctx);
-                                      _inserirTrechoComentario(_tokenCitacao('tarefa', task.titulo));
+                                      _inserirTrechoComentario(
+                                          _tokenCitacao('tarefa', task.titulo));
                                     },
                                   ),
                           ],
@@ -2410,7 +2589,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       list.sort((a, b) => a.nome.compareTo(b.nome));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível carregar usuários: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível carregar usuários: $e')));
       return;
     }
     if (!mounted) return;
@@ -2422,7 +2602,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         showDragHandle: true,
         builder: (ctx) {
           return Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
             child: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -2433,7 +2614,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         ? list
                         : list.where((u) {
                             final mat = (u.matricula ?? '').toLowerCase();
-                            return u.nome.toLowerCase().contains(f) || mat.contains(f);
+                            return u.nome.toLowerCase().contains(f) ||
+                                mat.contains(f);
                           }).toList();
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -2441,12 +2623,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       children: [
                         Text(
                           'Mencionar usuário',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Gerente do projeto e integrantes em times (cadastro SES Projetos).',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade700),
                         ),
                         const SizedBox(height: 12),
                         TextField(
@@ -2469,21 +2655,28 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                         ? 'Nenhum usuário vinculado a times. Inclua membros nos times do módulo.'
                                         : 'Nenhum resultado para o filtro.',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.grey.shade600),
+                                    style:
+                                        TextStyle(color: Colors.grey.shade600),
                                   ),
                                 )
                               : ListView.builder(
                                   itemCount: vis.length,
                                   itemBuilder: (_, i) {
                                     final u = vis[i];
-                                    final mat = u.matricula?.trim().isNotEmpty == true ? u.matricula!.trim() : '—';
+                                    final mat =
+                                        u.matricula?.trim().isNotEmpty == true
+                                            ? u.matricula!.trim()
+                                            : '—';
                                     return ListTile(
-                                      leading: Icon(Icons.person_outline, color: SesProjetosTheme.sidebarBg),
+                                      leading: const Icon(Icons.person_outline,
+                                          color: SesProjetosTheme.sidebarBg),
                                       title: Text(u.nome),
                                       subtitle: Text('Mat. $mat'),
                                       onTap: () {
                                         Navigator.pop(ctx);
-                                        _inserirTrechoComentario(_tokenUsuarioMencao(u.nome, u.matricula));
+                                        _inserirTrechoComentario(
+                                            _tokenUsuarioMencao(
+                                                u.nome, u.matricula));
                                       },
                                     );
                                   },
@@ -2511,14 +2704,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: _workspaceSectionTitle(Icons.chat_bubble_outline, 'Comentários da equipe'),
+          child: _workspaceSectionTitle(
+              Icons.chat_bubble_outline, 'Comentários da equipe'),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
           child: Text(
             'Discussões locais nesta sessão (não persistidas no servidor). '
             'Use os botões # e @ para citar o plano ou mencionar quem está no projeto.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+            style: TextStyle(
+                fontSize: 12, color: Colors.grey.shade600, height: 1.35),
           ),
         ),
         Expanded(
@@ -2529,17 +2724,21 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.forum_outlined, size: 48, color: Colors.grey.shade400),
+                        Icon(Icons.forum_outlined,
+                            size: 48, color: Colors.grey.shade400),
                         const SizedBox(height: 12),
                         Text(
                           'Nenhum comentário ainda.',
-                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Colors.grey.shade800),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           'Use o campo abaixo. Botão # cita etapa, entrega ou tarefa; @ menciona usuário (com matrícula).',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade600, height: 1.35),
+                          style: TextStyle(
+                              color: Colors.grey.shade600, height: 1.35),
                         ),
                       ],
                     ),
@@ -2563,32 +2762,46 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               CircleAvatar(
-                                backgroundColor: SesProjetosTheme.sidebarBg.withValues(alpha: 0.15),
+                                backgroundColor: SesProjetosTheme.sidebarBg
+                                    .withValues(alpha: 0.15),
                                 foregroundColor: SesProjetosTheme.sidebarBg,
-                                child: Text(c.iniciais, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                child: Text(c.iniciais,
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700)),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(c.nome, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                                    Text(c.nome,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 15)),
                                     const SizedBox(height: 2),
                                     Text(
                                       'Mat. ${c.matricula?.trim().isNotEmpty == true ? c.matricula!.trim() : '—'}',
-                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade700),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
                                       '${dfData.format(c.data)} · ${dfHora.format(c.data)}',
-                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
                                     ),
                                     const SizedBox(height: 8),
                                     Text.rich(
                                       TextSpan(
                                         children: _spansComentarioTexto(
                                           c.texto,
-                                          TextStyle(height: 1.45, color: Colors.grey.shade900, fontSize: 14),
+                                          TextStyle(
+                                              height: 1.45,
+                                              color: Colors.grey.shade900,
+                                              fontSize: 14),
                                         ),
                                       ),
                                     ),
@@ -2619,18 +2832,22 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     children: [
                       IconButton(
                         tooltip: 'Citar etapa, entrega ou tarefa do plano',
-                        icon: Icon(Icons.tag, color: SesProjetosTheme.sidebarBg),
+                        icon: const Icon(Icons.tag,
+                            color: SesProjetosTheme.sidebarBg),
                         onPressed: _abrirCitacoesPlano,
                       ),
                       IconButton(
-                        tooltip: 'Mencionar usuário do projeto (nome e matrícula)',
-                        icon: Icon(Icons.alternate_email, color: SesProjetosTheme.sidebarBg),
+                        tooltip:
+                            'Mencionar usuário do projeto (nome e matrícula)',
+                        icon: const Icon(Icons.alternate_email,
+                            color: SesProjetosTheme.sidebarBg),
                         onPressed: _abrirMencoesUsuarios,
                       ),
                       Expanded(
                         child: Text(
                           '# cita o plano · @ menciona pessoa',
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade600),
                           textAlign: TextAlign.end,
                         ),
                       ),
@@ -2647,18 +2864,23 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             hintText: 'Escreva um comentário…',
                             filled: true,
                             fillColor: SesProjetosTheme.pageBg,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: Colors.grey.shade300),
+                              borderSide:
+                                  BorderSide(color: Colors.grey.shade300),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: Colors.grey.shade300),
+                              borderSide:
+                                  BorderSide(color: Colors.grey.shade300),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: const BorderSide(color: SesProjetosTheme.sidebarBg, width: 1.5),
+                              borderSide: const BorderSide(
+                                  color: SesProjetosTheme.sidebarBg,
+                                  width: 1.5),
                             ),
                           ),
                           minLines: 1,
@@ -2671,8 +2893,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         style: FilledButton.styleFrom(
                           backgroundColor: SesProjetosTheme.sidebarBg,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         onPressed: () {
                           final t = _comentarioCtrl.text.trim();
@@ -2781,7 +3005,12 @@ class _ComentarioLocal {
   final String texto;
   final DateTime data;
   String get iniciais {
-    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    final p = nome
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .toList();
     if (p.isEmpty) return '?';
     return p.map((e) => e[0].toUpperCase()).join();
   }
