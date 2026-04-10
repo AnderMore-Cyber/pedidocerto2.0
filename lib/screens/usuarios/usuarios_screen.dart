@@ -19,6 +19,7 @@ import '../../modules/catmed/repositories/catmed_repository.dart';
 import '../../modules/renem/repositories/renem_repository.dart';
 import '../../modules/sigtap/repositories/procedimento_repository.dart';
 import '../../services/background_preference_service.dart';
+import '../../services/web_push_logout_cleanup.dart';
 import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/macro_sigma_overview_background.dart';
 import '../../widgets/constrained_content.dart';
@@ -978,6 +979,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   onSair: () async {
                     PermissaoService.limparCache();
                     AuditLogService.clearUserCache();
+                    await limparInscricoesPushWebAntesDoLogout();
                     await Supabase.instance.client.auth.signOut();
                     if (context.mounted) widget.onSair();
                   },

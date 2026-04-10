@@ -17,6 +17,7 @@ import 'screens/organograma/organograma_screen.dart';
 import 'screens/unidades/unidades_hospitalares_screen.dart';
 import 'screens/portal/portal_modulos_screen.dart';
 import 'services/background_preference_service.dart';
+import 'services/web_push_logout_cleanup.dart';
 import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
 
@@ -143,8 +144,10 @@ class _AuthWrapperState extends State<AuthWrapper> {
   /// Encerra sessão Supabase e reconstrói a árvore (volta ao login).
   void _sair() {
     PermissaoService.limparCache();
-    Supabase.instance.client.auth.signOut().whenComplete(() {
-      if (mounted) setState(() {});
+    limparInscricoesPushWebAntesDoLogout().whenComplete(() {
+      Supabase.instance.client.auth.signOut().whenComplete(() {
+        if (mounted) setState(() {});
+      });
     });
   }
 
@@ -388,6 +391,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () async {
+              await limparInscricoesPushWebAntesDoLogout();
               await Supabase.instance.client.auth.signOut();
               if (context.mounted) {
                 widget.onSair?.call();

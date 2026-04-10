@@ -18,6 +18,7 @@ import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/opcoes_cargo.dart';
 import '../../utils/opcoes_escolaridade_formacao.dart';
+import '../../services/web_push_logout_cleanup.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/seletor_busca_dialog.dart';
 
@@ -823,6 +824,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     return IconButton(
       icon: const Icon(Icons.logout),
       onPressed: () async {
+        await limparInscricoesPushWebAntesDoLogout();
         await Supabase.instance.client.auth.signOut();
         widget.onSair();
       },

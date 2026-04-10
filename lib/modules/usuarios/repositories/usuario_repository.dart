@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../audit/services/audit_log_service.dart';
@@ -7,6 +9,38 @@ import '../models/usuario_model.dart';
 class UsuarioRepository {
   final _supabase = Supabase.instance.client;
   final String _tableName = 'usuarios';
+
+  void _dispararWebPushModuloSolicitacao(String moduloId) {
+    unawaited(() async {
+      try {
+        await _supabase.functions.invoke(
+          'web-push-notify',
+          body: {
+            'kind': 'modulo_solicitacao',
+            'modulo_id': moduloId,
+          },
+        );
+      } catch (_) {}
+    }());
+  }
+
+  void _dispararWebPushModuloAprovado({
+    required String moduloId,
+    required String usuarioAlvoId,
+  }) {
+    unawaited(() async {
+      try {
+        await _supabase.functions.invoke(
+          'web-push-notify',
+          body: {
+            'kind': 'modulo_aprovado',
+            'modulo_id': moduloId,
+            'usuario_alvo_id': usuarioAlvoId,
+          },
+        );
+      } catch (_) {}
+    }());
+  }
 
   Future<List<UsuarioModel>> getUsuarios() async {
     final response = await _supabase.from(_tableName).select();
@@ -225,7 +259,10 @@ class UsuarioRepository {
       return usuario;
     }
     final sols = List<String>.from(usuario.modulosSolicitados)..add(moduloId);
-    return updateUsuario(usuario.copyWith(modulosSolicitados: sols));
+    final novo =
+        await updateUsuario(usuario.copyWith(modulosSolicitados: sols));
+    _dispararWebPushModuloSolicitacao(moduloId);
+    return novo;
   }
 
   /// Conta pares usuário×módulo SES com pedido pendente (solicitado e ainda não liberado).
@@ -264,8 +301,13 @@ class UsuarioRepository {
     final sols = List<String>.from(usuario.modulosSolicitados);
     sols.remove(moduloId);
     if (!libs.contains(moduloId)) libs.add(moduloId);
-    return updateUsuario(
+    final novo = await updateUsuario(
       usuario.copyWith(modulosLiberados: libs, modulosSolicitados: sols),
     );
+    _dispararWebPushModuloAprovado(
+      moduloId: moduloId,
+      usuarioAlvoId: usuario.id!,
+    );
+    return novo;
   }
 }

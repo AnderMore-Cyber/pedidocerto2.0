@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../services/web_push_logout_cleanup.dart';
 import '../../widgets/constrained_content.dart';
 import '../../modules/unidades_lotacao/models/galpao_model.dart';
 import '../../modules/unidades_lotacao/models/governo_model.dart';
@@ -1622,6 +1623,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
             IconButton(
               icon: const Icon(Icons.logout),
               onPressed: () async {
+                await limparInscricoesPushWebAntesDoLogout();
                 await Supabase.instance.client.auth.signOut();
                 widget.onSair?.call();
               },

@@ -20,7 +20,7 @@ abstract final class _Eq {
   static const vermelho = Color(0xFFDC2626);
   /// Opacidade da imagem de fundo na faixa superior do card (45%).
   static const opacidadeImagemFundo = 0.45;
-  static const alturaFaixaImagem = 96.0;
+  static const alturaFaixaImagem = 112.0;
 }
 
 /// Administrador: times e vínculo de usuários (tabela `usuarios`).
@@ -659,53 +659,95 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
     );
   }
 
-  Widget _painelAjuda() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _Eq.branco,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _Eq.borda),
-      ),
-      // Row + Expanded não podem ser const.
-      // ignore: prefer_const_constructors, prefer_const_literals_to_create_immutables
+  Widget _ajudaBullet(String texto) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        // ignore: prefer_const_literals_to_create_immutables
         children: [
-          const Icon(Icons.info_outline, color: _Eq.azul, size: 24),
-          const SizedBox(width: 12),
-          // ignore: prefer_const_constructors
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.check_circle_outline, size: 18, color: _Eq.azul.withValues(alpha: 0.85)),
+          ),
+          const SizedBox(width: 10),
           Expanded(
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Gestão de times (administradores)',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: _Eq.texto,
-                    height: 1.2,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Os cards aparecem em grade. Ao criar/editar o time, envie a imagem pelo botão no diálogo '
-                  '(ou remova com “Remover imagem”) — a faixa superior do card usa 45% de opacidade. '
-                  'Toque em “N membro(s)” para ver a lista; + para adicionar; lápis e lixeira para editar ou excluir o time. '
-                  'Os times podem ser usados no TAP (áreas → entregas → tarefas).',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: _Eq.textoSec,
-                    height: 1.45,
-                  ),
-                ),
-              ],
+            child: Text(
+              texto,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: _Eq.textoSec,
+                height: 1.45,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _painelAjuda() {
+    return Material(
+      color: _Eq.branco,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: _Eq.borda),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          leading: Icon(
+            Icons.tips_and_updates_outlined,
+            color: _Eq.azul.withValues(alpha: 0.9),
+            size: 26,
+          ),
+          title: const Text(
+            'Como usar esta tela',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _Eq.texto,
+              letterSpacing: -0.2,
+            ),
+          ),
+          subtitle: const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'Imagem do card, membros e vínculo com o TAP',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: _Eq.textoSec,
+                height: 1.3,
+              ),
+            ),
+          ),
+          children: [
+            const Text(
+              'Apenas administradores gerenciam times. Resumo rápido:',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _Eq.texto,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _ajudaBullet(
+              'Na criação ou edição do time, envie a imagem pelo diálogo (ou remova). A faixa superior do card usa a foto com opacidade reduzida.',
+            ),
+            _ajudaBullet(
+              'Toque no chip de membros para ver a lista; o botão à direita adiciona pessoas. Editar ou excluir o time fica no menu (⋯).',
+            ),
+            _ajudaBullet(
+              'Os times aparecem no TAP ao definir responsáveis em áreas, entregas e tarefas.',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -728,14 +770,14 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                       url,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
-                        color: Colors.grey.shade300,
+                        color: Colors.grey.shade200,
                         alignment: Alignment.center,
                         child: const Icon(Icons.broken_image_outlined, color: _Eq.textoSec),
                       ),
                       loadingBuilder: (context, child, loadingProgress) {
                         if (loadingProgress == null) return child;
                         return Container(
-                          color: Colors.grey.shade200,
+                          color: Colors.grey.shade100,
                           alignment: Alignment.center,
                           child: SizedBox(
                             width: 24,
@@ -752,16 +794,42 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                       },
                     ),
                   ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.06),
+                            _Eq.branco.withValues(alpha: 0),
+                            _Eq.branco.withValues(alpha: 0.88),
+                            _Eq.branco,
+                          ],
+                          stops: const [0.0, 0.35, 0.72, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               )
             : Container(
                 width: double.infinity,
-                color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      SesProjetosTheme.sidebarBg.withValues(alpha: 0.07),
+                      SesProjetosTheme.sidebarBg.withValues(alpha: 0.16),
+                    ],
+                  ),
+                ),
                 alignment: Alignment.center,
                 child: Icon(
-                  Icons.image_outlined,
-                  size: 36,
-                  color: Colors.grey.shade500,
+                  Icons.photo_size_select_actual_outlined,
+                  size: 40,
+                  color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.35),
                 ),
               ),
       ),
@@ -775,13 +843,14 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
       margin: EdgeInsets.zero,
       decoration: BoxDecoration(
         color: _Eq.branco,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _Eq.borda, width: 1),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 10,
-            offset: Offset(0, 2),
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 24,
+            offset: const Offset(0, 6),
+            spreadRadius: -4,
           ),
         ],
       ),
@@ -792,76 +861,106 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
         children: [
           _faixaImagemTime(t),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            titulo,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: _Eq.texto,
-                              height: 1.2,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (t.descricao != null && t.descricao!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              t.descricao!,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: _Eq.textoSec,
-                                height: 1.35,
-                              ),
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              if (t.categoria != null && t.categoria!.trim().isNotEmpty)
-                                _etiqueta(t.categoria!, Icons.label_outline),
-                              _chipMembros(t),
-                            ],
-                          ),
-                        ],
+                Text(
+                  titulo,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: _Eq.texto,
+                    height: 1.28,
+                    letterSpacing: -0.2,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (t.descricao != null && t.descricao!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    t.descricao!,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: _Eq.textoSec,
+                      height: 1.4,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                if (t.categoria != null && t.categoria!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _etiqueta(t.categoria!, Icons.category_outlined),
+                ],
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, thickness: 1, indent: 16, endIndent: 16),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: _chipMembros(t)),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Adicionar membro',
+                  onPressed: () => _adicionarMembro(t),
+                  style: IconButton.styleFrom(
+                    foregroundColor: _Eq.azul,
+                    backgroundColor: _Eq.azul.withValues(alpha: 0.1),
+                    padding: const EdgeInsets.all(10),
+                    minimumSize: const Size(44, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.person_add_alt_outlined, size: 22),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Mais opções',
+                  offset: const Offset(0, 40),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined, color: _Eq.textoSec, size: 22),
+                        title: Text('Editar time'),
                       ),
                     ),
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Adicionar membro',
-                      onPressed: () => _adicionarMembro(t),
-                      icon: const Icon(Icons.person_add_alt_outlined, color: _Eq.azul, size: 22),
-                    ),
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Editar',
-                      onPressed: () => _editarTime(t),
-                      icon: const Icon(Icons.edit_outlined, color: _Eq.textoSec, size: 20),
-                    ),
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Excluir',
-                      onPressed: () => _excluirTime(t),
-                      icon: const Icon(Icons.delete_outline, color: _Eq.vermelho, size: 20),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.delete_outline, color: _Eq.vermelho, size: 22),
+                        title: Text('Excluir time', style: TextStyle(color: _Eq.vermelho)),
+                      ),
                     ),
                   ],
+                  onSelected: (v) {
+                    if (v == 'edit') _editarTime(t);
+                    if (v == 'delete') _excluirTime(t);
+                  },
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    margin: const EdgeInsets.only(left: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.more_horiz, size: 24, color: _Eq.textoSec),
+                  ),
                 ),
               ],
             ),
@@ -881,23 +980,24 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
         onTap: () => _abrirDialogMembros(t),
         borderRadius: BorderRadius.circular(8),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: const Color(0xFFF3F4F6),
-            borderRadius: BorderRadius.circular(8),
+            color: const Color(0xFFF9FAFB),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: _Eq.borda),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.people_outline, size: 16, color: _Eq.textoSec),
-              const SizedBox(width: 6),
+              Icon(Icons.groups_outlined, size: 18, color: _Eq.azul.withValues(alpha: 0.75)),
+              const SizedBox(width: 8),
               Text(
                 texto,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: _Eq.texto,
+                  letterSpacing: -0.1,
                 ),
               ),
             ],
@@ -927,7 +1027,7 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
               width: double.maxFinite,
               child: mems.isEmpty
                   ? const Text(
-                      'Nenhum membro. Use + no card para adicionar.',
+                      'Nenhum membro. Use o botão de adicionar pessoa no card do time.',
                       style: TextStyle(fontSize: 14, color: _Eq.textoSec),
                     )
                   : ConstrainedBox(
@@ -963,23 +1063,31 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
 
   Widget _etiqueta(String texto, IconData icon) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _Eq.borda),
+        color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12)),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: _Eq.textoSec),
-          const SizedBox(width: 6),
-          Text(
-            texto,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: _Eq.texto,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 15, color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.85)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              texto,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: _Eq.texto,
+                height: 1.25,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -1113,7 +1221,7 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
                     : w >= 560
                         ? 2
                         : 1;
-            const gap = 12.0;
+            const gap = 18.0;
             final tileW = cols <= 1 ? w : (w - gap * (cols - 1)) / cols;
             return Wrap(
               spacing: gap,
@@ -1195,9 +1303,20 @@ class _ProjetosEquipesScreenState extends State<ProjetosEquipesScreen> {
         backgroundColor: _Eq.branco,
         foregroundColor: _Eq.texto,
         elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.black12,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: _Eq.borda),
+        ),
         title: const Text(
           'Gestão de times',
-          style: TextStyle(color: _Eq.texto, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: _Eq.texto,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            letterSpacing: -0.3,
+          ),
         ),
         actions: [
           IconButton(

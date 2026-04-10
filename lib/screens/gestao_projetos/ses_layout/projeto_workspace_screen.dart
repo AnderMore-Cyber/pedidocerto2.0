@@ -146,6 +146,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   String? _gerenteNome;
   bool _loading = true;
   int? _riskSelected;
+  /// Filtro por célula da matriz (P×I); `null` = mostrar todos os riscos.
+  int? _riskFiltroProb;
+  int? _riskFiltroImpacto;
   Set<String> _membrosTimesIds = {};
   List<ProjectTeamMemberModel> _equipeProjeto = [];
 
@@ -214,6 +217,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           _gerenteNome = gn;
           _membrosTimesIds = membros;
           _equipeProjeto = equipe;
+          _riskSelected = null;
+          _riskFiltroProb = null;
+          _riskFiltroImpacto = null;
         });
       }
     } finally {
@@ -440,6 +446,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     final tabIx = _tabController.index;
     final fabTarefas = tabIx == 2 || tabIx == 3;
+    final fabRisco = tabIx == 4;
+    final projBloqueado = proj.status == StatusProjetoPublico.encerrado ||
+        proj.status == StatusProjetoPublico.cancelado;
 
     return Scaffold(
       backgroundColor: SesProjetosTheme.pageBg,
@@ -502,14 +511,24 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             ),
         ],
       ),
-      floatingActionButton: fabTarefas && !_loading
-          ? FloatingActionButton.extended(
-              backgroundColor: SesProjetosTheme.sidebarBg,
-              foregroundColor: Colors.white,
-              onPressed: _abrirNovaTarefa,
-              icon: const Icon(Icons.add_task_outlined),
-              label: const Text('Nova tarefa'),
-            )
+      floatingActionButton: !_loading
+          ? (fabTarefas
+              ? FloatingActionButton.extended(
+                  backgroundColor: SesProjetosTheme.sidebarBg,
+                  foregroundColor: Colors.white,
+                  onPressed: _abrirNovaTarefa,
+                  icon: const Icon(Icons.add_task_outlined),
+                  label: const Text('Nova tarefa'),
+                )
+              : fabRisco && !projBloqueado
+                  ? FloatingActionButton.extended(
+                      backgroundColor: SesProjetosTheme.sidebarBg,
+                      foregroundColor: Colors.white,
+                      onPressed: () => _dialogRisco(proj),
+                      icon: const Icon(Icons.add_moderator_outlined),
+                      label: const Text('Novo risco'),
+                    )
+                  : null)
           : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1804,8 +1823,400 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  (int, int) _probImpactoMatriz(ProjetoRiscoInicial r) {
+    final p = r.probabilidade;
+    final im = r.impacto;
+    if (p != null && im != null) return (p, im);
+    return (
+      1 + r.descricao.hashCode.abs() % 5,
+      1 + (r.descricao.hashCode ~/ 7).abs() % 5,
+    );
+  }
+
+  List<int> _indicesRiscosNaCelula(
+    List<ProjetoRiscoInicial> risks,
+    int probabilidade,
+    int impacto,
+  ) {
+    final out = <int>[];
+    for (var i = 0; i < risks.length; i++) {
+      final (p, im) = _probImpactoMatriz(risks[i]);
+      if (p == probabilidade && im == impacto) out.add(i);
+    }
+    return out;
+  }
+
+  String _riscoStatusLabelPt(String canonico) {
+    switch (canonico) {
+      case 'em_tratamento':
+        return 'Risco em tratamento';
+      case 'resolvido':
+        return 'Risco resolvido';
+      default:
+        return 'Risco não ocorreu';
+    }
+  }
+
+  bool _riskIndiceVisivelNaLista(int i, List<ProjetoRiscoInicial> risks) {
+    if (_riskFiltroProb == null || _riskFiltroImpacto == null) return true;
+    final (p, im) = _probImpactoMatriz(risks[i]);
+    return p == _riskFiltroProb && im == _riskFiltroImpacto;
+  }
+
+  Color _riscoStatusCor(String canonico) {
+    switch (canonico) {
+      case 'resolvido':
+        return SesProjetosTheme.success;
+      case 'em_tratamento':
+        return const Color(0xFFE65100);
+      default:
+        return SesProjetosTheme.danger;
+    }
+  }
+
+  Future<void> _persistirRiscos(
+    ProjectModel proj,
+    List<ProjetoRiscoInicial> riscos,
+  ) async {
+    try {
+      final atualizado = proj.copyWith(riscosIniciais: riscos);
+      await _repo.atualizarProjeto(atualizado);
+      if (!mounted) return;
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Riscos atualizados.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) await _snackErro(e);
+    }
+  }
+
+  Future<void> _dialogRisco(ProjectModel proj, {int? index}) async {
+    final existente =
+        index != null && index >= 0 && index < proj.riscosIniciais.length
+            ? proj.riscosIniciais[index]
+            : null;
+    final nome = TextEditingController(text: existente?.descricao ?? '');
+    var prob = existente?.probabilidade ?? 3;
+    var impacto = existente?.impacto ?? 3;
+    var status = existente?.statusCanonico ?? 'aberto';
+
+    int scoreAtual() => prob * impacto;
+
+    Widget seletor1a5({
+      required String titulo,
+      required String descricao,
+      required int valor,
+      required ValueChanged<int> onPick,
+      required String Function(int) legenda,
+    }) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          const SizedBox(height: 4),
+          Text(
+            descricao,
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey.shade700,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: List.generate(5, (i) {
+              final n = i + 1;
+              final sel = valor == n;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Material(
+                    color: sel
+                        ? SesProjetosTheme.sidebarBg
+                        : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      onTap: () => onPick(n),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(
+                            '$n',
+                            style: TextStyle(
+                              color: sel ? Colors.white : Colors.black87,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            legenda(valor),
+            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+          ),
+        ],
+      );
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          return AlertDialog(
+            title: Text(index == null ? 'Novo risco' : 'Editar risco'),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: nome,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome do risco',
+                        hintText: 'Ex.: Atraso no desenvolvimento do app',
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 2,
+                      textCapitalization: TextCapitalization.sentences,
+                    ),
+                    const SizedBox(height: 16),
+                    seletor1a5(
+                      titulo: 'Probabilidade (1–5)',
+                      descricao:
+                          'Qual a probabilidade do risco acontecer?',
+                      valor: prob,
+                      onPick: (n) => setS(() => prob = n),
+                      legenda: ProjetoRiscoInicial.legendaProbabilidade,
+                    ),
+                    const SizedBox(height: 16),
+                    seletor1a5(
+                      titulo: 'Impacto (1–5)',
+                      descricao: 'Qual o impacto caso ocorra?',
+                      valor: impacto,
+                      onPick: (n) => setS(() => impacto = n),
+                      legenda: ProjetoRiscoInicial.legendaImpacto,
+                    ),
+                    const SizedBox(height: 16),
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Score (automático)',
+                        border: OutlineInputBorder(),
+                        helperText: 'Probabilidade × impacto',
+                      ),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${scoreAtual()}',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _riskColor(scoreAtual())
+                                  .withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _riskFaixaLabel(scoreAtual()),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Status',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Situação atual do risco no projeto.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade700,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        LayoutBuilder(
+                          builder: (ctx, bc) {
+                            final narrow = bc.maxWidth < 380;
+                            Widget btn(String value, String label) {
+                              final sel = status == value;
+                              return Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: narrow ? 2 : 4,
+                                  ),
+                                  child: Material(
+                                    color: sel
+                                        ? SesProjetosTheme.sidebarBg
+                                        : Colors.grey.shade100,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: InkWell(
+                                      onTap: () =>
+                                          setS(() => status = value),
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: narrow ? 10 : 12,
+                                          horizontal: 6,
+                                        ),
+                                        child: Text(
+                                          label,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 3,
+                                          style: TextStyle(
+                                            fontSize: narrow ? 10.5 : 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.2,
+                                            color: sel
+                                                ? Colors.white
+                                                : Colors.black87,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                btn('aberto', 'Risco não ocorreu'),
+                                btn('em_tratamento', 'Risco em tratamento'),
+                                btn('resolvido', 'Risco resolvido'),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (nome.text.trim().isEmpty) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                          content: Text('Informe o nome do risco.')),
+                    );
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Salvar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    final descricaoFinal = nome.text.trim();
+    nome.dispose();
+    if (ok != true || !mounted) return;
+
+    final list = List<ProjetoRiscoInicial>.from(proj.riscosIniciais);
+    final novo = ProjetoRiscoInicial(
+      descricao: descricaoFinal,
+      tipo: existente?.tipo,
+      probabilidade: prob,
+      impacto: impacto,
+      status: status,
+    );
+    if (index != null && index >= 0 && index < list.length) {
+      list[index] = novo;
+    } else {
+      list.add(novo);
+    }
+    await _persistirRiscos(proj, list);
+  }
+
+  Future<void> _confirmarExcluirRisco(ProjectModel proj, int index) async {
+    final list = proj.riscosIniciais;
+    if (index < 0 || index >= list.length) return;
+    final nome = list[index].descricao.trim().isEmpty
+        ? 'Risco ${index + 1}'
+        : list[index].descricao.trim();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir risco'),
+        content: Text('Remover “$nome” deste projeto?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: SesProjetosTheme.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final nova = List<ProjetoRiscoInicial>.from(list)..removeAt(index);
+    setState(() => _riskSelected = null);
+    await _persistirRiscos(proj, nova);
+  }
+
+  String _riskFaixaLabel(int score) {
+    if (score <= 4) return 'Baixo';
+    if (score <= 9) return 'Moderado';
+    if (score <= 16) return 'Alto';
+    return 'Crítico';
+  }
+
   Widget _tabRiscos(ProjectModel proj) {
+    final bloqueado = proj.status == StatusProjetoPublico.encerrado ||
+        proj.status == StatusProjetoPublico.cancelado;
     final risks = proj.riscosIniciais;
+
     if (risks.isEmpty) {
       return Center(
         child: Padding(
@@ -1814,13 +2225,37 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.shield_outlined,
-                  size: 48, color: Colors.grey.shade400),
-              const SizedBox(height: 12),
+                  size: 52, color: Colors.grey.shade400),
+              const SizedBox(height: 14),
               Text(
-                'Nenhum risco registrado no termo de abertura.',
+                'Nenhum risco cadastrado',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade700, fontSize: 15),
+                style: TextStyle(
+                  color: Colors.grey.shade800,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
+              const SizedBox(height: 8),
+              Text(
+                'Defina probabilidade e impacto; o score e as cores da matriz são calculados automaticamente.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 14, height: 1.35),
+              ),
+              if (!bloqueado) ...[
+                const SizedBox(height: 22),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SesProjetosTheme.sidebarBg,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 14),
+                  ),
+                  onPressed: () => _dialogRisco(proj),
+                  icon: const Icon(Icons.add_moderator_outlined),
+                  label: const Text('Cadastrar risco'),
+                ),
+              ],
             ],
           ),
         ),
@@ -1829,27 +2264,67 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     return LayoutBuilder(
       builder: (context, c) {
-        final sideBySide = c.maxWidth > 900;
+        final w = c.maxWidth;
+        final h = c.maxHeight;
+        final sideBySide = w >= 840 && h >= 400;
         final matrix = _riskMatrix(risks);
-        final list = _riskList(risks);
+        final list = _riskList(proj, risks, bloqueado);
+        final gap = sideBySide ? 16.0 : 20.0;
+        final bottomFab =
+            MediaQuery.paddingOf(context).bottom + 88;
+
+        Widget scrollPainel(Widget child, {EdgeInsetsGeometry? pad}) {
+          return Scrollbar(
+            thumbVisibility: false,
+            child: SingleChildScrollView(
+              padding: pad,
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: child,
+              ),
+            ),
+          );
+        }
+
         if (sideBySide) {
           return Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 3, child: matrix),
-                const SizedBox(width: 16),
-                Expanded(flex: 2, child: list),
+                Expanded(
+                  flex: 3,
+                  child: scrollPainel(
+                    matrix,
+                    pad: EdgeInsets.only(right: 8, bottom: bottomFab),
+                  ),
+                ),
+                SizedBox(width: gap),
+                Expanded(
+                  flex: 2,
+                  child: scrollPainel(
+                    list,
+                    pad: EdgeInsets.only(left: 4, bottom: bottomFab),
+                  ),
+                ),
               ],
             ),
           );
         }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [matrix, const SizedBox(height: 16), list],
+        return Scrollbar(
+          thumbVisibility: false,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomFab),
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                matrix,
+                SizedBox(height: gap),
+                list,
+              ],
+            ),
           ),
         );
       },
@@ -1860,111 +2335,184 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Matriz de riscos 5×5',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
+        Text(
+          'Matriz de riscos 5×5',
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Probabilidade aumenta de baixo para cima; impacto da esquerda para a direita. A cor de cada célula segue o score (P×I).',
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.3),
+        ),
+        const SizedBox(height: 10),
         _riskLegend(),
-        const SizedBox(height: 8),
-        AspectRatio(
-          aspectRatio: 1,
-          child: GridView.builder(
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 5),
-            itemCount: 25,
-            itemBuilder: (context, i) {
-              final col = i % 5;
-              final row = 4 - (i ~/ 5);
-              final impact = col + 1;
-              final prob = row + 1;
-              final score = prob * impact;
-              final color = _riskColor(score);
-              return GestureDetector(
-                onTap: () {},
-                child: Container(
-                  margin: const EdgeInsets.all(1),
-                  decoration: BoxDecoration(
-                    color: color,
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Stack(
-                    children: [
-                      Center(
-                        child: Text(
-                          '$score',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: score > 12 ? Colors.white : Colors.black87,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      ...List<Widget>.generate(risks.length, (ri) {
-                        final r = risks[ri];
-                        final p = r.probabilidade ??
-                            (1 + r.descricao.hashCode.abs() % 5);
-                        final im = r.impacto ??
-                            (1 + (r.descricao.hashCode ~/ 7).abs() % 5);
-                        if (p != prob || im != impact) {
-                          return const SizedBox.shrink();
-                        }
-                        final sel = _riskSelected == ri;
-                        return Positioned(
-                          right: 2,
-                          top: 2,
-                          child: GestureDetector(
-                            onTap: () => setState(() => _riskSelected = ri),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 250),
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: sel ? Colors.white : Colors.red.shade700,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: Colors.white, width: sel ? 2 : 0),
-                              ),
-                              child: Text(
-                                '${ri + 1}',
-                                style: TextStyle(
-                                  color: sel ? Colors.red : Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final maxW = constraints.maxWidth;
+            if (maxW <= 0) return const SizedBox.shrink();
+            final side = maxW.clamp(200.0, 480.0);
+            return SizedBox(
+              width: side,
+              height: side,
+              child: Column(
+                children: List.generate(5, (gridRow) {
+                  final probabilidade = 5 - gridRow;
+                  return Expanded(
+                    child: Row(
+                      children: List.generate(5, (gridCol) {
+                        final impacto = gridCol + 1;
+                        return Expanded(
+                          child: _riskMatrixCell(
+                            probabilidade: probabilidade,
+                            impacto: impacto,
+                            risks: risks,
                           ),
                         );
                       }),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
+                    ),
+                  );
+                }),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Eixo horizontal: impacto 1 → 5 · Eixo vertical: probabilidade 1 (base) → 5 (topo). '
+          'Toque numa célula para mostrar só os riscos daquela combinação; toque de novo para limpar.',
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.35),
         ),
       ],
     );
   }
 
+  Widget _riskMatrixCell({
+    required int probabilidade,
+    required int impacto,
+    required List<ProjetoRiscoInicial> risks,
+  }) {
+    final score = probabilidade * impacto;
+    final color = _riskColor(score);
+    final indices = _indicesRiscosNaCelula(risks, probabilidade, impacto);
+    final escuro = score > 12;
+    final filtroCelulaAtivo =
+        _riskFiltroProb != null && _riskFiltroImpacto != null;
+    final celulaDoFiltro = filtroCelulaAtivo &&
+        probabilidade == _riskFiltroProb &&
+        impacto == _riskFiltroImpacto;
+    final badgeDestaque = celulaDoFiltro ||
+        (!filtroCelulaAtivo &&
+            _riskSelected != null &&
+            indices.contains(_riskSelected!));
+
+    return Opacity(
+      opacity: filtroCelulaAtivo && !celulaDoFiltro ? 0.42 : 1,
+      child: Padding(
+        padding: const EdgeInsets.all(1.5),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: celulaDoFiltro
+                  ? SesProjetosTheme.sidebarBg
+                  : Colors.transparent,
+              width: celulaDoFiltro ? 2.5 : 0,
+            ),
+          ),
+          child: Material(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  if (celulaDoFiltro) {
+                    _riskFiltroProb = null;
+                    _riskFiltroImpacto = null;
+                    _riskSelected = null;
+                  } else {
+                    _riskFiltroProb = probabilidade;
+                    _riskFiltroImpacto = impacto;
+                    _riskSelected =
+                        indices.isNotEmpty ? indices.first : null;
+                  }
+                });
+              },
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                fit: StackFit.expand,
+                children: [
+                  Center(
+                    child: Text(
+                      '$score',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: escuro ? Colors.white : Colors.black87,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (indices.isNotEmpty)
+                    Positioned(
+                      right: 3,
+                      top: 3,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: badgeDestaque
+                              ? Colors.white
+                              : Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            width: badgeDestaque ? 2 : 0,
+                          ),
+                        ),
+                        child: Text(
+                          indices.length > 1
+                              ? '${indices.length}'
+                              : '${indices.first + 1}',
+                          style: TextStyle(
+                            color: badgeDestaque
+                                ? SesProjetosTheme.danger
+                                : Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Color _riskColor(int score) {
-    if (score <= 4) return Colors.green.shade300;
-    if (score <= 9) return Colors.yellow.shade400;
-    if (score <= 16) return Colors.orange.shade400;
-    return Colors.red.shade400;
+    if (score <= 4) return const Color(0xFF81C784);
+    if (score <= 9) return const Color(0xFFFFEE58);
+    if (score <= 16) return const Color(0xFFFFB74D);
+    return const Color(0xFFE57373);
   }
 
   Widget _riskLegend() {
     return Wrap(
-      spacing: 8,
-      runSpacing: 4,
+      spacing: 10,
+      runSpacing: 8,
       children: [
-        _leg('Baixo 1–4', Colors.green.shade300),
-        _leg('Moderado 5–9', Colors.yellow.shade400),
-        _leg('Alto 10–16', Colors.orange.shade400),
-        _leg('Crítico 17–25', Colors.red.shade400),
+        _leg('Baixo 1–4', _riskColor(2)),
+        _leg('Moderado 5–9', _riskColor(6)),
+        _leg('Alto 10–16', _riskColor(12)),
+        _leg('Crítico 17–25', _riskColor(20)),
       ],
     );
   }
@@ -1974,87 +2522,242 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-                color: c, borderRadius: BorderRadius.circular(2))),
-        const SizedBox(width: 4),
-        Text(t, style: const TextStyle(fontSize: 11)),
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+            color: c,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.black12),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(t, style: const TextStyle(fontSize: 12)),
       ],
     );
   }
 
-  Widget _riskList(List<ProjetoRiscoInicial> risks) {
+  Widget _riskList(
+    ProjectModel proj,
+    List<ProjetoRiscoInicial> risks,
+    bool bloqueado,
+  ) {
+    final indicesVisiveis = [
+      for (var i = 0; i < risks.length; i++)
+        if (_riskIndiceVisivelNaLista(i, risks)) i,
+    ];
+    final filtroCelula =
+        _riskFiltroProb != null && _riskFiltroImpacto != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Lista de riscos',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        ...List.generate(risks.length, (i) {
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Lista de riscos',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            if (filtroCelula)
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _riskFiltroProb = null;
+                  _riskFiltroImpacto = null;
+                  _riskSelected = null;
+                }),
+                icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                label: const Text('Mostrar todos'),
+              ),
+            if (!bloqueado)
+              TextButton.icon(
+                onPressed: () => _dialogRisco(proj),
+                icon: const Icon(Icons.add, size: 20),
+                label: const Text('Novo'),
+              ),
+          ],
+        ),
+        if (filtroCelula) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Filtrando por P=$_riskFiltroProb × I=$_riskFiltroImpacto '
+            '(score ${_riskFiltroProb! * _riskFiltroImpacto!}).',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (indicesVisiveis.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: Text(
+                filtroCelula
+                    ? 'Nenhum risco nesta célula. Toque na célula na matriz ou em “Mostrar todos”.'
+                    : 'Nenhum risco.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+              ),
+            ),
+          )
+        else
+          ...indicesVisiveis.map((i) {
           final r = risks[i];
-          final p = r.probabilidade ?? (1 + r.descricao.hashCode.abs() % 5);
-          final im = r.impacto ?? (1 + (r.descricao.hashCode ~/ 7).abs() % 5);
-          final st = (r.status ?? 'aberto').toLowerCase();
-          final aberto = st != 'mitigado';
+          final (p, im) = _probImpactoMatriz(r);
+          final sc = p * im;
+          final st = r.statusCanonico;
+          final stLabel = _riscoStatusLabelPt(st);
+          final stColor = _riscoStatusCor(st);
+          final band = _riskColor(sc);
+          final sel = _riskSelected == i;
+
           return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Material(
               color: Colors.white,
-              elevation: 1,
-              borderRadius: BorderRadius.circular(12),
+              elevation: sel ? 3 : 1,
+              shadowColor: Colors.black26,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() => _riskSelected = i),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: aberto
-                                  ? SesProjetosTheme.danger
-                                  : SesProjetosTheme.success,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'Risco ${i + 1}',
-                              style: const TextStyle(
-                                  color: Colors.white,
+                onTap: () => setState(() {
+                  _riskFiltroProb = p;
+                  _riskFiltroImpacto = im;
+                  _riskSelected = i;
+                }),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border(
+                      left: BorderSide(color: band, width: 5),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: SesProjetosTheme.sidebarBg
+                                          .withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      'Risco ${i + 1}',
+                                      style: const TextStyle(
+                                        color: SesProjetosTheme.sidebarBg,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: stColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      stLabel,
+                                      style: TextStyle(
+                                        color: stColor,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!bloqueado)
+                                    PopupMenuButton<String>(
+                                      tooltip: 'Opções',
+                                      icon: Icon(Icons.more_vert,
+                                          color: Colors.grey.shade600),
+                                      onSelected: (v) {
+                                        if (v == 'edit') {
+                                          _dialogRisco(proj, index: i);
+                                        } else if (v == 'del') {
+                                          _confirmarExcluirRisco(proj, i);
+                                        }
+                                      },
+                                      itemBuilder: (ctx) => const [
+                                        PopupMenuItem(
+                                          value: 'edit',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(Icons.edit_outlined,
+                                                size: 22),
+                                            title: Text('Editar'),
+                                          ),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'del',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(
+                                              Icons.delete_outline,
+                                              size: 22,
+                                              color: Colors.red,
+                                            ),
+                                            title: Text('Excluir',
+                                                style: TextStyle(
+                                                    color: Colors.red)),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                r.descricao.isEmpty ? '(Sem nome)' : r.descricao,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  height: 1.25,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'P: chance de ocorrer · I: impacto se ocorrer',
+                                style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            aberto ? 'Aberto' : 'Mitigado',
-                            style: TextStyle(
-                              color: aberto
-                                  ? SesProjetosTheme.danger
-                                  : SesProjetosTheme.success,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(r.descricao,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Prob: $p — Impacto: $im — ${r.tipo ?? '—'}',
-                        style: TextStyle(
-                            fontSize: 13, color: Colors.grey.shade800),
-                      ),
-                    ],
+                                  color: Colors.grey.shade600,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _riskMetricChip('P', '$p',
+                                      ProjetoRiscoInicial.legendaProbabilidade(p)),
+                                  _riskMetricChip('I', '$im',
+                                      ProjetoRiscoInicial.legendaImpacto(im)),
+                                  _riskMetricChip(
+                                    'Score',
+                                    '$sc',
+                                    _riskFaixaLabel(sc),
+                                    emphasize: true,
+                                    bandColor: band,
+                                  ),
+                                ],
+                              ),
+                            ],
+                    ),
                   ),
                 ),
               ),
@@ -2062,6 +2765,65 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           );
         }),
       ],
+    );
+  }
+
+  Color _riskMetricTituloEmFaixa(Color band) {
+    return band.computeLuminance() > 0.72 ? Colors.black87 : Colors.white;
+  }
+
+  Widget _riskMetricChip(
+    String prefix,
+    String value,
+    String subtitle, {
+    bool emphasize = false,
+    Color? bandColor,
+  }) {
+    final band = bandColor;
+    final fgTitulo = emphasize && band != null
+        ? _riskMetricTituloEmFaixa(band)
+        : Colors.black87;
+    final fgSub = emphasize && band != null
+        ? fgTitulo.withValues(alpha: 0.92)
+        : Colors.grey.shade700;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: emphasize && band != null
+            ? band.withValues(alpha: 0.38)
+            : emphasize
+                ? SesProjetosTheme.sidebarBg.withValues(alpha: 0.08)
+                : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: emphasize && band != null
+              ? band.withValues(alpha: 0.95)
+              : emphasize
+                  ? SesProjetosTheme.sidebarBg.withValues(alpha: 0.25)
+                  : Colors.grey.shade300,
+          width: emphasize && band != null ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$prefix: $value',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              color: fgTitulo,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 11, color: fgSub),
+          ),
+        ],
+      ),
     );
   }
 

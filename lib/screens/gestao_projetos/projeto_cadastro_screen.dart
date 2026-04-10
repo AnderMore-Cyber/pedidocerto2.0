@@ -1293,7 +1293,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   Text('Riscos iniciais', style: Theme.of(context).textTheme.titleSmall),
                   const Spacer(),
                   TextButton.icon(
-                    onPressed: () => setState(() => _riscos.add(ProjetoRiscoInicial(descricao: ''))),
+                    onPressed: () => setState(() {
+                      _riscos.add(ProjetoRiscoInicial(
+                        descricao: '',
+                        probabilidade: 3,
+                        impacto: 3,
+                        status: 'aberto',
+                      ));
+                    }),
                     icon: const Icon(Icons.add),
                     label: const Text('Adicionar risco'),
                   ),
@@ -1301,31 +1308,154 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               ),
               ...List.generate(_riscos.length, (i) {
                 final r = _riscos[i];
+                final p = r.probabilidade ?? 3;
+                final im = r.impacto ?? 3;
+                final sc = p * im;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          key: ValueKey('risco_$i'),
-                          initialValue: r.descricao,
-                          decoration: InputDecoration(
-                            labelText: 'Risco ${i + 1}',
-                            border: const OutlineInputBorder(),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  key: ValueKey('risco_nome_$i'),
+                                  initialValue: r.descricao,
+                                  decoration: InputDecoration(
+                                    labelText: 'Nome do risco ${i + 1}',
+                                    hintText: 'Texto curto e direto',
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  onChanged: (v) => setState(() {
+                                    _riscos[i] = r.copyWith(descricao: v);
+                                  }),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Remover',
+                                icon: const Icon(Icons.delete_outline,
+                                    color: PedidoCertoTheme.errorRed),
+                                onPressed: () {
+                                  setState(() => _riscos.removeAt(i));
+                                },
+                              ),
+                            ],
                           ),
-                          onChanged: (v) => _riscos[i] = ProjetoRiscoInicial(descricao: v, tipo: r.tipo),
-                        ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<int>(
+                                  initialValue: p.clamp(1, 5),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Probabilidade (1–5)',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: List.generate(
+                                    5,
+                                    (j) => DropdownMenuItem(
+                                      value: j + 1,
+                                      child: Text(
+                                        '${j + 1} — ${ProjetoRiscoInicial.legendaProbabilidade(j + 1)}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                  onChanged: (v) {
+                                    if (v == null) return;
+                                    setState(() {
+                                      _riscos[i] = r.copyWith(probabilidade: v);
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: DropdownButtonFormField<int>(
+                                  initialValue: im.clamp(1, 5),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Impacto (1–5)',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: List.generate(
+                                    5,
+                                    (j) => DropdownMenuItem(
+                                      value: j + 1,
+                                      child: Text(
+                                        '${j + 1} — ${ProjetoRiscoInicial.legendaImpacto(j + 1)}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                  onChanged: (v) {
+                                    if (v == null) return;
+                                    setState(() {
+                                      _riscos[i] = r.copyWith(impacto: v);
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InputDecorator(
+                                  decoration: const InputDecoration(
+                                    labelText: 'Score (automatico)',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  child: Text(
+                                    '$sc (${ProjetoRiscoInicial.legendaProbabilidade(p)} × ${ProjetoRiscoInicial.legendaImpacto(im)})',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: r.statusCanonico,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Status',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'aberto',
+                                        child: Text('Risco não ocorreu')),
+                                    DropdownMenuItem(
+                                        value: 'em_tratamento',
+                                        child: Text('Risco em tratamento')),
+                                    DropdownMenuItem(
+                                        value: 'resolvido',
+                                        child: Text('Risco resolvido')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v == null) return;
+                                    setState(() {
+                                      _riscos[i] = r.copyWith(status: v);
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, color: PedidoCertoTheme.errorRed),
-                        onPressed: () {
-                          setState(() {
-                            _riscos.removeAt(i);
-                          });
-                        },
-                      ),
-                    ],
+                    ),
                   ),
                 );
               }),

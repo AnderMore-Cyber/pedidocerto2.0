@@ -6,6 +6,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/unidades_lotacao/models/unidade_hospitalar_model.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
+import '../../services/web_push_logout_cleanup.dart';
 import '../../widgets/constrained_content.dart';
 import 'unidade_hospitalar_detalhe_screen.dart';
 import 'unidade_hospitalar_form_screen.dart';
@@ -260,6 +261,7 @@ class _UnidadesHospitalaresScreenState
             IconButton(
               icon: const Icon(Icons.logout),
               onPressed: () async {
+                await limparInscricoesPushWebAntesDoLogout();
                 await Supabase.instance.client.auth.signOut();
                 widget.onSair?.call();
               },

@@ -372,6 +372,17 @@ class TapPdfExportService {
     );
   }
 
+  static String _riscoStatusPdf(String canonico) {
+    switch (canonico) {
+      case 'em_tratamento':
+        return 'risco em tratamento';
+      case 'resolvido':
+        return 'risco resolvido';
+      default:
+        return 'risco nao ocorreu';
+    }
+  }
+
   static pw.Widget _secaoRiscos(ProjectModel projeto) {
     if (projeto.riscosIniciais.isEmpty) return pw.SizedBox();
     return pw.Padding(
@@ -382,7 +393,9 @@ class TapPdfExportService {
             pw.TextSpan(text: 'Riscos iniciais\n', style: _estiloTituloSecao),
             for (final r in projeto.riscosIniciais)
               pw.TextSpan(
-                text: '- ${_pdfSafe(r.descricao)}\n',
+                text: '- ${_pdfSafe(r.descricao)}'
+                    ' (P${r.probabilidade ?? '?'} I${r.impacto ?? '?'} '
+                    'score ${r.score}; ${_pdfSafe(_riscoStatusPdf(r.statusCanonico))})\n',
                 style: _estiloCorpo,
               ),
           ],

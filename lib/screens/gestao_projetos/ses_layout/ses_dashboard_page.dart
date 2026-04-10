@@ -51,6 +51,9 @@ extension on _FiltroEstrategicoPainel {
       };
 }
 
+/// Eixo ignorado ao calcular opções de filtro em cascata no painel.
+enum _DimFiltroPainelCascata { tipo, status, projeto, estrategico, plano }
+
 /// Painel: KPIs no topo e listagem de projetos abaixo (filtros + tabela).
 class SesDashboardPage extends StatefulWidget {
   const SesDashboardPage({super.key, this.usuarioLogado});
@@ -105,6 +108,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       setState(() {
         _todos = all;
         _arvores = {for (final t in trees) t.project.id: t};
+        _ajustarFiltrosEntreSi();
       });
       await _carregarLista();
     } catch (e) {
@@ -167,6 +171,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
 
   Future<void> _carregarLista() async {
     setState(() {
+      _ajustarFiltrosEntreSi();
       _loadingLista = true;
       _erroLista = null;
     });
@@ -194,6 +199,85 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     }
   }
 
+  bool _projetoPassaDemaisFiltros(ProjectModel p,
+      {_DimFiltroPainelCascata? exceto}) {
+    if (exceto != _DimFiltroPainelCascata.projeto &&
+        _filtroProjetoId != null &&
+        p.id != _filtroProjetoId) {
+      return false;
+    }
+    if (exceto != _DimFiltroPainelCascata.tipo && _filtroTipo != null) {
+      if (TipoProjetoPublico.fromDb(p.tipoProjeto) != _filtroTipo) {
+        return false;
+      }
+    }
+    if (exceto != _DimFiltroPainelCascata.status &&
+        _filtroStatus != null &&
+        p.status != _filtroStatus) {
+      return false;
+    }
+    if (exceto != _DimFiltroPainelCascata.estrategico) {
+      final want = _filtroEstrategico.asBoolDb;
+      if (want != null && p.projetoEstrategico != want) return false;
+    }
+    if (exceto != _DimFiltroPainelCascata.plano) {
+      final want = _filtroPlano.asPlanoSimplesDb;
+      if (want != null && p.planoSimples != want) return false;
+    }
+    return true;
+  }
+
+  List<ProjectModel> _candidatosExceto(_DimFiltroPainelCascata exceto) {
+    return _todos
+        .where((p) => _projetoPassaDemaisFiltros(p, exceto: exceto))
+        .toList();
+  }
+
+  /// Ajusta filtros que deixaram de ser compatíveis com os demais.
+  void _ajustarFiltrosEntreSi() {
+    if (_filtroProjetoId != null &&
+        !_candidatosExceto(_DimFiltroPainelCascata.projeto)
+            .any((x) => x.id == _filtroProjetoId)) {
+      _filtroProjetoId = null;
+    }
+    if (_filtroTipo != null &&
+        !_candidatosExceto(_DimFiltroPainelCascata.tipo).any(
+            (x) => TipoProjetoPublico.fromDb(x.tipoProjeto) == _filtroTipo)) {
+      _filtroTipo = null;
+    }
+    if (_filtroStatus != null &&
+        !_candidatosExceto(_DimFiltroPainelCascata.status)
+            .any((x) => x.status == _filtroStatus)) {
+      _filtroStatus = null;
+    }
+    final poolEst = _candidatosExceto(_DimFiltroPainelCascata.estrategico);
+    final temEst = poolEst.any((x) => x.projetoEstrategico);
+    final temNaoEst = poolEst.any((x) => !x.projetoEstrategico);
+    switch (_filtroEstrategico) {
+      case _FiltroEstrategicoPainel.somenteEstrategicos:
+        if (!temEst) _filtroEstrategico = _FiltroEstrategicoPainel.todos;
+        break;
+      case _FiltroEstrategicoPainel.somenteNaoEstrategicos:
+        if (!temNaoEst) _filtroEstrategico = _FiltroEstrategicoPainel.todos;
+        break;
+      case _FiltroEstrategicoPainel.todos:
+        break;
+    }
+    final poolPlano = _candidatosExceto(_DimFiltroPainelCascata.plano);
+    final temS = poolPlano.any((x) => x.planoSimples);
+    final temP = poolPlano.any((x) => !x.planoSimples);
+    switch (_filtroPlano) {
+      case _FiltroPlanoPainel.somenteSimples:
+        if (!temS) _filtroPlano = _FiltroPlanoPainel.todos;
+        break;
+      case _FiltroPlanoPainel.somentePadrao:
+        if (!temP) _filtroPlano = _FiltroPlanoPainel.todos;
+        break;
+      case _FiltroPlanoPainel.todos:
+        break;
+    }
+  }
+
   String _tipoLabel(String? t) {
     final e = TipoProjetoPublico.fromDb(t);
     return e == null ? (t ?? '—') : TipoProjetoPublico.label(e);
@@ -217,7 +301,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
   }
 
   Future<void> _abrirSelecaoProjetoComBusca() async {
-    final sorted = [..._todos]..sort((a, b) => a.nome.compareTo(b.nome));
+    final sorted = [..._candidatosExceto(_DimFiltroPainelCascata.projeto)]
+      ..sort((a, b) => a.nome.compareTo(b.nome));
     final escolha = await showDialog<String?>(
       context: context,
       builder: (ctx) => _DialogSelecionarProjetoComBusca(
@@ -228,7 +313,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     if (!mounted || escolha == null) return;
     final novoId = escolha.isEmpty ? null : escolha;
     if (novoId == _filtroProjetoId) return;
-    setState(() => _filtroProjetoId = novoId);
+    setState(() {
+      _filtroProjetoId = novoId;
+      _ajustarFiltrosEntreSi();
+    });
     await _carregarLista();
   }
 
@@ -259,14 +347,14 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         borderRadius: r,
         borderSide: BorderSide(color: _filtroBorder.withValues(alpha: 0.85)),
       ),
-      enabledBorder: OutlineInputBorder(
+      enabledBorder: const OutlineInputBorder(
         borderRadius: r,
-        borderSide: const BorderSide(color: _filtroBorder),
+        borderSide: BorderSide(color: _filtroBorder),
       ),
-      focusedBorder: OutlineInputBorder(
+      focusedBorder: const OutlineInputBorder(
         borderRadius: r,
         borderSide:
-            const BorderSide(color: SesProjetosTheme.sidebarBg, width: 2),
+            BorderSide(color: SesProjetosTheme.sidebarBg, width: 2),
       ),
     );
   }
@@ -337,7 +425,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                     onPressed: _loadingLista
                         ? null
                         : () {
-                            setState(() => _filtroProjetoId = null);
+                            setState(() {
+                              _filtroProjetoId = null;
+                              _ajustarFiltrosEntreSi();
+                            });
                             _carregarLista();
                           },
                   ),
@@ -360,15 +451,41 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       ),
     );
 
+    final candTipo = _candidatosExceto(_DimFiltroPainelCascata.tipo);
+    final tiposPresentes = <TipoProjetoPublico>{};
+    for (final p in candTipo) {
+      final t = TipoProjetoPublico.fromDb(p.tipoProjeto);
+      if (t != null) tiposPresentes.add(t);
+    }
+    final tiposItens = TipoProjetoPublico.values
+        .where(tiposPresentes.contains)
+        .toList(growable: false);
+
+    final candStatus = _candidatosExceto(_DimFiltroPainelCascata.status);
+    final statusPresentes =
+        candStatus.map((p) => p.status).toSet();
+    final statusItens = StatusProjetoPublico.values
+        .where(statusPresentes.contains)
+        .toList(growable: false);
+
+    final candEst = _candidatosExceto(_DimFiltroPainelCascata.estrategico);
+    final temEstrategico = candEst.any((p) => p.projetoEstrategico);
+    final temNaoEstrategico = candEst.any((p) => !p.projetoEstrategico);
+
+    final candPlano = _candidatosExceto(_DimFiltroPainelCascata.plano);
+    final temPlanoSimples = candPlano.any((p) => p.planoSimples);
+    final temPlanoPadrao = candPlano.any((p) => !p.planoSimples);
+
     final tipoDd = DropdownButtonFormField<TipoProjetoPublico?>(
-      key: ValueKey<TipoProjetoPublico?>(_filtroTipo),
+      key: ValueKey<String>(
+          'tipo_${_filtroStatus?.name}_${_filtroProjetoId}_${_filtroEstrategico.name}_${_filtroPlano.name}_${tiposItens.join(",")}'),
       style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Tipo'),
       initialValue: _filtroTipo,
       items: [
         const DropdownMenuItem<TipoProjetoPublico?>(
             value: null, child: Text('Todos')),
-        ...TipoProjetoPublico.values.map(
+        ...tiposItens.map(
           (t) => DropdownMenuItem(
             value: t,
             child: Text(TipoProjetoPublico.label(t)),
@@ -376,20 +493,24 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         ),
       ],
       onChanged: (v) {
-        setState(() => _filtroTipo = v);
+        setState(() {
+          _filtroTipo = v;
+          _ajustarFiltrosEntreSi();
+        });
         _carregarLista();
       },
     );
 
     final statusDd = DropdownButtonFormField<StatusProjetoPublico?>(
-      key: ValueKey<StatusProjetoPublico?>(_filtroStatus),
+      key: ValueKey<String>(
+          'st_${_filtroTipo?.name}_${_filtroProjetoId}_${_filtroEstrategico.name}_${_filtroPlano.name}_${statusItens.join(",")}'),
       style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Status'),
       initialValue: _filtroStatus,
       items: [
         const DropdownMenuItem<StatusProjetoPublico?>(
             value: null, child: Text('Todos')),
-        ...StatusProjetoPublico.values.map(
+        ...statusItens.map(
           (s) => DropdownMenuItem(
             value: s,
             child: Text(StatusProjetoPublico.labelPt(s)),
@@ -397,18 +518,28 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         ),
       ],
       onChanged: (v) {
-        setState(() => _filtroStatus = v);
+        setState(() {
+          _filtroStatus = v;
+          _ajustarFiltrosEntreSi();
+        });
         _carregarLista();
       },
     );
 
+    final estItens = <_FiltroEstrategicoPainel>[
+      _FiltroEstrategicoPainel.todos,
+      if (temEstrategico) _FiltroEstrategicoPainel.somenteEstrategicos,
+      if (temNaoEstrategico) _FiltroEstrategicoPainel.somenteNaoEstrategicos,
+    ];
+
     final estDd = DropdownButtonFormField<_FiltroEstrategicoPainel>(
-      key: ValueKey<_FiltroEstrategicoPainel>(_filtroEstrategico),
+      key: ValueKey<String>(
+          'est_${_filtroTipo?.name}_${_filtroStatus?.name}_${_filtroProjetoId}_${_filtroPlano.name}_$temEstrategico$temNaoEstrategico'),
       style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Prioridade estratégica'),
       initialValue: _filtroEstrategico,
       items: [
-        for (final e in _FiltroEstrategicoPainel.values)
+        for (final e in estItens)
           DropdownMenuItem(
             value: e,
             child: Text(e.labelPt),
@@ -416,18 +547,28 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       ],
       onChanged: (v) {
         if (v == null) return;
-        setState(() => _filtroEstrategico = v);
+        setState(() {
+          _filtroEstrategico = v;
+          _ajustarFiltrosEntreSi();
+        });
         _carregarLista();
       },
     );
 
+    final planoItens = <_FiltroPlanoPainel>[
+      _FiltroPlanoPainel.todos,
+      if (temPlanoSimples) _FiltroPlanoPainel.somenteSimples,
+      if (temPlanoPadrao) _FiltroPlanoPainel.somentePadrao,
+    ];
+
     final planoDd = DropdownButtonFormField<_FiltroPlanoPainel>(
-      key: ValueKey<_FiltroPlanoPainel>(_filtroPlano),
+      key: ValueKey<String>(
+          'pl_${_filtroTipo?.name}_${_filtroStatus?.name}_${_filtroProjetoId}_${_filtroEstrategico.name}_$temPlanoSimples$temPlanoPadrao'),
       style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Modo do plano'),
       initialValue: _filtroPlano,
       items: [
-        for (final e in _FiltroPlanoPainel.values)
+        for (final e in planoItens)
           DropdownMenuItem(
             value: e,
             child: Text(e.labelPt),
@@ -435,7 +576,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       ],
       onChanged: (v) {
         if (v == null) return;
-        setState(() => _filtroPlano = v);
+        setState(() {
+          _filtroPlano = v;
+          _ajustarFiltrosEntreSi();
+        });
         _carregarLista();
       },
     );
@@ -829,7 +973,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Selecione o projeto (com busca), tipo, status, prioridade estratégica ou modo do plano (simples, padrão ou ambos); abra o workspace pelo card. '
+                      'Os filtros são combinados: as opções de cada lista refletem apenas projetos compatíveis com os demais critérios. '
+                      'Use projeto (com busca), tipo, status, prioridade estratégica ou modo do plano; abra o workspace pelo card. '
                       'Rascunhos e “em análise” podem ser excluídos (ícone da lixeira).',
                       style:
                           TextStyle(color: Colors.grey.shade600, fontSize: 13),
@@ -1305,7 +1450,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     final text = Text(
       'Aprovados aguardando início da execução: $aprov · Rascunhos em elaboração: $rasc. '
       'Percentuais e projeção usam tarefas concluídas vs. total e ritmo linear desde o início do projeto. '
-      'KPIs e gráficos acompanham os filtros da seção Projetos (abaixo).',
+      'KPIs e gráficos acompanham os filtros da seção Projetos (abaixo). '
+      'Cada filtro só mostra valores que existem no cruzamento dos outros.',
       style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
     );
     return LayoutBuilder(
@@ -1702,11 +1848,22 @@ class _DialogSelecionarProjetoComBuscaState
             TextField(
               controller: _busca,
               autofocus: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Buscar por nome',
                 hintText: 'Digite para filtrar a lista',
-                prefixIcon: Icon(Icons.search, size: 22),
-                border: OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.search, size: 22),
+                border: const OutlineInputBorder(),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.grey.shade400),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(
+                    color: SesProjetosTheme.sidebarBg,
+                    width: 2,
+                  ),
+                ),
                 isDense: true,
               ),
               onChanged: (_) => setState(() {}),

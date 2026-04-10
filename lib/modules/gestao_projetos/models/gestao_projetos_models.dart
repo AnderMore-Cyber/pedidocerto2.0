@@ -167,7 +167,7 @@ class ProjetoRiscoInicial {
   /// 1–5 para matriz 5×5 (mapa de riscos).
   final int? probabilidade;
   final int? impacto;
-  /// aberto | mitigado
+  /// `aberto` | `em_tratamento` | `resolvido` (legado: `mitigado` → resolvido).
   final String? status;
 
   int get score {
@@ -176,15 +176,80 @@ class ProjetoRiscoInicial {
     return p * i;
   }
 
+  /// Status canonico para persistencia e UI.
+  String get statusCanonico {
+    final s = (status ?? 'aberto').toLowerCase().trim();
+    if (s == 'mitigado') return 'resolvido';
+    if (s == 'em tratamento') return 'em_tratamento';
+    if (s == 'em_tratamento' || s == 'resolvido') return s;
+    return 'aberto';
+  }
+
+  static String legendaProbabilidade(int valor) {
+    switch (valor.clamp(1, 5)) {
+      case 1:
+        return 'Muito baixa';
+      case 2:
+        return 'Baixa';
+      case 3:
+        return 'Média';
+      case 4:
+        return 'Alta';
+      case 5:
+        return 'Muito alta';
+      default:
+        return '';
+    }
+  }
+
+  static String legendaImpacto(int valor) {
+    switch (valor.clamp(1, 5)) {
+      case 1:
+        return 'Insignificante';
+      case 2:
+        return 'Baixo';
+      case 3:
+        return 'Moderado';
+      case 4:
+        return 'Alto';
+      case 5:
+        return 'Crítico';
+      default:
+        return '';
+    }
+  }
+
+  ProjetoRiscoInicial copyWith({
+    String? descricao,
+    String? tipo,
+    int? probabilidade,
+    int? impacto,
+    String? status,
+    bool limparTipo = false,
+  }) {
+    return ProjetoRiscoInicial(
+      descricao: descricao ?? this.descricao,
+      tipo: limparTipo ? null : (tipo ?? this.tipo),
+      probabilidade: probabilidade ?? this.probabilidade,
+      impacto: impacto ?? this.impacto,
+      status: status ?? this.status,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'descricao': descricao,
         if (tipo != null) 'tipo': tipo,
         if (probabilidade != null) 'probabilidade': probabilidade,
         if (impacto != null) 'impacto': impacto,
-        if (status != null) 'status': status,
+        'status': statusCanonico,
       };
 
   factory ProjetoRiscoInicial.fromJson(Map<String, dynamic> json) {
+    var st = json['status'] as String?;
+    if (st != null) {
+      final l = st.toLowerCase().trim();
+      if (l == 'mitigado') st = 'resolvido';
+    }
     return ProjetoRiscoInicial(
       descricao: json['descricao'] as String? ?? '',
       tipo: json['tipo'] as String?,
@@ -194,7 +259,7 @@ class ProjetoRiscoInicial {
       impacto: json['impacto'] is int
           ? json['impacto'] as int
           : int.tryParse('${json['impacto']}'),
-      status: json['status'] as String?,
+      status: st,
     );
   }
 }

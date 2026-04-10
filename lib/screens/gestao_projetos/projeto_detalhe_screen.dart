@@ -176,10 +176,24 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
                             ]),
                             if (_p!.riscosIniciais.isNotEmpty)
                               _secao('Riscos iniciais', [
-                                ..._p!.riscosIniciais.map((r) => Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: Text('• ${r.descricao}'),
-                                    )),
+                                ..._p!.riscosIniciais.map((r) {
+                                  final p = r.probabilidade ?? 3;
+                                  final im = r.impacto ?? 3;
+                                  final sc = p * im;
+                                  final st = switch (r.statusCanonico) {
+                                    'em_tratamento' => 'Risco em tratamento',
+                                    'resolvido' => 'Risco resolvido',
+                                    _ => 'Risco não ocorreu',
+                                  };
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      '• ${r.descricao}\n'
+                                      '  P: $p | I: $im | Score: $sc | $st',
+                                      style: const TextStyle(height: 1.35),
+                                    ),
+                                  );
+                                }),
                               ]),
                             _secao('Integrações (reserva)', [
                               _linha('SEI', _p!.seiNumeroProcesso ?? '—'),
