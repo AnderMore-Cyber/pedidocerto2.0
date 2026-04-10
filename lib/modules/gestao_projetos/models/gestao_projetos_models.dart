@@ -283,6 +283,8 @@ class ProjectModel {
     this.orcamentoEstimado,
     this.patrocinadorId,
     this.gerenteProjetoId,
+    this.patrocinadorNomeManual,
+    this.gerenteProjetoNomeManual,
     this.alinhamentoEstrategico,
     this.riscosIniciais = const [],
     this.status = StatusProjetoPublico.rascunho,
@@ -298,6 +300,7 @@ class ProjectModel {
     this.tapAprovadoEm,
     this.tapAprovadoPor,
     this.projetoEstrategico = false,
+    this.planoSimples = false,
     this.gutGravidade,
     this.gutUrgencia,
     this.gutTendencia,
@@ -318,6 +321,11 @@ class ProjectModel {
   final double? orcamentoEstimado;
   final String? patrocinadorId;
   final String? gerenteProjetoId;
+
+  /// Quando [patrocinadorId] é nulo: nome digitado no TAP (sem usuário no sistema).
+  final String? patrocinadorNomeManual;
+  final String? gerenteProjetoNomeManual;
+
   final String? alinhamentoEstrategico;
   final List<ProjetoRiscoInicial> riscosIniciais;
   final StatusProjetoPublico status;
@@ -337,6 +345,9 @@ class ProjectModel {
 
   /// Prioridade no portfólio (relatórios estratégicos).
   final bool projetoEstrategico;
+
+  /// Plano simplificado: na UI só entregas e tarefas (uma área técnica oculta no cadastro).
+  final bool planoSimples;
 
   /// Matriz GUT (1–5 cada). [gutProduto] = G×U×T quando os três estão preenchidos.
   final int? gutGravidade;
@@ -390,6 +401,8 @@ class ProjectModel {
           : null,
       patrocinadorId: json['patrocinador_id'] as String?,
       gerenteProjetoId: json['gerente_projeto_id'] as String?,
+      patrocinadorNomeManual: json['patrocinador_nome_manual'] as String?,
+      gerenteProjetoNomeManual: json['gerente_projeto_nome_manual'] as String?,
       alinhamentoEstrategico: json['alinhamento_estrategico'] as String?,
       riscosIniciais: _riscosFromJson(json['riscos_iniciais']),
       status: StatusProjetoPublico.fromDb(statusStr),
@@ -411,6 +424,7 @@ class ProjectModel {
           : null,
       tapAprovadoPor: json['tap_aprovado_por'] as String?,
       projetoEstrategico: json['projeto_estrategico'] as bool? ?? false,
+      planoSimples: json['plano_simples'] as bool? ?? false,
       gutGravidade: json['gut_gravidade'] as int?,
       gutUrgencia: json['gut_urgencia'] as int?,
       gutTendencia: json['gut_tendencia'] as int?,
@@ -432,6 +446,10 @@ class ProjectModel {
       if (orcamentoEstimado != null) 'orcamento_estimado': orcamentoEstimado,
       if (patrocinadorId != null) 'patrocinador_id': patrocinadorId,
       if (gerenteProjetoId != null) 'gerente_projeto_id': gerenteProjetoId,
+      if (patrocinadorNomeManual != null && patrocinadorNomeManual!.trim().isNotEmpty)
+        'patrocinador_nome_manual': patrocinadorNomeManual!.trim(),
+      if (gerenteProjetoNomeManual != null && gerenteProjetoNomeManual!.trim().isNotEmpty)
+        'gerente_projeto_nome_manual': gerenteProjetoNomeManual!.trim(),
       if (alinhamentoEstrategico != null) 'alinhamento_estrategico': alinhamentoEstrategico,
       'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
       'status': status.dbValue,
@@ -452,6 +470,7 @@ class ProjectModel {
       if (gutUrgencia != null) m['gut_urgencia'] = gutUrgencia;
       if (gutTendencia != null) m['gut_tendencia'] = gutTendencia;
     }
+    m['plano_simples'] = planoSimples;
     return m;
   }
 
@@ -469,6 +488,12 @@ class ProjectModel {
       'orcamento_estimado': orcamentoEstimado,
       'patrocinador_id': patrocinadorId,
       'gerente_projeto_id': gerenteProjetoId,
+      'patrocinador_nome_manual': patrocinadorNomeManual?.trim().isEmpty ?? true
+          ? null
+          : patrocinadorNomeManual!.trim(),
+      'gerente_projeto_nome_manual': gerenteProjetoNomeManual?.trim().isEmpty ?? true
+          ? null
+          : gerenteProjetoNomeManual!.trim(),
       'alinhamento_estrategico': alinhamentoEstrategico,
       'riscos_iniciais': riscosIniciais.map((e) => e.toJson()).toList(),
       'status': status.dbValue,
@@ -489,6 +514,7 @@ class ProjectModel {
       m['gut_urgencia'] = gutUrgencia;
       m['gut_tendencia'] = gutTendencia;
     }
+    m['plano_simples'] = planoSimples;
     return m;
   }
 
@@ -507,6 +533,8 @@ class ProjectModel {
     double? orcamentoEstimado,
     String? patrocinadorId,
     String? gerenteProjetoId,
+    String? patrocinadorNomeManual,
+    String? gerenteProjetoNomeManual,
     String? alinhamentoEstrategico,
     List<ProjetoRiscoInicial>? riscosIniciais,
     StatusProjetoPublico? status,
@@ -522,6 +550,7 @@ class ProjectModel {
     DateTime? tapAprovadoEm,
     String? tapAprovadoPor,
     bool? projetoEstrategico,
+    bool? planoSimples,
     int? gutGravidade,
     int? gutUrgencia,
     int? gutTendencia,
@@ -541,6 +570,8 @@ class ProjectModel {
       orcamentoEstimado: orcamentoEstimado ?? this.orcamentoEstimado,
       patrocinadorId: patrocinadorId ?? this.patrocinadorId,
       gerenteProjetoId: gerenteProjetoId ?? this.gerenteProjetoId,
+      patrocinadorNomeManual: patrocinadorNomeManual ?? this.patrocinadorNomeManual,
+      gerenteProjetoNomeManual: gerenteProjetoNomeManual ?? this.gerenteProjetoNomeManual,
       alinhamentoEstrategico: alinhamentoEstrategico ?? this.alinhamentoEstrategico,
       riscosIniciais: riscosIniciais ?? this.riscosIniciais,
       status: status ?? this.status,
@@ -556,6 +587,7 @@ class ProjectModel {
       tapAprovadoEm: tapAprovadoEm ?? this.tapAprovadoEm,
       tapAprovadoPor: tapAprovadoPor ?? this.tapAprovadoPor,
       projetoEstrategico: projetoEstrategico ?? this.projetoEstrategico,
+      planoSimples: planoSimples ?? this.planoSimples,
       gutGravidade: gutGravidade ?? this.gutGravidade,
       gutUrgencia: gutUrgencia ?? this.gutUrgencia,
       gutTendencia: gutTendencia ?? this.gutTendencia,

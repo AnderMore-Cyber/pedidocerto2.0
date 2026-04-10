@@ -991,8 +991,9 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
   }
 
   Widget _barOrcamento(List<ProjectModel> base) {
-    if (base.isEmpty)
+    if (base.isEmpty) {
       return const Center(child: Text('Nenhum projeto em curso no filtro'));
+    }
     final maxY = base.fold<double>(
       1,
       (s, p) => math.max(s, p.orcamentoEstimado ?? 0),

@@ -196,6 +196,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       if (p?.gerenteProjetoId != null) {
         final u = await _userRepo.getUsuarioById(p!.gerenteProjetoId!);
         gn = u?.nome;
+      } else {
+        final m = p?.gerenteProjetoNomeManual?.trim();
+        if (m != null && m.isNotEmpty) gn = m;
       }
       if (mounted) {
         setState(() {
@@ -1058,7 +1061,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-              'Nenhuma etapa no plano. Edite o projeto no TAP (cronograma).'),
+              'Nenhuma entrega no plano. Edite o projeto no TAP (cronograma).'),
         ),
       );
     }
@@ -1093,97 +1096,72 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       padding: const EdgeInsets.all(16),
       children: [
         for (var ai = 0; ai < tree.areas.length; ai++)
-          if (tree.areas[ai].demands.any((dt) => dt.tasks.isNotEmpty))
-            Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              elevation: 1,
-              child: ExpansionTile(
-                leading: etapaContemPreRequisitoEntrega(tree.areas[ai])
-                    ? const Badge(
-                        backgroundColor: Colors.deepOrange,
-                        smallSize: 7,
-                        child: Icon(Icons.view_timeline_outlined),
-                      )
-                    : const Icon(Icons.view_timeline_outlined),
-                title: Text(
-                  '${tree.areas[ai].area.nome} · Etapa ${ai + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: subtituloComDependenciasEtapa(
-                  tree,
-                  tree.areas[ai],
-                  linhaBase: Text(
-                    '${tree.areas[ai].demands.fold<int>(0, (s, d) => s + d.tasks.length)} tarefa(s)',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          for (var di = 0; di < tree.areas[ai].demands.length; di++)
+            if (tree.areas[ai].demands[di].tasks.isNotEmpty) ...[
+              Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                elevation: 1,
+                child: Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    leading: demandaOuTarefasComDependencia(
+                            tree.areas[ai].demands[di])
+                        ? Badge(
+                            backgroundColor: Colors.deepOrange.shade700,
+                            smallSize: 6,
+                            child: Icon(
+                              tree.areas[ai].demands[di].demand.tipoRito ==
+                                      DemandaTipoRito.agile
+                                  ? Icons.bolt_outlined
+                                  : Icons.architecture_outlined,
+                              size: 20,
+                            ),
+                          )
+                        : Icon(
+                            tree.areas[ai].demands[di].demand.tipoRito ==
+                                    DemandaTipoRito.agile
+                                ? Icons.bolt_outlined
+                                : Icons.architecture_outlined,
+                            size: 20,
+                          ),
+                    title: Text(
+                      '${tree.areas[ai].demands[di].demand.nome} · Entrega ${ai + 1}.${di + 1}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            '${tree.areas[ai].demands[di].tasks.length} tarefa(s)'),
+                        preRequisitoEntregaBanner(
+                            tree,
+                            tree.areas[ai].demands[di].demand
+                                .dependsOnDemandId),
+                        avisoDemandaIncluiTarefasComPreRequisito(
+                            tree.areas[ai].demands[di]),
+                      ],
+                    ),
+                    children: [
+                      for (var ti = 0;
+                          ti < tree.areas[ai].demands[di].tasks.length;
+                          ti++)
+                        _tarefaPlanoTile(
+                          _TaskFlat(
+                            areaNome: tree.areas[ai].area.nome,
+                            demandNome:
+                                tree.areas[ai].demands[di].demand.nome,
+                            task: tree.areas[ai].demands[di].tasks[ti],
+                            etapaOrdem: ai + 1,
+                            demandOrdem: di + 1,
+                            tarefaOrdem: ti + 1,
+                          ),
+                          df,
+                        ),
+                    ],
                   ),
                 ),
-                children: [
-                  for (var di = 0; di < tree.areas[ai].demands.length; di++)
-                    if (tree.areas[ai].demands[di].tasks.isNotEmpty)
-                      Theme(
-                        data: Theme.of(context)
-                            .copyWith(dividerColor: Colors.transparent),
-                        child: ExpansionTile(
-                          leading: demandaOuTarefasComDependencia(
-                                  tree.areas[ai].demands[di])
-                              ? Badge(
-                                  backgroundColor: Colors.deepOrange.shade700,
-                                  smallSize: 6,
-                                  child: Icon(
-                                    tree.areas[ai].demands[di].demand
-                                                .tipoRito ==
-                                            DemandaTipoRito.agile
-                                        ? Icons.bolt_outlined
-                                        : Icons.architecture_outlined,
-                                    size: 20,
-                                  ),
-                                )
-                              : Icon(
-                                  tree.areas[ai].demands[di].demand.tipoRito ==
-                                          DemandaTipoRito.agile
-                                      ? Icons.bolt_outlined
-                                      : Icons.architecture_outlined,
-                                  size: 20,
-                                ),
-                          title: Text(
-                            '${tree.areas[ai].demands[di].demand.nome} · Entrega ${ai + 1}.${di + 1}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                  '${tree.areas[ai].demands[di].tasks.length} tarefa(s)'),
-                              preRequisitoEntregaBanner(
-                                  tree,
-                                  tree.areas[ai].demands[di].demand
-                                      .dependsOnDemandId),
-                              avisoDemandaIncluiTarefasComPreRequisito(
-                                  tree.areas[ai].demands[di]),
-                            ],
-                          ),
-                          children: [
-                            for (var ti = 0;
-                                ti < tree.areas[ai].demands[di].tasks.length;
-                                ti++)
-                              _tarefaPlanoTile(
-                                _TaskFlat(
-                                  areaNome: tree.areas[ai].area.nome,
-                                  demandNome:
-                                      tree.areas[ai].demands[di].demand.nome,
-                                  task: tree.areas[ai].demands[di].tasks[ti],
-                                  etapaOrdem: ai + 1,
-                                  demandOrdem: di + 1,
-                                  tarefaOrdem: ti + 1,
-                                ),
-                                df,
-                              ),
-                          ],
-                        ),
-                      ),
-                ],
               ),
-            ),
+            ],
       ],
     );
   }
@@ -1229,15 +1207,21 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         trailing: PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert),
           onSelected: (v) {
-            if (v == 'done')
+            if (v == 'done') {
               _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
-            if (v == 'doing')
+            }
+            if (v == 'doing') {
               _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
-            if (v == 'review')
+            }
+            if (v == 'review') {
               _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
-            if (v == 'todo')
+            }
+            if (v == 'todo') {
               _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
-            if (v == 'edit') _editarTarefaDialog(tf);
+            }
+            if (v == 'edit') {
+              _editarTarefaDialog(tf);
+            }
           },
           itemBuilder: (ctx) => const [
             PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
@@ -1360,8 +1344,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
-  /// Cartões do Kanban agrupados: etapa → entrega → tarefas da coluna (status).
-  List<Widget> _kanbanGrupoEtapas(List<_TaskFlat> coluna, DateFormat df) {
+  /// Cartões do Kanban agrupados por entrega (sem nível de etapa na UI).
+  List<Widget> _kanbanGrupoPorEntrega(List<_TaskFlat> coluna, DateFormat df) {
     final tree = _tree;
     if (tree == null || coluna.isEmpty) {
       return coluna
@@ -1377,90 +1361,57 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final out = <Widget>[];
     for (var ai = 0; ai < tree.areas.length; ai++) {
       final at = tree.areas[ai];
-      final blocosEntrega = <Widget>[];
       for (var di = 0; di < at.demands.length; di++) {
         final dt = at.demands[di];
         final nestaColuna =
             dt.tasks.where((tk) => ids.contains(tk.id)).toList();
         if (nestaColuna.isEmpty) continue;
-        blocosEntrega.add(
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-              leading: demandaOuTarefasComDependencia(dt)
-                  ? Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.link,
-                          size: 18, color: Colors.deepOrange.shade700),
-                    )
-                  : null,
-              title: Text(
-                '${dt.demand.nome} · Entrega ${ai + 1}.${di + 1}',
-                style:
-                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                leading: demandaOuTarefasComDependencia(dt)
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(Icons.link,
+                            size: 18, color: Colors.deepOrange.shade700),
+                      )
+                    : null,
+                title: Text(
+                  '${dt.demand.nome} · Entrega ${ai + 1}.${di + 1}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 13),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${nestaColuna.length} nesta coluna',
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    ),
+                    preRequisitoEntregaCompacto(
+                        tree, dt.demand.dependsOnDemandId),
+                    avisoDemandaIncluiTarefasComPreRequisito(dt, compact: true),
+                  ],
+                ),
+                children: nestaColuna.map((tk) {
+                  final tf = coluna.firstWhere((x) => x.task.id == tk.id);
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    child: _kanbanTaskCard(tf, df),
+                  );
+                }).toList(),
               ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${nestaColuna.length} nesta coluna',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                  ),
-                  preRequisitoEntregaCompacto(
-                      tree, dt.demand.dependsOnDemandId),
-                  avisoDemandaIncluiTarefasComPreRequisito(dt, compact: true),
-                ],
-              ),
-              children: nestaColuna.map((tk) {
-                final tf = coluna.firstWhere((x) => x.task.id == tk.id);
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                  child: _kanbanTaskCard(tf, df),
-                );
-              }).toList(),
             ),
           ),
         );
       }
-      if (blocosEntrega.isEmpty) continue;
-      out.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
-              leading: etapaContemPreRequisitoEntrega(at)
-                  ? Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.account_tree,
-                          size: 20, color: Colors.deepOrange.shade700),
-                    )
-                  : null,
-              title: Text(
-                '${at.area.nome} · Etapa ${ai + 1}',
-                style:
-                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: subtituloComDependenciasEtapa(
-                tree,
-                at,
-                compact: true,
-                linhaBase: Text(
-                  '${blocosEntrega.length} entrega(s)',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-              ),
-              children: blocosEntrega,
-            ),
-          ),
-        ),
-      );
     }
     if (out.isEmpty) {
       return coluna
@@ -1510,7 +1461,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${tf.codigoEtapa} · ${tf.codigoEntrega} · ${tf.codigoTarefa}',
+                  tf.codigoResumoKanban,
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                 ),
               ],
@@ -1593,8 +1544,6 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          _kanbanCodigoChip(
-                              tf.codigoEtapa, SesProjetosTheme.sidebarBg),
                           _kanbanCodigoChip(
                               tf.codigoEntrega, const Color(0xFF1565C0)),
                           _kanbanCodigoChip(
@@ -1722,7 +1671,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ),
       ),
     );
-    final children = tasks.isEmpty ? <Widget>[] : _kanbanGrupoEtapas(tasks, df);
+    final children = tasks.isEmpty ? <Widget>[] : _kanbanGrupoPorEntrega(tasks, df);
     final list = tasks.isEmpty
         ? empty
         : ListView(
@@ -1928,8 +1877,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             (1 + r.descricao.hashCode.abs() % 5);
                         final im = r.impacto ??
                             (1 + (r.descricao.hashCode ~/ 7).abs() % 5);
-                        if (p != prob || im != impact)
+                        if (p != prob || im != impact) {
                           return const SizedBox.shrink();
+                        }
                         final sel = _riskSelected == ri;
                         return Positioned(
                           right: 2,
@@ -2983,6 +2933,9 @@ class _TaskFlat {
   String get codigoEtapa => 'Etapa $etapaOrdem';
   String get codigoEntrega => 'Entrega $etapaOrdem.$demandOrdem';
   String get codigoTarefa => '$etapaOrdem.$demandOrdem.$tarefaOrdem';
+
+  /// Exibição no Kanban (sem rótulo de etapa).
+  String get codigoResumoKanban => '$codigoEntrega · $codigoTarefa';
 }
 
 class _KpiData {

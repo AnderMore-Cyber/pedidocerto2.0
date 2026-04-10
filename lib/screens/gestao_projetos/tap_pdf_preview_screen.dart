@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/services/tap_pdf_export_service.dart';
+import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../portal/portal_mapa_fundo.dart';
 
@@ -38,9 +39,29 @@ class _TapPdfPreviewScreenState extends State<TapPdfPreviewScreen> {
 
   Future<void> _gerar() async {
     try {
+      final usuarioRepo = UsuarioRepository();
+      final p = widget.projeto;
+      String? nomePat;
+      String? nomeGer;
+      if (p.patrocinadorId != null) {
+        nomePat =
+            (await usuarioRepo.getUsuarioById(p.patrocinadorId!))?.nome;
+      } else {
+        final m = p.patrocinadorNomeManual?.trim();
+        if (m != null && m.isNotEmpty) nomePat = m;
+      }
+      if (p.gerenteProjetoId != null) {
+        nomeGer =
+            (await usuarioRepo.getUsuarioById(p.gerenteProjetoId!))?.nome;
+      } else {
+        final m = p.gerenteProjetoNomeManual?.trim();
+        if (m != null && m.isNotEmpty) nomeGer = m;
+      }
       final b = await TapPdfExportService.gerar(
         projeto: widget.projeto,
         arvore: widget.arvore,
+        nomePatrocinador: nomePat,
+        nomeGerente: nomeGer,
       );
       if (mounted) setState(() => _bytes = b);
     } catch (e) {

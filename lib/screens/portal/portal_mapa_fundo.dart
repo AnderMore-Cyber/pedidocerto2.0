@@ -7,7 +7,8 @@ import '../../theme/pedido_certo_theme.dart';
 class PortalMapaFundo extends StatelessWidget {
   const PortalMapaFundo({super.key});
 
-  static const double opacidadeMarcaDagua = 0.65;
+  /// ~80% de transparência no mapa (20% de opacidade), para o texto predominar.
+  static const double opacidadeMarcaDagua = 0.2;
 
   @override
   Widget build(BuildContext context) {

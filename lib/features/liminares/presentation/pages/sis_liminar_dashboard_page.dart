@@ -142,8 +142,9 @@ class SisLiminarDashboardPage extends StatelessWidget {
                       reservedSize: 28,
                       getTitlesWidget: (v, _) {
                         final i = v.toInt();
-                        if (i < 0 || i >= take.length)
+                        if (i < 0 || i >= take.length) {
                           return const SizedBox.shrink();
+                        }
                         final name = take[i].key;
                         return Padding(
                           padding: const EdgeInsets.only(top: 6),

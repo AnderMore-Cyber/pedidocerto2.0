@@ -8,6 +8,27 @@ import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart
 import 'projeto_workspace_screen.dart';
 import 'ses_projetos_theme.dart';
 
+/// Filtro plano simples / padrão no painel.
+enum _FiltroPlanoPainel {
+  todos,
+  somenteSimples,
+  somentePadrao,
+}
+
+extension on _FiltroPlanoPainel {
+  bool? get asPlanoSimplesDb => switch (this) {
+        _FiltroPlanoPainel.todos => null,
+        _FiltroPlanoPainel.somenteSimples => true,
+        _FiltroPlanoPainel.somentePadrao => false,
+      };
+
+  String get labelPt => switch (this) {
+        _FiltroPlanoPainel.todos => 'Ambos',
+        _FiltroPlanoPainel.somenteSimples => 'Simples',
+        _FiltroPlanoPainel.somentePadrao => 'Padrão',
+      };
+}
+
 /// Filtro de prioridade estratégica no painel do portfólio.
 enum _FiltroEstrategicoPainel {
   todos,
@@ -51,6 +72,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
   StatusProjetoPublico? _filtroStatus;
   String? _filtroProjetoId;
   _FiltroEstrategicoPainel _filtroEstrategico = _FiltroEstrategicoPainel.todos;
+  _FiltroPlanoPainel _filtroPlano = _FiltroPlanoPainel.todos;
 
   @override
   void initState() {
@@ -151,6 +173,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         status: _filtroStatus,
         projectId: _filtroProjetoId,
         projetoEstrategico: _filtroEstrategico.asBoolDb,
+        planoSimples: _filtroPlano.asPlanoSimplesDb,
       );
       if (mounted) {
         setState(() {
@@ -173,9 +196,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     return e == null ? (t ?? '—') : TipoProjetoPublico.label(e);
   }
 
-  Map<StatusProjetoPublico, int> _contagemPorStatus() {
+  Map<StatusProjetoPublico, int> _contagemPorStatus(
+      Iterable<ProjectModel> projetos) {
     final m = <StatusProjetoPublico, int>{};
-    for (final p in _todos) {
+    for (final p in projetos) {
       m[p.status] = (m[p.status] ?? 0) + 1;
     }
     return m;
@@ -205,12 +229,87 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     await _carregarLista();
   }
 
+  static const Color _filtroBorder = Color(0xFFCBD5E1);
+  static const Color _filtroLabel = Color(0xFF64748B);
+  static const Color _filtroLabelFloat = Color(0xFF334155);
+
   InputDecoration _decFiltroDashboard() {
+    const r = BorderRadius.all(Radius.circular(12));
     return InputDecoration(
       filled: true,
       fillColor: SesProjetosTheme.cardWhite,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-      isDense: true,
+      isDense: false,
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      floatingLabelBehavior: FloatingLabelBehavior.auto,
+      labelStyle: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: _filtroLabel,
+      ),
+      floatingLabelStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: _filtroLabelFloat,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: r,
+        borderSide: BorderSide(color: _filtroBorder.withValues(alpha: 0.85)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: r,
+        borderSide: const BorderSide(color: _filtroBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: r,
+        borderSide:
+            const BorderSide(color: SesProjetosTheme.sidebarBg, width: 2),
+      ),
+    );
+  }
+
+  static const TextStyle _filtroDropdownValor = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    color: Color(0xFF0F172A),
+  );
+
+  Widget _linhaAjudaFiltros() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text.rich(
+        TextSpan(
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.4,
+            color: Colors.grey.shade700,
+          ),
+          children: [
+            TextSpan(
+              text: 'Prioridade estratégica',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Colors.grey.shade800,
+              ),
+            ),
+            const TextSpan(
+              text:
+                  ': filtra projetos marcados como estratégicos no TAP. ',
+            ),
+            TextSpan(
+              text: 'Modo do plano',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Colors.grey.shade800,
+              ),
+            ),
+            const TextSpan(
+              text:
+                  ': Simples (só entregas/tarefas) ou Padrão (etapas completas).',
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -247,14 +346,12 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
             _textoFiltroProjeto(),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              color: _filtroProjetoId != null
-                  ? const Color(0xFF0F172A)
-                  : Colors.grey.shade600,
-              fontWeight:
-                  _filtroProjetoId != null ? FontWeight.w600 : FontWeight.w400,
-            ),
+            style: _filtroProjetoId != null
+                ? _filtroDropdownValor.copyWith(fontWeight: FontWeight.w600)
+                : _filtroDropdownValor.copyWith(
+                    color: Colors.grey.shade600,
+                    fontWeight: FontWeight.w400,
+                  ),
           ),
         ),
       ),
@@ -262,6 +359,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
 
     final tipoDd = DropdownButtonFormField<TipoProjetoPublico?>(
       key: ValueKey<TipoProjetoPublico?>(_filtroTipo),
+      style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Tipo'),
       initialValue: _filtroTipo,
       items: [
@@ -282,6 +380,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
 
     final statusDd = DropdownButtonFormField<StatusProjetoPublico?>(
       key: ValueKey<StatusProjetoPublico?>(_filtroStatus),
+      style: _filtroDropdownValor,
       decoration: fieldDeco.copyWith(labelText: 'Status'),
       initialValue: _filtroStatus,
       items: [
@@ -302,11 +401,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
 
     final estDd = DropdownButtonFormField<_FiltroEstrategicoPainel>(
       key: ValueKey<_FiltroEstrategicoPainel>(_filtroEstrategico),
-      decoration: fieldDeco.copyWith(
-        labelText: 'Prioridade estratégica',
-        helperText: 'Filtra projetos marcados como estratégicos no TAP',
-        helperMaxLines: 2,
-      ),
+      style: _filtroDropdownValor,
+      decoration: fieldDeco.copyWith(labelText: 'Prioridade estratégica'),
       initialValue: _filtroEstrategico,
       items: [
         for (final e in _FiltroEstrategicoPainel.values)
@@ -322,23 +418,45 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       },
     );
 
+    final planoDd = DropdownButtonFormField<_FiltroPlanoPainel>(
+      key: ValueKey<_FiltroPlanoPainel>(_filtroPlano),
+      style: _filtroDropdownValor,
+      decoration: fieldDeco.copyWith(labelText: 'Modo do plano'),
+      initialValue: _filtroPlano,
+      items: [
+        for (final e in _FiltroPlanoPainel.values)
+          DropdownMenuItem(
+            value: e,
+            child: Text(e.labelPt),
+          ),
+      ],
+      onChanged: (v) {
+        if (v == null) return;
+        setState(() => _filtroPlano = v);
+        _carregarLista();
+      },
+    );
+
     final aplicar = FilledButton.icon(
       style: FilledButton.styleFrom(
         backgroundColor: SesProjetosTheme.sidebarBg,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       onPressed: _loadingLista ? null : _carregarLista,
-      icon: const Icon(Icons.refresh, size: 18),
+      icon: const Icon(Icons.refresh, size: 20),
       label: const Text('Atualizar lista'),
     );
 
-    const gap = 12.0;
+    const gap = 16.0;
     final barraLista = _loadingLista
         ? const Padding(
             padding: EdgeInsets.only(top: 8),
             child: LinearProgressIndicator(minHeight: 2),
           )
         : null;
+
+    final ajuda = _linhaAjudaFiltros();
 
     if (contentW >= 1100) {
       return Column(
@@ -347,17 +465,23 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 5, child: projetoTile),
-              const SizedBox(width: gap),
-              Expanded(flex: 2, child: tipoDd),
-              const SizedBox(width: gap),
-              Expanded(flex: 2, child: statusDd),
-              const SizedBox(width: gap),
-              Expanded(flex: 2, child: estDd),
-              const SizedBox(width: gap),
-              aplicar,
+              Expanded(flex: 32, child: projetoTile),
+              const SizedBox(width: 16),
+              Expanded(flex: 12, child: tipoDd),
+              const SizedBox(width: 16),
+              Expanded(flex: 14, child: statusDd),
+              const SizedBox(width: 16),
+              Expanded(flex: 16, child: estDd),
+              const SizedBox(width: 16),
+              Expanded(flex: 14, child: planoDd),
+              const SizedBox(width: 16),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: aplicar,
+              ),
             ],
           ),
+          ajuda,
           if (barraLista != null) barraLista,
         ],
       );
@@ -369,19 +493,24 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         children: [
           Wrap(
             spacing: gap,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.end,
+            runSpacing: 14,
+            crossAxisAlignment: WrapCrossAlignment.start,
             children: [
               SizedBox(
-                width: contentW >= 720 ? 320 : contentW,
+                width: contentW >= 720 ? 340 : contentW,
                 child: projetoTile,
               ),
-              SizedBox(width: 160, child: tipoDd),
-              SizedBox(width: 180, child: statusDd),
-              SizedBox(width: 200, child: estDd),
-              aplicar,
+              SizedBox(width: 168, child: tipoDd),
+              SizedBox(width: 188, child: statusDd),
+              SizedBox(width: 212, child: estDd),
+              SizedBox(width: 200, child: planoDd),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: aplicar,
+              ),
             ],
           ),
+          ajuda,
           if (barraLista != null) barraLista,
         ],
       );
@@ -391,14 +520,17 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         projetoTile,
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         tipoDd,
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         statusDd,
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         estDd,
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+        planoDd,
+        const SizedBox(height: 12),
         aplicar,
+        ajuda,
         if (barraLista != null) barraLista,
       ],
     );
@@ -503,25 +635,41 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final totalPortf =
-        _todos.where((p) => p.status != StatusProjetoPublico.rascunho).length;
-    final emExec =
-        _todos.where((p) => p.status == StatusProjetoPublico.emExecucao).length;
-    final aprov =
-        _todos.where((p) => p.status == StatusProjetoPublico.aprovado).length;
-    final rasc =
-        _todos.where((p) => p.status == StatusProjetoPublico.rascunho).length;
-    final agg = agregarTarefasPortfolio(_arvores.values);
+    // Mesmo conjunto da lista filtrada: KPIs e gráficos acompanham os filtros.
+    final projetosVisao = _lista;
+    final idsVisao = projetosVisao.map((p) => p.id).toSet();
+    final arvoresVisao = <String, ProjectTree>{
+      for (final id in idsVisao)
+        if (_arvores.containsKey(id)) id: _arvores[id]!,
+    };
+
+    final totalPortf = projetosVisao
+        .where((p) => p.status != StatusProjetoPublico.rascunho)
+        .length;
+    final emExec = projetosVisao
+        .where((p) => p.status == StatusProjetoPublico.emExecucao)
+        .length;
+    final aprov = projetosVisao
+        .where((p) => p.status == StatusProjetoPublico.aprovado)
+        .length;
+    final rasc = projetosVisao
+        .where((p) => p.status == StatusProjetoPublico.rascunho)
+        .length;
+    final agg = agregarTarefasPortfolio(arvoresVisao.values);
     final pctPortfolio =
         agg.total == 0 ? null : 100.0 * agg.concluidas / agg.total;
-    final mediaExec = mediaPercentualEmExecucaoComTarefas(_todos, _arvores);
-    final nRisco = contarProjetosProjecaoAposPrazo(_todos, _arvores);
-    final statusMap = _contagemPorStatus();
-    final kanbanPorColuna = contarTarefasKanbanConsolidado(_arvores.values);
+    final mediaExec =
+        mediaPercentualEmExecucaoComTarefas(projetosVisao, arvoresVisao);
+    final nRisco =
+        contarProjetosProjecaoAposPrazo(projetosVisao, arvoresVisao);
+    final statusMap = _contagemPorStatus(projetosVisao);
+    final kanbanPorColuna =
+        contarTarefasKanbanConsolidado(arvoresVisao.values);
     final totalTarefasKanban =
         kanbanPorColuna.values.fold<int>(0, (a, b) => a + b);
-    final nProjetosComTarefas =
-        _arvores.values.where((t) => t.totalTarefas > 0).length;
+    final nProjetosComTarefas = arvoresVisao.values
+        .where((t) => t.totalTarefas > 0)
+        .length;
 
     return LayoutBuilder(
       builder: (context, c) {
@@ -678,7 +826,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Selecione o projeto (com busca), tipo, status ou prioridade estratégica; abra o workspace pelo card. '
+                      'Selecione o projeto (com busca), tipo, status, prioridade estratégica ou modo do plano (simples, padrão ou ambos); abra o workspace pelo card. '
                       'Rascunhos e “em análise” podem ser excluídos (ícone da lixeira).',
                       style:
                           TextStyle(color: Colors.grey.shade600, fontSize: 13),
@@ -1153,7 +1301,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
   Widget _resumoPipeline(BuildContext context, int aprov, int rasc) {
     final text = Text(
       'Aprovados aguardando início da execução: $aprov · Rascunhos em elaboração: $rasc. '
-      'Percentuais e projeção usam tarefas concluídas vs. total e ritmo linear desde o início do projeto.',
+      'Percentuais e projeção usam tarefas concluídas vs. total e ritmo linear desde o início do projeto. '
+      'KPIs e gráficos acompanham os filtros da seção Projetos (abaixo).',
       style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
     );
     return LayoutBuilder(
@@ -1356,6 +1505,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                                 _statusChip(p.status),
                                 if (p.projetoEstrategico)
                                   _chipProjetoEstrategico(),
+                                if (p.planoSimples) _chipPlanoSimples(),
                               ],
                             ),
                           ),
@@ -1390,6 +1540,13 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                                       Padding(
                                         padding: const EdgeInsets.only(top: 2),
                                         child: _chipProjetoEstrategico(),
+                                      ),
+                                    ],
+                                    if (p.planoSimples) ...[
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: _chipPlanoSimples(),
                                       ),
                                     ],
                                     const SizedBox(width: 8),
@@ -1428,6 +1585,28 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
           fontSize: 10,
           fontWeight: FontWeight.w800,
           color: Color(0xFF4527A0),
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _chipPlanoSimples() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE3F2FD),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.45),
+        ),
+      ),
+      child: const Text(
+        'Plano simples',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          color: SesProjetosTheme.sidebarBg,
           letterSpacing: 0.2,
         ),
       ),

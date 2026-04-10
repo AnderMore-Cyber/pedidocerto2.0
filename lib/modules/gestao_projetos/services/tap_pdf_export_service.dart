@@ -125,7 +125,8 @@ class TapPdfExportService {
           left: left,
           top: top,
           child: pw.Opacity(
-            opacity: e.isMatoGrosso ? 0.34 : 0.17,
+            // Alinhado ao PortalMapaFundo (~80% transparência no conjunto do mapa).
+            opacity: e.isMatoGrosso ? 0.105 : 0.052,
             child: pw.SizedBox(
               width: dw,
               height: dh,
@@ -142,9 +143,13 @@ class TapPdfExportService {
   }
 
   /// Retorna bytes do PDF (A4, multi-página).
+  ///
+  /// [nomePatrocinador] e [nomeGerente]: nomes já resolvidos (usuário da base ou manual no TAP).
   static Future<Uint8List> gerar({
     required ProjectModel projeto,
     required ProjectTree? arvore,
+    String? nomePatrocinador,
+    String? nomeGerente,
   }) async {
     final marcaDagua = await _marcaDaguaBrasilA4();
 
@@ -242,7 +247,11 @@ class TapPdfExportService {
             style: _estiloCorpoPeq,
           ),
           pw.SizedBox(height: 8),
-          _secaoIdentificacao(projeto),
+          _secaoIdentificacao(
+            projeto,
+            nomePatrocinador: nomePatrocinador,
+            nomeGerente: nomeGerente,
+          ),
           _secaoParagrafoRich('Descrição', projeto.descricao),
           _secaoParagrafoRich('Justificativa', projeto.justificativa),
           _secaoParagrafoRich('Objetivos', projeto.objetivos),
@@ -250,7 +259,7 @@ class TapPdfExportService {
           _secaoParagrafoRich(
               'Alinhamento estratégico', projeto.alinhamentoEstrategico),
           _secaoRiscos(projeto),
-          _divisorSecaoGrande(),
+          pw.NewPage(),
           pw.Inseparable(
             canSpan: false,
             child: pw.Column(
@@ -298,15 +307,6 @@ class TapPdfExportService {
     return doc.save();
   }
 
-  static pw.Widget _divisorSecaoGrande() => pw.Padding(
-        padding: const pw.EdgeInsets.symmetric(vertical: 7),
-        child: pw.Container(
-          width: double.infinity,
-          height: 0.9,
-          color: PdfColors.grey500,
-        ),
-      );
-
   static pw.Widget _barraTituloSecao(String titulo) => pw.Container(
         width: double.infinity,
         padding: const pw.EdgeInsets.only(bottom: 3),
@@ -318,7 +318,11 @@ class TapPdfExportService {
         child: pw.Text(titulo, style: _estiloTituloSecao),
       );
 
-  static pw.Widget _secaoIdentificacao(ProjectModel projeto) {
+  static pw.Widget _secaoIdentificacao(
+    ProjectModel projeto, {
+    String? nomePatrocinador,
+    String? nomeGerente,
+  }) {
     final lines = <pw.Widget?>[
       _linhaOpt('Órgão / unidade', projeto.orgaoUnidade),
       _linhaOpt(
@@ -330,6 +334,8 @@ class TapPdfExportService {
           'Orçamento estimado (R\$)',
           projeto.orcamentoEstimado!.toStringAsFixed(2),
         ),
+      _linhaIdentificacaoSempre('Patrocinador', nomePatrocinador),
+      _linhaIdentificacaoSempre('Gerente do projeto', nomeGerente),
     ].whereType<pw.Widget>().toList();
     if (lines.isEmpty) return pw.SizedBox();
     return pw.Padding(
@@ -718,6 +724,31 @@ class TapPdfExportService {
               ),
             ),
             pw.TextSpan(text: _pdfSafe(valor), style: _estiloCorpo),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Sempre exibida no TAP (usa "—" se vazio).
+  static pw.Widget _linhaIdentificacaoSempre(String rotulo, String? valor) {
+    final v = (valor == null || valor.trim().isEmpty)
+        ? '—'
+        : _pdfSafe(valor.trim());
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 2.5),
+      child: pw.RichText(
+        text: pw.TextSpan(
+          children: [
+            pw.TextSpan(
+              text: '$rotulo: ',
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.grey900,
+              ),
+            ),
+            pw.TextSpan(text: v, style: _estiloCorpo),
           ],
         ),
       ),

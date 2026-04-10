@@ -55,9 +55,15 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
       String? ger;
       if (proj.patrocinadorId != null) {
         pat = (await _usuarioRepo.getUsuarioById(proj.patrocinadorId!))?.nome;
+      } else {
+        final m = proj.patrocinadorNomeManual?.trim();
+        if (m != null && m.isNotEmpty) pat = m;
       }
       if (proj.gerenteProjetoId != null) {
         ger = (await _usuarioRepo.getUsuarioById(proj.gerenteProjetoId!))?.nome;
+      } else {
+        final m = proj.gerenteProjetoNomeManual?.trim();
+        if (m != null && m.isNotEmpty) ger = m;
       }
       if (!mounted) return;
       setState(() {

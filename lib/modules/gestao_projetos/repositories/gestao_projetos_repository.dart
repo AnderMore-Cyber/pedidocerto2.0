@@ -100,6 +100,7 @@ class GestaoProjetosRepository {
     String? createdBy,
     String? projectId,
     bool? projetoEstrategico,
+    bool? planoSimples,
   }) async {
     var q = _c.from('projects').select();
     if (status != null) {
@@ -122,6 +123,9 @@ class GestaoProjetosRepository {
     }
     if (projetoEstrategico != null) {
       q = q.eq('projeto_estrategico', projetoEstrategico);
+    }
+    if (planoSimples != null) {
+      q = q.eq('plano_simples', planoSimples);
     }
     final res = await q.order('data_inicio', ascending: false);
     final list = res as List<dynamic>;
