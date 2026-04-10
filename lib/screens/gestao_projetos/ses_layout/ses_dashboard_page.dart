@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
+import '../../../modules/usuarios/models/usuario_model.dart';
 import 'projeto_workspace_screen.dart';
 import 'ses_projetos_theme.dart';
 
@@ -52,7 +53,9 @@ extension on _FiltroEstrategicoPainel {
 
 /// Painel: KPIs no topo e listagem de projetos abaixo (filtros + tabela).
 class SesDashboardPage extends StatefulWidget {
-  const SesDashboardPage({super.key});
+  const SesDashboardPage({super.key, this.usuarioLogado});
+
+  final UsuarioModel? usuarioLogado;
 
   @override
   State<SesDashboardPage> createState() => _SesDashboardPageState();
@@ -1372,7 +1375,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         onTap: () {
           Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
-              builder: (ctx) => ProjetoWorkspaceScreen(projetoId: p.id),
+              builder: (ctx) => ProjetoWorkspaceScreen(
+                projetoId: p.id,
+                usuarioLogado: widget.usuarioLogado,
+              ),
             ),
           );
         },

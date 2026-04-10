@@ -8,6 +8,7 @@ import '../../../modules/gestao_projetos/services/plano_dependencia_ui.dart';
 import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
+import '../projeto_cadastro_screen.dart';
 import '../projetos_form_dialogs.dart';
 import '../tap_pdf_preview_screen.dart';
 import 'ses_projetos_theme.dart';
@@ -146,6 +147,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   bool _loading = true;
   int? _riskSelected;
   Set<String> _membrosTimesIds = {};
+  List<ProjectTeamMemberModel> _equipeProjeto = [];
 
   /// Movimentações entre colunas do Kanban (sessão atual; inclui nome, matrícula, data/hora).
   final _kanbanMovimentacaoLogs = <_KanbanMovimentacaoLog>[];
@@ -157,6 +159,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   static const _tabLabels = [
     'Visão geral',
+    'Equipe',
     'Tarefas',
     'Kanban',
     'Riscos',
@@ -192,6 +195,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       final p = await _repo.getProjetoPorId(widget.projetoId);
       final tree = await _repo.carregarArvoreProjeto(widget.projetoId);
       final membros = await _repo.listarUsuarioIdsMembrosDeAlgumTime();
+      var equipe = <ProjectTeamMemberModel>[];
+      try {
+        equipe = await _repo.listarEquipeProjeto(widget.projetoId);
+      } catch (_) {}
       String? gn;
       if (p?.gerenteProjetoId != null) {
         final u = await _userRepo.getUsuarioById(p!.gerenteProjetoId!);
@@ -206,6 +213,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           _tree = tree;
           _gerenteNome = gn;
           _membrosTimesIds = membros;
+          _equipeProjeto = equipe;
         });
       }
     } finally {
@@ -431,7 +439,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final riscoCount = proj.riscosIniciais.length;
 
     final tabIx = _tabController.index;
-    final fabTarefas = tabIx == 1 || tabIx == 2;
+    final fabTarefas = tabIx == 2 || tabIx == 3;
 
     return Scaffold(
       backgroundColor: SesProjetosTheme.pageBg,
@@ -471,6 +479,28 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        actions: [
+          if (proj.status != StatusProjetoPublico.encerrado &&
+              proj.status != StatusProjetoPublico.cancelado)
+            IconButton(
+              tooltip: 'Editar termo e plano (TAP)',
+              icon: const Icon(Icons.edit_note_outlined),
+              onPressed: () async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (ctx) => ProjetoCadastroScreen(
+                      projetoExistente: proj,
+                      usuarioLogado: widget.usuarioLogado,
+                      createdBy: proj.createdBy,
+                      embedded: false,
+                      permitirEdicaoPlanoForaRascunho: true,
+                    ),
+                  ),
+                );
+                if (mounted) await _load();
+              },
+            ),
+        ],
       ),
       floatingActionButton: fabTarefas && !_loading
           ? FloatingActionButton.extended(
@@ -522,6 +552,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 controller: _tabController,
                 children: [
                   _tabVisaoGeral(proj, progPct),
+                  _tabEquipe(proj),
                   _tabTarefas(),
                   _tabKanban(),
                   _tabRiscos(proj),
@@ -2644,6 +2675,438 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     } finally {
       filtroCtrl.dispose();
     }
+  }
+
+  String _raciLabelPt(RaciCodigo c) {
+    switch (c) {
+      case RaciCodigo.r:
+        return 'R — executa';
+      case RaciCodigo.a:
+        return 'A — responsável pela conta';
+      case RaciCodigo.c:
+        return 'C — consultado';
+      case RaciCodigo.i:
+        return 'I — informado';
+    }
+  }
+
+  Future<void> _recarregarEquipe() async {
+    try {
+      final list = await _repo.listarEquipeProjeto(widget.projetoId);
+      if (mounted) setState(() => _equipeProjeto = list);
+    } catch (e) {
+      if (mounted) await _snackErro(e);
+    }
+  }
+
+  Future<void> _dialogAdicionarMembroEquipe() async {
+    if (_membrosTimesIds.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Inclua pessoas em Gestão de times antes de vinculá-las à equipe do projeto.',
+          ),
+        ),
+      );
+      return;
+    }
+    final busca = TextEditingController();
+    final papelCtrl = TextEditingController(text: 'Membro');
+    RaciCodigo raci = RaciCodigo.i;
+    List<UsuarioModel> resultados = [];
+    var primeira = true;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          if (primeira) {
+            primeira = false;
+            _userRepo
+                .buscarUsuariosParaProjetos(
+                  '',
+                  apenasIdsMembrosDeTimes: _membrosTimesIds,
+                )
+                .then((r) {
+              if (ctx.mounted) setS(() => resultados = r);
+            });
+          }
+          final jaIds = _equipeProjeto.map((e) => e.usuarioId).toSet();
+          return AlertDialog(
+            title: const Text('Adicionar à equipe do projeto'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Somente membros de algum time do módulo. Cada pessoa entra uma vez por projeto.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: papelCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Papel / função no projeto',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButton<RaciCodigo>(
+                      value: raci,
+                      isExpanded: true,
+                      items: [
+                        for (final c in RaciCodigo.values)
+                          DropdownMenuItem(
+                            value: c,
+                            child: Text(_raciLabelPt(c)),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setS(() => raci = v);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: busca,
+                      decoration: const InputDecoration(
+                        labelText: 'Buscar por nome, cargo, e-mail…',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (v) async {
+                        final r = await _userRepo.buscarUsuariosParaProjetos(
+                          v,
+                          apenasIdsMembrosDeTimes: _membrosTimesIds,
+                        );
+                        setS(() => resultados = r);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 200,
+                      child: () {
+                        final vis = resultados
+                            .where((u) =>
+                                u.id != null && !jaIds.contains(u.id!))
+                            .toList();
+                        if (vis.isEmpty) {
+                          return const Center(
+                            child: Text('Carregando ou nenhum resultado.'),
+                          );
+                        }
+                        return ListView.builder(
+                              itemCount: vis.length,
+                              itemBuilder: (_, i) {
+                                final u = vis[i];
+                                final uid = u.id!;
+                                return ListTile(
+                                  title: Text(u.nome),
+                                  subtitle: Text(
+                                    [u.cargo, u.email]
+                                        .whereType<String>()
+                                        .where((s) => s.isNotEmpty)
+                                        .join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () async {
+                                    Navigator.pop(ctx);
+                                    try {
+                                      await _repo.adicionarMembroProjeto(
+                                        ProjectTeamMemberModel(
+                                          id: '',
+                                          projectId: widget.projetoId,
+                                          usuarioId: uid,
+                                          papel: papelCtrl.text.trim().isEmpty
+                                              ? 'Membro'
+                                              : papelCtrl.text.trim(),
+                                          raciCodigo: raci,
+                                        ),
+                                      );
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                              content: Text(
+                                                  '${u.nome} incluído na equipe.')),
+                                        );
+                                        await _recarregarEquipe();
+                                      }
+                                    } catch (e) {
+                                      if (mounted) await _snackErro(e);
+                                    }
+                                  },
+                                );
+                              },
+                            );
+                      }(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Fechar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    busca.dispose();
+    papelCtrl.dispose();
+  }
+
+  Future<void> _dialogEditarMembroEquipe(ProjectTeamMemberModel m) async {
+    final papelCtrl = TextEditingController(text: m.papel);
+    RaciCodigo raci = m.raciCodigo;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Editar · ${m.usuarioNome ?? m.usuarioId}'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: papelCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Papel / função',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButton<RaciCodigo>(
+                  value: raci,
+                  isExpanded: true,
+                  items: [
+                    for (final c in RaciCodigo.values)
+                      DropdownMenuItem(
+                        value: c,
+                        child: Text(_raciLabelPt(c)),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => raci = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                try {
+                  await _repo.atualizarMembroProjeto(
+                    ProjectTeamMemberModel(
+                      id: m.id,
+                      projectId: m.projectId,
+                      usuarioId: m.usuarioId,
+                      papel: papelCtrl.text.trim().isEmpty
+                          ? 'Membro'
+                          : papelCtrl.text.trim(),
+                      raciCodigo: raci,
+                      responsabilidadesRaci: m.responsabilidadesRaci,
+                      dataDesignacao: m.dataDesignacao,
+                      portariaDesignacao: m.portariaDesignacao,
+                      observacoes: m.observacoes,
+                      usuarioNome: m.usuarioNome,
+                      usuarioEmail: m.usuarioEmail,
+                      usuarioCargo: m.usuarioCargo,
+                    ),
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Equipe atualizada.')),
+                    );
+                    await _recarregarEquipe();
+                  }
+                } catch (e) {
+                  if (mounted) await _snackErro(e);
+                }
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    papelCtrl.dispose();
+  }
+
+  Future<void> _confirmarRemoverMembroEquipe(ProjectTeamMemberModel m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover da equipe?'),
+        content: Text(
+          'Remover ${m.usuarioNome ?? m.usuarioId} do projeto (vínculo RACI).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repo.removerMembroProjeto(m.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Membro removido.')),
+        );
+        await _recarregarEquipe();
+      }
+    } catch (e) {
+      if (mounted) await _snackErro(e);
+    }
+  }
+
+  Widget _tabEquipe(ProjectModel proj) {
+    final bloqueado = proj.status == StatusProjetoPublico.encerrado ||
+        proj.status == StatusProjetoPublico.cancelado;
+    return RefreshIndicator(
+      onRefresh: _recarregarEquipe,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _workspaceSectionTitle(
+                        Icons.groups_outlined, 'Equipe do projeto'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Pessoas com papel formal no TAP (matriz RACI). '
+                      'Quem está aqui também pode ver o rascunho na lista Rascunhos, quando aplicável.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey.shade700,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: SesProjetosTheme.sidebarBg,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: bloqueado ? null : _dialogAdicionarMembroEquipe,
+                icon: const Icon(Icons.person_add_outlined, size: 20),
+                label: const Text('Adicionar'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_equipeProjeto.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(Icons.group_add_outlined,
+                        size: 52, color: Colors.grey.shade400),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Nenhuma pessoa na equipe formal ainda.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Use Adicionar e escolha um servidor que já esteja em um time.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey.shade600, height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ..._equipeProjeto.map((m) => _tileMembroEquipe(m, bloqueado)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tileMembroEquipe(ProjectTeamMemberModel m, bool bloqueado) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade300),
+      ),
+      child: ListTile(
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        title: Text(
+          m.usuarioNome ?? m.usuarioId,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          '${m.papel} · ${_raciLabelPt(m.raciCodigo)}'
+          '${m.usuarioCargo != null && m.usuarioCargo!.trim().isNotEmpty ? '\n${m.usuarioCargo}' : ''}'
+          '${m.usuarioEmail != null && m.usuarioEmail!.trim().isNotEmpty ? '\n${m.usuarioEmail}' : ''}',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: Colors.grey.shade700,
+            height: 1.35,
+          ),
+        ),
+        isThreeLine: true,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'Editar papel e RACI',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: bloqueado ? null : () => _dialogEditarMembroEquipe(m),
+            ),
+            IconButton(
+              tooltip: 'Remover',
+              icon: Icon(
+                Icons.delete_outline,
+                color: bloqueado ? Colors.grey : SesProjetosTheme.danger,
+              ),
+              onPressed:
+                  bloqueado ? null : () => _confirmarRemoverMembroEquipe(m),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _tabComentarios() {

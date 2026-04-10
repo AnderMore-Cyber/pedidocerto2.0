@@ -135,6 +135,66 @@ class GestaoProjetosRepository {
         .toList();
   }
 
+  /// Rascunhos que o usuário pode retomar: criador do TAP, [gerente_projeto_id],
+  /// [patrocinador_id] ou vínculo em [project_team_members] (RACI).
+  Future<List<ProjectModel>> listarRascunhosAcessiveisUsuario(
+      String usuarioId) async {
+    if (usuarioId.isEmpty) return [];
+    final byId = <String, ProjectModel>{};
+    void addAll(Iterable<ProjectModel> list) {
+      for (final p in list) {
+        if (p.deletedAt == null) byId[p.id] = p;
+      }
+    }
+
+    addAll(await listarProjetos(
+      status: StatusProjetoPublico.rascunho,
+      createdBy: usuarioId,
+    ));
+    addAll(await listarProjetos(
+      status: StatusProjetoPublico.rascunho,
+      gerenteId: usuarioId,
+    ));
+
+    try {
+      final resPat = await _c
+          .from('projects')
+          .select()
+          .eq('status', StatusProjetoPublico.rascunho.dbValue)
+          .eq('patrocinador_id', usuarioId);
+      final list = resPat as List<dynamic>;
+      addAll(list.map(
+          (e) => ProjectModel.fromJson(Map<String, dynamic>.from(e as Map))));
+    } catch (_) {}
+
+    try {
+      final memRes = await _c
+          .from('project_team_members')
+          .select('project_id')
+          .eq('usuario_id', usuarioId);
+      final ids = <String>{};
+      for (final row in memRes as List<dynamic>) {
+        if (row is! Map) continue;
+        final id = row['project_id'] as String?;
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+      if (ids.isNotEmpty) {
+        final resProj = await _c
+            .from('projects')
+            .select()
+            .eq('status', StatusProjetoPublico.rascunho.dbValue)
+            .inFilter('id', ids.toList());
+        final list = resProj as List<dynamic>;
+        addAll(list.map(
+            (e) => ProjectModel.fromJson(Map<String, dynamic>.from(e as Map))));
+      }
+    } catch (_) {}
+
+    final out = byId.values.toList()
+      ..sort((a, b) => b.dataInicio.compareTo(a.dataInicio));
+    return out;
+  }
+
   /// Cria projeto. Se o banco ainda não tiver as colunas de prioridade/GUT, grava sem elas
   /// e retorna [prioridadeGravada] == false (rode a migration SQL no Supabase).
   Future<({String id, bool prioridadeGravada})> criarProjeto(ProjectModel p) async {

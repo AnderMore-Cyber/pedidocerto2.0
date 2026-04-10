@@ -6,7 +6,7 @@ import '../../../modules/usuarios/models/usuario_model.dart';
 import '../projeto_cadastro_screen.dart';
 import 'ses_projetos_theme.dart';
 
-/// TAPs em rascunho criados pelo usuário (retomar edição depois).
+/// TAPs em rascunho que o usuário pode editar (autor, gerente, patrocinador ou RACI).
 class SesRascunhosPage extends StatefulWidget {
   const SesRascunhosPage({super.key, this.usuarioLogado});
 
@@ -44,10 +44,7 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
         }
         return;
       }
-      final list = await _repo.listarProjetos(
-        status: StatusProjetoPublico.rascunho,
-        createdBy: uid,
-      );
+      final list = await _repo.listarRascunhosAcessiveisUsuario(uid);
       if (mounted) {
         setState(() {
           _lista = list;
@@ -94,7 +91,7 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'Entre com um usuário autenticado para ver seus rascunhos.',
+            'Entre com um usuário autenticado para ver rascunhos aos quais tem acesso.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey.shade700),
           ),
@@ -130,7 +127,7 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Meus rascunhos',
+                            'Rascunhos',
                             style: Theme.of(context)
                                 .textTheme
                                 .headlineSmall
@@ -141,9 +138,10 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'TAPs salvos como rascunho. Toque para continuar a edição.',
+                            'TAPs em rascunho que você criou ou nos quais está como gerente, '
+                            'patrocinador ou membro do projeto (RACI). Toque para editar.',
                             style: TextStyle(
-                                color: Colors.grey.shade700, fontSize: 14),
+                                color: Colors.grey.shade700, fontSize: 14, height: 1.35),
                           ),
                         ],
                       ),
@@ -165,16 +163,18 @@ class _SesRascunhosPageState extends State<SesRascunhosPage> {
                             size: 56, color: Colors.grey.shade400),
                         const SizedBox(height: 16),
                         Text(
-                          'Nenhum rascunho seu ainda.',
+                          'Nenhum rascunho acessível.',
                           style: TextStyle(
                               color: Colors.grey.shade700, fontSize: 16),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Use o menu TAP, preencha o termo e use Salvar como rascunho ou Salvar.',
+                          'Quem elabora o TAP pode salvar como rascunho. Para outra pessoa editar, '
+                          'cadastre-a como gerente ou patrocinador no termo (ou vincule em RACI). '
+                          'No Painel, use Editar TAP no workspace do projeto.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                              color: Colors.grey.shade600, fontSize: 13),
+                              color: Colors.grey.shade600, fontSize: 13, height: 1.35),
                         ),
                       ],
                     ),

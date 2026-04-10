@@ -30,6 +30,7 @@ class ProjetoCadastroScreen extends StatefulWidget {
     this.createdBy,
     this.embedded = false,
     this.usuarioLogado,
+    this.permitirEdicaoPlanoForaRascunho = false,
   });
 
   final ProjectModel? projetoExistente;
@@ -40,6 +41,9 @@ class ProjetoCadastroScreen extends StatefulWidget {
 
   /// Usuário da sessão: registro do TAP (nome, cargo, matrícula, unidade) e trilha de aprovação.
   final UsuarioModel? usuarioLogado;
+
+  /// Aberto pelo workspace: mantém a aba Plano editável mesmo com projeto em execução.
+  final bool permitirEdicaoPlanoForaRascunho;
 
   @override
   State<ProjetoCadastroScreen> createState() => _ProjetoCadastroScreenState();
@@ -155,7 +159,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       responsaveisPlanoVisiveisParaTarefa(responsaveisUnicosDoPlano(_planoArvore), _membrosTimesIds);
 
   bool get _podeEditarPlanoNoTap =>
-      _status == StatusProjetoPublico.rascunho || _status == StatusProjetoPublico.emAnalise;
+      widget.permitirEdicaoPlanoForaRascunho ||
+      _status == StatusProjetoPublico.rascunho ||
+      _status == StatusProjetoPublico.emAnalise;
 
   Future<void> _carregarPlano() async {
     if (_projetoId.isEmpty) return;

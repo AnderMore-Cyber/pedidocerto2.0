@@ -215,7 +215,7 @@ class _SesMeuTrabalhoPageState extends State<SesMeuTrabalhoPage> {
                 builder: (ctx) => ProjetoWorkspaceScreen(
                   projetoId: tc.projectId,
                   usuarioLogado: widget.usuarioLogado,
-                  initialTab: 2,
+                  initialTab: 3,
                 ),
               ),
             );

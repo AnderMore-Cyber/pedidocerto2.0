@@ -36,7 +36,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
   static const _titles = [
     'Painel',
     'TAP (Termo de Abertura de Projeto)',
-    'Meus rascunhos',
+    'Rascunhos',
     'Gestão de times',
     'Meu trabalho',
     'Sprints',
@@ -52,7 +52,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
   Widget _page() {
     switch (_index) {
       case 0:
-        return const SesDashboardPage();
+        return SesDashboardPage(usuarioLogado: widget.usuarioLogado);
       case 1:
         return ProjetoCadastroScreen(
           usuarioLogado: widget.usuarioLogado,
@@ -118,7 +118,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                   'TAP',
                   tooltip: 'Termo de Abertura de Projeto',
                 ),
-                _navItem(Icons.drafts_outlined, 2, 'Meus rascunhos'),
+                _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
                 _navItem(Icons.groups_outlined, 3, 'Times'),
                 const Divider(color: Colors.white24, height: 20),
                 _navItem(Icons.task_alt, 4, 'Meu trabalho'),
@@ -233,7 +233,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                           'TAP',
                           tooltip: 'Termo de Abertura de Projeto',
                         ),
-                        _navItem(Icons.drafts_outlined, 2, 'Meus rascunhos'),
+                        _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
                         _navItem(Icons.groups_outlined, 3, 'Times'),
                         const Divider(color: Colors.white24, height: 20),
                         _navItem(Icons.task_alt, 4, 'Meu trabalho'),
