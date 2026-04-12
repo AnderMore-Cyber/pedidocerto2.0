@@ -915,6 +915,10 @@ class TaskProjetoModel {
     required this.demandId,
     required this.titulo,
     this.descricao,
+    this.porQue,
+    this.onde,
+    this.como,
+    this.quanto,
     required this.status,
     required this.dataInicio,
     required this.dataFim,
@@ -927,6 +931,12 @@ class TaskProjetoModel {
   final String demandId;
   final String titulo;
   final String? descricao;
+  /// 5W2H (opcional): motivo — o quê / quem / quando já estão em título, descrição, responsável e datas.
+  final String? porQue;
+  final String? onde;
+  final String? como;
+  /// 5W2H: valor em R$ (opcional); somado no total do projeto.
+  final double? quanto;
   final TaskStatusProjeto status;
   final DateTime dataInicio;
   final DateTime dataFim;
@@ -947,6 +957,10 @@ class TaskProjetoModel {
       demandId: json['demand_id'] as String,
       titulo: json['titulo'] as String? ?? '',
       descricao: json['descricao'] as String?,
+      porQue: json['por_que'] as String?,
+      onde: json['onde'] as String?,
+      como: json['como'] as String?,
+      quanto: _doubleFromJson(json['quanto']),
       status: TaskStatusProjetoX.fromDb(json['status'] as String?),
       dataInicio: DateTime.parse(json['data_inicio'] as String),
       dataFim: DateTime.parse(json['data_fim'] as String),
@@ -960,6 +974,10 @@ class TaskProjetoModel {
         'demand_id': demandId,
         'titulo': titulo,
         if (descricao != null) 'descricao': descricao,
+        if (porQue != null && porQue!.trim().isNotEmpty) 'por_que': porQue!.trim(),
+        if (onde != null && onde!.trim().isNotEmpty) 'onde': onde!.trim(),
+        if (como != null && como!.trim().isNotEmpty) 'como': como!.trim(),
+        if (quanto != null) 'quanto': quanto,
         'status': status.dbValue,
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
@@ -972,6 +990,10 @@ class TaskProjetoModel {
     String? demandId,
     String? titulo,
     String? descricao,
+    String? porQue,
+    String? onde,
+    String? como,
+    double? quanto,
     TaskStatusProjeto? status,
     DateTime? dataInicio,
     DateTime? dataFim,
@@ -979,6 +1001,10 @@ class TaskProjetoModel {
     String? responsavelNome,
     String? dependsOnDemandId,
     bool clearDescricao = false,
+    bool clearPorQue = false,
+    bool clearOnde = false,
+    bool clearComo = false,
+    bool clearQuanto = false,
     bool clearResponsavel = false,
     bool clearDependsOnDemand = false,
   }) {
@@ -987,6 +1013,10 @@ class TaskProjetoModel {
       demandId: demandId ?? this.demandId,
       titulo: titulo ?? this.titulo,
       descricao: clearDescricao ? null : (descricao ?? this.descricao),
+      porQue: clearPorQue ? null : (porQue ?? this.porQue),
+      onde: clearOnde ? null : (onde ?? this.onde),
+      como: clearComo ? null : (como ?? this.como),
+      quanto: clearQuanto ? null : (quanto ?? this.quanto),
       status: status ?? this.status,
       dataInicio: dataInicio ?? this.dataInicio,
       dataFim: dataFim ?? this.dataFim,
@@ -996,6 +1026,13 @@ class TaskProjetoModel {
           clearDependsOnDemand ? null : (dependsOnDemandId ?? this.dependsOnDemandId),
     );
   }
+}
+
+double? _doubleFromJson(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v);
+  return null;
 }
 
 /// Árvore em memória para a UI.
@@ -1049,6 +1086,20 @@ class ProjectTree {
       }
     }
     return n;
+  }
+
+  /// Soma dos valores 5W2H "Quanto?" (R$) de todas as tarefas do plano.
+  double get somaQuanto5w2h {
+    var s = 0.0;
+    for (final a in areas) {
+      for (final d in a.demands) {
+        for (final t in d.tasks) {
+          final v = t.quanto;
+          if (v != null) s += v;
+        }
+      }
+    }
+    return s;
   }
 }
 

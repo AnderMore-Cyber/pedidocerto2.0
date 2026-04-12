@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
@@ -25,6 +26,7 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
   final _usuarioRepo = UsuarioRepository();
 
   ProjectModel? _p;
+  double _somaQuanto5w2h = 0;
   List<String> _responsaveisPlanoNomes = [];
   String? _nomePatrocinador;
   String? _nomeGerente;
@@ -68,6 +70,7 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
       if (!mounted) return;
       setState(() {
         _p = proj;
+        _somaQuanto5w2h = arvore?.somaQuanto5w2h ?? 0;
         _responsaveisPlanoNomes = respNomes;
         _nomePatrocinador = pat;
         _nomeGerente = ger;
@@ -163,6 +166,14 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
                               _linha(
                                 'Orçamento estimado',
                                 _p!.orcamentoEstimado != null ? 'R\$ ${_p!.orcamentoEstimado!.toStringAsFixed(2)}' : '—',
+                              ),
+                              _linha(
+                                'Σ 5W2H (Quanto) nas tarefas',
+                                NumberFormat.currency(
+                                  locale: 'pt_BR',
+                                  symbol: r'R$',
+                                  decimalDigits: 2,
+                                ).format(_somaQuanto5w2h),
                               ),
                               _linha('Patrocinador', _nomePatrocinador ?? '—'),
                               _linha('Gerente do projeto', _nomeGerente ?? '—'),

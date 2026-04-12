@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../audit/services/audit_log_service.dart';
@@ -20,7 +21,9 @@ class UsuarioRepository {
             'modulo_id': moduloId,
           },
         );
-      } catch (_) {}
+      } catch (e, st) {
+        debugPrint('web-push-notify (modulo_solicitacao): $e\n$st');
+      }
     }());
   }
 
@@ -38,7 +41,9 @@ class UsuarioRepository {
             'usuario_alvo_id': usuarioAlvoId,
           },
         );
-      } catch (_) {}
+      } catch (e, st) {
+        debugPrint('web-push-notify (modulo_aprovado): $e\n$st');
+      }
     }());
   }
 

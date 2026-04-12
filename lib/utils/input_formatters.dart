@@ -48,18 +48,172 @@ class CpfInputFormatter extends TextInputFormatter {
   ) {
     final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
     if (digits.length > 11) return oldValue;
-    final buffer = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i == 3 || i == 6) buffer.write('.');
-      if (i == 9) buffer.write('-');
-      buffer.write(digits[i]);
-    }
-    final formatted = buffer.toString();
+    final formatted = formatarDigitosCpf11(digits);
     return TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
     );
   }
+}
+
+/// Cartão Nacional de Saúde (CNS): exatamente 15 dígitos, máscara por blocos.
+class Cns15InputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.length > 15) return oldValue;
+    final formatted = formatarDigitosCns15(digits);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+/// Processo SES-PRO: `SES-PRO-AAAA/NNNN…` — o usuário digita só números (4 do ano + sequência).
+class SesProProcessoInputFormatter extends TextInputFormatter {
+  static const prefix = 'SES-PRO-';
+  /// Ano (4) + até 14 dígitos da inscrição.
+  static const maxTotalDigitos = 18;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.length > maxTotalDigitos) {
+      digits = digits.substring(0, maxTotalDigitos);
+    }
+    final formatted = formatarDigitosSesProProcesso(digits);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+String formatarDigitosSesProProcesso(String digits) {
+  if (digits.isEmpty) return '';
+  if (digits.length <= 4) {
+    return '${SesProProcessoInputFormatter.prefix}$digits';
+  }
+  final y = digits.substring(0, 4);
+  final rest = digits.substring(4);
+  return '${SesProProcessoInputFormatter.prefix}$y/$rest';
+}
+
+/// Normaliza para `SES-PRO-AAAA/NNNN` ou retorna null se inválido.
+String? normalizarProcessoSesPro(String? texto) {
+  if (texto == null) return null;
+  final t = texto.trim();
+  if (t.isEmpty) return null;
+  final m = RegExp(r'^SES-PRO-(\d{4})/(\d+)$').firstMatch(t);
+  if (m != null) {
+    final y = int.tryParse(m.group(1)!);
+    if (y == null || y < 1900 || y > 2200) return null;
+    if (m.group(2)!.isEmpty) return null;
+    return t;
+  }
+  final d = cpfApenasDigitos(t);
+  return _normalizarSesProApenasDigitos(d);
+}
+
+String? _normalizarSesProApenasDigitos(String d) {
+  if (d.length < 5) return null;
+  final y = d.substring(0, 4);
+  final yi = int.tryParse(y);
+  if (yi == null || yi < 1900 || yi > 2200) return null;
+  final rest = d.substring(4);
+  if (rest.isEmpty) return null;
+  return 'SES-PRO-$y/$rest';
+}
+
+/// Dígitos do número do processo judicial (Numeração Única CNJ), sem pontuação.
+String digitosNumeroProcessoJudicial(String texto) {
+  return texto.replaceAll(RegExp(r'[^\d]'), '');
+}
+
+/// Padrão CNJ completo (Res. CNJ nº 65/2008): exatamente 20 dígitos.
+bool processoJudicialCnjVinteDigitos(String texto) {
+  return digitosNumeroProcessoJudicial(texto).length == 20;
+}
+
+/// CPF (11 dígitos) ou CNS (15 dígitos): máscara progressiva na digitação.
+class CpfCnsInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.length > 15) return oldValue;
+    final formatted = formatarDigitosCpfOuCns(digits);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+/// Formata [apenas dígitos] como CPF ou CNS (espaços a cada bloco no CNS).
+String formatarDigitosCpfOuCns(String digits) {
+  if (digits.length <= 11) {
+    return formatarDigitosCpf11(digits);
+  }
+  return formatarDigitosCns15(digits);
+}
+
+/// CPF: `000.000.000-00` (11 dígitos com máscara fixa BR).
+String formatarDigitosCpf11(String digits) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i == 3 || i == 6) buffer.write('.');
+    if (i == 9) buffer.write('-');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}
+
+/// CNS (Cartão SUS): 15 dígitos em blocos `0000000 0000 0000`.
+String formatarDigitosCns15(String digits) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i == 3 || i == 7 || i == 11) buffer.write(' ');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}
+
+/// Legenda para exibição: CPF formatado e/ou CNS; usa [legadoCpfCns] se não houver dígitos novos.
+String? legendaCpfCnsPaciente({
+  String? cpfDigitos,
+  String? cnsDigitos,
+  String? legadoCpfCns,
+}) {
+  final parts = <String>[];
+  if (cpfDigitos != null && cpfDigitos.length == 11) {
+    parts.add(formatarDigitosCpf11(cpfDigitos));
+  }
+  if (cnsDigitos != null && cnsDigitos.length == 15) {
+    parts.add('CNS ${formatarDigitosCns15(cnsDigitos)}');
+  }
+  if (parts.isEmpty) {
+    final l = legadoCpfCns?.trim();
+    return (l == null || l.isEmpty) ? null : l;
+  }
+  return parts.join(' · ');
+}
+
+/// Normaliza CPF/CNS digitado para o padrão de armazenamento (CPF com pontuação; CNS em blocos).
+String? formatarCpfOuCnsParaCampo(String? digitosOuTexto) {
+  final d = cpfApenasDigitos(digitosOuTexto);
+  if (d.isEmpty) return null;
+  final f = formatarDigitosCpfOuCns(d);
+  return f.isEmpty ? null : f;
 }
 
 /// Formata digitação para telefone BR: fixo (XX) XXXX-XXXX ou móvel (XX) 9 XXXX-XXXX.
@@ -103,26 +257,37 @@ class RgInputFormatter extends TextInputFormatter {
   }
 }
 
-/// Conectivos que permanecem em minúsculo no nome (exceto no início do nome).
-const _conectivos = {'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'a', 'em', 'no', 'na', 'nos', 'nas', 'um', 'uma', 'del', 'della', 'du'};
+/// Conectivos / preposições que permanecem em minúsculo em qualquer posição do nome.
+const _conectivos = {
+  'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'a', 'em', 'no', 'na', 'nos', 'nas',
+  'um', 'uma', 'aos', 'às', 'ao', 'à', 'pelo', 'pela', 'pelos', 'pelas', 'por',
+  'com', 'sem', 'sob', 'sobre', 'entre', 'del', 'della', 'du',
+};
+
+String _titleCaseSegmentoNome(String segmento) {
+  if (segmento.isEmpty) return segmento;
+  final lower = segmento.toLowerCase();
+  if (_conectivos.contains(lower)) return lower;
+  return lower.length > 1
+      ? '${lower[0].toUpperCase()}${lower.substring(1)}'
+      : lower.toUpperCase();
+}
 
 /// Aplica capitalização no nome: primeira letra de cada palavra maiúscula,
-/// conectivos (de, do, da, etc.) em minúsculo. Ex.: "ALESSANDRA FERNANDA DE SOUZA" → "Alessandra Fernanda de Souza".
+/// conectivos (de, do, da, etc.) em minúsculo. Suporta hífen (ex.: "ANA-PAULA DE SOUZA").
+/// Ex.: "ALESSANDRA FERNANDA DE SOUZA" → "Alessandra Fernanda de Souza".
 String nomeTitleCase(String? texto) {
   if (texto == null || texto.trim().isEmpty) return texto ?? '';
   final palavras = texto.trim().toLowerCase().split(RegExp(r'\s+'));
   final resultado = <String>[];
-  for (var i = 0; i < palavras.length; i++) {
-    final p = palavras[i];
+  for (final p in palavras) {
     if (p.isEmpty) continue;
-    final conectivo = _conectivos.contains(p);
-    if (conectivo) {
-      resultado.add(p);
-    } else {
-      resultado.add(p.length > 1
-          ? '${p[0].toUpperCase()}${p.substring(1)}'
-          : p.toUpperCase());
-    }
+    final partesHifen = p.split('-');
+    final montado = partesHifen.map((parte) {
+      if (parte.isEmpty) return '';
+      return _titleCaseSegmentoNome(parte);
+    }).join('-');
+    resultado.add(montado);
   }
   return resultado.join(' ');
 }
@@ -205,17 +370,12 @@ String rgApenasDigitos(String? s) => s?.replaceAll(RegExp(r'[^\d]'), '') ?? '';
 /// Retorna só dígitos do telefone (para salvar ou validar)
 String telefoneApenasDigitos(String? s) => s?.replaceAll(RegExp(r'[^\d]'), '') ?? '';
 
-/// Formata CPF para exibição (000.000.000-00)
+/// Formata CPF ou CNS para exibição (CPF pontuado; CNS em blocos).
 String formatarCpfParaExibicao(String? s) {
   final d = cpfApenasDigitos(s);
-  if (d.length > 11) return s ?? '';
-  final buffer = StringBuffer();
-  for (var i = 0; i < d.length; i++) {
-    if (i == 3 || i == 6) buffer.write('.');
-    if (i == 9) buffer.write('-');
-    buffer.write(d[i]);
-  }
-  return buffer.toString();
+  if (d.isEmpty) return s ?? '';
+  if (d.length <= 15) return formatarDigitosCpfOuCns(d);
+  return s ?? '';
 }
 
 /// Formata apenas os dígitos para (XX) XXXX-XXXX (fixo) ou (XX) 9 XXXX-XXXX (móvel).
@@ -359,6 +519,13 @@ double moedaBrParaDouble(String? s) {
   if (s == null || s.trim().isEmpty) return 0;
   final t = s.trim().replaceAll('.', '').replaceAll(',', '.');
   return double.tryParse(t) ?? 0;
+}
+
+/// Como [moedaBrParaDouble], mas vazio ou zero → null (campo monetário opcional).
+double? moedaBrParaDoubleOpcional(String? s) {
+  if (s == null || s.trim().isEmpty) return null;
+  final v = moedaBrParaDouble(s);
+  return v == 0 ? null : v;
 }
 
 /// Formata double para exibição R$ 0.000,00.

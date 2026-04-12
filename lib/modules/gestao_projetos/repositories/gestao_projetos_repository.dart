@@ -311,9 +311,19 @@ class GestaoProjetosRepository {
   }
 
   Future<void> atualizarTarefa(TaskProjetoModel t) async {
+    String? nz(String? s) {
+      if (s == null) return null;
+      final x = s.trim();
+      return x.isEmpty ? null : x;
+    }
+
     await _c.from('tasks').update({
       'titulo': t.titulo,
       if (t.descricao != null) 'descricao': t.descricao,
+      'por_que': nz(t.porQue),
+      'onde': nz(t.onde),
+      'como': nz(t.como),
+      'quanto': t.quanto,
       'status': t.status.dbValue,
       'data_inicio': t.dataInicio.toIso8601String().split('T').first,
       'data_fim': t.dataFim.toIso8601String().split('T').first,

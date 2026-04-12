@@ -1,4 +1,20 @@
+import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
+
+bool _liminarTemEspecialidadeFiltro(Liminar l, String esp) {
+  if (l.especialidade == esp) return true;
+  final partes = l.especialidade.split(';').map((s) => s.trim()).where((s) => s.isNotEmpty);
+  if (partes.contains(esp)) return true;
+  for (final i in l.atendimentoItens) {
+    if (_itemConsultaComEspecialidade(i, esp)) return true;
+  }
+  return false;
+}
+
+bool _itemConsultaComEspecialidade(LiminarAtendimentoItem item, String filtroEspecialidade) {
+  if (item.tipo != LiminarAtendimentoTipo.consulta) return false;
+  return item.especialidadeNome == filtroEspecialidade;
+}
 
 /// Filtra, ordena e pagina em memória (lista já carregada).
 PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLiminaresDto filtro) {
@@ -11,7 +27,8 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
     list = list.where((l) => filtro.comarcas.contains(l.comarca)).toList();
   }
   if (filtro.especialidade != null && filtro.especialidade!.isNotEmpty) {
-    list = list.where((l) => l.especialidade == filtro.especialidade).toList();
+    final esp = filtro.especialidade!;
+    list = list.where((l) => _liminarTemEspecialidadeFiltro(l, esp)).toList();
   }
   if (filtro.assessorId != null && filtro.assessorId!.isNotEmpty) {
     list = list.where((l) => l.assessorJuridicoId == filtro.assessorId).toList();
@@ -43,7 +60,10 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
     list = list.where((l) {
       return l.processoSigadoc.toLowerCase().contains(q) ||
           l.nomePaciente.toLowerCase().contains(q) ||
-          l.processoJudicial.toLowerCase().contains(q);
+          l.processoJudicial.toLowerCase().contains(q) ||
+          l.especialidade.toLowerCase().contains(q) ||
+          l.procedimento.toLowerCase().contains(q) ||
+          l.atendimentoItens.any((i) => i.displayLabel.toLowerCase().contains(q));
     }).toList();
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
@@ -165,13 +166,19 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                 onPressed: widget.onVoltarPortal,
               ),
             if (widget.onAbrirAdmin != null)
-              TextButton.icon(
-                onPressed: widget.onAbrirAdmin,
-                icon: const Icon(Icons.admin_panel_settings_outlined, size: 20),
-                label: const Text('Administração'),
-              ),
+              narrow ? IconButton(
+                      tooltip: 'Administração',
+                      icon: const Icon(Icons.admin_panel_settings_outlined),
+                      onPressed: widget.onAbrirAdmin,
+                    )
+                  : TextButton.icon(
+                      onPressed: widget.onAbrirAdmin,
+                      icon: const Icon(
+                          Icons.admin_panel_settings_outlined, size: 20),
+                      label: const Text('Administração'),
+                    ),
             SizedBox(
-              width: narrow ? 120 : 200,
+              width: narrow ? 132 : 200,
               child: TextField(
                 controller: _searchCtrl,
                 decoration: const InputDecoration(
@@ -181,7 +188,14 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                 ),
               ),
             ),
-            IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_outlined)),
+            Padding(
+              padding:
+                  kDebugMode ? const EdgeInsets.only(right: 4) : EdgeInsets.zero,
+              child: IconButton(
+                onPressed: () {},
+                icon: const Icon(Icons.notifications_outlined),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: CircleAvatar(

@@ -7,6 +7,14 @@
 --           supabase db push
 --           (migration espelhada: supabase/migrations/20260408120000_modulo_liminares.sql)
 -- Tabelas: liminares, liminar_alertas
+--
+-- Anti-duplicata do processo judicial (CNJ, 20 dígitos): coluna processo_judicial_norm
+-- e índice único parcial — ver migration supabase/migrations/20260412160000_liminar_processo_judicial_norm.sql
+-- Registro do cadastro: registrado_em, registrante_nome, registrante_matricula —
+--   supabase/migrations/20260412170000_liminar_registro_cadastro.sql
+-- Imutabilidade desses campos após gravar: 20260412180000_liminar_registro_cadastro_imutavel.sql
+-- Comarcas/varas TJMT (dropdown cadastro): 20260412210000_liminar_comarcas_varas_tjmt.sql
+-- Leitura anon dessas tabelas (opcional): 20260412220000_liminar_comarcas_varas_tjmt_anon_read.sql
 -- =============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -120,3 +128,28 @@ CREATE POLICY liminar_alertas_all_authenticated ON public.liminar_alertas
 
 COMMENT ON TABLE public.liminares IS 'SisLiminar: processos SIGADOC / liminares; historico_json e anexos_json no formato do app';
 COMMENT ON TABLE public.liminar_alertas IS 'Alertas do módulo liminares';
+
+-- -----------------------------------------------------------------------------
+-- Pacientes (cadastro SisLiminar)
+--   20260411140000_liminar_pacientes.sql — tabela inicial
+--   20260412103000_liminar_pacientes_cpf_cns_cols.sql — cpf_digitos (11, único), cns_digitos (15, único)
+-- Colunas em liminares: paciente_id, sexo_paciente
+
+-- -----------------------------------------------------------------------------
+-- Itens de atendimento + especialidades + procedimentos fora do SIGTAP
+--   Migração: supabase/migrations/20260412140000_liminar_atendimento_especialidades_sigtap_custom.sql
+--   - public.especialidades_medicas (nome único, foco adulto|pediatrica|neonatal|todas, seed CFM/AMB)
+--   - public.sigtap_procedimentos_custom (nome único por lower(trim), created_by → usuarios)
+--   - public.liminares.atendimento_itens_json JSONB default '[]' (lista: SIGTAP, consulta, cirurgia, custom)
+-- As colunas especialidade e procedimento em liminares permanecem como resumo para listagens legadas.
+
+-- -----------------------------------------------------------------------------
+-- Prioridade DP estadual (P0–P3), distinta da prioridade clínica SUS
+--   Migração: supabase/migrations/20260411120000_liminar_prioridade_dp_estadual.sql
+--   - public.liminares.prioridade_dp_estadual TEXT NOT NULL DEFAULT 'P3'
+
+-- -----------------------------------------------------------------------------
+-- Demografia do paciente (faixa etária automática)
+--   Migração: supabase/migrations/20260412150000_liminar_pacientes_data_nascimento_faixa.sql
+--   - public.liminar_pacientes.data_nascimento DATE
+--   - public.liminar_pacientes.faixa_etaria_cadastro TEXT (CRIANCA|ADOLESCENTE|ADULTO|IDOSO quando sem DN)

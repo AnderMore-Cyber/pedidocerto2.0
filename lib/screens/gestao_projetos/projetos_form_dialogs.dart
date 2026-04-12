@@ -5,6 +5,12 @@ import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart
 import '../../modules/gestao_projetos/services/tap_hierarquia_codigo.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../utils/input_formatters.dart';
+
+String? _textoCampoOpcional(String raw) {
+  final t = raw.trim();
+  return t.isEmpty ? null : t;
+}
 
 /// Outras entregas do mesmo projeto como possível pré-requisito (concluir antes).
 List<DropdownMenuItem<String?>> dropdownEntregasPredecessoras(
@@ -793,6 +799,14 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
 }) async {
   final titulo = TextEditingController(text: existente?.titulo ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
+  final porQue = TextEditingController(text: existente?.porQue ?? '');
+  final onde = TextEditingController(text: existente?.onde ?? '');
+  final como = TextEditingController(text: existente?.como ?? '');
+  final quanto = TextEditingController(
+    text: existente?.quanto != null
+        ? formatarMoedaBr(existente!.quanto!)
+        : '',
+  );
   TaskStatusProjeto st = existente?.status ?? TaskStatusProjeto.aberta;
   DateTime ini = existente?.dataInicio ?? demanda.dataInicio;
   DateTime fim = existente?.dataFim ?? demanda.dataFim;
@@ -800,6 +814,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
   String? depOnDemandId = existente?.dependsOnDemandId;
+  var mostrar5w2h = false;
 
   return showDialog<TaskProjetoModel>(
     context: context,
@@ -819,6 +834,59 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                   controller: desc,
                   decoration: const InputDecoration(labelText: 'Descrição'),
                 ),
+                const SizedBox(height: 4),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('5W2H (opcional)'),
+                  subtitle: Text(
+                    'O quê, quem e quando já estão acima (título, descrição, responsável e datas). '
+                    'Abra para preencher por quê, onde, como e quanto.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  trailing: Icon(
+                    mostrar5w2h ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  onTap: () => setSt(() => mostrar5w2h = !mostrar5w2h),
+                ),
+                if (mostrar5w2h) ...[
+                  TextField(
+                    controller: porQue,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Por quê?',
+                      hintText: 'Motivo ou objetivo da tarefa',
+                    ),
+                  ),
+                  TextField(
+                    controller: onde,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Onde?',
+                      hintText: 'Local, sistema ou canal',
+                    ),
+                  ),
+                  TextField(
+                    controller: como,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Como?',
+                      hintText: 'Método, ferramentas ou passos',
+                    ),
+                  ),
+                  TextField(
+                    controller: quanto,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [MoedaBrInputFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Quanto?',
+                      hintText: '0.000,00',
+                      prefixText: 'R\$ ',
+                      helperText:
+                          'Valor em reais (somado no total do projeto)',
+                    ),
+                  ),
+                ],
                 if (usuarioRepo != null) ...[
                   const SizedBox(height: 8),
                   if (usuarioIdsMembrosDeTimes.isEmpty)
@@ -1057,6 +1125,10 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     titulo: titulo.text.trim(),
                     descricao:
                         desc.text.trim().isEmpty ? null : desc.text.trim(),
+                    porQue: _textoCampoOpcional(porQue.text),
+                    onde: _textoCampoOpcional(onde.text),
+                    como: _textoCampoOpcional(como.text),
+                    quanto: moedaBrParaDoubleOpcional(quanto.text),
                     status: st,
                     dataInicio: ini,
                     dataFim: fim,

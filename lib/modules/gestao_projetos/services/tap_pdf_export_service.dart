@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -708,6 +709,7 @@ class TapPdfExportService {
                               ),
                             ),
                           ),
+                        ..._w2hTarefaPdf(tk),
                       ],
                     ),
                   ),
@@ -718,6 +720,41 @@ class TapPdfExportService {
         }
       }
     }
+    return out;
+  }
+
+  static List<pw.Widget> _w2hTarefaPdf(TaskProjetoModel tk) {
+    final out = <pw.Widget>[];
+    void add(String rotulo, String? v) {
+      if (v == null || v.trim().isEmpty) return;
+      out.add(
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 1.5),
+          child: pw.Text(
+            '$rotulo: ${_pdfSafe(v.trim())}',
+            style: const pw.TextStyle(
+              fontSize: 7.2,
+              color: PdfColors.grey800,
+              lineSpacing: 0.04,
+            ),
+          ),
+        ),
+      );
+    }
+
+    add('Por quê', tk.porQue);
+    add('Onde', tk.onde);
+    add('Como', tk.como);
+    add(
+      'Quanto',
+      tk.quanto != null
+          ? NumberFormat.currency(
+              locale: 'pt_BR',
+              symbol: r'R$',
+              decimalDigits: 2,
+            ).format(tk.quanto)
+          : null,
+    );
     return out;
   }
 

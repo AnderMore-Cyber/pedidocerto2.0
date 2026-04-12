@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../../utils/input_formatters.dart';
 import '../data/liminares_repository.dart';
+import '../domain/liminar_atendimento_item.dart';
+import '../domain/liminar_faixa_etaria.dart';
+import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_prioridade_inferencia.dart';
+import 'cadastro_paciente_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
+import 'widgets/liminar_atendimento_itens_editor.dart';
 
 /// Formulário modal para cadastrar liminar em `public.liminares`.
 Future<void> showNovaLiminarDialog(
@@ -14,6 +23,7 @@ Future<void> showNovaLiminarDialog(
   required LiminaresRepository repo,
   UsuarioModel? usuarioLogado,
   required VoidCallback onCadastrado,
+  void Function(String liminarId)? onAbrirLiminarExistente,
 }) {
   return showDialog<void>(
     context: context,
@@ -22,6 +32,7 @@ Future<void> showNovaLiminarDialog(
       repo: repo,
       usuarioLogado: usuarioLogado,
       onCadastrado: onCadastrado,
+      onAbrirLiminarExistente: onAbrirLiminarExistente,
     ),
   );
 }
@@ -31,11 +42,13 @@ class _NovaLiminarDialog extends StatefulWidget {
     required this.repo,
     this.usuarioLogado,
     required this.onCadastrado,
+    this.onAbrirLiminarExistente,
   });
 
   final LiminaresRepository repo;
   final UsuarioModel? usuarioLogado;
   final VoidCallback onCadastrado;
+  final void Function(String liminarId)? onAbrirLiminarExistente;
 
   @override
   State<_NovaLiminarDialog> createState() => _NovaLiminarDialogState();
@@ -44,36 +57,130 @@ class _NovaLiminarDialog extends StatefulWidget {
 class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final _formKey = GlobalKey<FormState>();
   final _sigadoc = TextEditingController();
-  final _paciente = TextEditingController();
-  final _cpf = TextEditingController();
-  final _esp = TextEditingController();
-  final _proc = TextEditingController();
+  final _buscaPac = TextEditingController();
   final _procJud = TextEditingController();
-  final _natureza = TextEditingController(text: 'JUDICIAL');
   final _vara = TextEditingController();
-  final _comarca = TextEditingController();
   final _apenso = TextEditingController();
   final _valor = TextEditingController();
   final _rep = TextEditingController();
   final _patrono = TextEditingController();
   final _setor = TextEditingController();
+  /// CID, diagnóstico, fatos da petição — alimenta a classificação automática (Portaria 2048 / risco).
+  final _contextoPrioridade = TextEditingController();
 
   PrioridadeLiminar _prio = PrioridadeLiminar.eletivo;
-  String _meio = 'SIGADOC';
+  PrioridadeDpEstadual _prioridadeDp = PrioridadeDpEstadual.p3;
+  /// Quando true, não sobrescreve [_prio] ao mudar os itens solicitados.
+  bool _prioridadeManual = false;
+  PrioridadeInferidaResult _inferenciaPrioridade = inferirPrioridadePorItens(const []);
+  LiminarPaciente? _pacienteSelecionado;
+  /// Faixa efetiva desta liminar (persistida em `liminares.faixa_etaria`).
+  FaixaEtariaLiminar? _faixaEtariaLiminar;
+  /// `true` quando derivada apenas da data de nascimento do paciente.
+  bool _faixaPorDataNascimento = false;
+  List<LiminarPaciente> _resultadosPaciente = [];
+  bool _buscandoPaciente = false;
+  String _meio = 'SigaDoc';
   DateTime _dataReceb = DateTime.now();
-  bool _urgencia = false;
+  Timer? _relogioRegistro;
   String? _assessorId;
   List<UsuarioModel> _usuarios = [];
   bool _carregandoUsers = true;
   bool _salvando = false;
   String? _erroUsers;
+  final List<LiminarAtendimentoItem> _atendimentoItens = [];
+  NaturezaLiminar _natureza = NaturezaLiminar.judicial;
 
-  static const _meios = ['SIGADOC', 'SEI', 'E-mail', 'Ofício físico', 'Outro'];
+  List<LiminarComarcaTjmt> _comarcasTj = [];
+  /// Indica se a comarca tem varas no banco ou no seed local (para rótulo OK / X).
+  Map<String, bool> _comarcaTemVaras = {};
+  List<LiminarVaraTjmt> _varasTj = [];
+  String? _comarcaTjId;
+  String? _varaTjId;
+  bool _carregandoComarcasTj = true;
+  bool _carregandoVarasTj = false;
+
+  static const _meiosRecebimento = ['SigaDoc', 'SEI', 'E-mail', 'Ofício Físico'];
+
+  String get _registranteNomeImutavel => widget.usuarioLogado?.nome.trim() ?? '';
+
+  String get _registranteMatriculaImutavel => widget.usuarioLogado?.matricula?.trim() ?? '';
 
   @override
   void initState() {
     super.initState();
+    _valor.text = '0,00';
+    _relogioRegistro = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    _atualizarInferenciaPrioridade();
     _carregarUsuarios();
+    _carregarComarcasTj();
+  }
+
+  Future<void> _carregarComarcasTj() async {
+    setState(() => _carregandoComarcasTj = true);
+    try {
+      final list = await widget.repo.listarComarcasTjMt();
+      final mapa = await widget.repo.mapaComarcasTjmtTemVarasCadastradas(comarcas: list);
+      if (!mounted) return;
+      setState(() {
+        _comarcasTj = list;
+        _comarcaTemVaras = mapa;
+        _carregandoComarcasTj = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _comarcasTj = [];
+          _comarcaTemVaras = {};
+          _carregandoComarcasTj = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _onComarcaTjChanged(String? id) async {
+    LiminarComarcaTjmt? com;
+    if (id != null) {
+      for (final c in _comarcasTj) {
+        if (c.id == id) {
+          com = c;
+          break;
+        }
+      }
+    }
+    setState(() {
+      _comarcaTjId = id;
+      _varaTjId = null;
+      _vara.clear();
+      _varasTj = [];
+    });
+    if (id == null || id.isEmpty) return;
+    setState(() => _carregandoVarasTj = true);
+    try {
+      final list = await widget.repo.listarVarasTjMtPorComarca(
+        id,
+        codigoTjmt: com?.codigo,
+      );
+      if (!mounted) return;
+      setState(() {
+        _varasTj = list;
+        _carregandoVarasTj = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _carregandoVarasTj = false);
+    }
+  }
+
+  void _atualizarInferenciaPrioridade() {
+    _inferenciaPrioridade = inferirPrioridadePorItens(
+      _atendimentoItens,
+      contextoClinicoAdicional: _contextoPrioridade.text,
+    );
+    if (!_prioridadeManual) {
+      _prio = _inferenciaPrioridade.prioridade;
+    }
   }
 
   Future<void> _carregarUsuarios() async {
@@ -96,35 +203,372 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
-  @override
+   @override
   void dispose() {
     _sigadoc.dispose();
-    _paciente.dispose();
-    _cpf.dispose();
-    _esp.dispose();
-    _proc.dispose();
+    _buscaPac.dispose();
     _procJud.dispose();
-    _natureza.dispose();
     _vara.dispose();
-    _comarca.dispose();
     _apenso.dispose();
     _valor.dispose();
     _rep.dispose();
     _patrono.dispose();
     _setor.dispose();
+    _contextoPrioridade.dispose();
+    _relogioRegistro?.cancel();
     super.dispose();
   }
 
-  double? _parseValor() {
-    final t = _valor.text.trim().replaceAll(',', '.');
-    if (t.isEmpty) return null;
-    return double.tryParse(t);
+  double? _parseValor() => moedaBrParaDoubleOpcional(_valor.text.trim());
+
+  Future<void> _buscarPacientes() async {
+    final q = _buscaPac.text.trim();
+    final dig = cpfApenasDigitos(q);
+    if (q.replaceAll(RegExp(r'\d'), '').trim().length < 2 && dig.length < 4) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Digite ao menos 2 letras do nome ou 4 dígitos do CPF/CNS.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _buscandoPaciente = true);
+    try {
+      final r = await widget.repo.buscarPacientesLiminar(q);
+      if (!mounted) return;
+      setState(() {
+        _resultadosPaciente = r;
+        _buscandoPaciente = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _buscandoPaciente = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro na busca: $e')),
+      );
+    }
+  }
+
+  Future<void> _abrirCadastroPaciente() async {
+    final p = await showCadastroPacienteLiminarDialog(context, repo: widget.repo);
+    if (!mounted) return;
+    if (p != null) await _definirPaciente(p);
+  }
+
+  void _sincronizarFaixaEtaria() {
+    final p = _pacienteSelecionado;
+    if (p == null) {
+      _faixaEtariaLiminar = null;
+      _faixaPorDataNascimento = false;
+      return;
+    }
+    final ref = DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
+    if (p.dataNascimento != null) {
+      _faixaEtariaLiminar = FaixaEtariaLiminar.inferirPorDataNascimento(p.dataNascimento!, ref);
+      _faixaPorDataNascimento = true;
+    } else if (p.faixaEtariaCadastroSemDn != null) {
+      _faixaEtariaLiminar = p.faixaEtariaCadastroSemDn;
+      _faixaPorDataNascimento = false;
+    } else {
+      _faixaEtariaLiminar = null;
+      _faixaPorDataNascimento = false;
+    }
+  }
+
+  Future<void> _definirPaciente(LiminarPaciente? resumo) async {
+    if (resumo == null) {
+      setState(() {
+        _pacienteSelecionado = null;
+        _sincronizarFaixaEtaria();
+      });
+      return;
+    }
+    final full = await widget.repo.pacienteLiminarPorId(resumo.id) ?? resumo;
+    if (!mounted) return;
+    setState(() {
+      _pacienteSelecionado = full;
+      _resultadosPaciente = [];
+      _buscaPac.clear();
+      _sincronizarFaixaEtaria();
+    });
+  }
+
+  Future<void> _informarDataNascimentoPaciente() async {
+    final p0 = _pacienteSelecionado;
+    if (p0 == null) return;
+    final hoje = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: p0.dataNascimento ?? DateTime(hoje.year - 30, hoje.month, hoje.day),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(hoje.year, hoje.month, hoje.day),
+      helpText: 'Data de nascimento do paciente',
+    );
+    if (d == null || !mounted) return;
+    try {
+      final atualizado = await widget.repo.atualizarDemografiaPacienteLiminar(
+        pacienteId: p0.id,
+        dataNascimento: d,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pacienteSelecionado = atualizado;
+        _sincronizarFaixaEtaria();
+      });
+      final lista = await widget.repo.liminaresPorPaciente(atualizado.id);
+      if (!mounted) return;
+      final problemas = lista
+          .where(
+            (l) => atualizado.dataNascimento != null &&
+                liminarFaixaDesalinhadaComDataNascimento(
+                  dataNascimentoPaciente: atualizado.dataNascimento!,
+                  faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
+                  dataRecebimentoLiminar: l.dataRecebimento,
+                ),
+          )
+          .toList();
+      if (problemas.isEmpty || !mounted) return;
+      final df = DateFormat('dd/MM/yyyy', 'pt_BR');
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Revisar faixa etária em liminares antigas'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'A data de nascimento foi registrada. ${problemas.length} liminar(es) '
+                  'já cadastrada(s) têm faixa etária que pode não bater com a idade '
+                  'na data de recebimento. Revise e ajuste manualmente se necessário.',
+                  style: const TextStyle(height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                for (final l in problemas.take(12))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '• ${l.processoSigadoc} — receb. ${df.format(l.dataRecebimento)} — '
+                      'faixa: ${FaixaEtariaLiminar.labelParaExibicao(l.faixaEtaria) ?? l.faixaEtaria ?? '—'}',
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                    ),
+                  ),
+                if (problemas.length > 12)
+                  Text('… e mais ${problemas.length - 12}', style: TextStyle(color: Colors.grey.shade600)),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendi')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Future<bool> _oferecerAbrirLiminarExistente(String procNorm, Liminar existente) async {
+    if (!mounted) return false;
+    final abrir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Processo já cadastrado'),
+        content: Text(
+          'Não é possível cadastrar o mesmo número de processo duas vezes.\n\n'
+          'Processo: $procNorm\n'
+          'Paciente: ${existente.nomePaciente}\n'
+          'Comarca: ${existente.comarca}\n'
+          'Status: ${existente.status.labelPt}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Fechar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Abrir liminar existente'),
+          ),
+        ],
+      ),
+    );
+    if (abrir == true && mounted) {
+      Navigator.of(context).pop();
+      widget.onAbrirLiminarExistente?.call(existente.id);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> _oferecerAbrirLiminarExistentePorJudicial(Liminar existente) async {
+    if (!mounted) return false;
+    final abrir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Processo judicial já cadastrado'),
+        content: Text(
+          'Este número (Numeração Única CNJ, 20 dígitos) já está vinculado a uma liminar. '
+          'Não é possível cadastrar de novo.\n\n'
+          'Processo judicial: ${existente.processoJudicial}\n'
+          'SIGADOC: ${existente.processoSigadoc}\n'
+          'Paciente: ${existente.nomePaciente}\n'
+          'Comarca: ${existente.comarca}\n'
+          'Status: ${existente.status.labelPt}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Fechar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Abrir liminar existente'),
+          ),
+        ],
+      ),
+    );
+    if (abrir == true && mounted) {
+      Navigator.of(context).pop();
+      widget.onAbrirLiminarExistente?.call(existente.id);
+      return true;
+    }
+    return false;
   }
 
   Future<void> _salvar() async {
+    if (_pacienteSelecionado == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selecione um paciente (busca) ou cadastre um novo antes de salvar a liminar.'),
+        ),
+      );
+      return;
+    }
+    if (_atendimentoItens.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Inclua ao menos um item solicitado (procedimento SIGTAP, consulta, cirurgia ou fora SIGTAP).'),
+        ),
+      );
+      return;
+    }
+    if (_faixaEtariaLiminar == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Defina a faixa etária (automática com data de nascimento ou seleção manual).'),
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
+    final nomeReg = _registranteNomeImutavel;
+    final matReg = _registranteMatriculaImutavel;
+    if (nomeReg.isEmpty || matReg.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não é possível cadastrar: seu usuário precisa ter nome e matrícula cadastrados no sistema. '
+            'São dados fixos de auditoria e não podem ser informados manualmente aqui.',
+          ),
+        ),
+      );
+      return;
+    }
+    final procNorm = normalizarProcessoSesPro(_sigadoc.text);
+    if (procNorm == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Processo inválido: informe ano (4 dígitos) e o número após a barra.'),
+        ),
+      );
+      return;
+    }
+
+    final jaExiste = await widget.repo.liminarPorProcessoSigadoc(procNorm);
+    if (jaExiste != null) {
+      await _oferecerAbrirLiminarExistente(procNorm, jaExiste);
+      return;
+    }
+
+    final judNorm = digitosNumeroProcessoJudicial(_procJud.text);
+    if (judNorm.length == 20) {
+      final jaJud = await widget.repo.liminarPorProcessoJudicialNormalizado(judNorm);
+      if (jaJud != null) {
+        await _oferecerAbrirLiminarExistentePorJudicial(jaJud);
+        return;
+      }
+    }
+
+    if (!mounted) return;
+
+    if (_comarcaTjId == null || _comarcaTjId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecione a comarca (TJMT).')),
+      );
+      return;
+    }
+    LiminarComarcaTjmt? comSel;
+    for (final c in _comarcasTj) {
+      if (c.id == _comarcaTjId) {
+        comSel = c;
+        break;
+      }
+    }
+    if (comSel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Comarca inválida. Feche e abra o cadastro novamente.')),
+      );
+      return;
+    }
+    final comarcaFinal = comSel.rotulo;
+    late final String varaFinal;
+    if (_varasTj.isNotEmpty) {
+      if (_varaTjId == null || _varaTjId!.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Selecione a vara.')),
+        );
+        return;
+      }
+      LiminarVaraTjmt? vSel;
+      for (final v in _varasTj) {
+        if (v.id == _varaTjId) {
+          vSel = v;
+          break;
+        }
+      }
+      if (vSel == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Vara inválida. Selecione novamente.')),
+        );
+        return;
+      }
+      varaFinal = vSel.nome;
+    } else {
+      final tv = _vara.text.trim();
+      if (tv.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Informe a vara em texto (ou aguarde cadastro das varas desta comarca no sistema).',
+            ),
+          ),
+        );
+        return;
+      }
+      varaFinal = tv;
+    }
+
     setState(() => _salvando = true);
     try {
+      if (!_faixaPorDataNascimento && _pacienteSelecionado!.dataNascimento == null) {
+        await widget.repo.atualizarDemografiaPacienteLiminar(
+          pacienteId: _pacienteSelecionado!.id,
+          faixaSemDataNascimento: _faixaEtariaLiminar,
+        );
+        final rec = await widget.repo.pacienteLiminarPorId(_pacienteSelecionado!.id);
+        if (rec != null && mounted) {
+          setState(() => _pacienteSelecionado = rec);
+        }
+      }
       UsuarioModel? assessor;
       if (_assessorId != null) {
         for (final u in _usuarios) {
@@ -134,27 +578,31 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           }
         }
       }
+      final registradoEm = DateTime.now();
       final dto = LiminarCadastroDto(
-        processoSigadoc: _sigadoc.text,
-        nomePaciente: _paciente.text,
-        cpfCns: _cpf.text.trim().isEmpty ? null : _cpf.text.trim(),
+        processoSigadoc: procNorm,
+        pacienteId: _pacienteSelecionado!.id,
         representante: _rep.text.trim().isEmpty ? null : _rep.text.trim(),
-        especialidade: _esp.text.trim(),
-        procedimento: _proc.text.trim(),
+        atendimentoItens: List<LiminarAtendimentoItem>.from(_atendimentoItens),
         prioridade: _prio,
+        prioridadeDpEstadual: _prioridadeDp,
+        faixaEtaria: _faixaEtariaLiminar!.dbValue,
         processoJudicial: _procJud.text.trim(),
-        natureza: _natureza.text.trim(),
+        natureza: _natureza,
         patrono: _patrono.text.trim().isEmpty ? null : _patrono.text.trim(),
-        vara: _vara.text.trim(),
-        comarca: _comarca.text.trim(),
+        vara: varaFinal,
+        comarca: comarcaFinal,
         assessorJuridicoId: assessor?.id,
         assessorJuridicoNome: assessor?.nome ?? '—',
         dataRecebimento: DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
         meioRecebimento: _meio,
+        registradoEm: registradoEm,
+        registranteNome: nomeReg,
+        registranteMatricula: matReg,
         processoApenso: _apenso.text.trim().isEmpty ? null : _apenso.text.trim(),
         valorCausa: _parseValor(),
         setorCompetente: _setor.text.trim().isEmpty ? null : _setor.text.trim(),
-        urgencia: _urgencia,
+        urgencia: false,
       );
       await widget.repo.criarLiminar(
         dto,
@@ -166,12 +614,40 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       widget.onCadastrado();
     } on PostgrestException catch (e) {
       if (!mounted) return;
-      final msg = e.message.contains('liminares_processo_sigadoc_unique') ||
-              e.message.toLowerCase().contains('duplicate') ||
-              e.code == '23505'
-          ? 'Já existe liminar com este número SIGADOC.'
-          : 'Erro ao salvar: ${e.message}';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      final dup = e.message.contains('liminares_processo_sigadoc_unique') ||
+          e.message.toLowerCase().contains('duplicate') ||
+          e.code == '23505';
+      if (dup) {
+        final procNorm = normalizarProcessoSesPro(_sigadoc.text);
+        if (procNorm != null) {
+          final ex = await widget.repo.liminarPorProcessoSigadoc(procNorm);
+          if (ex != null) {
+            await _oferecerAbrirLiminarExistente(procNorm, ex);
+            return;
+          }
+        }
+        final jud = digitosNumeroProcessoJudicial(_procJud.text);
+        if (jud.length == 20) {
+          final exJ = await widget.repo.liminarPorProcessoJudicialNormalizado(jud);
+          if (exJ != null) {
+            await _oferecerAbrirLiminarExistentePorJudicial(exJ);
+            return;
+          }
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Já existe liminar com este número (SIGADOC ou processo judicial CNJ).',
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao salvar: ${e.message}')));
+      }
+    } on StateError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -189,7 +665,412 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       firstDate: DateTime(2018),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
-    if (d != null) setState(() => _dataReceb = d);
+    if (d != null) {
+      setState(() {
+        _dataReceb = d;
+        _sincronizarFaixaEtaria();
+      });
+    }
+  }
+
+  Widget _buildComarcaTjDropdown(BuildContext context) {
+    if (_carregandoComarcasTj) {
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Comarca *',
+          border: OutlineInputBorder(),
+        ),
+        child: const SizedBox(
+          height: 24,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      );
+    }
+    if (_comarcasTj.isEmpty) {
+      return InputDecorator(
+        decoration: InputDecoration(
+          labelText: 'Comarca *',
+          border: const OutlineInputBorder(),
+          errorText:
+              'Não foi possível carregar as comarcas. Verifique a conexão e se a migração TJMT foi aplicada.',
+        ),
+        child: const SizedBox(height: 8),
+      );
+    }
+    return DropdownButtonFormField<String?>(
+      // ignore: deprecated_member_use — valor controlado ao trocar comarca; initialValue não atualiza.
+      value: _comarcaTjId,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Comarca *',
+        border: OutlineInputBorder(),
+        helperText:
+            'TJMT — ordem 01 a 85. OK = há varas no cadastro; X = use o campo ao lado para descrever a vara.',
+        isDense: true,
+      ),
+      selectedItemBuilder: (context) => [
+        for (final c in _comarcasTj)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _linhaComarcaComIndicador(context, c, umaLinha: true),
+          ),
+      ],
+      items: [
+        for (final c in _comarcasTj)
+          DropdownMenuItem<String?>(
+            value: c.id,
+            child: _linhaComarcaComIndicador(context, c),
+          ),
+      ],
+      onChanged: _salvando ? null : (v) => _onComarcaTjChanged(v),
+      validator: (v) => (v == null || v.isEmpty) ? 'Obrigatório' : null,
+    );
+  }
+
+  /// [umaLinha] no item selecionado do dropdown (altura fixa do campo).
+  Widget _linhaComarcaComIndicador(
+    BuildContext context,
+    LiminarComarcaTjmt c, {
+    bool umaLinha = false,
+  }) {
+    final tem = _comarcaTemVaras[c.id] == true;
+    const corOk = Color(0xFF2E7D32);
+    const corX = Color(0xFFC62828);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 34,
+          child: Text(
+            tem ? 'OK' : 'X',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              color: tem ? corOk : corX,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            c.rotulo,
+            maxLines: umaLinha ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVaraTjField(BuildContext context) {
+    if (_carregandoVarasTj) {
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Vara *',
+          border: OutlineInputBorder(),
+        ),
+        child: const SizedBox(
+          height: 24,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      );
+    }
+    if (_comarcaTjId == null) {
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Vara *',
+          border: OutlineInputBorder(),
+          helperText: 'Escolha primeiro a comarca.',
+        ),
+        child: const SizedBox(height: 8),
+      );
+    }
+    if (_varasTj.isEmpty) {
+      return TextFormField(
+        key: ValueKey<String>('vara-livre-$_comarcaTjId'),
+        controller: _vara,
+        decoration: const InputDecoration(
+          labelText: 'Vara *',
+          border: OutlineInputBorder(),
+          helperText:
+              'Sem lista para esta comarca no sistema — descreva a unidade (ex.: vara ou juizado).',
+        ),
+        validator: (v) => (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
+      );
+    }
+    return DropdownButtonFormField<String?>(
+      // ignore: deprecated_member_use — valor controlado ao trocar comarca/lista.
+      value: _varaTjId,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Vara *',
+        border: OutlineInputBorder(),
+      ),
+      items: [
+        for (final v in _varasTj)
+          DropdownMenuItem<String?>(
+            value: v.id,
+            child: Text(
+              v.nome,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: _salvando ? null : (id) => setState(() => _varaTjId = id),
+      validator: (v) => (v == null || v.isEmpty) ? 'Obrigatório' : null,
+    );
+  }
+
+  Widget _campoAuditoriaSomenteLeitura(
+    BuildContext context, {
+    required String label,
+    required String valor,
+    required String vazio,
+    bool mostrarAjudaNoCampo = true,
+  }) {
+    final ok = valor.isNotEmpty;
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: '$label *',
+        border: const OutlineInputBorder(),
+        filled: true,
+        fillColor: Colors.grey.shade100,
+        helperText: !mostrarAjudaNoCampo
+            ? null
+            : (ok
+                ? 'Fixado pelo usuário logado — não editável após gravar a liminar.'
+                : vazio),
+        helperMaxLines: 3,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          ok ? valor : '—',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            color: ok ? Theme.of(context).colorScheme.onSurface : Colors.orange.shade900,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Texto do assessor no dropdown fechado: evita overflow horizontal (largura estreita / nome longo).
+  Widget _textoAssessorDropdown(String texto) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(
+        texto,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  /// Bloco isolado no topo: auditoria (não faz parte do formulário editável).
+  Widget _blocoMetadadosRegistro(BuildContext context) {
+    final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
+    final dfHms = DateFormat('HH:mm:ss', 'pt_BR');
+    final agora = DateTime.now();
+    final border = Colors.blueGrey.shade200;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.blueGrey.shade50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_user_outlined, size: 22, color: Colors.blueGrey.shade800),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Registro no sistema',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.blueGrey.shade900,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Estes dados são fixos pela sessão e pelo instante do envio; não integram o formulário abaixo.',
+                        style: TextStyle(fontSize: 11, height: 1.35, color: Colors.blueGrey.shade800),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (_registranteNomeImutavel.isEmpty || _registranteMatriculaImutavel.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cadastro incompleto no usuário logado:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: Colors.orange.shade900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        if (_registranteNomeImutavel.isEmpty)
+                          Text(
+                            '• Falta nome — ajuste no cadastro de usuários.',
+                            style: TextStyle(fontSize: 11, height: 1.35, color: Colors.orange.shade900),
+                          ),
+                        if (_registranteMatriculaImutavel.isEmpty)
+                          Text(
+                            '• Falta matrícula — ajuste no cadastro de usuários.',
+                            style: TextStyle(fontSize: 11, height: 1.35, color: Colors.orange.shade900),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.schedule, color: Colors.blueGrey.shade700),
+              title: const Text('Data e hora do registro'),
+              subtitle: Text(
+                '${dfData.format(agora)} ${dfHms.format(agora)}',
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Pré-visualização do relógio. Ao tocar em Cadastrar, grava-se o instante exato — '
+                'após salvar, data/hora, nome e matrícula ficam registrados e não podem ser alterados.',
+                style: TextStyle(fontSize: 11, height: 1.35, color: Colors.blueGrey.shade800),
+              ),
+            ),
+            _campoAuditoriaSomenteLeitura(
+              context,
+              label: 'Nome de quem está cadastrando',
+              valor: _registranteNomeImutavel,
+              vazio: 'Sem nome no cadastro do usuário — ajuste no cadastro de usuários.',
+              mostrarAjudaNoCampo: false,
+            ),
+            const SizedBox(height: 12),
+            _campoAuditoriaSomenteLeitura(
+              context,
+              label: 'Matrícula',
+              valor: _registranteMatriculaImutavel,
+              vazio: 'Sem matrícula no cadastro do usuário — ajuste no cadastro de usuários.',
+              mostrarAjudaNoCampo: false,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Fixado pelo usuário logado — não editável após gravar a liminar.',
+              style: TextStyle(fontSize: 11, height: 1.35, color: Colors.blueGrey.shade800),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _blocoInicioFormularioLiminar(BuildContext context) {
+    final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Preenchimento da liminar',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Forma de recebimento, processos e demais campos editáveis.',
+          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Forma de recebimento *',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _meiosRecebimento.map((m) {
+            final sel = _meio == m;
+            return sel
+                ? FilledButton(
+                    onPressed: _salvando ? null : () => setState(() => _meio = m),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: SisLiminarTheme.sidebarBg,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                    child: Text(m),
+                  )
+                : OutlinedButton(
+                    onPressed: _salvando ? null : () => setState(() => _meio = m),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                    child: Text(m),
+                  );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Data de recebimento *'),
+          subtitle: Text(dfData.format(_dataReceb)),
+          trailing: IconButton(
+            icon: const Icon(Icons.calendar_today_outlined),
+            onPressed: _salvando ? null : _pickData,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Divider(height: 1, color: Colors.grey.shade300),
+        const SizedBox(height: 16),
+      ],
+    );
   }
 
   @override
@@ -244,174 +1125,615 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             style: TextStyle(color: Colors.orange.shade900, fontSize: 12),
                           ),
                         ),
+                      _blocoMetadadosRegistro(context),
+                      const SizedBox(height: 20),
+                      _blocoInicioFormularioLiminar(context),
                       TextFormField(
                         controller: _sigadoc,
                         decoration: const InputDecoration(
-                          labelText: 'Processo SIGADOC *',
+                          labelText: 'Número do processo (SES-PRO) *',
                           border: OutlineInputBorder(),
-                          hintText: 'Ex.: SIGADOC-2026/000123',
+                          hintText: 'Digite só números · ex.: 202616052 → SES-PRO-2026/16052',
+                          helperText:
+                              'Formato automático SES-PRO-AAAA/número. Não é permitido cadastro duplicado.',
                         ),
-                        textCapitalization: TextCapitalization.characters,
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _paciente,
-                        decoration: const InputDecoration(
-                          labelText: 'Nome do paciente *',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _cpf,
-                        decoration: const InputDecoration(
-                          labelText: 'CPF / CNS',
-                          border: OutlineInputBorder(),
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-\s]')),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _esp,
-                              decoration: const InputDecoration(
-                                labelText: 'Especialidade *',
-                                border: OutlineInputBorder(),
-                              ),
-                              validator: (v) =>
-                                  (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _proc,
-                              decoration: const InputDecoration(
-                                labelText: 'Procedimento *',
-                                border: OutlineInputBorder(),
-                              ),
-                              validator: (v) =>
-                                  (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<PrioridadeLiminar>(
-                        key: ValueKey<PrioridadeLiminar>(_prio),
-                        initialValue: _prio,
-                        decoration: const InputDecoration(
-                          labelText: 'Prioridade *',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final p in PrioridadeLiminar.values)
-                            DropdownMenuItem(value: p, child: Text(p.labelPt)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _prio = v);
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [SesProProcessoInputFormatter()],
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Obrigatório';
+                          if (normalizarProcessoSesPro(v) == null) {
+                            return 'Informe ano (4 dígitos) e a inscrição (após a /), só números.';
+                          }
+                          return null;
                         },
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Paciente *',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Busque um paciente já cadastrado ou abra o cadastro para incluir um novo. '
+                        'O mesmo CPF/CNS não pode ser cadastrado duas vezes.',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_pacienteSelecionado != null) ...[
+                        Card(
+                          margin: EdgeInsets.zero,
+                          child: ListTile(
+                            title: Text(
+                              _pacienteSelecionado!.nomeCompleto,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '${_pacienteSelecionado!.sexo == 'M' ? 'Masculino' : 'Feminino'} · '
+                              '${_pacienteSelecionado!.cpfCns?.isNotEmpty == true ? _pacienteSelecionado!.cpfCns : 'sem documento'}',
+                            ),
+                            trailing: TextButton(
+                              onPressed: _salvando
+                                  ? null
+                                  : () => _definirPaciente(null),
+                              child: const Text('Trocar'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _salvando ? null : _informarDataNascimentoPaciente,
+                            icon: const Icon(Icons.cake_outlined, size: 20),
+                            label: Text(
+                              _pacienteSelecionado!.dataNascimento != null
+                                  ? 'Alterar data de nascimento no cadastro'
+                                  : 'Informar data de nascimento no cadastro',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.purple.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.purple.shade100),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.groups_outlined, size: 20, color: Colors.purple.shade800),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Faixa etária *',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                      color: Colors.purple.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              if (_faixaPorDataNascimento && _pacienteSelecionado!.dataNascimento != null) ...[
+                                Text(
+                                  'Calculada automaticamente pela data de nascimento '
+                                  '(${DateFormat('dd/MM/yyyy', 'pt_BR').format(_pacienteSelecionado!.dataNascimento!)}) '
+                                  'e pela data de recebimento desta liminar.',
+                                  style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+                                ),
+                                const SizedBox(height: 8),
+                                Chip(
+                                  label: Text(
+                                    _faixaEtariaLiminar?.labelPt ?? '—',
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  backgroundColor: Colors.purple.shade100,
+                                ),
+                              ] else ...[
+                                Text(
+                                  _pacienteSelecionado!.faixaEtariaCadastroSemDn != null
+                                      ? 'Sem data de nascimento no cadastro: o valor salvo no paciente será atualizado se você alterar abaixo. '
+                                          'Referência: criança até 11 anos, adolescente 12–17, adulto 18–59, idoso 60+ (ECA / uso SES).'
+                                      : 'Sem data de nascimento: escolha a faixa; ela será gravada no cadastro do paciente para as próximas liminares.',
+                                  style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final fx in FaixaEtariaLiminar.values)
+                                      FilterChip(
+                                        label: Text(fx.labelPt),
+                                        selected: _faixaEtariaLiminar == fx,
+                                        onSelected: _salvando
+                                            ? null
+                                            : (v) {
+                                                if (v) {
+                                                  setState(() {
+                                                    _faixaEtariaLiminar = fx;
+                                                    _faixaPorDataNascimento = false;
+                                                  });
+                                                }
+                                              },
+                                        selectedColor: Colors.purple.shade200,
+                                        checkmarkColor: Colors.purple.shade900,
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: _buscaPac,
+                          decoration: InputDecoration(
+                            labelText: 'Buscar por nome completo ou CPF/CNS',
+                            border: const OutlineInputBorder(),
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.search),
+                              tooltip: 'Buscar',
+                              onPressed: _salvando || _buscandoPaciente ? null : _buscarPacientes,
+                            ),
+                          ),
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: (_) => _buscarPacientes(),
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _salvando ? null : _abrirCadastroPaciente,
+                            icon: const Icon(Icons.person_add_outlined),
+                            label: const Text('Cadastrar novo paciente'),
+                          ),
+                        ),
+                        if (_buscandoPaciente) const LinearProgressIndicator(minHeight: 2),
+                        if (_resultadosPaciente.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Resultados (${_resultadosPaciente.length})',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 220),
+                            child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: _resultadosPaciente.length,
+                              itemBuilder: (context, i) {
+                                final p = _resultadosPaciente[i];
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(p.nomeCompleto),
+                                  subtitle: Text(p.cpfCns ?? '—'),
+                                  trailing: const Icon(Icons.touch_app_outlined, size: 20),
+                                  onTap: _salvando ? null : () => _definirPaciente(p),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 12),
+                      LiminarAtendimentoItensEditor(
+                        itens: _atendimentoItens,
+                        faixaConsultaTravada: faixaConsultaTravadaParaPaciente(
+                          referencia:
+                              DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
+                          pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
+                          faixaCadastroOuLiminarSemDn:
+                              _pacienteSelecionado?.dataNascimento == null
+                                  ? (_faixaEtariaLiminar ??
+                                      _pacienteSelecionado?.faixaEtariaCadastroSemDn)
+                                  : null,
+                        ),
+                        onChanged: (v) => setState(() {
+                          _atendimentoItens
+                            ..clear()
+                            ..addAll(v);
+                          _atualizarInferenciaPrioridade();
+                        }),
+                        operadorId: widget.usuarioLogado?.id,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _contextoPrioridade,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'CID / clínica / fatos relevantes (opcional)',
+                          hintText:
+                              'Ex.: gestante com pré-eclâmpsia, CID I10, dor torácica típica de IAM…',
+                          alignLabelWithHint: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setState(_atualizarInferenciaPrioridade),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.shade100),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.auto_awesome, size: 20, color: Colors.blue.shade800),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Sugestão automática: ${_inferenciaPrioridade.prioridade.labelPt}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.blue.shade900,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SelectableText(
+                              _inferenciaPrioridade.textoExplicativo,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: Colors.grey.shade900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Prioridade no cadastro *',
+                                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                        color: Theme.of(context).colorScheme.onSurface,
+                                      ),
+                                ),
+                              ),
+                              if (_prioridadeManual)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.orange.shade100,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Manual',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.orange.shade900,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (_prioridadeManual) ...[
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _salvando
+                                    ? null
+                                    : () => setState(() {
+                                          _prioridadeManual = false;
+                                          _atualizarInferenciaPrioridade();
+                                        }),
+                                icon: Icon(Icons.refresh, size: 18, color: SisLiminarTheme.sidebarActive),
+                                label: Text(
+                                  'Voltar à sugestão automática (${_inferenciaPrioridade.prioridade.labelPt})',
+                                  style: TextStyle(color: SisLiminarTheme.sidebarActive),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          SegmentedButton<PrioridadeLiminar>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment<PrioridadeLiminar>(
+                                value: PrioridadeLiminar.emergencia,
+                                label: Text(PrioridadeLiminar.emergencia.labelPt),
+                                icon: const Icon(Icons.emergency_outlined, size: 18),
+                              ),
+                              ButtonSegment<PrioridadeLiminar>(
+                                value: PrioridadeLiminar.urgencia,
+                                label: Text(PrioridadeLiminar.urgencia.labelPt),
+                                icon: const Icon(Icons.priority_high, size: 18),
+                              ),
+                              ButtonSegment<PrioridadeLiminar>(
+                                value: PrioridadeLiminar.eletivo,
+                                label: Text(PrioridadeLiminar.eletivo.labelPt),
+                                icon: const Icon(Icons.event_note_outlined, size: 18),
+                              ),
+                            ],
+                            selected: {_prio},
+                            onSelectionChanged: _salvando
+                                ? null
+                                : (Set<PrioridadeLiminar> s) {
+                                    if (s.isEmpty) return;
+                                    setState(() {
+                                      _prio = s.first;
+                                      _prioridadeManual = true;
+                                    });
+                                  },
+                            multiSelectionEnabled: false,
+                            emptySelectionAllowed: false,
+                            style: SegmentedButton.styleFrom(
+                              selectedBackgroundColor: SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
+                              selectedForegroundColor: SisLiminarTheme.sidebarBg,
+                              side: BorderSide(color: Colors.grey.shade400),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.teal.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.flag_outlined, size: 22, color: Colors.teal.shade800),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Prioridade DP estadual',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: Colors.teal.shade900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Escala estadual de tramitação e prazo (ex.: DP / protocolo), independente da prioridade clínica SUS acima.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.35,
+                                          color: Colors.grey.shade800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final p in PrioridadeDpEstadual.values)
+                                  FilterChip(
+                                    label: Text(p.dbValue),
+                                    selected: _prioridadeDp == p,
+                                    showCheckmark: true,
+                                    checkmarkColor: Colors.teal.shade900,
+                                    selectedColor: Colors.teal.shade200,
+                                    side: BorderSide(
+                                      color: _prioridadeDp == p
+                                          ? Colors.teal.shade600
+                                          : Colors.teal.shade200,
+                                    ),
+                                    labelStyle: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: _prioridadeDp == p
+                                          ? Colors.teal.shade900
+                                          : Colors.grey.shade800,
+                                    ),
+                                    onSelected: _salvando
+                                        ? null
+                                        : (v) {
+                                            if (v) setState(() => _prioridadeDp = p);
+                                          },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: _corDpEstadual(_prioridadeDp).withValues(alpha: 0.45)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _prioridadeDp.tituloLinha,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                      color: _corDpEstadual(_prioridadeDp),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _prioridadeDp.descricaoDetalhada,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.4,
+                                      color: Colors.grey.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _procJud,
                         decoration: const InputDecoration(
-                          labelText: 'Processo judicial *',
+                          labelText: 'Número do processo judicial (CNJ) *',
                           border: OutlineInputBorder(),
+                          hintText: 'Ex.: 0001234-56.2025.8.11.0123 ou só os 20 dígitos',
+                          helperText:
+                              'Numeração Única CNJ: 20 dígitos (com ou sem pontuação). '
+                              'Não é permitido cadastro duplicado.',
                         ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Obrigatório';
+                          if (!processoJudicialCnjVinteDigitos(v)) {
+                            return 'Informe os 20 dígitos da Numeração Única (Res. CNJ 65/2008).';
+                          }
+                          return null;
+                        },
+                      ),
+                      Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text(
+                            'Como é o número CNJ?',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          childrenPadding: const EdgeInsets.only(bottom: 8),
+                          children: [
+                            SelectableText(
+                              'O número segue o padrão de Numeração Única do CNJ (Resolução CNJ nº 65/2008): '
+                              '20 dígitos no formato NNNNNNN-DD.AAAA.J.TR.OOOO.\n\n'
+                              '• NNNNNNN (7): sequencial na unidade de origem (reinicia a cada ano).\n'
+                              '• DD (2): dígitos verificadores (módulo 97 base 10).\n'
+                              '• AAAA (4): ano de ajuizamento.\n'
+                              '• J (1): segmento — ex.: 8 = Justiça Estadual; 4 Federal; 5 Trabalho; 6 Eleitoral; etc.\n'
+                              '• TR (2): código do tribunal no segmento — TJMT (Mato Grosso) = 11; MG=13, SP=26, RS=21.\n'
+                              '• OOOO (4): unidade de origem (comarca/vara; tabela de cada tribunal).\n\n'
+                              'Exemplo: 0001234-56.2025.8.11.0123',
+                              style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade800),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _natureza,
-                        decoration: const InputDecoration(
-                          labelText: 'Natureza *',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Natureza *',
+                            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurface,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<NaturezaLiminar>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment<NaturezaLiminar>(
+                                value: NaturezaLiminar.judicial,
+                                label: Text(NaturezaLiminar.judicial.labelPt),
+                                icon: const Icon(Icons.gavel_outlined, size: 18),
+                              ),
+                              ButtonSegment<NaturezaLiminar>(
+                                value: NaturezaLiminar.extrajudicial,
+                                label: Text(NaturezaLiminar.extrajudicial.labelPt),
+                                icon: const Icon(Icons.handshake_outlined, size: 18),
+                              ),
+                            ],
+                            selected: {_natureza},
+                            onSelectionChanged: _salvando
+                                ? null
+                                : (Set<NaturezaLiminar> s) {
+                                    if (s.isEmpty) return;
+                                    setState(() => _natureza = s.first);
+                                  },
+                            multiSelectionEnabled: false,
+                            emptySelectionAllowed: false,
+                            style: SegmentedButton.styleFrom(
+                              selectedBackgroundColor:
+                                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
+                              selectedForegroundColor: SisLiminarTheme.sidebarBg,
+                              side: BorderSide(color: Colors.grey.shade400),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 12),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _vara,
-                              decoration: const InputDecoration(
-                                labelText: 'Vara *',
-                                border: OutlineInputBorder(),
-                              ),
-                              validator: (v) =>
-                                  (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                            ),
-                          ),
+                          Expanded(child: _buildComarcaTjDropdown(context)),
                           const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _comarca,
-                              decoration: const InputDecoration(
-                                labelText: 'Comarca *',
-                                border: OutlineInputBorder(),
-                              ),
-                              validator: (v) =>
-                                  (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
-                            ),
-                          ),
+                          Expanded(child: _buildVaraTjField(context)),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey<String>(_meio),
-                        initialValue: _meio,
-                        decoration: const InputDecoration(
-                          labelText: 'Meio de recebimento *',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final m in _meios)
-                            DropdownMenuItem(value: m, child: Text(m)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _meio = v);
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Data de recebimento *'),
-                        subtitle: Text(
-                          '${_dataReceb.day.toString().padLeft(2, '0')}/'
-                          '${_dataReceb.month.toString().padLeft(2, '0')}/${_dataReceb.year}',
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.calendar_today_outlined),
-                          onPressed: _pickData,
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 4),
+                        child: Text(
+                          'Selecione primeiro a comarca (OK/X indica se já há varas cadastradas); '
+                          'em seguida escolha a vara ou descreva manualmente se aparecer o campo livre.',
+                          style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       if (_carregandoUsers)
                         const LinearProgressIndicator(minHeight: 2)
                       else
                         DropdownButtonFormField<String?>(
                           key: ValueKey<String?>(_assessorId),
                           initialValue: _assessorId,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Assessor jurídico (usuário do sistema)',
                             border: OutlineInputBorder(),
                             helperText:
                                 'Opcional — só quem tem acesso liberado à Gestão Jurídica',
+                            isDense: true,
                           ),
+                          selectedItemBuilder: (context) => [
+                            _textoAssessorDropdown('Nenhum'),
+                            ..._usuarios.map(
+                              (u) => _textoAssessorDropdown(
+                                u.email != null && u.email!.isNotEmpty
+                                    ? '${u.nome} · ${u.email}'
+                                    : u.nome,
+                              ),
+                            ),
+                          ],
                           items: [
                             const DropdownMenuItem<String?>(
                               value: null,
@@ -436,10 +1758,15 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       TextFormField(
                         controller: _valor,
                         decoration: const InputDecoration(
-                          labelText: 'Valor da causa (R\$)',
+                          labelText: 'Valor da causa',
                           border: OutlineInputBorder(),
+                          prefixText: 'R\$ ',
+                          hintText: '0,00',
+                          helperText:
+                              'Real brasileiro: digite só números; milhares com ponto e centavos com vírgula.',
                         ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [MoedaBrInputFormatter()],
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -472,19 +1799,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           labelText: 'Setor competente',
                           border: OutlineInputBorder(),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Marcar como urgência'),
-                        value: _urgencia,
-                        onChanged: (v) => setState(() => _urgencia = v),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'O prazo final será calculado em dias úteis conforme a prioridade '
-                        '(${_prio.diasUteisPadrao} dia(s) para ${_prio.labelPt}).',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                       ),
                     ],
                   ),
@@ -523,4 +1837,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       ),
     );
   }
+}
+
+Color _corDpEstadual(PrioridadeDpEstadual p) {
+  return switch (p) {
+    PrioridadeDpEstadual.p0 => Colors.red.shade700,
+    PrioridadeDpEstadual.p1 => Colors.deepOrange.shade700,
+    PrioridadeDpEstadual.p2 => Colors.amber.shade800,
+    PrioridadeDpEstadual.p3 => Colors.blueGrey.shade600,
+  };
 }

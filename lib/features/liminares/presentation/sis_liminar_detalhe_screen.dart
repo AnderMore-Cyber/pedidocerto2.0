@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../data/liminares_repository.dart';
+import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
@@ -26,11 +27,17 @@ class SisLiminarDetalheScreen extends StatefulWidget {
 
 class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with SingleTickerProviderStateMixin {
   late TabController _tab;
+  late final Future<LiminarPaciente?> _cargaPaciente;
 
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 5, vsync: this);
+    final l0 = widget.repo.getById(widget.liminarId);
+    final pid = l0?.pacienteId;
+    _cargaPaciente = (pid != null && pid.isNotEmpty)
+        ? widget.repo.pacienteLiminarPorId(pid)
+        : Future<LiminarPaciente?>.value(null);
   }
 
   @override
@@ -64,6 +71,41 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FutureBuilder<LiminarPaciente?>(
+            future: _cargaPaciente,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) return const SizedBox.shrink();
+              final p = snap.data;
+              if (p?.dataNascimento == null) return const SizedBox.shrink();
+              final des = liminarFaixaDesalinhadaComDataNascimento(
+                dataNascimentoPaciente: p!.dataNascimento!,
+                faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
+                dataRecebimentoLiminar: l.dataRecebimento,
+              );
+              if (!des) return const SizedBox.shrink();
+              return Material(
+                color: Colors.amber.shade50,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
+                          'do paciente, o esperado na data de recebimento seria outra classificação. '
+                          'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
+                          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade900),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           Material(
             color: Colors.white,
             elevation: 1,
@@ -104,7 +146,35 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text('${l.nomePaciente} · ${l.cpfCns ?? '—'}'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SelectableText(
+                            l.nomePaciente,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          if (l.cpfCns != null && l.cpfCns!.trim().isNotEmpty)
+                            SelectableText('· ${l.cpfCns}'),
+                          if (l.sexoPaciente == 'M' || l.sexoPaciente == 'F')
+                            Chip(
+                              avatar: Icon(
+                                l.sexoPaciente == 'M' ? Icons.male : Icons.female,
+                                size: 18,
+                                color: l.sexoPaciente == 'M'
+                                    ? Colors.blue.shade800
+                                    : Colors.pink.shade700,
+                              ),
+                              label: Text(
+                                l.sexoPaciente == 'M' ? 'Masculino' : 'Feminino',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                        ],
+                      ),
                       Text('${l.vara} · ${l.comarca}'),
                       if (vencido)
                         Container(
@@ -174,6 +244,39 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
     );
   }
 
+  Future<void> _confirmarExcluirLiminar(BuildContext context, Liminar l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir liminar'),
+        content: Text(
+          'Excluir permanentemente o processo ${l.processoSigadoc} (${l.nomePaciente})?\n\n'
+          'Esta ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await widget.repo.excluirLiminar(l.id);
+      widget.onChanged();
+      if (context.mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao excluir: $e')),
+        );
+      }
+    }
+  }
+
   List<Widget> _acoesTopo(BuildContext context, Liminar l) {
     return [
       FilledButton.icon(
@@ -196,6 +299,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
       ),
       OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.edit), label: const Text('Editar')),
       OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.print), label: const Text('Imprimir')),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade800),
+        onPressed: () => _confirmarExcluirLiminar(context, l),
+        icon: const Icon(Icons.delete_outline),
+        label: const Text('Excluir'),
+      ),
     ];
   }
 
@@ -223,14 +332,23 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                   ],
                 ),
               );
+          final dtf = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
           final items = [
             cell('Processo judicial', l.processoJudicial),
             cell('Vara', l.vara),
             cell('Comarca', l.comarca),
-            cell('Natureza', l.natureza),
+            cell('Natureza', NaturezaLiminar.fromDb(l.natureza).labelPt),
             cell('Valor da causa', NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ').format(l.valorCausa ?? 0)),
             cell('Patrono', l.patrono ?? '—'),
             cell('Data recebimento', df.format(l.dataRecebimento)),
+            if (l.registradoEm != null) cell('Data/hora do registro', dtf.format(l.registradoEm!)),
+            if (l.registranteNome != null && l.registranteNome!.trim().isNotEmpty)
+              cell(
+                'Cadastrado por',
+                l.registranteMatricula != null && l.registranteMatricula!.trim().isNotEmpty
+                    ? '${l.registranteNome!.trim()} · mat. ${l.registranteMatricula!.trim()}'
+                    : l.registranteNome!.trim(),
+              ),
             cell('Meio', l.meioRecebimento),
             cell('Processo apenso', l.processoApenso ?? '—'),
             cell('Assessor jurídico', l.assessorJuridicoNome),
@@ -264,14 +382,76 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             spacing: 24,
             runSpacing: 16,
             children: [
-              _kv('Prioridade', l.prioridade.labelPt),
-              _kv('Especialidade', l.especialidade),
-              _kv('Procedimento', l.procedimento),
+              _kv('Prioridade (clínica / SUS)', l.prioridade.labelPt),
+              _kv('Prioridade DP estadual', l.prioridadeDpEstadual.tituloLinha),
+              if (l.atendimentoItens.isEmpty) ...[
+                _kv('Especialidade', l.especialidade),
+                _kv('Procedimento', l.procedimento),
+              ],
               _kv('Componente', l.componente ?? '—'),
-              _kv('Faixa etária', l.faixaEtaria ?? '—'),
+              _kv(
+                'Faixa etária',
+                FaixaEtariaLiminar.labelParaExibicao(l.faixaEtaria) ?? l.faixaEtaria ?? '—',
+              ),
               _kv('Representante', l.representante ?? '—'),
             ],
           ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.teal.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.flag_outlined, size: 18, color: Colors.teal.shade800),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l.prioridadeDpEstadual.tituloLinha,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: _corDpEstadualDetalhe(l.prioridadeDpEstadual),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l.prioridadeDpEstadual.descricaoDetalhada,
+                  style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade900),
+                ),
+              ],
+            ),
+          ),
+          if (l.atendimentoItens.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Itens solicitados',
+              style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+            ),
+            const SizedBox(height: 8),
+            ...l.atendimentoItens.map(
+              (i) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade600),
+                    Expanded(child: Text(i.displayLabel, style: const TextStyle(fontWeight: FontWeight.w500))),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           _caixaInfo('Situação atual', l.situacaoAtual),
           const SizedBox(height: 12),
@@ -392,4 +572,13 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
       },
     );
   }
+}
+
+Color _corDpEstadualDetalhe(PrioridadeDpEstadual p) {
+  return switch (p) {
+    PrioridadeDpEstadual.p0 => Colors.red.shade700,
+    PrioridadeDpEstadual.p1 => Colors.deepOrange.shade700,
+    PrioridadeDpEstadual.p2 => Colors.amber.shade800,
+    PrioridadeDpEstadual.p3 => Colors.blueGrey.shade600,
+  };
 }

@@ -25,6 +25,7 @@ void main() {
         id: '1',
         processoSigadoc: 'X',
         nomePaciente: 'A',
+        atendimentoItens: const [],
         especialidade: 'e',
         procedimento: 'p',
         prioridade: PrioridadeLiminar.eletivo,

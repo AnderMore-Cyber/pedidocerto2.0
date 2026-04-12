@@ -1,5 +1,6 @@
 -- =============================================================================
 -- Tabelas CNES (DADOS CNES.xlsx)
+-- Local: supabase/scripts/ (não é migration com timestamp — não roda em `supabase db push`).
 -- Executar no Supabase: SQL Editor → New query → colar e Run.
 -- Permite sobrescrever: ao enviar novo XLSX pela Área de Administradores,
 -- as tabelas são esvaziadas (truncate) e preenchidas com os dados do arquivo.

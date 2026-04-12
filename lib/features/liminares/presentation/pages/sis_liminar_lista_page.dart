@@ -57,6 +57,46 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     );
   }
 
+  Future<void> _confirmarExcluirLiminar(Liminar l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir liminar'),
+        content: Text(
+          'Excluir permanentemente o processo ${l.processoSigadoc} (${l.nomePaciente})?\n\n'
+          'Esta ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await widget.repo.excluirLiminar(l.id);
+      if (!mounted) return;
+      final restante = widget.repo.getLiminares(_filtro());
+      if (restante.items.isEmpty && _page > 0) {
+        setState(() => _page--);
+      } else {
+        setState(() {});
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Liminar excluída.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao excluir: $e')),
+      );
+    }
+  }
+
   Future<void> _abrirNovaLiminar() async {
     await showNovaLiminarDialog(
       context,
@@ -69,6 +109,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           const SnackBar(content: Text('Liminar cadastrada com sucesso.')),
         );
       },
+      onAbrirLiminarExistente: widget.onAbrirLiminar,
     );
   }
 
@@ -237,11 +278,25 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             style:
                                 const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
-                            '${l.nomePaciente}\n${l.comarca} · ${l.status.labelPt}'),
+                          '${l.nomePaciente}'
+                          '${l.sexoPaciente == 'M' || l.sexoPaciente == 'F' ? ' · ${l.sexoPaciente == 'M' ? 'Masculino' : 'Feminino'}' : ''}'
+                          '\n${l.comarca} · ${l.status.labelPt}',
+                        ),
                         isThreeLine: true,
-                        trailing: IconButton(
-                          icon: const Icon(Icons.chevron_right),
-                          onPressed: () => widget.onAbrirLiminar(l.id),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
+                              tooltip: 'Excluir',
+                              onPressed: () => _confirmarExcluirLiminar(l),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.chevron_right),
+                              tooltip: 'Abrir',
+                              onPressed: () => widget.onAbrirLiminar(l.id),
+                            ),
+                          ],
                         ),
                         onTap: () => widget.onAbrirLiminar(l.id),
                       ),
@@ -273,7 +328,23 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             DataCell(TextButton(
                                 onPressed: () => widget.onAbrirLiminar(l.id),
                                 child: Text(l.processoSigadoc))),
-                            DataCell(Text(l.nomePaciente)),
+                            DataCell(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(l.nomePaciente),
+                                  if (l.sexoPaciente == 'M' || l.sexoPaciente == 'F')
+                                    Text(
+                                      l.sexoPaciente == 'M' ? 'Masculino' : 'Feminino',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey.shade700,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                             DataCell(Text(l.comarca)),
                             DataCell(Text(l.prazoFinal
                                     ?.toIso8601String()
@@ -287,14 +358,19 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    icon:
-                                        const Icon(Icons.visibility, size: 20),
-                                    onPressed: () =>
-                                        widget.onAbrirLiminar(l.id),
+                                    icon: const Icon(Icons.visibility, size: 20),
+                                    tooltip: 'Abrir',
+                                    onPressed: () => widget.onAbrirLiminar(l.id),
                                   ),
                                   IconButton(
                                     icon: const Icon(Icons.edit, size: 20),
+                                    tooltip: 'Editar',
                                     onPressed: () {},
+                                  ),
+                                  IconButton(
+                                    icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade700),
+                                    tooltip: 'Excluir',
+                                    onPressed: () => _confirmarExcluirLiminar(l),
                                   ),
                                 ],
                               ),

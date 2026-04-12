@@ -1580,6 +1580,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                       tooltip: 'Excluir projeto',
                       onPressed: () => _confirmarExcluirProjeto(p),
                     ),
+                  if (_podeExcluirNoPainel(p))
+                    const SizedBox(width: 4),
                   Icon(Icons.chevron_right, color: Colors.grey.shade400),
                 ],
               );

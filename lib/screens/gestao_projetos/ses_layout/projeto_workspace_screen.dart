@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -159,6 +161,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   final _comentarioCtrl = TextEditingController();
   final _comentarioFocus = FocusNode();
   bool _heroDescExpanded = false;
+  /// Em telas estreitas (< 720), o hero azul pode ser recolhido para liberar espaço ao conteúdo.
+  bool _heroMobileCollapsed = false;
 
   static const _tabLabels = [
     'Visão geral',
@@ -530,10 +534,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     )
                   : null)
           : null,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _heroHeader(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = MediaQuery.sizeOf(context).width < 720;
+          final hero = _heroHeader(
             context,
             proj: proj,
             df: df,
@@ -541,49 +545,80 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             progPct: progPct,
             orcPct: orcPct,
             riscoCount: riscoCount,
-          ),
-          Material(
-            elevation: 1,
-            shadowColor: Colors.black26,
-            color: SesProjetosTheme.cardWhite,
-            child: TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              dividerColor: Colors.transparent,
-              labelColor: SesProjetosTheme.sidebarBg,
-              unselectedLabelColor: Colors.grey.shade600,
-              labelStyle:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              unselectedLabelStyle:
-                  const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-              indicator: const UnderlineTabIndicator(
-                borderSide:
-                    BorderSide(width: 3, color: SesProjetosTheme.sidebarBg),
-                insets: EdgeInsets.symmetric(horizontal: 10),
+          );
+          // Em telas baixas o hero completo + TabBar excede a altura do body e estoura a Column.
+          const tabBarH = 52.0;
+          const minTabViewH = 96.0;
+          Widget heroSlot = hero;
+          if (narrow &&
+              !_heroMobileCollapsed &&
+              constraints.hasBoundedHeight) {
+            final H = constraints.maxHeight;
+            final roomHeroExp = math.max(0.0, H - tabBarH);
+            var maxHero = roomHeroExp - minTabViewH;
+            if (maxHero < 64) {
+              maxHero = roomHeroExp * 0.5;
+            }
+            final hi = math.max(32.0, roomHeroExp - 2);
+            maxHero = maxHero.clamp(40.0, hi);
+            maxHero = math.min(maxHero, roomHeroExp * 0.58);
+            heroSlot = ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHero),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                clipBehavior: Clip.hardEdge,
+                child: hero,
               ),
-              tabs: [for (final l in _tabLabels) Tab(text: l)],
-            ),
-          ),
-          Expanded(
-            child: ColoredBox(
-              color: SesProjetosTheme.pageBg,
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  _tabVisaoGeral(proj, progPct),
-                  _tabEquipe(proj),
-                  _tabTarefas(),
-                  _tabKanban(),
-                  _tabRiscos(proj),
-                  _tabKpis(progPct),
-                  _tabMae(),
-                  _tabHistorico(),
-                  _tabComentarios(),
-                ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              heroSlot,
+              Material(
+                elevation: 1,
+                shadowColor: Colors.black26,
+                color: SesProjetosTheme.cardWhite,
+                child: TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  dividerColor: Colors.transparent,
+                  labelColor: SesProjetosTheme.sidebarBg,
+                  unselectedLabelColor: Colors.grey.shade600,
+                  labelStyle:
+                      const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  unselectedLabelStyle:
+                      const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                  indicator: const UnderlineTabIndicator(
+                    borderSide:
+                        BorderSide(width: 3, color: SesProjetosTheme.sidebarBg),
+                    insets: EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  tabs: [for (final l in _tabLabels) Tab(text: l)],
+                ),
               ),
-            ),
-          ),
-        ],
+              Expanded(
+                child: ColoredBox(
+                  color: SesProjetosTheme.pageBg,
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _tabVisaoGeral(proj, progPct),
+                      _tabEquipe(proj),
+                      _tabTarefas(),
+                      _tabKanban(),
+                      _tabRiscos(proj),
+                      _tabKpis(progPct),
+                      _tabMae(),
+                      _tabHistorico(),
+                      _tabComentarios(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -719,44 +754,139 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               end: Alignment.bottomRight,
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (narrow)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ring(progPct),
-                    const SizedBox(height: 10),
-                    _heroTextBlock(context, proj, df, diasRest),
-                  ],
-                )
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ring(progPct),
-                    const SizedBox(width: 16),
-                    Expanded(
-                        child: _heroTextBlock(context, proj, df, diasRest)),
-                    const SizedBox(width: 12),
-                    // Largura finita: o bloco de KPIs usa Row + Expanded; sem isso o layout
-                    // quebra (restrição horizontal ilimitada) e o body pode ficar em branco no web.
-                    SizedBox(
-                      width: (c.maxWidth * 0.30).clamp(220.0, 380.0),
-                      child: _heroKpis(riscoCount, orcPct, narrow: false),
-                    ),
-                  ],
-                ),
-              if (narrow) ...[
-                const SizedBox(height: 10),
-                _heroKpis(riscoCount, orcPct, narrow: true),
-              ],
-              _heroCronogramaStrip(proj, diasRest),
-            ],
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeInOutCubic,
+            alignment: Alignment.topCenter,
+            child: ClipRect(
+              clipBehavior: Clip.hardEdge,
+              child: narrow && _heroMobileCollapsed
+                  ? _heroMobileCollapsedBar(context, proj, progPct, diasRest)
+                  : Column(
+                    key: const ValueKey('hero_expanded'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (narrow)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: IconButton(
+                            icon: const Icon(Icons.unfold_less_outlined),
+                            color: Colors.white70,
+                            tooltip: 'Minimizar cabeçalho',
+                            onPressed: () => setState(
+                                () => _heroMobileCollapsed = true),
+                          ),
+                        ),
+                      if (narrow)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _ring(progPct),
+                            const SizedBox(height: 10),
+                            _heroTextBlock(context, proj, df, diasRest),
+                          ],
+                        )
+                      else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _ring(progPct),
+                            const SizedBox(width: 16),
+                            Expanded(
+                                child: _heroTextBlock(
+                                    context, proj, df, diasRest)),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: (c.maxWidth * 0.30).clamp(220.0, 380.0),
+                              child: _heroKpis(riscoCount, orcPct, narrow: false),
+                            ),
+                          ],
+                        ),
+                      if (narrow) ...[
+                        const SizedBox(height: 10),
+                        _heroKpis(riscoCount, orcPct, narrow: true),
+                      ],
+                      _heroCronogramaStrip(proj, diasRest),
+                    ],
+                  ),
+            ),
           ),
         );
       },
+    );
+  }
+
+  /// Faixa compacta do hero em mobile (mesma identidade visual; toque expande de novo).
+  Widget _heroMobileCollapsedBar(
+    BuildContext context,
+    ProjectModel proj,
+    int progPct,
+    int diasRest,
+  ) {
+    return Material(
+      key: const ValueKey('hero_collapsed'),
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => setState(() => _heroMobileCollapsed = false),
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 40,
+                child: Text(
+                  '$progPct%',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  proj.nome,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: SesProjetosTheme.success.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  StatusProjetoPublico.labelPt(proj.status),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.expand_more, color: Colors.white70),
+                tooltip: 'Expandir resumo do projeto',
+                onPressed: () =>
+                    setState(() => _heroMobileCollapsed = false),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -900,18 +1030,25 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         Text(k,
             style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
-        Text(v,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w600)),
+        Text(
+          v,
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              color: Colors.white, fontWeight: FontWeight.w600),
+        ),
       ],
     );
   }
 
   Widget _heroKpis(int riscoCount, int orcPct, {required bool narrow}) {
-    Widget card(IconData i, String t, String v) {
+    Widget card(IconData i, String t, String v, {required bool compact}) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: compact ? 7 : 10,
+        ),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
@@ -919,25 +1056,37 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                Icon(i, color: Colors.white70, size: 18),
-                const Spacer(),
-                Text(
-                  v,
-                  style: const TextStyle(
+                Icon(i, color: Colors.white70, size: compact ? 16 : 18),
+                Expanded(
+                  child: Text(
+                    v,
+                    textAlign: TextAlign.end,
+                    maxLines: compact ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
-                      fontSize: 16),
+                      fontSize: compact ? 12.5 : 16,
+                    ),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(t,
-                style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.78),
-                    fontSize: 10.5)),
+            SizedBox(height: compact ? 3 : 4),
+            Text(
+              t,
+              maxLines: compact ? 2 : 4,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.78),
+                fontSize: compact ? 9.5 : 10.5,
+                height: 1.2,
+              ),
+            ),
           ],
         ),
       );
@@ -945,15 +1094,26 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     final wTarefas =
         '${_tree?.tarefasConcluidas ?? 0}/${_tree?.totalTarefas ?? 0}';
+    final soma5w2h = _tree?.somaQuanto5w2h ?? 0.0;
+    final txtSoma5w2h = NumberFormat.currency(
+      locale: 'pt_BR',
+      symbol: r'R$',
+      decimalDigits: 2,
+    ).format(soma5w2h);
     final cards = <Widget>[
-      card(Icons.checklist, 'Tarefas no plano', wTarefas),
-      card(Icons.warning_amber_outlined, 'Riscos (termo)', '$riscoCount'),
-      card(Icons.pie_chart_outline, 'Budget (estim.)', '$orcPct%'),
+      card(Icons.checklist, 'Tarefas no plano', wTarefas, compact: narrow),
+      card(Icons.warning_amber_outlined, 'Riscos (termo)', '$riscoCount',
+          compact: narrow),
+      card(Icons.pie_chart_outline, 'Budget (estim.)', '$orcPct%',
+          compact: narrow),
+      card(Icons.account_balance_wallet_outlined, 'Σ 5W2H (Quanto)',
+          txtSoma5w2h,
+          compact: narrow),
     ];
 
     if (narrow) {
       return SizedBox(
-        height: 88,
+        height: 118,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: cards.length,
@@ -973,6 +1133,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             Expanded(child: cards[1]),
             const SizedBox(width: 8),
             Expanded(child: cards[2]),
+            const SizedBox(width: 8),
+            Expanded(child: cards[3]),
           ],
         ),
       ],

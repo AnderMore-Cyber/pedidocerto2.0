@@ -26,8 +26,9 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body || undefined,
-      icon: 'icons/icon-192.png',
-      badge: 'icons/icon-192.png',
+      /* Raiz do site: evita path errado quando o SW está sob subpasta (base href). */
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
       data: { url: data.url },
       tag: 'pedido-certo',
       renotify: true,

@@ -110,6 +110,7 @@ class PedidoCertoApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Macro Sigma-H',
+      debugShowCheckedModeBanner: false,
       theme: PedidoCertoTheme.theme,
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [

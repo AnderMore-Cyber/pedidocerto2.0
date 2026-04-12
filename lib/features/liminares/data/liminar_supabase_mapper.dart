@@ -1,3 +1,6 @@
+import '../../../utils/input_formatters.dart';
+import '../domain/liminar_atendimento_item.dart';
+import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 
 DateTime? _parseTs(dynamic v) {
@@ -63,6 +66,8 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
   final assessorId = row['assessor_juridico_id']?.toString() ?? '';
   final rawTec = row['tecnico_responsavel_id']?.toString();
 
+  final rawPacId = row['paciente_id']?.toString();
+
   return Liminar(
     id: id,
     processoSigadoc: row['processo_sigadoc']?.toString() ?? '',
@@ -70,11 +75,15 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     valorCausa: _parseNum(row['valor_causa']),
     nomePaciente: row['nome_paciente']?.toString() ?? '',
     cpfCns: row['cpf_cns']?.toString(),
+    sexoPaciente: row['sexo_paciente']?.toString(),
+    pacienteId: (rawPacId == null || rawPacId.isEmpty) ? null : rawPacId,
     representante: row['representante']?.toString(),
     componente: row['componente']?.toString(),
     especialidade: row['especialidade']?.toString() ?? '',
     procedimento: row['procedimento']?.toString() ?? '',
     prioridade: PrioridadeLiminar.fromDb(row['prioridade']?.toString()),
+    prioridadeDpEstadual:
+        PrioridadeDpEstadual.fromDb(row['prioridade_dp_estadual']?.toString()),
     faixaEtaria: row['faixa_etaria']?.toString(),
     processoJudicial: row['processo_judicial']?.toString() ?? '',
     natureza: row['natureza']?.toString() ?? '',
@@ -88,6 +97,9 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     setorCompetente: row['setor_competente']?.toString(),
     dataRecebimento: _parseTs(row['data_recebimento']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     meioRecebimento: row['meio_recebimento']?.toString() ?? '',
+    registradoEm: _parseTs(row['registrado_em']),
+    registranteNome: row['registrante_nome']?.toString(),
+    registranteMatricula: row['registrante_matricula']?.toString(),
     dataRecebimentoAssessor: _parseTs(row['data_recebimento_assessor']),
     prazoFinal: _parseTs(row['prazo_final']),
     documentoElaborado: row['documento_elaborado']?.toString(),
@@ -108,6 +120,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     urgencia: row['urgencia'] == true,
     anexos: _parseAnexos(row['anexos_json']),
     historico: _parseHistorico(row['historico_json']),
+    atendimentoItens: parseAtendimentoItensJson(row['atendimento_itens_json']),
   );
 }
 
@@ -132,12 +145,56 @@ String? _nullIfEmpty(String? s) {
   return t.isEmpty ? null : t;
 }
 
+String? _processoJudicialNormOuNull(String processoJudicial) {
+  final d = digitosNumeroProcessoJudicial(processoJudicial.trim());
+  return d.length == 20 ? d : null;
+}
+
+DateTime? _parseDateOnly(dynamic v) {
+  if (v == null) return null;
+  if (v is DateTime) return DateTime.utc(v.year, v.month, v.day);
+  final p = DateTime.tryParse(v.toString());
+  if (p == null) return null;
+  return DateTime.utc(p.year, p.month, p.day);
+}
+
+LiminarPaciente liminarPacienteFromSupabaseRow(Map<String, dynamic> row) {
+  var cpfD = row['cpf_digitos']?.toString();
+  var cnsD = row['cns_digitos']?.toString();
+  final legacy = row['documento_digitos']?.toString();
+  if ((cpfD == null || cpfD.isEmpty) && legacy != null && legacy.length == 11) {
+    cpfD = legacy;
+  }
+  if ((cnsD == null || cnsD.isEmpty) && legacy != null && legacy.length == 15) {
+    cnsD = legacy;
+  }
+  final legado = row['cpf_cns']?.toString();
+  return LiminarPaciente(
+    id: row['id']?.toString() ?? '',
+    nomeCompleto: row['nome_completo']?.toString() ?? '',
+    cpfDigitos: (cpfD != null && cpfD.isNotEmpty) ? cpfD : null,
+    cnsDigitos: (cnsD != null && cnsD.isNotEmpty) ? cnsD : null,
+    cpfCns: legendaCpfCnsPaciente(
+      cpfDigitos: cpfD,
+      cnsDigitos: cnsD,
+      legadoCpfCns: legado,
+    ),
+    sexo: row['sexo']?.toString() ?? 'F',
+    dataNascimento: _parseDateOnly(row['data_nascimento']),
+    faixaEtariaCadastroSemDn: FaixaEtariaLiminar.fromDb(row['faixa_etaria_cadastro']?.toString()),
+  );
+}
+
 /// Monta o payload de `INSERT` em `public.liminares`.
 Map<String, dynamic> liminarCadastroToInsertRow(
   LiminarCadastroDto dto, {
   required DateTime prazoFinal,
   required String historicoAutorNome,
   String? createdByUuid,
+  required String pacienteId,
+  required String nomePaciente,
+  required String sexoPaciente,
+  String? cpfCns,
 }) {
   final hist = <Map<String, dynamic>>[
     {
@@ -150,20 +207,28 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     },
   ];
   final aid = _nullIfEmpty(dto.assessorJuridicoId);
+  final nomePac = nomePaciente.trim();
+  final cpfRow = _nullIfEmpty(cpfCns);
+  final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
+  final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
   final row = <String, dynamic>{
     'processo_sigadoc': dto.processoSigadoc.trim(),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
     'valor_causa': dto.valorCausa,
-    'nome_paciente': dto.nomePaciente.trim(),
-    'cpf_cns': _nullIfEmpty(dto.cpfCns),
+    'nome_paciente': nomePac,
+    'cpf_cns': cpfRow,
+    'sexo_paciente': sexoPaciente,
     'representante': _nullIfEmpty(dto.representante),
-    'componente': _nullIfEmpty(dto.componente),
-    'especialidade': dto.especialidade.trim(),
-    'procedimento': dto.procedimento.trim(),
+       'componente': _nullIfEmpty(dto.componente),
+    'especialidade': resEsp.isEmpty ? '—' : resEsp,
+    'procedimento': resProc.isEmpty ? '—' : resProc,
+    'atendimento_itens_json': atendimentoItensToJson(dto.atendimentoItens),
     'prioridade': dto.prioridade.dbValue,
-    'faixa_etaria': _nullIfEmpty(dto.faixaEtaria),
+    'prioridade_dp_estadual': dto.prioridadeDpEstadual.dbValue,
+    'faixa_etaria': dto.faixaEtaria.trim(),
     'processo_judicial': dto.processoJudicial.trim(),
-    'natureza': dto.natureza.trim(),
+    'processo_judicial_norm': _processoJudicialNormOuNull(dto.processoJudicial),
+    'natureza': dto.natureza.dbValue,
     'patrono': _nullIfEmpty(dto.patrono),
     'vara': dto.vara.trim(),
     'comarca': dto.comarca.trim(),
@@ -173,6 +238,9 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'setor_competente': _nullIfEmpty(dto.setorCompetente),
     'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
     'meio_recebimento': dto.meioRecebimento.trim(),
+    'registrado_em': dto.registradoEm.toUtc().toIso8601String(),
+    'registrante_nome': dto.registranteNome.trim(),
+    'registrante_matricula': dto.registranteMatricula.trim(),
     'prazo_final': prazoFinal.toUtc().toIso8601String(),
     'status': StatusLiminar.aCumprir.dbValue,
     'andamento': 'Cadastrada no sistema',
@@ -183,6 +251,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   };
   final cb = _nullIfEmpty(createdByUuid);
   if (cb != null) row['created_by'] = cb;
+  row['paciente_id'] = pacienteId;
   return row;
 }
 

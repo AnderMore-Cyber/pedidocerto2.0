@@ -1,11 +1,17 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../utils/input_formatters.dart';
+import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_dashboard_metrics.dart';
 import '../domain/liminar_filtro_lista.dart';
+import '../domain/liminar_comarca_vara_tjmt.dart';
+import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
 import 'liminar_supabase_mapper.dart';
+import 'liminar_tjmt_supabase_mapper.dart';
 import 'liminares_repository.dart';
+import 'tjmt_comarcas_varas_seed.dart';
 
 /// Persistência em `public.liminares` e `public.liminar_alertas` (script em docs).
 class LiminaresSupabaseRepository implements LiminaresRepository {
@@ -19,6 +25,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   static const _tLim = 'liminares';
   static const _tAlert = 'liminar_alertas';
+  static const _tPac = 'liminar_pacientes';
+  static const _tComTjmt = 'liminar_comarcas_tjmt';
+  static const _tVaraTjmt = 'liminar_varas_tjmt';
 
   List<Liminar> _items = [];
   final List<AlertaLiminar> _alertas = [];
@@ -139,12 +148,230 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       ..sort((a, b) => (a.prazoFinal ?? agora).compareTo(b.prazoFinal ?? agora));
   }
 
+  String? _nullIfEmpty(String? s) {
+    if (s == null) return null;
+    final t = s.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  @override
+  Future<Liminar?> liminarPorProcessoSigadoc(String processoSigadoc) async {
+    final key = normalizarProcessoSesPro(processoSigadoc)?.trim();
+    if (key == null || key.isEmpty) return null;
+    final ex = await _c.from(_tLim).select().eq('processo_sigadoc', key).maybeSingle();
+    if (ex == null) return null;
+    return liminarFromSupabaseRow(Map<String, dynamic>.from(ex as Map));
+  }
+
+  @override
+  Future<Liminar?> liminarPorProcessoJudicialNormalizado(String vinteDigitos) async {
+    if (vinteDigitos.length != 20) return null;
+    final ex = await _c.from(_tLim).select().eq('processo_judicial_norm', vinteDigitos).maybeSingle();
+    if (ex == null) return null;
+    return liminarFromSupabaseRow(Map<String, dynamic>.from(ex as Map));
+  }
+
+  @override
+  Future<List<LiminarPaciente>> buscarPacientesLiminar(String consulta, {int limit = 30}) async {
+    final q = consulta.trim();
+    if (q.isEmpty) return [];
+    final digits = cpfApenasDigitos(q);
+    final seen = <String>{};
+    final out = <LiminarPaciente>[];
+
+    void addRow(dynamic row) {
+      if (row == null || out.length >= limit) return;
+      final m = Map<String, dynamic>.from(row as Map);
+      final id = m['id']?.toString() ?? '';
+      if (id.isEmpty || seen.contains(id)) return;
+      seen.add(id);
+      out.add(liminarPacienteFromSupabaseRow(m));
+    }
+
+    if (digits.length == 11) {
+      final ex = await _c.from(_tPac).select().eq('cpf_digitos', digits).maybeSingle();
+      addRow(ex);
+    }
+    if (out.length < limit && digits.length == 15) {
+      final ex = await _c.from(_tPac).select().eq('cns_digitos', digits).maybeSingle();
+      addRow(ex);
+    }
+    if (out.length < limit && digits.length >= 4) {
+      final r1 = await _c.from(_tPac).select().ilike('cpf_digitos', '%$digits%').limit(limit);
+      for (final e in r1 as List<dynamic>) {
+        addRow(e);
+      }
+    }
+    if (out.length < limit && digits.length >= 4) {
+      final r2 = await _c.from(_tPac).select().ilike('cns_digitos', '%$digits%').limit(limit);
+      for (final e in r2 as List<dynamic>) {
+        addRow(e);
+      }
+    }
+    final nameQ = q.replaceAll(RegExp(r'\d'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (out.length < limit && nameQ.length >= 2) {
+      final safe = nameQ.replaceAll('%', '').replaceAll('_', '');
+      final r = await _c.from(_tPac).select().ilike('nome_completo', '%$safe%').limit(limit);
+      for (final e in r as List<dynamic>) {
+        addRow(e);
+      }
+    }
+
+    return out;
+  }
+
+  @override
+  Future<LiminarPaciente?> pacienteLiminarPorId(String id) async {
+    final ex = await _c.from(_tPac).select().eq('id', id).maybeSingle();
+    if (ex == null) return null;
+    return liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(ex as Map));
+  }
+
+  String _sqlDateOnly(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Future<LiminarPaciente> cadastrarPacienteLiminar({
+    required String nomeCompleto,
+    required String sexo,
+    String? cpf,
+    String? cns,
+    DateTime? dataNascimento,
+    FaixaEtariaLiminar? faixaSemDataNascimento,
+  }) async {
+    final nomeNorm = nomeTitleCase(nomeCompleto.trim());
+    final cpfD = cpfApenasDigitos(cpf);
+    final cnsD = cpfApenasDigitos(cns);
+    if (cpfD.isNotEmpty && cpfD.length != 11) {
+      throw ArgumentError('CPF deve ter exatamente 11 dígitos (000.000.000-00) ou fique em branco.');
+    }
+    if (cnsD.isNotEmpty && cnsD.length != 15) {
+      throw ArgumentError('CNS deve ter exatamente 15 dígitos ou fique em branco.');
+    }
+    if (dataNascimento != null) {
+      final dn = DateTime(dataNascimento.year, dataNascimento.month, dataNascimento.day);
+      final hoje = DateTime.now();
+      if (dn.isAfter(DateTime(hoje.year, hoje.month, hoje.day))) {
+        throw ArgumentError('Data de nascimento não pode ser futura.');
+      }
+    }
+    if (cpfD.length == 11) {
+      final exist = await _c.from(_tPac).select().eq('cpf_digitos', cpfD).maybeSingle();
+      if (exist != null) {
+        throw LiminarPacienteDuplicadoException(
+          liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+          campo: 'CPF',
+        );
+      }
+    }
+    if (cnsD.length == 15) {
+      final exist = await _c.from(_tPac).select().eq('cns_digitos', cnsD).maybeSingle();
+      if (exist != null) {
+        throw LiminarPacienteDuplicadoException(
+          liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+          campo: 'CNS',
+        );
+      }
+    }
+    final legenda = legendaCpfCnsPaciente(cpfDigitos: cpfD.isEmpty ? null : cpfD, cnsDigitos: cnsD.isEmpty ? null : cnsD);
+    final rowPac = <String, dynamic>{
+      'nome_completo': nomeNorm,
+      'sexo': sexo,
+      'cpf_digitos': cpfD.isEmpty ? null : cpfD,
+      'cns_digitos': cnsD.isEmpty ? null : cnsD,
+      'cpf_cns': _nullIfEmpty(legenda),
+    };
+    if (dataNascimento != null) {
+      rowPac['data_nascimento'] = _sqlDateOnly(dataNascimento);
+    } else if (faixaSemDataNascimento != null) {
+      rowPac['faixa_etaria_cadastro'] = faixaSemDataNascimento.dbValue;
+    }
+    try {
+      final ins = await _c.from(_tPac).insert(rowPac).select().single();
+      return liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        if (cpfD.length == 11) {
+          final exist = await _c.from(_tPac).select().eq('cpf_digitos', cpfD).maybeSingle();
+          if (exist != null) {
+            throw LiminarPacienteDuplicadoException(
+              liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+              campo: 'CPF',
+            );
+          }
+        }
+        if (cnsD.length == 15) {
+          final exist = await _c.from(_tPac).select().eq('cns_digitos', cnsD).maybeSingle();
+          if (exist != null) {
+            throw LiminarPacienteDuplicadoException(
+              liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+              campo: 'CNS',
+            );
+          }
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<LiminarPaciente> atualizarDemografiaPacienteLiminar({
+    required String pacienteId,
+    DateTime? dataNascimento,
+    bool limparDataNascimento = false,
+    FaixaEtariaLiminar? faixaSemDataNascimento,
+    bool limparFaixaSemDataNascimento = false,
+  }) async {
+    final patch = <String, dynamic>{};
+    if (limparDataNascimento) {
+      patch['data_nascimento'] = null;
+    } else if (dataNascimento != null) {
+      final dn = DateTime(dataNascimento.year, dataNascimento.month, dataNascimento.day);
+      final hoje = DateTime.now();
+      if (dn.isAfter(DateTime(hoje.year, hoje.month, hoje.day))) {
+        throw ArgumentError('Data de nascimento não pode ser futura.');
+      }
+      patch['data_nascimento'] = _sqlDateOnly(dn);
+      patch['faixa_etaria_cadastro'] = null;
+    }
+    if (limparFaixaSemDataNascimento) {
+      patch['faixa_etaria_cadastro'] = null;
+    } else if (faixaSemDataNascimento != null) {
+      patch['faixa_etaria_cadastro'] = faixaSemDataNascimento.dbValue;
+    }
+    if (patch.isEmpty) {
+      final cur = await pacienteLiminarPorId(pacienteId);
+      if (cur == null) throw StateError('Paciente não encontrado');
+      return cur;
+    }
+    await _c.from(_tPac).update(patch).eq('id', pacienteId);
+    final again = await pacienteLiminarPorId(pacienteId);
+    if (again == null) throw StateError('Paciente não encontrado após atualização');
+    _notify();
+    return again;
+  }
+
+  @override
+  Future<List<Liminar>> liminaresPorPaciente(String pacienteId) async {
+    final r = await _c.from(_tLim).select().eq('paciente_id', pacienteId);
+    final list = r as List<dynamic>;
+    return list
+        .map((e) => liminarFromSupabaseRow(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   @override
   Future<String> criarLiminar(
     LiminarCadastroDto dto, {
     String operadorNome = 'Usuário',
     String? operadorId,
   }) async {
+    final pacRow = await _c.from(_tPac).select().eq('id', dto.pacienteId).maybeSingle();
+    if (pacRow == null) {
+      throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
+    }
+    final pac = liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(pacRow as Map));
+
     final prazo =
         calcularPrazoFinalPorPrioridade(dto.dataRecebimento, dto.prioridade);
     final row = liminarCadastroToInsertRow(
@@ -152,6 +379,14 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       prazoFinal: prazo,
       historicoAutorNome: operadorNome,
       createdByUuid: operadorId,
+      pacienteId: pac.id,
+      nomePaciente: pac.nomeCompleto,
+      sexoPaciente: pac.sexo,
+      cpfCns: legendaCpfCnsPaciente(
+        cpfDigitos: pac.cpfDigitos,
+        cnsDigitos: pac.cnsDigitos,
+        legadoCpfCns: pac.cpfCns,
+      ),
     );
     final ins = await _c.from(_tLim).insert(row).select('id').single();
     final id = ins['id']?.toString();
@@ -161,6 +396,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await _reloadFromDb();
     _notify();
     return id;
+  }
+
+  @override
+  Future<void> excluirLiminar(String id) async {
+    await _c.from(_tLim).delete().eq('id', id);
+    await _reloadFromDb();
+    _notify();
   }
 
   @override
@@ -204,8 +446,19 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   List<String> get especialidadesDistintas {
-    final s = _items.map((e) => e.especialidade).toSet().toList()..sort();
-    return s;
+    final set = <String>{};
+    for (final e in _items) {
+      if (e.especialidade.trim().isNotEmpty && e.especialidade != '—') {
+        set.add(e.especialidade);
+      }
+      for (final i in e.atendimentoItens) {
+        if (i.tipo == LiminarAtendimentoTipo.consulta &&
+            (i.especialidadeNome?.isNotEmpty ?? false)) {
+          set.add(i.especialidadeNome!);
+        }
+      }
+    }
+    return set.toList()..sort();
   }
 
   @override
@@ -217,5 +470,69 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       m[id] = l.assessorJuridicoNome;
     }
     return m.entries.map((e) => (e.key, e.value)).toList();
+  }
+
+  @override
+  Future<List<LiminarComarcaTjmt>> listarComarcasTjMt() async {
+    try {
+      final res = await _c.from(_tComTjmt).select().order('sort_order', ascending: true);
+      final list = res as List<dynamic>;
+      if (list.isEmpty) return comarcasTjmtMock();
+      return list
+          .map((e) => comarcaTjmtFromRow(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      // Tabela inexistente, RLS, rede ou migração não aplicada — lista local (mesma ordem TJMT).
+      return comarcasTjmtMock();
+    }
+  }
+
+  List<LiminarVaraTjmt> _varasTjmtFallbackLocal(String comarcaId, {int? codigoTjmt}) {
+    if (codigoTjmt != null) {
+      final fromCodigo = varasTjmtMockParaComarcaComId(comarcaId, codigoTjmt);
+      if (fromCodigo.isNotEmpty) return fromCodigo;
+    }
+    return varasTjmtMockParaComarca(comarcaId);
+  }
+
+  @override
+  Future<List<LiminarVaraTjmt>> listarVarasTjMtPorComarca(
+    String comarcaId, {
+    int? codigoTjmt,
+  }) async {
+    if (comarcaId.isEmpty) return [];
+    try {
+      final res = await _c
+          .from(_tVaraTjmt)
+          .select()
+          .eq('comarca_id', comarcaId)
+          .order('sort_order', ascending: true);
+      final list = res as List<dynamic>;
+      final out =
+          list.map((e) => varaTjmtFromRow(Map<String, dynamic>.from(e as Map))).toList();
+      if (out.isNotEmpty) return out;
+    } catch (_) {}
+    return _varasTjmtFallbackLocal(comarcaId, codigoTjmt: codigoTjmt);
+  }
+
+  @override
+  Future<Map<String, bool>> mapaComarcasTjmtTemVarasCadastradas({
+    List<LiminarComarcaTjmt>? comarcas,
+  }) async {
+    final list = comarcas ?? await listarComarcasTjMt();
+    final comVarasDb = <String>{};
+    try {
+      final res = await _c.from(_tVaraTjmt).select('comarca_id');
+      for (final e in res as List<dynamic>) {
+        final row = Map<String, dynamic>.from(e as Map);
+        final id = row['comarca_id']?.toString();
+        if (id != null && id.isNotEmpty) comVarasDb.add(id);
+      }
+    } catch (_) {}
+    return {
+      for (final c in list)
+        c.id: comVarasDb.contains(c.id) ||
+            varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty,
+    };
   }
 }

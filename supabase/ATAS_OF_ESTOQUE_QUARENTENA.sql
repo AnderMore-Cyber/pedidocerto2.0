@@ -170,7 +170,7 @@ COMMENT ON VIEW public.vw_aproveitamento_ata IS
 'Percentual de aproveitamento da ata com base em quantidade total pactuada e entregue.';
 
 -- ============================================================
--- 7) RLS + permissões (padrão do projeto: ver supabase/migrations/cnes_tabelas.sql)
+-- 7) RLS + permissões (padrão do projeto: ver supabase/scripts/cnes_tabelas.sql)
 -- - Habilita RLS nas novas tabelas.
 -- - Política "FOR ALL USING (true) WITH CHECK (true)" para authenticated.
 -- - anon não recebe política: sem acesso via REST com chave anônima (ajuste se necessário).

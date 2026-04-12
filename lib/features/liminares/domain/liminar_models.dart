@@ -1,3 +1,6 @@
+import 'liminar_atendimento_item.dart';
+import 'liminar_faixa_etaria.dart';
+
 // Entidades do módulo SisLiminar — acompanhamento de liminares judiciais.
 
 /// Status exibido e persistido (valores estáveis para API futura).
@@ -38,6 +41,63 @@ enum PrioridadeLiminar {
     if (u.contains('EMERG')) return PrioridadeLiminar.emergencia;
     if (u.contains('URGEN')) return PrioridadeLiminar.urgencia;
     return PrioridadeLiminar.eletivo;
+  }
+}
+
+/// Escala operacional **DP estadual** (distinta da prioridade clínica SUS no cadastro).
+enum PrioridadeDpEstadual {
+  p0(
+    'P0',
+    'P0 — Imediata',
+    'Risco de vida ou ordem judicial com prazo inferior a 24 horas. Tramitação e resposta no topo da fila estadual.',
+  ),
+  p1(
+    'P1',
+    'P1 — Alta',
+    'Prazo operacional típico de 48 a 72 horas. Acompanhamento próximo e escalonamento prioritário.',
+  ),
+  p2(
+    'P2',
+    'P2 — Média',
+    'Até 7 dias na escala estadual. Casos sem risco imediato e sem prazo judicial ultra curto.',
+  ),
+  p3(
+    'P3',
+    'P3 — Baixa',
+    'Demais situações: tramitação regular, sem urgência operacional específica na DP.',
+  );
+
+  const PrioridadeDpEstadual(this.dbValue, this.tituloLinha, this.descricaoDetalhada);
+  final String dbValue;
+  /// Uma linha para chips / segmentos.
+  final String tituloLinha;
+  final String descricaoDetalhada;
+
+  static PrioridadeDpEstadual fromDb(String? v) {
+    if (v == null || v.isEmpty) return PrioridadeDpEstadual.p3;
+    final u = v.toUpperCase().trim();
+    if (u.startsWith('P0')) return PrioridadeDpEstadual.p0;
+    if (u.startsWith('P1')) return PrioridadeDpEstadual.p1;
+    if (u.startsWith('P2')) return PrioridadeDpEstadual.p2;
+    if (u.startsWith('P3')) return PrioridadeDpEstadual.p3;
+    return PrioridadeDpEstadual.p3;
+  }
+}
+
+/// Natureza do processo (cadastro liminar).
+enum NaturezaLiminar {
+  judicial('JUDICIAL', 'Judicial'),
+  extrajudicial('EXTRAJUDICIAL', 'Extrajudicial');
+
+  const NaturezaLiminar(this.dbValue, this.labelPt);
+  final String dbValue;
+  final String labelPt;
+
+  static NaturezaLiminar fromDb(String? v) {
+    if (v == null || v.isEmpty) return NaturezaLiminar.judicial;
+    final u = v.toUpperCase().trim();
+    if (u.contains('EXTRA')) return NaturezaLiminar.extrajudicial;
+    return NaturezaLiminar.judicial;
   }
 }
 
@@ -135,11 +195,14 @@ class Liminar {
     this.valorCausa,
     required this.nomePaciente,
     this.cpfCns,
+    this.sexoPaciente,
+    this.pacienteId,
     this.representante,
     this.componente,
     required this.especialidade,
     required this.procedimento,
     required this.prioridade,
+    this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
     this.faixaEtaria,
     required this.processoJudicial,
     required this.natureza,
@@ -153,6 +216,9 @@ class Liminar {
     this.setorCompetente,
     required this.dataRecebimento,
     required this.meioRecebimento,
+    this.registradoEm,
+    this.registranteNome,
+    this.registranteMatricula,
     this.dataRecebimentoAssessor,
     this.prazoFinal,
     this.documentoElaborado,
@@ -169,9 +235,11 @@ class Liminar {
     this.observacoesCumprimento,
     this.dataManifestacaoAutos,
     this.urgencia = false,
+    List<LiminarAtendimentoItem>? atendimentoItens,
     List<AnexoLiminar>? anexos,
     List<HistoricoAlteracaoLiminar>? historico,
-  })  : anexos = anexos ?? [],
+  })  : atendimentoItens = atendimentoItens ?? [],
+        anexos = anexos ?? [],
         historico = historico ?? [];
 
   final String id;
@@ -181,12 +249,16 @@ class Liminar {
 
   final String nomePaciente;
   final String? cpfCns;
+  /// `M` masculino, `F` feminino (SisLiminar).
+  final String? sexoPaciente;
+  final String? pacienteId;
   final String? representante;
 
   final String? componente;
   final String especialidade;
   final String procedimento;
   final PrioridadeLiminar prioridade;
+  final PrioridadeDpEstadual prioridadeDpEstadual;
   final String? faixaEtaria;
 
   final String processoJudicial;
@@ -203,6 +275,10 @@ class Liminar {
 
   final DateTime dataRecebimento;
   final String meioRecebimento;
+  /// Momento em que o cadastro foi confirmado (persistido em `registrado_em`).
+  final DateTime? registradoEm;
+  final String? registranteNome;
+  final String? registranteMatricula;
   final DateTime? dataRecebimentoAssessor;
   final DateTime? prazoFinal;
 
@@ -224,6 +300,9 @@ class Liminar {
 
   /// Destaque visual de urgência (além da prioridade).
   final bool urgencia;
+
+  /// Itens em `atendimento_itens_json` (SIGTAP, consultas, cirurgias, fora SIGTAP).
+  final List<LiminarAtendimentoItem> atendimentoItens;
 
   final List<AnexoLiminar> anexos;
   final List<HistoricoAlteracaoLiminar> historico;
@@ -249,18 +328,86 @@ class RegistroCumprimentoDto {
   final String? observacoes;
 }
 
+/// Paciente cadastrado no SisLiminar (`public.liminar_pacientes`).
+class LiminarPaciente {
+  const LiminarPaciente({
+    required this.id,
+    required this.nomeCompleto,
+    this.cpfDigitos,
+    this.cnsDigitos,
+    this.cpfCns,
+    required this.sexo,
+    this.dataNascimento,
+    this.faixaEtariaCadastroSemDn,
+  });
+
+  final String id;
+  final String nomeCompleto;
+  /// 11 dígitos, sem máscara.
+  final String? cpfDigitos;
+  /// 15 dígitos (Cartão SUS), sem máscara.
+  final String? cnsDigitos;
+  /// Texto combinado persistido para listagens (legado ou gerado).
+  final String? cpfCns;
+  /// `M` ou `F`.
+  final String sexo;
+  /// Quando informada, a faixa etária em novas liminares é calculada pela idade na data de recebimento.
+  final DateTime? dataNascimento;
+  /// Usada só se [dataNascimento] for nula: valor escolhido no cadastro e reaproveitado nas próximas liminares.
+  final FaixaEtariaLiminar? faixaEtariaCadastroSemDn;
+
+  LiminarPaciente copyWith({
+    String? id,
+    String? nomeCompleto,
+    String? cpfDigitos,
+    String? cnsDigitos,
+    String? cpfCns,
+    String? sexo,
+    DateTime? dataNascimento,
+    FaixaEtariaLiminar? faixaEtariaCadastroSemDn,
+    bool limparDataNascimento = false,
+    bool limparFaixaCadastroSemDn = false,
+  }) {
+    return LiminarPaciente(
+      id: id ?? this.id,
+      nomeCompleto: nomeCompleto ?? this.nomeCompleto,
+      cpfDigitos: cpfDigitos ?? this.cpfDigitos,
+      cnsDigitos: cnsDigitos ?? this.cnsDigitos,
+      cpfCns: cpfCns ?? this.cpfCns,
+      sexo: sexo ?? this.sexo,
+      dataNascimento: limparDataNascimento ? null : (dataNascimento ?? this.dataNascimento),
+      faixaEtariaCadastroSemDn: limparFaixaCadastroSemDn
+          ? null
+          : (faixaEtariaCadastroSemDn ?? this.faixaEtariaCadastroSemDn),
+    );
+  }
+}
+
+/// CPF ou CNS já vinculado a outro paciente.
+class LiminarPacienteDuplicadoException implements Exception {
+  LiminarPacienteDuplicadoException(this.existente, {this.campo});
+
+  final LiminarPaciente existente;
+  /// Ex.: `CPF` ou `CNS`.
+  final String? campo;
+
+  @override
+  String toString() => campo != null
+      ? 'Já existe paciente cadastrado com este $campo.'
+      : 'Já existe paciente cadastrado com este documento.';
+}
+
 /// Dados para nova liminar (persistência em `public.liminares`).
 class LiminarCadastroDto {
   LiminarCadastroDto({
     required this.processoSigadoc,
-    required this.nomePaciente,
-    this.cpfCns,
+    required this.pacienteId,
     this.representante,
     this.componente,
-    required this.especialidade,
-    required this.procedimento,
+    required this.atendimentoItens,
     required this.prioridade,
-    this.faixaEtaria,
+    this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
+    required this.faixaEtaria,
     required this.processoJudicial,
     required this.natureza,
     this.patrono,
@@ -270,6 +417,9 @@ class LiminarCadastroDto {
     required this.assessorJuridicoNome,
     required this.dataRecebimento,
     required this.meioRecebimento,
+    required this.registradoEm,
+    required this.registranteNome,
+    required this.registranteMatricula,
     this.processoApenso,
     this.valorCausa,
     this.setorCompetente,
@@ -277,16 +427,17 @@ class LiminarCadastroDto {
   });
 
   final String processoSigadoc;
-  final String nomePaciente;
-  final String? cpfCns;
+  /// ID em `liminar_pacientes` (seleção obrigatória na UI).
+  final String pacienteId;
   final String? representante;
   final String? componente;
-  final String especialidade;
-  final String procedimento;
+  final List<LiminarAtendimentoItem> atendimentoItens;
   final PrioridadeLiminar prioridade;
-  final String? faixaEtaria;
+  final PrioridadeDpEstadual prioridadeDpEstadual;
+  /// Valor [FaixaEtariaLiminar.dbValue] persistido em `liminares.faixa_etaria`.
+  final String faixaEtaria;
   final String processoJudicial;
-  final String natureza;
+  final NaturezaLiminar natureza;
   final String? patrono;
   final String vara;
   final String comarca;
@@ -294,6 +445,9 @@ class LiminarCadastroDto {
   final String assessorJuridicoNome;
   final DateTime dataRecebimento;
   final String meioRecebimento;
+  final DateTime registradoEm;
+  final String registranteNome;
+  final String registranteMatricula;
   final String? processoApenso;
   final double? valorCausa;
   final String? setorCompetente;
