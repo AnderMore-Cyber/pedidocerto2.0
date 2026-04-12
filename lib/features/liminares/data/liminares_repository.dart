@@ -1,5 +1,6 @@
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
+import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_models.dart';
 
 /// Fonte de dados do SisLiminar (mock em memória ou Supabase).
@@ -92,9 +93,44 @@ abstract class LiminaresRepository {
     int? codigoTjmt,
   });
 
-  /// Por comarca: `true` se há varas no banco ou no seed local do app (comarcas 1–10).
+  /// Por comarca: `true` se há varas no banco ou no seed local (1–79, 81–82, 84–85; 80 e 83 sem fórum no seed).
   /// Passe [comarcas] já carregado para evitar segunda leitura no Supabase.
   Future<Map<String, bool>> mapaComarcasTjmtTemVarasCadastradas({
     List<LiminarComarcaTjmt>? comarcas,
   });
+
+  /// Lista nomes já cadastrados (para sugestões). [filtro] restringe por substring (sem case).
+  Future<List<LiminarRepresentante>> listarRepresentantesLiminar({
+    String? filtro,
+    int limit = 300,
+  });
+
+  /// Normaliza com [nomeTitleCase] (regra de nomes próprios), grava se não existir e devolve o nome canônico do banco.
+  Future<String> obterOuCadastrarRepresentanteLiminar(String nomeBruto);
+
+  /// Setores competentes (`liminar_setores`), ordenados por [LiminarSetor.sortOrder] e sigla.
+  Future<List<LiminarSetor>> listarSetoresLiminar({bool apenasAtivos = true});
+
+  Future<LiminarSetor> criarLiminarSetor({
+    required String sigla,
+    required String descricao,
+    required String competencias,
+    String? categoria,
+    bool ativo = true,
+    int sortOrder = 0,
+  });
+
+  Future<void> atualizarLiminarSetor(LiminarSetor setor);
+
+  /// Registra data/hora de abertura pelo assessor (se for o caso) e pelo setor (após encaminhamento).
+  Future<void> registrarAberturaFluxoSeAplicavel(
+    String liminarId, {
+    String? usuarioId,
+    required String usuarioNome,
+    String? setorOperadorCompetenteId,
+  });
+
+  Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto);
+
+  Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto);
 }

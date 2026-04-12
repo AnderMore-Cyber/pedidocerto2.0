@@ -45,4 +45,5 @@ flutter:
     - assets/icons/svg/
     - assets/icons/png/
     - assets/illustrations/
+    - assets/sis_liminar/
     # - assets/fonts/   # descomente se usar fontes custom

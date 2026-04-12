@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../data/liminares_repository.dart';
 import '../sis_liminar_theme.dart';
+import 'sis_liminar_setores_page.dart';
 
 /// Preferências locais do módulo + referência aos usuários do sistema (Macro Sigma-H).
 class SisLiminarConfiguracoesPage extends StatefulWidget {
-  const SisLiminarConfiguracoesPage({super.key});
+  const SisLiminarConfiguracoesPage({super.key, this.repo});
+
+  final LiminaresRepository? repo;
 
   @override
   State<SisLiminarConfiguracoesPage> createState() =>
@@ -29,6 +33,37 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
           LayoutBuilder(
             builder: (context, c) {
               final w = c.maxWidth > 900;
+              final cardSetores = widget.repo == null
+                  ? const SizedBox.shrink()
+                  : _card(
+                      'Setores competentes',
+                      Icons.apartment_outlined,
+                      [
+                        const Text(
+                          'Cadastro de siglas com descrição e competências usado no formulário de nova liminar.',
+                          style: TextStyle(height: 1.35),
+                        ),
+                        const SizedBox(height: 12),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.edit_note_outlined),
+                          title: const Text('Gerenciar setores'),
+                          subtitle: const Text(
+                            'Incluir, editar descrição e competências',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (ctx) => SisLiminarSetoresPage(
+                                  repo: widget.repo!,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    );
               final cardAlertas = _card(
                   'Configuração de alertas',
                   Icons.notifications_outlined,
@@ -252,6 +287,10 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.repo != null) ...[
+                      cardSetores,
+                      const SizedBox(height: 12),
+                    ],
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -270,6 +309,10 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.repo != null) ...[
+                    cardSetores,
+                    const SizedBox(height: 12),
+                  ],
                   cardAlertas,
                   const SizedBox(height: 12),
                   cardPrazos,

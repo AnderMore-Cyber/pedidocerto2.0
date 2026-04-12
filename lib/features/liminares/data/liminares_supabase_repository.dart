@@ -7,6 +7,8 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
 import 'liminar_supabase_mapper.dart';
 import 'liminar_tjmt_supabase_mapper.dart';
@@ -28,6 +30,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   static const _tPac = 'liminar_pacientes';
   static const _tComTjmt = 'liminar_comarcas_tjmt';
   static const _tVaraTjmt = 'liminar_varas_tjmt';
+  static const _tRep = 'liminar_representantes';
+  static const _tSetor = 'liminar_setores';
 
   List<Liminar> _items = [];
   final List<AlertaLiminar> _alertas = [];
@@ -393,6 +397,16 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (id == null || id.isEmpty) {
       throw Exception('Resposta sem id ao cadastrar liminar.');
     }
+    if (dto.notificarAssessorParaInicioFluxo) {
+      await _c.from(_tAlert).insert({
+        'liminar_id': id,
+        'tipo_badge': 'Fluxo',
+        'titulo': 'Nova liminar — assessor jurídico',
+        'mensagem':
+            '${dto.processoSigadoc.trim()}: use Liminares para abrir o processo e registrar o recebimento.',
+        'lido': false,
+      });
+    }
     await _reloadFromDb();
     _notify();
     return id;
@@ -427,6 +441,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'tipo_cumprimento': dto.tipoCumprimento,
       'numero_protocolo': dto.numeroProtocolo,
       'observacoes_cumprimento': dto.observacoes,
+      'situacao_geral': SituacaoGeralLiminar.cumprido.dbValue,
       'status': StatusLiminar.cumprida.dbValue,
       'andamento':
           'Cumprida registrada em ${dto.dataCumprimento.day}/${dto.dataCumprimento.month}/${dto.dataCumprimento.year}',
@@ -534,5 +549,247 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         c.id: comVarasDb.contains(c.id) ||
             varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty,
     };
+  }
+
+  @override
+  Future<List<LiminarRepresentante>> listarRepresentantesLiminar({
+    String? filtro,
+    int limit = 300,
+  }) async {
+    try {
+      final res = await _c
+          .from(_tRep)
+          .select('id,nome')
+          .order('nome', ascending: true)
+          .limit(limit.clamp(1, 2000));
+      final list = res as List<dynamic>;
+      var out = list
+          .map((e) {
+            final row = Map<String, dynamic>.from(e as Map);
+            return LiminarRepresentante(
+              id: row['id']?.toString() ?? '',
+              nome: row['nome']?.toString() ?? '',
+            );
+          })
+          .where((r) => r.id.isNotEmpty && r.nome.isNotEmpty)
+          .toList();
+      final f = filtro?.trim().toLowerCase();
+      if (f != null && f.isNotEmpty) {
+        out = out.where((r) => r.nome.toLowerCase().contains(f)).toList();
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
+  Future<String> obterOuCadastrarRepresentanteLiminar(String nomeBruto) async {
+    final norm = nomeTitleCase(nomeBruto.trim());
+    if (norm.isEmpty) {
+      throw ArgumentError('Nome do representante vazio.');
+    }
+    final res = await _c.rpc(
+      'fn_liminar_representante_obter_ou_inserir',
+      params: {'p_nome': norm},
+    );
+    final s = res?.toString().trim();
+    if (s == null || s.isEmpty) {
+      throw StateError('Não foi possível gravar o representante.');
+    }
+    return s;
+  }
+
+  @override
+  Future<List<LiminarSetor>> listarSetoresLiminar({bool apenasAtivos = true}) async {
+    try {
+      final res = apenasAtivos
+          ? await _c
+              .from(_tSetor)
+              .select()
+              .eq('ativo', true)
+              .order('sort_order', ascending: true)
+              .order('sigla', ascending: true)
+          : await _c
+              .from(_tSetor)
+              .select()
+              .order('sort_order', ascending: true)
+              .order('sigla', ascending: true);
+      final list = res as List<dynamic>;
+      return list
+          .map((e) => liminarSetorFromSupabaseRow(Map<String, dynamic>.from(e as Map)))
+          .where((s) => s.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
+  Future<LiminarSetor> criarLiminarSetor({
+    required String sigla,
+    required String descricao,
+    required String competencias,
+    String? categoria,
+    bool ativo = true,
+    int sortOrder = 0,
+  }) async {
+    final row = <String, dynamic>{
+      'sigla': sigla.trim(),
+      'descricao': descricao.trim(),
+      'competencias': competencias.trim(),
+      'ativo': ativo,
+      'sort_order': sortOrder,
+    };
+    final c = categoria?.trim();
+    if (c != null && c.isNotEmpty) row['categoria'] = c;
+    final ins = await _c.from(_tSetor).insert(row).select().single();
+    return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
+  }
+
+  @override
+  Future<void> atualizarLiminarSetor(LiminarSetor setor) async {
+    final row = <String, dynamic>{
+      'sigla': setor.sigla.trim(),
+      'descricao': setor.descricao.trim(),
+      'competencias': setor.competencias.trim(),
+      'ativo': setor.ativo,
+      'sort_order': setor.sortOrder,
+    };
+    final c = setor.categoria?.trim();
+    row['categoria'] = (c == null || c.isEmpty) ? null : c;
+    await _c.from(_tSetor).update(row).eq('id', setor.id);
+  }
+
+  @override
+  Future<void> registrarAberturaFluxoSeAplicavel(
+    String liminarId, {
+    String? usuarioId,
+    required String usuarioNome,
+    String? setorOperadorCompetenteId,
+  }) async {
+    final l = getById(liminarId);
+    if (l == null) return;
+    final agora = DateTime.now().toUtc();
+    final patch = <String, dynamic>{};
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+
+    final uid = usuarioId?.trim();
+    final aid = l.assessorJuridicoId.trim();
+    if (uid != null &&
+        uid.isNotEmpty &&
+        uid == aid &&
+        l.enviadaAssessorEm != null &&
+        l.dataRecebimentoAssessor == null) {
+      patch['data_recebimento_assessor'] = agora.toIso8601String();
+      novos.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${DateTime.now().millisecondsSinceEpoch}-ass',
+          quando: agora,
+          usuario: usuarioNome,
+          campo: 'fluxo.abertura_assessor',
+          valorAnterior: '—',
+          valorNovo: 'Recebimento pelo assessor registrado ao abrir o processo',
+        ),
+      );
+    }
+
+    final sop = setorOperadorCompetenteId?.trim();
+    final sid = l.setorCompetenteId?.trim();
+    if (sop != null &&
+        sid != null &&
+        sop == sid &&
+        l.dataEncaminhamentoSetor != null &&
+        l.setorRecebeuEncaminhamentoEm == null) {
+      patch['setor_recebeu_encaminhamento_em'] = agora.toIso8601String();
+      novos.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${DateTime.now().millisecondsSinceEpoch}-set',
+          quando: agora,
+          usuario: usuarioNome,
+          campo: 'fluxo.abertura_setor',
+          valorAnterior: '—',
+          valorNovo: 'Recebimento pelo setor competente registrado ao abrir',
+        ),
+      );
+    }
+
+    if (patch.isEmpty) return;
+    patch['historico_json'] = historicoToJsonList(novos);
+    await _c.from(_tLim).update(patch).eq('id', liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final agora = DateTime.now().toUtc();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${DateTime.now().millisecondsSinceEpoch}-enc',
+          quando: agora,
+          usuario: dto.usuarioNome,
+          campo: 'fluxo.encaminhamento_setor',
+          valorAnterior: '—',
+          valorNovo:
+              'Documento encaminhado ao setor · prazo ${dto.prazoDadoSetorDias} dia(s)',
+        ),
+      );
+    await _c.from(_tLim).update({
+      'documento_elaborado': dto.documentoElaborado.trim(),
+      'data_encaminhamento_setor': agora.toIso8601String(),
+      'prazo_dado_setor_dias': dto.prazoDadoSetorDias,
+      'historico_json': historicoToJsonList(novos),
+      'andamento': 'Encaminhado ao setor competente',
+      'situacao_atual': 'Aguardando retorno do setor',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final agora = DateTime.now().toUtc();
+    final par = classificacaoAposMarcador(l, dto.marcador);
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${DateTime.now().millisecondsSinceEpoch}-marc',
+          quando: agora,
+          usuario: dto.usuarioNome,
+          campo: 'fluxo.marcacao_setor',
+          valorAnterior: '—',
+          valorNovo: dto.marcador.labelPt,
+        ),
+      );
+
+    final patch = <String, dynamic>{
+      if (par.$1 != null) 'classificacao_status': par.$1!.dbValue,
+      if (par.$2 != null) 'classificacao_situacao': par.$2!.dbValue,
+      'situacao_geral': dto.situacaoGeral.dbValue,
+      'historico_json': historicoToJsonList(novos),
+      'situacao_atual': 'Atualizado pelo setor · ${dto.marcador.labelPt}',
+    };
+    if (dto.classificacaoSituacaoComplemento != null) {
+      final t = dto.classificacaoSituacaoComplemento!.trim();
+      patch['classificacao_situacao_complemento'] = t.isEmpty ? null : t;
+    }
+    if (dto.numeroProtocolo != null && dto.numeroProtocolo!.trim().isNotEmpty) {
+      patch['numero_protocolo'] = dto.numeroProtocolo!.trim();
+    }
+    if (dto.dataProtocoloCumprimento != null) {
+      patch['data_protocolo_cumprimento'] =
+          dto.dataProtocoloCumprimento!.toUtc().toIso8601String();
+      patch['status'] = StatusLiminar.cumprida.dbValue;
+      patch['andamento'] = 'Cumprimento protocolado (setor)';
+    }
+    await _c.from(_tLim).update(patch).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
   }
 }

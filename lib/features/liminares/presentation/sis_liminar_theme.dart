@@ -10,4 +10,16 @@ abstract final class SisLiminarTheme {
   static const Color danger = Color(0xFFef4444);
   static const Color warning = Color(0xFFeab308);
   static const Color purple = Color(0xFF9333ea);
+
+  static const double radiusLg = 16;
+  static const double radiusMd = 12;
+
+  /// Sombra suave para cartões do dashboard (Material leve).
+  static List<BoxShadow> cardShadow = [
+    BoxShadow(
+      color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+      blurRadius: 12,
+      offset: const Offset(0, 4),
+    ),
+  ];
 }

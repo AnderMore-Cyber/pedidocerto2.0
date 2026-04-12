@@ -35,6 +35,10 @@ build/
 # Planilhas locais para scripts de inspeção (tool/inspect_custos_xlsx.dart)
 tool/custos_sample_2024.xlsx
 
+# Extrações temporárias (Figma / mapa — milhares de PNG locais)
+tool/_extract_mapa_regioes/
+tool/_figma_regioes_extract/
+
 # Node (se houver)
 node_modules/
 

@@ -9,6 +9,25 @@ DateTime? _parseTs(dynamic v) {
   return null;
 }
 
+String? _uuidOuNull(dynamic v) {
+  final s = v?.toString().trim();
+  if (s == null || s.isEmpty) return null;
+  return s;
+}
+
+LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
+  final so = row['sort_order'];
+  return LiminarSetor(
+    id: row['id']?.toString() ?? '',
+    sigla: row['sigla']?.toString() ?? '',
+    descricao: row['descricao']?.toString() ?? '',
+    competencias: row['competencias']?.toString() ?? '',
+    categoria: row['categoria']?.toString(),
+    ativo: row['ativo'] == true,
+    sortOrder: so is int ? so : int.tryParse(so?.toString() ?? '') ?? 0,
+  );
+}
+
 double? _parseNum(dynamic v) {
   if (v == null) return null;
   if (v is num) return v.toDouble();
@@ -95,8 +114,19 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     tecnicoResponsavelId: (rawTec == null || rawTec.isEmpty) ? null : rawTec,
     tecnicoResponsavelNome: row['tecnico_responsavel_nome']?.toString(),
     setorCompetente: row['setor_competente']?.toString(),
+    setorCompetenteId: _uuidOuNull(row['setor_competente_id']),
+    classificacaoStatus:
+        ClassificacaoStatusProcesso.fromDb(row['classificacao_status']?.toString()),
+    classificacaoSituacao:
+        ClassificacaoSituacaoTipo.fromDb(row['classificacao_situacao']?.toString()),
+    classificacaoSituacaoComplemento:
+        row['classificacao_situacao_complemento']?.toString(),
+    enviadaAssessorEm: _parseTs(row['enviada_assessor_em']),
+    setorRecebeuEncaminhamentoEm:
+        _parseTs(row['setor_recebeu_encaminhamento_em']),
     dataRecebimento: _parseTs(row['data_recebimento']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     meioRecebimento: row['meio_recebimento']?.toString() ?? '',
+    situacaoGeral: SituacaoGeralLiminar.fromDb(row['situacao_geral']?.toString()),
     registradoEm: _parseTs(row['registrado_em']),
     registranteNome: row['registrante_nome']?.toString(),
     registranteMatricula: row['registrante_matricula']?.toString(),
@@ -196,15 +226,26 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   required String sexoPaciente,
   String? cpfCns,
 }) {
+  final agoraHist = DateTime.now().toUtc().toIso8601String();
   final hist = <Map<String, dynamic>>[
     {
       'id': 'h-${DateTime.now().millisecondsSinceEpoch}',
-      'quando': DateTime.now().toUtc().toIso8601String(),
+      'quando': agoraHist,
       'usuario': historicoAutorNome,
       'campo': 'cadastro',
       'valor_anterior': '',
       'valor_novo': 'Liminar cadastrada no SisLiminar',
     },
+    if (dto.notificarAssessorParaInicioFluxo)
+      {
+        'id': 'h-${DateTime.now().millisecondsSinceEpoch}-env',
+        'quando': agoraHist,
+        'usuario': historicoAutorNome,
+        'campo': 'fluxo.envio_assessor',
+        'valor_anterior': '—',
+        'valor_novo':
+            'Envio ao assessor jurídico registrado (início do fluxo até o setor competente)',
+      },
   ];
   final aid = _nullIfEmpty(dto.assessorJuridicoId);
   final nomePac = nomePaciente.trim();
@@ -236,8 +277,17 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'assessor_juridico_nome':
         dto.assessorJuridicoNome.trim().isEmpty ? '—' : dto.assessorJuridicoNome.trim(),
     'setor_competente': _nullIfEmpty(dto.setorCompetente),
+    'setor_competente_id': _uuidOuNull(dto.setorCompetenteId),
+    'classificacao_status':
+        ClassificacaoStatusProcesso.atendimentoInicialPrestado.dbValue,
+    'classificacao_situacao': dto.classificacaoSituacao?.dbValue,
+    'classificacao_situacao_complemento':
+        _nullIfEmpty(dto.classificacaoSituacaoComplemento),
     'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
     'meio_recebimento': dto.meioRecebimento.trim(),
+    'situacao_geral': dto.situacaoGeral.dbValue,
+    if (dto.notificarAssessorParaInicioFluxo)
+      'enviada_assessor_em': DateTime.now().toUtc().toIso8601String(),
     'registrado_em': dto.registradoEm.toUtc().toIso8601String(),
     'registrante_nome': dto.registranteNome.trim(),
     'registrante_matricula': dto.registranteMatricula.trim(),

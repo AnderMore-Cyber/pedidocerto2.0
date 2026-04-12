@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
+import '../data/sis_liminar_operador_setor_prefs.dart';
 import 'pages/sis_liminar_alertas_page.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
@@ -31,10 +32,107 @@ class SisLiminarShell extends StatefulWidget {
 
 class _SisLiminarShellState extends State<SisLiminarShell> {
   int _index = 0;
+  String? _meuSetorCompetenteId;
+  bool _prefsCarregadas = false;
+  bool _dialogSetorEmCurso = false;
 
   static const _titles = ['Dashboard', 'Liminares', 'Alertas', 'Relatórios', 'Configurações'];
 
+  @override
+  void initState() {
+    super.initState();
+    _carregarPrefsSetor();
+  }
+
+  Future<void> _carregarPrefsSetor() async {
+    final id = await SisLiminarOperadorSetorPrefs.getSetorId();
+    if (!mounted) return;
+    setState(() {
+      _meuSetorCompetenteId = id;
+      _prefsCarregadas = true;
+    });
+    if (id == null || id.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _garantirDialogSetorOperador();
+      });
+    }
+  }
+
   void _refresh() => setState(() {});
+
+  Future<void> _garantirDialogSetorOperador() async {
+    if (!_prefsCarregadas || _dialogSetorEmCurso) return;
+    final falta = _meuSetorCompetenteId == null || _meuSetorCompetenteId!.isEmpty;
+    if (!falta) return;
+    _dialogSetorEmCurso = true;
+    final setores = await widget.repo.listarSetoresLiminar();
+    if (!mounted) {
+      _dialogSetorEmCurso = false;
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        String? local;
+        return StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: const Text('Seu setor no SisLiminar'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Obrigatório para registrar aberturas e ações do setor competente com data/hora.',
+                    style: TextStyle(height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+                  if (setores.isEmpty)
+                    Text(
+                      'Nenhum setor cadastrado. Use Configurações → Setores competentes.',
+                      style: TextStyle(color: Colors.orange.shade800),
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      value: local,
+                      decoration: const InputDecoration(
+                        labelText: 'Setor de lotação / atuação',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: setores
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text('${s.sigla} — ${s.descricao}', maxLines: 2),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) => setLocal(() => local = v),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: setores.isEmpty || local == null || local!.isEmpty
+                    ? null
+                    : () async {
+                        await SisLiminarOperadorSetorPrefs.setSetorId(local);
+                        if (context.mounted) {
+                          setState(() => _meuSetorCompetenteId = local);
+                          Navigator.pop(ctx);
+                        }
+                      },
+                child: const Text('Confirmar'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    _dialogSetorEmCurso = false;
+  }
 
   void _abrirDetalhe(String liminarId) {
     Navigator.of(context).push<void>(
@@ -43,6 +141,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           liminarId: liminarId,
           repo: widget.repo,
           onChanged: _refresh,
+          usuarioLogado: widget.usuarioLogado,
+          meuSetorCompetenteId: _meuSetorCompetenteId,
         ),
       ),
     );
@@ -50,6 +150,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_prefsCarregadas) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     final narrow = MediaQuery.sizeOf(context).width < 760;
     final naoLidos = widget.repo.alertasNaoLidos;
 
@@ -68,7 +174,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 3:
           return SisLiminarRelatoriosPage(repo: widget.repo);
         case 4:
-          return const SisLiminarConfiguracoesPage();
+          return SisLiminarConfiguracoesPage(repo: widget.repo);
         default:
           return const SizedBox.shrink();
       }
@@ -177,6 +283,16 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
         title: Text(_titles[_index]),
         actions: [
+          IconButton(
+            tooltip: 'Definir meu setor (obrigatório para o fluxo)',
+            icon: const Icon(Icons.business_outlined),
+            onPressed: () async {
+              await SisLiminarOperadorSetorPrefs.setSetorId(null);
+              if (!mounted) return;
+              setState(() => _meuSetorCompetenteId = null);
+              await _garantirDialogSetorOperador();
+            },
+          ),
           if (widget.onAbrirAdmin != null)
             TextButton.icon(
               onPressed: widget.onAbrirAdmin,

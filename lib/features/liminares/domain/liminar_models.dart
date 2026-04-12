@@ -101,6 +101,78 @@ enum NaturezaLiminar {
   }
 }
 
+/// Fase administrativa / processual (distinta do [StatusLiminar] operacional).
+enum ClassificacaoStatusProcesso {
+  sobrestado('SOBRESTADO', 'Sobrestado'),
+  analisado('ANALISADO', 'Analisado'),
+  bloqueio('BLOQUEIO', 'Bloqueio'),
+  aguardandoInformacoes('AGUARDANDO_INFORMACOES', 'Aguardando informações'),
+  arquivado('ARQUIVADO', 'Arquivado'),
+  aguardandoDecisao('AGUARDANDO_DECISAO', 'Aguardando decisão'),
+  atendimentoInicialPrestado(
+    'ATENDIMENTO_INICIAL_PRESTADO',
+    'Atendimento inicial prestado',
+  );
+
+  const ClassificacaoStatusProcesso(this.dbValue, this.labelPt);
+  final String dbValue;
+  final String labelPt;
+
+  static ClassificacaoStatusProcesso? fromDb(String? v) {
+    if (v == null || v.isEmpty) return null;
+    final u = v.toUpperCase().replaceAll(' ', '_');
+    for (final e in ClassificacaoStatusProcesso.values) {
+      if (e.dbValue == v || e.dbValue == u) return e;
+    }
+    return null;
+  }
+}
+
+/// Natureza do caso / regime (complemento obrigatório na UI quando preenchida).
+enum ClassificacaoSituacaoTipo {
+  convenio('CONVENIO', 'Convênio'),
+  sus('SUS', 'SUS'),
+  depositoJudicial('DEPOSITO_JUDICIAL', 'Depósito judicial'),
+  obito('OBITO', 'Óbito'),
+  termo('TERMO', 'Termo'),
+  privado('PRIVADO', 'Privado'),
+  desistencia('DESISTENCIA', 'Desistência'),
+  cejusc('CEJUSC', 'CEJUSC');
+
+  const ClassificacaoSituacaoTipo(this.dbValue, this.labelPt);
+  final String dbValue;
+  final String labelPt;
+
+  static ClassificacaoSituacaoTipo? fromDb(String? v) {
+    if (v == null || v.isEmpty) return null;
+    final u = v.toUpperCase().replaceAll(' ', '_');
+    for (final e in ClassificacaoSituacaoTipo.values) {
+      if (e.dbValue == v || e.dbValue == u) return e;
+    }
+    return null;
+  }
+}
+
+/// Situação geral de cumprimento (campo próprio; distinto de [StatusLiminar]).
+enum SituacaoGeralLiminar {
+  naoCumprido('NAO_CUMPRIDO', 'Não Cumprido'),
+  emCumprimento('EM_CUMPRIMENTO', 'Em Cumprimento'),
+  cumprido('CUMPRIDO', 'Cumprido');
+
+  const SituacaoGeralLiminar(this.dbValue, this.labelPt);
+  final String dbValue;
+  final String labelPt;
+
+  static SituacaoGeralLiminar fromDb(String? v) {
+    if (v == null || v.isEmpty) return SituacaoGeralLiminar.naoCumprido;
+    final u = v.toUpperCase().replaceAll(' ', '_');
+    for (final e in SituacaoGeralLiminar.values) {
+      if (e.dbValue == v || e.dbValue == u) return e;
+    }
+    return SituacaoGeralLiminar.naoCumprido;
+  }
+}
+
 enum TipoCumprimento {
   procedimentoRealizado('Procedimento realizado'),
   medicamentoEntregue('Medicamento entregue'),
@@ -214,8 +286,15 @@ class Liminar {
     this.tecnicoResponsavelId,
     this.tecnicoResponsavelNome,
     this.setorCompetente,
+    this.setorCompetenteId,
+    this.classificacaoStatus,
+    this.classificacaoSituacao,
+    this.classificacaoSituacaoComplemento,
+    this.enviadaAssessorEm,
+    this.setorRecebeuEncaminhamentoEm,
     required this.dataRecebimento,
     required this.meioRecebimento,
+    this.situacaoGeral = SituacaoGeralLiminar.naoCumprido,
     this.registradoEm,
     this.registranteNome,
     this.registranteMatricula,
@@ -272,21 +351,29 @@ class Liminar {
   final String? tecnicoResponsavelId;
   final String? tecnicoResponsavelNome;
   final String? setorCompetente;
+  final String? setorCompetenteId;
+  ClassificacaoStatusProcesso? classificacaoStatus;
+  ClassificacaoSituacaoTipo? classificacaoSituacao;
+  String? classificacaoSituacaoComplemento;
+  DateTime? enviadaAssessorEm;
+  DateTime? setorRecebeuEncaminhamentoEm;
 
   final DateTime dataRecebimento;
   final String meioRecebimento;
+  /// Situação geral (`situacao_geral`); editável no cadastro e ao registrar cumprimento.
+  SituacaoGeralLiminar situacaoGeral;
   /// Momento em que o cadastro foi confirmado (persistido em `registrado_em`).
   final DateTime? registradoEm;
   final String? registranteNome;
   final String? registranteMatricula;
-  final DateTime? dataRecebimentoAssessor;
+  DateTime? dataRecebimentoAssessor;
   final DateTime? prazoFinal;
 
-  final String? documentoElaborado;
-  final DateTime? dataEncaminhamentoSetor;
-  final int? prazoDadoSetorDias;
-  final DateTime? dataRetornoSetor;
-  final String? manifestacaoSetor;
+  String? documentoElaborado;
+  DateTime? dataEncaminhamentoSetor;
+  int? prazoDadoSetorDias;
+  DateTime? dataRetornoSetor;
+  String? manifestacaoSetor;
 
   StatusLiminar status;
   String andamento;
@@ -326,6 +413,38 @@ class RegistroCumprimentoDto {
   final String setorResponsavel;
   final String numeroProtocolo;
   final String? observacoes;
+}
+
+/// Representante cadastrado no SisLiminar (`public.liminar_representantes`).
+class LiminarRepresentante {
+  const LiminarRepresentante({
+    required this.id,
+    required this.nome,
+  });
+
+  final String id;
+  final String nome;
+}
+
+/// Setor competente cadastrável (`public.liminar_setores`).
+class LiminarSetor {
+  const LiminarSetor({
+    required this.id,
+    required this.sigla,
+    required this.descricao,
+    required this.competencias,
+    this.categoria,
+    this.ativo = true,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String sigla;
+  final String descricao;
+  final String competencias;
+  final String? categoria;
+  final bool ativo;
+  final int sortOrder;
 }
 
 /// Paciente cadastrado no SisLiminar (`public.liminar_pacientes`).
@@ -417,13 +536,18 @@ class LiminarCadastroDto {
     required this.assessorJuridicoNome,
     required this.dataRecebimento,
     required this.meioRecebimento,
+    this.situacaoGeral = SituacaoGeralLiminar.naoCumprido,
     required this.registradoEm,
     required this.registranteNome,
     required this.registranteMatricula,
     this.processoApenso,
     this.valorCausa,
     this.setorCompetente,
+    this.setorCompetenteId,
+    this.classificacaoSituacao,
+    this.classificacaoSituacaoComplemento,
     this.urgencia = false,
+    this.notificarAssessorParaInicioFluxo = false,
   });
 
   final String processoSigadoc;
@@ -445,13 +569,19 @@ class LiminarCadastroDto {
   final String assessorJuridicoNome;
   final DateTime dataRecebimento;
   final String meioRecebimento;
+  final SituacaoGeralLiminar situacaoGeral;
   final DateTime registradoEm;
   final String registranteNome;
   final String registranteMatricula;
   final String? processoApenso;
   final double? valorCausa;
   final String? setorCompetente;
+  final String? setorCompetenteId;
+  final ClassificacaoSituacaoTipo? classificacaoSituacao;
+  final String? classificacaoSituacaoComplemento;
   final bool urgencia;
+  /// Se true, grava [Liminar.enviadaAssessorEm] e gera alerta ao assessor jurídico.
+  final bool notificarAssessorParaInicioFluxo;
 }
 
 class FiltroLiminaresDto {

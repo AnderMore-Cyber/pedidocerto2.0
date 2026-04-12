@@ -5,6 +5,8 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
 import 'liminares_repository.dart';
 import 'tjmt_comarcas_varas_seed.dart';
@@ -18,12 +20,17 @@ class LiminaresMockRepository implements LiminaresRepository {
   late List<Liminar> _items;
   final List<AlertaLiminar> _alertas = [];
   final List<LiminarPaciente> _pacientes = [];
+  final List<LiminarRepresentante> _representantes = [];
+  var _repIdSeq = 0;
+  var _setorSeq = 0;
+  List<LiminarSetor> _setores = [];
   List<LiminarComarcaTjmt>? _cacheComarcasTjmt;
 
   void _notify() => onChanged?.call();
 
   @override
   Future<void> init() async {
+    _setores = List<LiminarSetor>.from(_liminarSetoresMockSeed());
     _items = _seedLiminares();
     _pacientes
       ..clear()
@@ -314,6 +321,27 @@ class LiminaresMockRepository implements LiminaresRepository {
 
     final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
     final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
+    final agoraCad = DateTime.now();
+    final hist = <HistoricoAlteracaoLiminar>[
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agoraCad.millisecondsSinceEpoch}',
+        quando: agoraCad,
+        usuario: operadorNome,
+        campo: 'cadastro',
+        valorAnterior: '',
+        valorNovo: 'Liminar cadastrada no SisLiminar',
+      ),
+      if (dto.notificarAssessorParaInicioFluxo)
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agoraCad.millisecondsSinceEpoch}-e',
+          quando: agoraCad,
+          usuario: operadorNome,
+          campo: 'fluxo.envio_assessor',
+          valorAnterior: '—',
+          valorNovo:
+              'Envio ao assessor jurídico registrado (início do fluxo até o setor competente)',
+        ),
+    ];
 
     final l = Liminar(
       id: id,
@@ -348,8 +376,17 @@ class LiminaresMockRepository implements LiminaresRepository {
       tecnicoResponsavelId: null,
       tecnicoResponsavelNome: null,
       setorCompetente: opt(dto.setorCompetente),
+      setorCompetenteId: opt(dto.setorCompetenteId),
+      classificacaoStatus: ClassificacaoStatusProcesso.atendimentoInicialPrestado,
+      classificacaoSituacao: dto.classificacaoSituacao,
+      classificacaoSituacaoComplemento:
+          opt(dto.classificacaoSituacaoComplemento),
+      enviadaAssessorEm:
+          dto.notificarAssessorParaInicioFluxo ? agoraCad : null,
+      setorRecebeuEncaminhamentoEm: null,
       dataRecebimento: dto.dataRecebimento,
       meioRecebimento: dto.meioRecebimento.trim(),
+      situacaoGeral: dto.situacaoGeral,
       registradoEm: dto.registradoEm,
       registranteNome: dto.registranteNome.trim(),
       registranteMatricula: dto.registranteMatricula.trim(),
@@ -369,17 +406,22 @@ class LiminaresMockRepository implements LiminaresRepository {
       observacoesCumprimento: null,
       dataManifestacaoAutos: null,
       urgencia: dto.urgencia,
-      historico: [
-        HistoricoAlteracaoLiminar(
-          id: 'h-${DateTime.now().millisecondsSinceEpoch}',
-          quando: DateTime.now(),
-          usuario: operadorNome,
-          campo: 'cadastro',
-          valorAnterior: '',
-          valorNovo: 'Liminar cadastrada no SisLiminar',
-        ),
-      ],
+      historico: hist,
     );
+    if (dto.notificarAssessorParaInicioFluxo) {
+      _alertas.insert(
+        0,
+        AlertaLiminar(
+          id: 'al-fluxo-$id',
+          tipoBadge: 'Fluxo',
+          titulo: 'Nova liminar — assessor jurídico',
+          mensagem:
+              '${dto.processoSigadoc.trim()}: abra o processo para registrar o recebimento.',
+          criadoEm: agoraCad,
+          liminarId: id,
+        ),
+      );
+    }
     _items.insert(0, l);
     _syncStatuses();
     _notify();
@@ -405,6 +447,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     l.status = StatusLiminar.cumprida;
     l.andamento = 'Cumprida registrada em ${dto.dataCumprimento.day}/${dto.dataCumprimento.month}/${dto.dataCumprimento.year}';
     l.situacaoAtual = 'Cumprimento protocolado';
+    l.situacaoGeral = SituacaoGeralLiminar.cumprido;
     l.historico.add(
       HistoricoAlteracaoLiminar(
         id: 'h-${DateTime.now().millisecondsSinceEpoch}',
@@ -500,11 +543,273 @@ class LiminaresMockRepository implements LiminaresRepository {
         c.id: varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty,
     };
   }
+
+  @override
+  Future<List<LiminarRepresentante>> listarRepresentantesLiminar({
+    String? filtro,
+    int limit = 300,
+  }) async {
+    var out = List<LiminarRepresentante>.from(_representantes)
+      ..sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+    final f = filtro?.trim().toLowerCase();
+    if (f != null && f.isNotEmpty) {
+      out = out.where((r) => r.nome.toLowerCase().contains(f)).toList();
+    }
+    if (out.length > limit) {
+      out = out.sublist(0, limit);
+    }
+    return out;
+  }
+
+  @override
+  Future<String> obterOuCadastrarRepresentanteLiminar(String nomeBruto) async {
+    final norm = nomeTitleCase(nomeBruto.trim());
+    if (norm.isEmpty) {
+      throw ArgumentError('Nome do representante vazio.');
+    }
+    final key = norm.toLowerCase().trim();
+    for (final r in _representantes) {
+      if (r.nome.toLowerCase().trim() == key) return r.nome;
+    }
+    _repIdSeq += 1;
+    _representantes.add(
+      LiminarRepresentante(id: 'rep-mock-$_repIdSeq', nome: norm),
+    );
+    return norm;
+  }
+
+  @override
+  Future<List<LiminarSetor>> listarSetoresLiminar({bool apenasAtivos = true}) async {
+    var list = List<LiminarSetor>.from(_setores);
+    if (apenasAtivos) {
+      list = list.where((s) => s.ativo).toList();
+    }
+    list.sort((a, b) {
+      final c = a.sortOrder.compareTo(b.sortOrder);
+      if (c != 0) return c;
+      return a.sigla.toUpperCase().compareTo(b.sigla.toUpperCase());
+    });
+    return list;
+  }
+
+  @override
+  Future<LiminarSetor> criarLiminarSetor({
+    required String sigla,
+    required String descricao,
+    required String competencias,
+    String? categoria,
+    bool ativo = true,
+    int sortOrder = 0,
+  }) async {
+    _setorSeq += 1;
+    final cat = categoria?.trim();
+    final s = LiminarSetor(
+      id: 'setor-mock-$_setorSeq',
+      sigla: sigla.trim(),
+      descricao: descricao.trim(),
+      competencias: competencias.trim(),
+      categoria: (cat == null || cat.isEmpty) ? null : cat,
+      ativo: ativo,
+      sortOrder: sortOrder,
+    );
+    _setores.add(s);
+    _notify();
+    return s;
+  }
+
+  @override
+  Future<void> atualizarLiminarSetor(LiminarSetor setor) async {
+    final i = _setores.indexWhere((e) => e.id == setor.id);
+    if (i < 0) return;
+    _setores[i] = setor;
+    _notify();
+  }
+
+  @override
+  Future<void> registrarAberturaFluxoSeAplicavel(
+    String liminarId, {
+    String? usuarioId,
+    required String usuarioNome,
+    String? setorOperadorCompetenteId,
+  }) async {
+    final l = getById(liminarId);
+    if (l == null) return;
+    final agora = DateTime.now();
+    final uid = usuarioId?.trim();
+    final aid = l.assessorJuridicoId.trim();
+    if (uid != null &&
+        uid.isNotEmpty &&
+        uid == aid &&
+        l.enviadaAssessorEm != null &&
+        l.dataRecebimentoAssessor == null) {
+      l.dataRecebimentoAssessor = agora;
+      l.historico.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-ass',
+          quando: agora,
+          usuario: usuarioNome,
+          campo: 'fluxo.abertura_assessor',
+          valorAnterior: '—',
+          valorNovo: 'Recebimento pelo assessor registrado ao abrir o processo',
+        ),
+      );
+    }
+    final sop = setorOperadorCompetenteId?.trim();
+    final sid = l.setorCompetenteId?.trim();
+    if (sop != null &&
+        sid != null &&
+        sop == sid &&
+        l.dataEncaminhamentoSetor != null &&
+        l.setorRecebeuEncaminhamentoEm == null) {
+      l.setorRecebeuEncaminhamentoEm = agora;
+      l.historico.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-set',
+          quando: agora,
+          usuario: usuarioNome,
+          campo: 'fluxo.abertura_setor',
+          valorAnterior: '—',
+          valorNovo: 'Recebimento pelo setor competente registrado ao abrir',
+        ),
+      );
+    }
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final agora = DateTime.now();
+    l.documentoElaborado = dto.documentoElaborado.trim();
+    l.dataEncaminhamentoSetor = agora;
+    l.prazoDadoSetorDias = dto.prazoDadoSetorDias;
+    l.andamento = 'Encaminhado ao setor competente';
+    l.situacaoAtual = 'Aguardando retorno do setor';
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-enc',
+        quando: agora,
+        usuario: dto.usuarioNome,
+        campo: 'fluxo.encaminhamento_setor',
+        valorAnterior: '—',
+        valorNovo:
+            'Documento encaminhado ao setor · prazo ${dto.prazoDadoSetorDias} dia(s)',
+      ),
+    );
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final agora = DateTime.now();
+    final par = classificacaoAposMarcador(l, dto.marcador);
+    l.classificacaoStatus = par.$1;
+    l.classificacaoSituacao = par.$2;
+    if (dto.classificacaoSituacaoComplemento != null) {
+      l.classificacaoSituacaoComplemento =
+          dto.classificacaoSituacaoComplemento!.trim().isEmpty
+              ? null
+              : dto.classificacaoSituacaoComplemento!.trim();
+    }
+    l.situacaoGeral = dto.situacaoGeral;
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-marc',
+        quando: agora,
+        usuario: dto.usuarioNome,
+        campo: 'fluxo.marcacao_setor',
+        valorAnterior: '—',
+        valorNovo: dto.marcador.labelPt,
+      ),
+    );
+    l.situacaoAtual = 'Atualizado pelo setor · ${dto.marcador.labelPt}';
+    if (dto.numeroProtocolo != null && dto.numeroProtocolo!.trim().isNotEmpty) {
+      l.numeroProtocolo = dto.numeroProtocolo!.trim();
+    }
+    if (dto.dataProtocoloCumprimento != null) {
+      l.dataProtocoloCumprimento = dto.dataProtocoloCumprimento;
+      l.status = StatusLiminar.cumprida;
+      l.andamento = 'Cumprimento protocolado (setor)';
+    }
+    _syncStatuses();
+    _notify();
+  }
+}
+
+List<LiminarSetor> _liminarSetoresMockSeed() {
+  LiminarSetor s(
+    String id,
+    String sigla,
+    String desc,
+    String comp,
+    String cat,
+    int ord,
+  ) =>
+      LiminarSetor(
+        id: id,
+        sigla: sigla,
+        descricao: desc,
+        competencias: comp,
+        categoria: cat,
+        ativo: true,
+        sortOrder: ord,
+      );
+  return [
+    s('set-mock-cejusc', 'CEJUSC', 'Centro Judiciário de Solução de Conflitos e Cidadania',
+        'Mediação e conciliação de conflitos; audiências e tentativas de acordo.', 'juridico', 10),
+    s('set-mock-ct', 'CT', 'Conselho Tutelar',
+        'Zelar pelos direitos da criança e do adolescente.', 'juridico', 20),
+    s('set-mock-dpe', 'DPE', 'Defensoria Pública do Estado',
+        'Patrocínio da parte necessitada (referência estadual genérica).', 'juridico', 30),
+    s('set-mock-dpmt', 'DPMT', 'Defensoria Pública do Estado de Mato Grosso',
+        'Defesa e patrocínio em demandas estaduais em MT.', 'juridico', 40),
+    s('set-mock-dpu', 'DPU', 'Defensoria Pública da União',
+        'Atuação em matérias de competência federal.', 'juridico', 50),
+    s('set-mock-mpmt', 'MPMT', 'Ministério Público do Estado de Mato Grosso',
+        'Fiscalização ministerial e defesa de interesses sociais.', 'juridico', 60),
+    s('set-mock-pge', 'PGE', 'Procuradoria-Geral do Estado',
+        'Representação judicial e extrajudicial do Estado.', 'juridico', 70),
+    s('set-mock-unijur', 'UNIJUR', 'Unidade / núcleo de prática jurídica universitária',
+        'Estágio supervisionado e prática acadêmica.', 'juridico', 80),
+    s('set-mock-cridac', 'CRIDAC', 'Centro de Reabilitação Integral Dom Aquino Corrêa',
+        'Referência em reabilitação em Mato Grosso.', 'saude_mt', 90),
+    s('set-mock-hctfd', 'HC-TFD', 'Hospital de Clínicas — Tratamento Fora de Domicílio',
+        'Organização de deslocamento e TFD quando indicado.', 'saude_mt', 100),
+    s('set-mock-lacen', 'LACEN', 'Laboratório Central de Saúde Pública',
+        'Análises de referência em saúde pública.', 'saude_mt', 110),
+    s('set-mock-saf', 'SAF', 'Secretaria Adjunta de Fazenda / apoio financeiro',
+        'Apoio orçamentário e financeiro.', 'administrativo', 120),
+    s('set-mock-contas', 'CONTAS', 'Prestação de contas / faturamento',
+        'Conferência documental e faturamento.', 'interno', 130),
+    s('set-mock-dpvg', 'DPVG', 'Defensoria Pública de Várzea Grande',
+        'Atendimento na comarca de Várzea Grande (MT).', 'juridico', 140),
+    s('set-mock-atcrue', 'ATCRUE', 'Sigla interna de controle (ATCRUE)',
+        'Ajuste competências conforme portaria local.', 'interno', 150),
+    s('set-mock-catcr', 'CATCR', 'Sigla interna de controle (CATCR)',
+        'Ajuste competências conforme portaria local.', 'interno', 160),
+    s('set-mock-dmpt', 'DMPT', 'Sigla interna de controle (DMPT)',
+        'Ajuste competências conforme portaria local.', 'interno', 170),
+    s('set-mock-gbsaof', 'GBSAOF', 'Gabinete / gerência de orçamento e finanças',
+        'Apoio a orçamento e finanças internas.', 'interno', 180),
+  ];
 }
 
 List<Liminar> _seedLiminares() {
   final agora = DateTime.now();
   String id(int n) => 'lim-${n.toString().padLeft(4, '0')}';
+
+  SituacaoGeralLiminar situacaoGeralDeStatus(StatusLiminar st) {
+    if (st == StatusLiminar.cumprida) return SituacaoGeralLiminar.cumprido;
+    if (st == StatusLiminar.emCumprimento) {
+      return SituacaoGeralLiminar.emCumprimento;
+    }
+    return SituacaoGeralLiminar.naoCumprido;
+  }
 
   Liminar mk({
     required int n,
@@ -523,6 +828,9 @@ List<Liminar> _seedLiminares() {
     String assessor = 'usr-1',
     String assessorNome = 'Dra. Mariana Costa',
     String? setor,
+    String? setorCompetenteId,
+    ClassificacaoSituacaoTipo? classificacaoSituacao,
+    String? classificacaoSituacaoComplemento,
   }) {
     final pf = prazo ?? calcularPrazoFinalPorPrioridade(receb, prio);
     final sexoPac = n % 2 == 0 ? 'F' : 'M';
@@ -554,8 +862,15 @@ List<Liminar> _seedLiminares() {
       tecnicoResponsavelId: 'tec-1',
       tecnicoResponsavelNome: 'Farmacêutico João Alves',
       setorCompetente: setor ?? 'DPMT',
+      setorCompetenteId: setorCompetenteId,
+      classificacaoStatus: ClassificacaoStatusProcesso.atendimentoInicialPrestado,
+      classificacaoSituacao: classificacaoSituacao,
+      classificacaoSituacaoComplemento: classificacaoSituacaoComplemento,
+      enviadaAssessorEm: null,
+      setorRecebeuEncaminhamentoEm: null,
       dataRecebimento: receb,
       meioRecebimento: 'SigaDoc',
+      situacaoGeral: situacaoGeralDeStatus(status),
       registradoEm: DateTime(receb.year, receb.month, receb.day, 9, 0, 0),
       registranteNome: 'Cadastro demonstração',
       registranteMatricula: '00000',
@@ -595,6 +910,9 @@ List<Liminar> _seedLiminares() {
       status: StatusLiminar.atrasada,
       receb: agora.subtract(const Duration(days: 10)),
       urg: true,
+      setorCompetenteId: 'set-mock-dpmt',
+      classificacaoSituacao: ClassificacaoSituacaoTipo.sus,
+      classificacaoSituacaoComplemento: 'Medicamento de alto custo — componente especializado',
     ),
     mk(
       n: 2,

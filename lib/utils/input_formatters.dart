@@ -142,6 +142,42 @@ bool processoJudicialCnjVinteDigitos(String texto) {
   return digitosNumeroProcessoJudicial(texto).length == 20;
 }
 
+/// Máximo de dígitos do número CNJ (sem contar pontuação).
+const int kProcessoJudicialCnjMaxDigitos = 20;
+
+/// Formata `NNNNNNN-DD.AAAA.J.TR.OOOO` e **impede mais de 20 dígitos** (cola ou teclado).
+class ProcessoJudicialCnjInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.length > kProcessoJudicialCnjMaxDigitos) {
+      digits = digits.substring(0, kProcessoJudicialCnjMaxDigitos);
+    }
+    final formatted = _formatarDigitosCnjProgressivo(digits);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+String _formatarDigitosCnjProgressivo(String digits) {
+  if (digits.isEmpty) return '';
+  final b = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i == 7) b.write('-');
+    if (i == 9) b.write('.');
+    if (i == 13) b.write('.');
+    if (i == 14) b.write('.');
+    if (i == 16) b.write('.');
+    b.write(digits[i]);
+  }
+  return b.toString();
+}
+
 /// CPF (11 dígitos) ou CNS (15 dígitos): máscara progressiva na digitação.
 class CpfCnsInputFormatter extends TextInputFormatter {
   @override
@@ -274,17 +310,28 @@ String _titleCaseSegmentoNome(String segmento) {
 }
 
 /// Aplica capitalização no nome: primeira letra de cada palavra maiúscula,
-/// conectivos (de, do, da, etc.) em minúsculo. Suporta hífen (ex.: "ANA-PAULA DE SOUZA").
+/// conectivos (de, do, da, etc.) em minúsculo **exceto na primeira palavra**
+/// (ex.: "De Souza" como sobrenome inicial). Suporta hífen (ex.: "ANA-PAULA DE SOUZA").
 /// Ex.: "ALESSANDRA FERNANDA DE SOUZA" → "Alessandra Fernanda de Souza".
+/// Ex.: "de souza maria" → "De souza maria".
 String nomeTitleCase(String? texto) {
   if (texto == null || texto.trim().isEmpty) return texto ?? '';
   final palavras = texto.trim().toLowerCase().split(RegExp(r'\s+'));
   final resultado = <String>[];
-  for (final p in palavras) {
+  for (var i = 0; i < palavras.length; i++) {
+    final p = palavras[i];
     if (p.isEmpty) continue;
     final partesHifen = p.split('-');
-    final montado = partesHifen.map((parte) {
+    final montado = partesHifen.asMap().entries.map((e) {
+      final parte = e.value;
       if (parte.isEmpty) return '';
+      if (i == 0) {
+        final lower = parte.toLowerCase();
+        if (lower.isEmpty) return '';
+        return lower.length > 1
+            ? '${lower[0].toUpperCase()}${lower.substring(1)}'
+            : lower.toUpperCase();
+      }
       return _titleCaseSegmentoNome(parte);
     }).join('-');
     resultado.add(montado);

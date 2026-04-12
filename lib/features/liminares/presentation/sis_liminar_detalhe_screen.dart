@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo.dart';
+import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
 import 'registrar_cumprimento_sheet.dart';
@@ -15,11 +19,15 @@ class SisLiminarDetalheScreen extends StatefulWidget {
     required this.liminarId,
     required this.repo,
     required this.onChanged,
+    this.usuarioLogado,
+    this.meuSetorCompetenteId,
   });
 
   final String liminarId;
   final LiminaresRepository repo;
   final VoidCallback onChanged;
+  final UsuarioModel? usuarioLogado;
+  final String? meuSetorCompetenteId;
 
   @override
   State<SisLiminarDetalheScreen> createState() => _SisLiminarDetalheScreenState();
@@ -38,6 +46,20 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
     _cargaPaciente = (pid != null && pid.isNotEmpty)
         ? widget.repo.pacienteLiminarPorId(pid)
         : Future<LiminarPaciente?>.value(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await widget.repo.registrarAberturaFluxoSeAplicavel(
+        widget.liminarId,
+        usuarioId: widget.usuarioLogado?.id,
+        usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+            ? widget.usuarioLogado!.nome.trim()
+            : 'Usuário',
+        setorOperadorCompetenteId: widget.meuSetorCompetenteId,
+      );
+      if (mounted) {
+        widget.onChanged();
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -231,7 +253,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             child: TabBarView(
               controller: _tab,
               children: [
-                _tabDados(l, df),
+                _tabDados(l, df, agora),
                 _tabClass(l),
                 _tabFluxo(l),
                 _tabDocs(l),
@@ -316,7 +338,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
     );
   }
 
-  Widget _tabDados(Liminar l, DateFormat df) {
+  Widget _tabDados(Liminar l, DateFormat df, DateTime agora) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
@@ -350,10 +372,34 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                     : l.registranteNome!.trim(),
               ),
             cell('Meio', l.meioRecebimento),
+            cell('Situação geral', l.situacaoGeral.labelPt),
             cell('Processo apenso', l.processoApenso ?? '—'),
             cell('Assessor jurídico', l.assessorJuridicoNome),
             cell('Técnico responsável', l.tecnicoResponsavelNome ?? '—'),
             cell('Setor competente', l.setorCompetente ?? '—'),
+            if (l.enviadaAssessorEm != null)
+              cell('Envio ao assessor (fluxo)', dtf.format(l.enviadaAssessorEm!)),
+            if (l.dataRecebimentoAssessor != null)
+              cell('Recebimento assessor', dtf.format(l.dataRecebimentoAssessor!)),
+            if (l.setorRecebeuEncaminhamentoEm != null)
+              cell('Recebimento pelo setor', dtf.format(l.setorRecebeuEncaminhamentoEm!)),
+            if (l.prazoFinal != null)
+              cell(
+                'Prazo final',
+                '${df.format(l.prazoFinal!)} · ${semaforoPrazo(l.prazoFinal, agora) == 'vermelho' ? 'Risco / vencido' : semaforoPrazo(l.prazoFinal, agora) == 'amarelo' ? 'Atenção (72h)' : 'Dentro do prazo'}',
+              ),
+            cell(
+              'Status de fase (classificação)',
+              l.classificacaoStatus?.labelPt ?? '—',
+            ),
+            if (l.classificacaoSituacao != null)
+              cell('Situação (natureza)', l.classificacaoSituacao!.labelPt),
+            if (l.classificacaoSituacaoComplemento != null &&
+                l.classificacaoSituacaoComplemento!.trim().isNotEmpty)
+              cell(
+                'Complemento da situação',
+                l.classificacaoSituacaoComplemento!.trim(),
+              ),
           ];
           return Wrap(
             spacing: 16,
@@ -489,44 +535,363 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
   }
 
   Widget _tabFluxo(Liminar l) {
-    final etapas = etapasFluxoDe(l);
-    return ListView.builder(
+    final agora = DateTime.now();
+    final etapas = etapasFluxoDe(l, agora);
+    return ListView(
       padding: const EdgeInsets.all(16),
-      itemCount: etapas.length,
-      itemBuilder: (context, i) {
-        final e = etapas[i];
-        Color bg;
-        switch (e.situacao) {
-          case 'concluida':
-            bg = Colors.green.shade50;
-            break;
-          case 'em_andamento':
-            bg = Colors.amber.shade50;
-            break;
-          case 'atrasada':
-            bg = Colors.red.shade50;
-            break;
-          default:
-            bg = Colors.grey.shade50;
-        }
-        return Card(
-          color: bg,
-          child: ListTile(
-            leading: CircleAvatar(backgroundColor: Colors.white, child: Text('${e.ordem}')),
-            title: Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(e.subtitulo ?? '—'),
-            trailing: Text(
-              e.situacao.replaceAll('_', ' '),
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: e.situacao == 'concluida' ? Colors.green.shade800 : Colors.grey.shade800,
+      children: [
+        _painelRiscoMini(context, l, agora),
+        const SizedBox(height: 12),
+        _painelAcoesFluxo(context, l),
+        const SizedBox(height: 16),
+        const Divider(),
+        const SizedBox(height: 8),
+        Text(
+          'Fluxograma do processo',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        ...etapas.map((e) {
+          Color bg;
+          switch (e.situacao) {
+            case 'concluida':
+              bg = Colors.green.shade50;
+              break;
+            case 'em_andamento':
+              bg = Colors.amber.shade50;
+              break;
+            case 'atrasada':
+              bg = Colors.red.shade50;
+              break;
+            default:
+              bg = Colors.grey.shade50;
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              color: bg,
+              child: ListTile(
+                leading: CircleAvatar(backgroundColor: Colors.white, child: Text('${e.ordem}')),
+                title: Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(e.subtitulo ?? '—'),
+                trailing: Text(
+                  e.situacao.replaceAll('_', ' '),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: e.situacao == 'concluida' ? Colors.green.shade800 : Colors.grey.shade800,
+                  ),
+                ),
+                isThreeLine: true,
               ),
             ),
-            isThreeLine: true,
-          ),
-        );
-      },
+          );
+        }),
+      ],
     );
+  }
+
+  Widget _painelRiscoMini(BuildContext context, Liminar l, DateTime agora) {
+    if (l.isCumprida || l.prazoFinal == null) return const SizedBox.shrink();
+    final sem = semaforoPrazo(l.prazoFinal, agora);
+    final dur = duracaoAtePrazo(l.prazoFinal, agora);
+    Color cor;
+    String msg;
+    if (sem == 'vermelho') {
+      cor = Colors.red.shade800;
+      msg = dur != null && dur.isNegative
+          ? 'Prazo vencido — providências urgentes.'
+          : 'Menos de 24h para o prazo final — risco alto de atraso na entrega.';
+    } else if (sem == 'amarelo') {
+      cor = Colors.amber.shade900;
+      msg = 'Janela curta (até 72h) — acompanhar para concluir no prazo.';
+    } else {
+      cor = Colors.green.shade800;
+      msg = 'Prazo confortável — manter ritmo de tramitação.';
+    }
+    return Card(
+      color: sem == 'vermelho'
+          ? Colors.red.shade50
+          : sem == 'amarelo'
+              ? Colors.amber.shade50
+              : Colors.green.shade50,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.insights_outlined, color: cor),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Inteligência de prazo',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: cor),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(msg, style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade900)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _painelAcoesFluxo(BuildContext context, Liminar l) {
+    final uid = widget.usuarioLogado?.id?.trim();
+    final aid = l.assessorJuridicoId.trim();
+    final souAssessor =
+        uid != null && uid.isNotEmpty && aid.isNotEmpty && uid == aid;
+    final sid = l.setorCompetenteId?.trim();
+    final meuS = widget.meuSetorCompetenteId?.trim();
+    final souSetor =
+        sid != null && meuS != null && sid.isNotEmpty && sid == meuS;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Ações do fluxo (registram data, hora, minuto e segundo)',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (souAssessor &&
+            l.dataRecebimentoAssessor != null &&
+            l.dataEncaminhamentoSetor == null)
+          OutlinedButton.icon(
+            onPressed: () => _dialogEncaminharAssessor(context, l),
+            icon: const Icon(Icons.forward_outlined),
+            label: const Text('Encaminhar documento ao setor competente'),
+          ),
+        if (souSetor && l.dataEncaminhamentoSetor != null)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.sidebarBg),
+            onPressed: () => _dialogAtualizacaoSetor(context, l),
+            icon: const Icon(Icons.edit_note_outlined),
+            label: const Text('Atualizar situação / situação geral / protocolo'),
+          ),
+        if (!souAssessor && !souSetor)
+          Text(
+            'Logue-se como assessor designado ou selecione seu setor (ícone da pasta) para ver ações aqui.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _dialogEncaminharAssessor(BuildContext context, Liminar l) async {
+    final doc = TextEditingController();
+    final prazo = TextEditingController(text: '5');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Encaminhar ao setor competente'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: doc,
+                decoration: const InputDecoration(
+                  labelText: 'Documento elaborado (resumo ou referência)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 4,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: prazo,
+                decoration: const InputDecoration(
+                  labelText: 'Prazo dado ao setor (dias corridos)',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              if (doc.text.trim().isEmpty) return;
+              if (int.tryParse(prazo.text.trim()) == null) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Encaminhar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) {
+      doc.dispose();
+      prazo.dispose();
+      return;
+    }
+    try {
+      await widget.repo.assessorEncaminharAoSetorCompetente(
+        AssessorEncaminharSetorDto(
+          liminarId: l.id,
+          documentoElaborado: doc.text.trim(),
+          prazoDadoSetorDias: int.parse(prazo.text.trim()),
+          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+              ? widget.usuarioLogado!.nome.trim()
+              : 'Assessor',
+        ),
+      );
+      doc.dispose();
+      prazo.dispose();
+      if (context.mounted) {
+        widget.onChanged();
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Encaminhamento registrado com data/hora.')),
+        );
+      }
+    } catch (e) {
+      doc.dispose();
+      prazo.dispose();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+      }
+    }
+  }
+
+  Future<void> _dialogAtualizacaoSetor(BuildContext context, Liminar l) async {
+    MarcadorUnificadoFluxo marcador = MarcadorUnificadoFluxo.analisado;
+    SituacaoGeralLiminar sitGeral = l.situacaoGeral;
+    final compl = TextEditingController(text: l.classificacaoSituacaoComplemento ?? '');
+    final proto = TextEditingController(text: l.numeroProtocolo ?? '');
+    var registrarProtoAgora = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setL) => AlertDialog(
+          title: const Text('Evolução pelo setor competente'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<MarcadorUnificadoFluxo>(
+                  value: marcador,
+                  decoration: const InputDecoration(
+                    labelText: 'Situação / status no processo',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: MarcadorUnificadoFluxo.values
+                      .map(
+                        (m) => DropdownMenuItem(
+                          value: m,
+                          child: Text(m.labelPt, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setL(() => marcador = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                Text('Situação geral', style: Theme.of(ctx).textTheme.labelLarge),
+                Wrap(
+                  spacing: 8,
+                  children: SituacaoGeralLiminar.values.map((e) {
+                    final sel = sitGeral == e;
+                    return ChoiceChip(
+                      label: Text(e.labelPt),
+                      selected: sel,
+                      onSelected: (_) => setL(() => sitGeral = e),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: compl,
+                  decoration: const InputDecoration(
+                    labelText: 'Complemento (obrigatório se marcador for natureza: convênio, SUS, etc.)',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: proto,
+                  decoration: const InputDecoration(
+                    labelText: 'Nº protocolo de cumprimento (opcional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                CheckboxListTile(
+                  value: registrarProtoAgora,
+                  onChanged: (v) => setL(() => registrarProtoAgora = v ?? false),
+                  title: const Text('Registrar data/hora do protocolo agora'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () {
+                if (marcador.alvo == MarcadorAlvo.situacao &&
+                    compl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Informe o complemento para este tipo de marcador.'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Registrar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) {
+      compl.dispose();
+      proto.dispose();
+      return;
+    }
+    try {
+      await widget.repo.setorAtualizarFluxoMarcacao(
+        SetorAtualizacaoFluxoDto(
+          liminarId: l.id,
+          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+              ? widget.usuarioLogado!.nome.trim()
+              : 'Setor',
+          marcador: marcador,
+          situacaoGeral: sitGeral,
+          classificacaoSituacaoComplemento:
+              compl.text.trim().isEmpty ? null : compl.text.trim(),
+          numeroProtocolo: proto.text.trim().isEmpty ? null : proto.text.trim(),
+          dataProtocoloCumprimento: registrarProtoAgora ? DateTime.now() : null,
+        ),
+      );
+      compl.dispose();
+      proto.dispose();
+      if (context.mounted) {
+        widget.onChanged();
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Atualização registrada no histórico.')),
+        );
+      }
+    } catch (e) {
+      compl.dispose();
+      proto.dispose();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+      }
+    }
   }
 
   Widget _tabDocs(Liminar l) {
@@ -558,7 +923,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
     if (l.historico.isEmpty) {
       return const Center(child: Text('Nenhuma alteração registrada'));
     }
-    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+    final df = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: l.historico.length,

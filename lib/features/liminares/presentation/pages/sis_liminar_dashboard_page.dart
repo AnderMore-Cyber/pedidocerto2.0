@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_dashboard_metrics.dart';
+import '../../domain/liminar_fluxo_inteligencia.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
 
-class SisLiminarDashboardPage extends StatelessWidget {
+class SisLiminarDashboardPage extends StatefulWidget {
   const SisLiminarDashboardPage({
     super.key,
     required this.repo,
@@ -18,421 +20,622 @@ class SisLiminarDashboardPage extends StatelessWidget {
   final void Function(String liminarId) onAbrirLiminar;
 
   @override
-  Widget build(BuildContext context) {
-    final m = repo.getDashboardMetrics();
-    final criticas = repo.getCriticas(limit: 10);
-    final prox7 = repo.getProximos7Dias();
+  State<SisLiminarDashboardPage> createState() => _SisLiminarDashboardPageState();
+}
 
-    return SingleChildScrollView(
+class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final screenW = MediaQuery.sizeOf(context).width;
+    final padH = screenW < 600 ? 12.0 : 20.0;
+    final agora = DateTime.now();
+    final todos = widget.repo.all;
+    final m = computeDashboardMetrics(todos, agora);
+
+    final criticas = widget.repo.getCriticas(limit: 50).take(10).toList();
+
+    final prox7 = widget.repo.getProximos7Dias().toList();
+
+    return ColoredBox(
+      color: SisLiminarTheme.pageBg,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1560),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(padH, 16, padH, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _KpiGrid(metrics: m),
+                const SizedBox(height: 18),
+                _painelEstrategicoFluxo(
+                  context,
+                  theme,
+                  todos,
+                  agora,
+                  widget.onAbrirLiminar,
+                ),
+                const SizedBox(height: 18),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final wide = c.maxWidth > 1100;
+                    if (wide) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _chartStatus(context, m),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _chartLinha(context, todos, agora),
+                          ),
+                        ],
+                      );
+                    }
+                    if (c.maxWidth > 720) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _chartStatus(context, m)),
+                          const SizedBox(width: 14),
+                          Expanded(child: _chartLinha(context, todos, agora)),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _chartStatus(context, m),
+                        const SizedBox(height: 14),
+                        _chartLinha(context, todos, agora),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    if (c.maxWidth > 900) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: _tabelaCriticas(
+                              context,
+                              theme,
+                              criticas,
+                              widget.onAbrirLiminar,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _proximos7(
+                              context,
+                              theme,
+                              prox7,
+                              widget.onAbrirLiminar,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _tabelaCriticas(
+                          context,
+                          theme,
+                          criticas,
+                          widget.onAbrirLiminar,
+                        ),
+                        const SizedBox(height: 16),
+                        _proximos7(
+                          context,
+                          theme,
+                          prox7,
+                          widget.onAbrirLiminar,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _painelEstrategicoFluxo(
+  BuildContext context,
+  ThemeData theme,
+  List<Liminar> todos,
+  DateTime agora,
+  void Function(String) onAbrirLiminar,
+) {
+  final risco = liminaresComRiscoDeAtraso(todos, agora);
+  final gargalos = gargalosPorEtapaFluxo(todos, agora);
+  final topGargalos = gargalos.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+
+  return _DashboardCard(
+    title: 'Painel estratégico — fluxo e risco',
+    subtitle:
+        'Processos com risco de atraso (semáforo) e etapas onde mais há pendências',
+    minHeight: 120,
+    bodyFixedHeight: false,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Risco de atraso na entrega (${risco.length})',
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (risco.isEmpty)
+          Text(
+            'Nenhuma liminar ativa em zona amarela ou vermelha.',
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
+          )
+        else
+          ...risco.take(12).map(
+                (l) => ListTile(
+                  dense: true,
+                  leading: Icon(
+                    Icons.warning_amber_rounded,
+                    color: semaforoPrazo(l.prazoFinal, agora) == 'vermelho'
+                        ? Colors.red.shade700
+                        : Colors.amber.shade800,
+                  ),
+                  title: Text(
+                    l.processoSigadoc,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    l.prazoFinal != null
+                        ? 'Prazo ${DateFormat('dd/MM/yyyy', 'pt_BR').format(l.prazoFinal!)} · ${l.nomePaciente}'
+                        : l.nomePaciente,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => onAbrirLiminar(l.id),
+                ),
+              ),
+        const Divider(height: 28),
+        Text(
+          'Onde o processo mais “para” (pendente ou em andamento)',
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (topGargalos.isEmpty)
+          Text(
+            'Sem gargalos mapeados.',
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: topGargalos.take(10).map((e) {
+              return Chip(
+                avatar: CircleAvatar(
+                  backgroundColor: SisLiminarTheme.sidebarBg.withValues(alpha: 0.2),
+                  child: Text(
+                    '${e.value}',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                label: Text(e.key, style: const TextStyle(fontSize: 12)),
+              );
+            }).toList(),
+          ),
+      ],
+    ),
+  );
+}
+
+Widget _chartStatus(BuildContext context, DashboardMetrics m) {
+  final entries = m.porStatus.entries.where((e) => e.value > 0).toList();
+  final colors = [
+    SisLiminarTheme.primaryBlue,
+    SisLiminarTheme.warning,
+    SisLiminarTheme.success,
+    SisLiminarTheme.danger,
+    SisLiminarTheme.purple,
+  ];
+  return _DashboardCard(
+    title: 'Status das liminares',
+    subtitle: 'Distribuição por situação processual',
+    minHeight: 240,
+    child: entries.isEmpty
+        ? Center(
+            child: Text(
+              'Sem dados para o período',
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          )
+        : PieChart(
+            PieChartData(
+              sectionsSpace: 2,
+              centerSpaceRadius: 44,
+              sections: List.generate(entries.length, (i) {
+                final e = entries[i];
+                return PieChartSectionData(
+                  color: colors[i % colors.length],
+                  value: e.value.toDouble(),
+                  title: '${e.value}',
+                  radius: 52,
+                  titleStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                );
+              }),
+            ),
+          ),
+  );
+}
+
+Widget _chartLinha(BuildContext context, List<Liminar> filtrados, DateTime agora) {
+  final m = computeDashboardMetrics(filtrados, agora);
+  final keys = m.entradasPorDia.keys.toList()..sort();
+  final spotsE = <FlSpot>[];
+  final spotsC = <FlSpot>[];
+  for (var i = 0; i < keys.length; i++) {
+    final k = keys[i];
+    spotsE.add(FlSpot(i.toDouble(), (m.entradasPorDia[k] ?? 0).toDouble()));
+    spotsC.add(FlSpot(i.toDouble(), (m.cumprimentosPorDia[k] ?? 0).toDouble()));
+  }
+  return _DashboardCard(
+    title: 'Entradas vs. cumprimentos',
+    subtitle: 'Últimos 30 dias',
+    minHeight: 240,
+    child: LineChart(
+      LineChartData(
+        gridData: const FlGridData(show: true),
+        titlesData: FlTitlesData(
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 22,
+              interval: 5,
+              getTitlesWidget: (v, _) =>
+                  Text('${v.toInt()}', style: const TextStyle(fontSize: 9)),
+            ),
+          ),
+          leftTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: true, reservedSize: 28),
+          ),
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        ),
+        borderData: FlBorderData(show: true),
+        lineBarsData: [
+          LineChartBarData(
+            spots: spotsE,
+            isCurved: true,
+            color: SisLiminarTheme.primaryBlue,
+            barWidth: 2,
+          ),
+          LineChartBarData(
+            spots: spotsC,
+            isCurved: true,
+            color: SisLiminarTheme.success,
+            barWidth: 2,
+          ),
+        ],
+      ),
+      duration: const Duration(milliseconds: 800),
+    ),
+  );
+}
+
+class _DashboardCard extends StatelessWidget {
+  const _DashboardCard({
+    required this.title,
+    this.subtitle,
+    required this.minHeight,
+    required this.child,
+    this.bodyFixedHeight = true,
+  });
+
+  final String title;
+  final String? subtitle;
+  final double minHeight;
+  final Widget child;
+
+  /// Quando `true`, o corpo do card tem altura exatamente [minHeight] (gráficos).
+  /// Quando `false`, usa só altura mínima para o conteúdo poder crescer sem overflow.
+  final bool bodyFixedHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final body = bodyFixedHeight
+        ? SizedBox(height: minHeight, child: child)
+        : ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: child,
+          );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+        boxShadow: SisLiminarTheme.cardShadow,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            body,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _tabelaCriticas(
+  BuildContext context,
+  ThemeData theme,
+  List<Liminar> criticas,
+  void Function(String liminarId) onAbrirLiminar,
+) {
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+      border: Border.all(
+        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+      ),
+      boxShadow: SisLiminarTheme.cardShadow,
+    ),
+    child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _KpiGrid(metrics: m),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, c) {
-              final wide = c.maxWidth > 1100;
-              if (wide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _chartStatus(m)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _chartComarca(m)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _chartLinha(repo)),
-                  ],
-                );
-              }
-              return Column(
-                children: [
-                  _chartStatus(m),
-                  const SizedBox(height: 12),
-                  _chartComarca(m),
-                  const SizedBox(height: 12),
-                  _chartLinha(repo),
-                ],
-              );
-            },
+          Row(
+            children: [
+              Text(
+                'Liminares críticas',
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () {},
+                child: const Text('Ver todas'),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          Text(
+            'Priorize cumprimento e manifestações',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const Divider(height: 24),
           LayoutBuilder(
             builder: (context, c) {
-              if (c.maxWidth > 900) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                        flex: 2, child: _tabelaCriticas(context, criticas)),
-                    const SizedBox(width: 16),
-                    Expanded(child: _proximos7(context, prox7)),
-                  ],
+              if (c.maxWidth < 600) {
+                return Column(
+                  children: criticas
+                      .map(
+                        (l) => Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: theme.colorScheme.outlineVariant),
+                          ),
+                          child: ListTile(
+                            title: Text(l.processoSigadoc),
+                            subtitle: Text('${l.nomePaciente} · ${l.comarca}'),
+                            trailing: FilledButton(
+                              onPressed: () => onAbrirLiminar(l.id),
+                              child: const Text('Registrar'),
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
                 );
               }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _tabelaCriticas(context, criticas),
-                  const SizedBox(height: 16),
-                  _proximos7(context, prox7),
-                ],
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStatePropertyAll(
+                    theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  ),
+                  columns: const [
+                    DataColumn(label: Text('Processo / paciente')),
+                    DataColumn(label: Text('Comarca')),
+                    DataColumn(label: Text('Prazo')),
+                    DataColumn(label: Text('Status')),
+                    DataColumn(label: Text('Assessor')),
+                    DataColumn(label: Text('Ação')),
+                  ],
+                  rows: [
+                    for (final l in criticas)
+                      DataRow(
+                        cells: [
+                          DataCell(
+                            InkWell(
+                              onTap: () => onAbrirLiminar(l.id),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    l.processoSigadoc,
+                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                  Text(
+                                    l.nomePaciente,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          DataCell(Text(l.comarca)),
+                          DataCell(Text(_contador(l))),
+                          DataCell(_badgeStatus(l.status)),
+                          DataCell(Text(l.assessorJuridicoNome)),
+                          DataCell(
+                            FilledButton(
+                              onPressed: () => onAbrirLiminar(l.id),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: SisLiminarTheme.primaryBlue,
+                              ),
+                              child: const Text('Registrar'),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               );
             },
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
-  Widget _chartStatus(DashboardMetrics m) {
-    final entries = m.porStatus.entries.where((e) => e.value > 0).toList();
-    final colors = [
-      SisLiminarTheme.primaryBlue,
-      SisLiminarTheme.warning,
-      SisLiminarTheme.success,
-      SisLiminarTheme.danger,
-      SisLiminarTheme.purple,
-    ];
-    return _chartCard(
-      title: 'Status das liminares',
-      height: 240,
-      child: entries.isEmpty
-          ? const Center(child: Text('Sem dados'))
-          : PieChart(
-              PieChartData(
-                sectionsSpace: 2,
-                centerSpaceRadius: 44,
-                sections: List.generate(entries.length, (i) {
-                  final e = entries[i];
-                  return PieChartSectionData(
-                    color: colors[i % colors.length],
-                    value: e.value.toDouble(),
-                    title: '${e.value}',
-                    radius: 52,
-                    titleStyle: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white),
-                  );
-                }),
-              ),
-            ),
-    );
+String _contador(Liminar l) {
+  final d = duracaoAtePrazo(l.prazoFinal, DateTime.now());
+  if (d == null) return '—';
+  if (d.isNegative) {
+    final days = d.inDays.abs();
+    return '-${days}d';
   }
+  return '${d.inDays}d ${d.inHours.remainder(24)}h';
+}
 
-  Widget _chartComarca(DashboardMetrics m) {
-    final top = m.porComarca.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final take = top.take(5).toList();
-    return _chartCard(
-      title: 'Liminares por comarca (top 5)',
-      height: 240,
-      child: take.isEmpty
-          ? const Center(child: Text('Sem dados'))
-          : BarChart(
-              BarChartData(
-                alignment: BarChartAlignment.spaceAround,
-                maxY: (take.isEmpty ? 1 : take.first.value).toDouble() + 2,
-                gridData: const FlGridData(show: true),
-                titlesData: FlTitlesData(
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 28,
-                      getTitlesWidget: (v, _) {
-                        final i = v.toInt();
-                        if (i < 0 || i >= take.length) {
-                          return const SizedBox.shrink();
-                        }
-                        final name = take[i].key;
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            name.length > 8 ? '${name.substring(0, 7)}…' : name,
-                            style: const TextStyle(fontSize: 9),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  leftTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: true, reservedSize: 24),
-                  ),
-                  topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false)),
-                ),
-                borderData: FlBorderData(show: true),
-                barGroups: List.generate(
-                  take.length,
-                  (i) => BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: take[i].value.toDouble(),
-                        width: 18,
-                        color: SisLiminarTheme.primaryBlue,
-                        borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(4)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-    );
+Widget _badgeStatus(StatusLiminar s) {
+  Color c;
+  switch (s) {
+    case StatusLiminar.cumprida:
+      c = SisLiminarTheme.success;
+      break;
+    case StatusLiminar.atrasada:
+      c = SisLiminarTheme.danger;
+      break;
+    case StatusLiminar.emCumprimento:
+      c = SisLiminarTheme.warning;
+      break;
+    default:
+      c = SisLiminarTheme.primaryBlue;
   }
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      border: Border.all(color: c),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      s.labelPt,
+      style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  );
+}
 
-  Widget _chartLinha(LiminaresRepository repo) {
-    final m = repo.getDashboardMetrics();
-    final keys = m.entradasPorDia.keys.toList()..sort();
-    final spotsE = <FlSpot>[];
-    final spotsC = <FlSpot>[];
-    for (var i = 0; i < keys.length; i++) {
-      final k = keys[i];
-      spotsE.add(FlSpot(i.toDouble(), (m.entradasPorDia[k] ?? 0).toDouble()));
-      spotsC
-          .add(FlSpot(i.toDouble(), (m.cumprimentosPorDia[k] ?? 0).toDouble()));
-    }
-    return _chartCard(
-      title: 'Entradas vs. cumprimentos (30 dias)',
-      height: 240,
-      child: LineChart(
-        LineChartData(
-          gridData: const FlGridData(show: true),
-          titlesData: FlTitlesData(
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 22,
-                interval: 5,
-                getTitlesWidget: (v, _) =>
-                    Text('${v.toInt()}', style: const TextStyle(fontSize: 9)),
-              ),
-            ),
-            leftTitles: const AxisTitles(
-                sideTitles: SideTitles(showTitles: true, reservedSize: 28)),
-            topTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+Widget _proximos7(
+  BuildContext context,
+  ThemeData theme,
+  List<Liminar> list,
+  void Function(String liminarId) onAbrirLiminar,
+) {
+  final df = DateFormat('dd/MM', 'pt_BR');
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+      border: Border.all(
+        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+      ),
+      boxShadow: SisLiminarTheme.cardShadow,
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Próximos 7 dias',
+            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
-          borderData: FlBorderData(show: true),
-          lineBarsData: [
-            LineChartBarData(
-              spots: spotsE,
-              isCurved: true,
-              color: SisLiminarTheme.primaryBlue,
-              barWidth: 2,
+          Text(
+            'Prazos a vencer',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            LineChartBarData(
-              spots: spotsC,
-              isCurved: true,
-              color: SisLiminarTheme.success,
-              barWidth: 2,
-            ),
-          ],
-        ),
-        duration: const Duration(milliseconds: 800),
-      ),
-    );
-  }
-
-  Widget _chartCard(
-      {required String title, required double height, required Widget child}) {
-    return Material(
-      color: Colors.white,
-      elevation: 1,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-            SizedBox(height: height, child: child),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _tabelaCriticas(BuildContext context, List<Liminar> criticas) {
-    return Material(
-      color: Colors.white,
-      elevation: 1,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text('Liminares críticas',
-                    style: TextStyle(fontWeight: FontWeight.w800)),
-                const Spacer(),
-                TextButton(onPressed: () {}, child: const Text('Ver todas →')),
-              ],
-            ),
-            const Divider(),
-            LayoutBuilder(
-              builder: (context, c) {
-                if (c.maxWidth < 600) {
-                  return Column(
-                    children: criticas
-                        .map(
-                          (l) => Card(
-                            child: ListTile(
-                              title: Text(l.processoSigadoc),
-                              subtitle:
-                                  Text('${l.nomePaciente} · ${l.comarca}'),
-                              trailing: FilledButton(
-                                onPressed: () => onAbrirLiminar(l.id),
-                                child: const Text('Registrar'),
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  );
-                }
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: DataTable(
-                    columns: const [
-                      DataColumn(label: Text('Processo / paciente')),
-                      DataColumn(label: Text('Comarca')),
-                      DataColumn(label: Text('Prazo')),
-                      DataColumn(label: Text('Status')),
-                      DataColumn(label: Text('Assessor')),
-                      DataColumn(label: Text('Ação')),
-                    ],
-                    rows: [
-                      for (final l in criticas)
-                        DataRow(
-                          cells: [
-                            DataCell(
-                              InkWell(
-                                onTap: () => onAbrirLiminar(l.id),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(l.processoSigadoc,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w600)),
-                                    Text(l.nomePaciente,
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey.shade700)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            DataCell(Text(l.comarca)),
-                            DataCell(Text(_contador(l))),
-                            DataCell(_badgeStatus(l.status)),
-                            DataCell(Text(l.assessorJuridicoNome)),
-                            DataCell(
-                              FilledButton(
-                                onPressed: () => onAbrirLiminar(l.id),
-                                style: FilledButton.styleFrom(
-                                    backgroundColor:
-                                        SisLiminarTheme.primaryBlue),
-                                child: const Text('Registrar'),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _contador(Liminar l) {
-    final d = duracaoAtePrazo(l.prazoFinal, DateTime.now());
-    if (d == null) return '—';
-    if (d.isNegative) {
-      final days = d.inDays.abs();
-      return '-${days}d';
-    }
-    return '${d.inDays}d ${d.inHours.remainder(24)}h';
-  }
-
-  Widget _badgeStatus(StatusLiminar s) {
-    Color c;
-    switch (s) {
-      case StatusLiminar.cumprida:
-        c = SisLiminarTheme.success;
-        break;
-      case StatusLiminar.atrasada:
-        c = SisLiminarTheme.danger;
-        break;
-      case StatusLiminar.emCumprimento:
-        c = SisLiminarTheme.warning;
-        break;
-      default:
-        c = SisLiminarTheme.primaryBlue;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        border: Border.all(color: c),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(s.labelPt,
-          style:
-              TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
-    );
-  }
-
-  Widget _proximos7(BuildContext context, List<Liminar> list) {
-    final df = DateFormat('dd/MM', 'pt_BR');
-    return Material(
-      color: Colors.white,
-      elevation: 1,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Próximos 7 dias',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            const Divider(),
-            if (list.isEmpty)
-              Text('Nenhum vencimento.',
-                  style: TextStyle(color: Colors.grey.shade600))
-            else
-              ...list.take(6).map(
-                    (l) => ListTile(
-                      dense: true,
-                      title: Text(l.nomePaciente,
-                          style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(
-                          '${l.processoSigadoc} · ${l.especialidade} · ${l.comarca}'),
-                      trailing: Chip(
-                        label: Text(df.format(l.prazoFinal ?? DateTime.now())),
-                        backgroundColor:
-                            SisLiminarTheme.warning.withValues(alpha: 0.25),
-                      ),
-                      onTap: () => onAbrirLiminar(l.id),
+          ),
+          const Divider(height: 20),
+          if (list.isEmpty)
+            Text(
+              'Nenhum vencimento.',
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            )
+          else
+            ...list.take(6).map(
+                  (l) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l.nomePaciente,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
+                    subtitle: Text(
+                      '${l.processoSigadoc} · ${l.especialidade} · ${l.comarca}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Chip(
+                      label: Text(df.format(l.prazoFinal ?? DateTime.now())),
+                      backgroundColor: SisLiminarTheme.warning.withValues(alpha: 0.22),
+                      side: BorderSide.none,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onTap: () => onAbrirLiminar(l.id),
                   ),
-          ],
-        ),
+                ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _KpiGrid extends StatelessWidget {
@@ -442,71 +645,94 @@ class _KpiGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final m = metrics;
     final fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ');
     final items = <_KpiItem>[
-      _KpiItem('Liminares ativas', '${m.totalAtivas}', Icons.balance,
-          SisLiminarTheme.primaryBlue, null),
-      _KpiItem('Vencendo em 24h', '${m.vencendo24h}', Icons.warning_amber,
-          SisLiminarTheme.danger, SisLiminarTheme.danger),
-      _KpiItem('Vencendo em 72h', '${m.vencendo72h}', Icons.schedule,
-          SisLiminarTheme.warning, SisLiminarTheme.warning),
-      _KpiItem('Cumpridas (semana)', '${m.cumpridasSemana}', Icons.check_circle,
-          SisLiminarTheme.success, SisLiminarTheme.success),
-      _KpiItem('Em atraso', '${m.emAtraso}', Icons.gavel,
-          SisLiminarTheme.danger, SisLiminarTheme.danger),
+      _KpiItem('Liminares ativas', '${m.totalAtivas}', Icons.balance_rounded,
+          SisLiminarTheme.primaryBlue),
+      _KpiItem('Vencendo em 24h', '${m.vencendo24h}', Icons.warning_amber_rounded,
+          SisLiminarTheme.danger),
+      _KpiItem('Vencendo em 72h', '${m.vencendo72h}', Icons.schedule_rounded,
+          SisLiminarTheme.warning),
+      _KpiItem('Cumpridas (semana)', '${m.cumpridasSemana}', Icons.check_circle_rounded,
+          SisLiminarTheme.success),
+      _KpiItem('Em atraso', '${m.emAtraso}', Icons.gavel_rounded,
+          SisLiminarTheme.danger),
       _KpiItem('Aguard. manifestação', '${m.aguardandoManifestacao}',
-          Icons.trending_up, SisLiminarTheme.purple, null),
-      _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money,
-          Colors.grey.shade700, null),
+          Icons.trending_up_rounded, SisLiminarTheme.purple),
+      _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money_rounded,
+          theme.colorScheme.onSurfaceVariant),
     ];
 
     return LayoutBuilder(
       builder: (context, c) {
         final w = c.maxWidth;
-        final cross = w > 1200 ? 7 : (w > 700 ? 3 : 2);
+        final cross = w > 1200
+            ? 7
+            : w > 900
+                ? 4
+                : w > 520
+                    ? 2
+                    : 1;
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cross,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 2.2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: cross == 1 ? 3.4 : 2.15,
           ),
           itemCount: items.length,
           itemBuilder: (context, i) {
             final it = items[i];
-            return Material(
-              color: Colors.white,
-              elevation: 1,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                decoration: it.borderTop != null
-                    ? BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border(
-                            top: BorderSide(color: it.borderTop!, width: 3)),
-                      )
-                    : null,
-                padding: const EdgeInsets.all(12),
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+                border: Border.all(
+                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                ),
+                boxShadow: SisLiminarTheme.cardShadow,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   children: [
-                    Icon(it.icon, color: it.iconColor),
-                    const SizedBox(width: 8),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: it.iconColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(it.icon, color: it.iconColor, size: 22),
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(it.valor,
-                              style: const TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w800),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                          Text(it.titulo,
-                              style: TextStyle(
-                                  fontSize: 10, color: Colors.grey.shade700)),
+                          Text(
+                            it.valor,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 20,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            it.titulo,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              height: 1.2,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ],
                       ),
                     ),
@@ -522,10 +748,9 @@ class _KpiGrid extends StatelessWidget {
 }
 
 class _KpiItem {
-  _KpiItem(this.titulo, this.valor, this.icon, this.iconColor, this.borderTop);
+  _KpiItem(this.titulo, this.valor, this.icon, this.iconColor);
   final String titulo;
   final String valor;
   final IconData icon;
   final Color iconColor;
-  final Color? borderTop;
 }
