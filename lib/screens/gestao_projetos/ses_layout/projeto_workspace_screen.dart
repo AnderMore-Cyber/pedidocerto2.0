@@ -100,6 +100,58 @@ List<InlineSpan> _spansComentarioTexto(String texto, TextStyle base) {
   return spans;
 }
 
+/// Separador automático entre o bloco de citações/menções e o texto da mensagem.
+const int _kEspacosDepoisCitacaoComentario = 5;
+
+String get _kSepDepoisCitacaoComentario =>
+    ' ' * _kEspacosDepoisCitacaoComentario;
+
+enum _ComentInserirKind { usuario, plano }
+
+_ComentInserirKind? _kindTrechoComentarioInserido(String trecho) {
+  if (trecho.startsWith('[[user:')) return _ComentInserirKind.usuario;
+  if (trecho.startsWith('[[etapa:') ||
+      trecho.startsWith('[[entrega:') ||
+      trecho.startsWith('[[tarefa:')) {
+    return _ComentInserirKind.plano;
+  }
+  return null;
+}
+
+bool _textoTerminaComTokenCitacaoComentario(String s) {
+  final t = s.trimRight();
+  return RegExp(r'\[\[(?:etapa|entrega|tarefa|user):[^\]]+\]\]$').hasMatch(t);
+}
+
+String? _ultimoTokenCitacaoNoFim(String bTrim) {
+  final re = RegExp(r'\[\[(?:etapa|entrega|tarefa|user):[^\]]+\]\]');
+  RegExpMatch? last;
+  for (final m in re.allMatches(bTrim)) {
+    last = m;
+  }
+  if (last == null || last.end != bTrim.length) return null;
+  return bTrim.substring(last.start, last.end);
+}
+
+/// Normaliza `autor : mensagem` e espaços em torno de `-` / `|` ao enviar.
+String _normalizarCorpoComentarioEnvio(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return s;
+  final sep = _kSepDepoisCitacaoComentario;
+  final i = s.indexOf(' : ');
+  if (i > 0 && s.substring(0, i).contains(']]')) {
+    final left = s.substring(0, i).trim();
+    final right = s.substring(i + 3).trim();
+    s = '$left$sep$right';
+  }
+  s = s.replaceAll(RegExp(r'\s*-\s*'), ' - ');
+  s = s.replaceAll(RegExp(r'\s*\|\s*'), ' | ');
+  while (s.contains('$sep$sep')) {
+    s = s.replaceAll('$sep$sep', sep);
+  }
+  return s;
+}
+
 /// Cores lavadas das colunas do Kanban (fundo + borda lateral).
 abstract final class _KanbanColores {
   static const Color todoBg = Color(0xFFE8F5E9);
@@ -197,6 +249,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   final Set<String> _kanban5w2hAberto = {};
   /// Checklist do cartão Kanban: fechado por padrão para não poluir o cartão.
   final Set<String> _kanbanChecklistAberto = {};
+  /// Por entrega: lista de tarefas arquivadas expandida no agrupamento do Kanban.
+  final Set<String> _kanbanEntregaArquivadosExpandido = {};
+  /// Por tarefa: itens de checklist arquivados expandidos no cartão.
+  final Set<String> _kanbanChecklistArquivadoExpandido = {};
 
   List<ProjectCommentModel> _comentariosRemoto = [];
   bool _carregandoComentarios = false;
@@ -395,7 +451,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Future<void> _enviarComentarioServidor() async {
-    final t = _comentarioCtrl.text.trim();
+    final t = _normalizarCorpoComentarioEnvio(_comentarioCtrl.text);
     if (t.isEmpty) return;
     final aid = widget.usuarioLogado?.id;
     if (aid == null || aid.isEmpty) {
@@ -508,6 +564,32 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       }
     }
     out.sort((a, b) => a.task.dataFim.compareTo(b.task.dataFim));
+    return out;
+  }
+
+  List<_TaskFlat> _taskFlatsTarefasArquivadasNaDemanda(
+    ProjectAreaTree at,
+    ProjectDemandTree dt,
+    int etapaOrdem1,
+    int demandOrdem1,
+  ) {
+    final etapaArq = at.area.arquivadoAt != null;
+    final demArq = dt.demand.arquivadoAt != null;
+    final out = <_TaskFlat>[];
+    for (var ti = 0; ti < dt.tasks.length; ti++) {
+      final task = dt.tasks[ti];
+      if (task.arquivadoAt == null) continue;
+      out.add(_TaskFlat(
+        areaNome: at.area.nome,
+        demandNome: dt.demand.nome,
+        task: task,
+        etapaOrdem: etapaOrdem1,
+        demandOrdem: demandOrdem1,
+        tarefaOrdem: ti + 1,
+        etapaArquivada: etapaArq,
+        demandaArquivada: demArq,
+      ));
+    }
     return out;
   }
 
@@ -664,6 +746,29 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Tarefa atualizada.')));
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
+  Future<void> _editarEntregaKanban(ProjectAreaTree at, ProjectDemandTree dt) async {
+    final m = await showDemandaFormDialog(
+      context,
+      area: at.area,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      existente: dt.demand,
+      usuarioRepo: _userRepo,
+      arvorePlano: _tree,
+    );
+    if (m == null) return;
+    try {
+      await _repo.atualizarDemanda(m);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrega atualizada.')),
+        );
       }
     } catch (e) {
       await _snackErro(e);
@@ -2403,7 +2508,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               Text(
                 podePlano
                     ? 'Arraste o cartão para outra coluna (exceto controles do checklist, botão 5W2H e menu ⋮). '
-                        'Ao mover, você pode registrar uma observação; o histórico fica na aba Histórico.'
+                        'Toque no cartão ou use ⋮ para editar a tarefa; no cabeçalho da entrega, ⋮ inclui «Editar entrega». '
+                        'Em cada entrega e em cada tarefa há expansão para itens arquivados (tarefas / checklist). '
+                        'Ao mover de coluna, você pode registrar observação; o histórico fica na aba Histórico.'
                     : 'Visualização do Kanban. Quem faz parte do projeto pode alterar status quando o plano estiver editável.',
                 style: TextStyle(
                     fontSize: 12, color: Colors.grey.shade700, height: 1.35),
@@ -2542,6 +2649,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final pid = widget.projetoId;
     try {
       switch (v) {
+        case 'editar_entrega':
+          await _editarEntregaKanban(at, dt);
+          return;
         case 'arquivar_entrega':
           if (!await _confirmarDestrutivo(
             'Arquivar entrega?',
@@ -2680,6 +2790,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         onSelected: (v) =>
                             unawaited(_acaoMenuEntregaKanban(v, at, dt)),
                         itemBuilder: (ctx) => [
+                          if (podeEditar)
+                            const PopupMenuItem(
+                              value: 'editar_entrega',
+                              child: Text('Editar entrega…'),
+                            ),
+                          if (podeEditar) const PopupMenuDivider(),
                           if (!demandaArq)
                             const PopupMenuItem(
                               value: 'arquivar_entrega',
@@ -2737,13 +2853,23 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     avisoDemandaIncluiTarefasComPreRequisito(dt, compact: true),
                   ],
                 ),
-                children: nestaColuna.map((tk) {
-                  final tf = coluna.firstWhere((x) => x.task.id == tk.id);
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
-                  );
-                }).toList(),
+                children: [
+                  ...nestaColuna.map((tk) {
+                    final tf = coluna.firstWhere((x) => x.task.id == tk.id);
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
+                    );
+                  }),
+                  ..._kanbanBlocoArquivadosNaEntrega(
+                    at,
+                    dt,
+                    ai + 1,
+                    di + 1,
+                    df,
+                    podeEditar: podeEditar,
+                  ),
+                ],
               ),
             ),
           ),
@@ -2773,9 +2899,70 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return out;
   }
 
+  /// Linha expansível com tarefas arquivadas da entrega (dentro do grupo Kanban).
+  List<Widget> _kanbanBlocoArquivadosNaEntrega(
+    ProjectAreaTree at,
+    ProjectDemandTree dt,
+    int etapaOrdem1,
+    int demandOrdem1,
+    DateFormat df, {
+    required bool podeEditar,
+  }) {
+    final arq = _taskFlatsTarefasArquivadasNaDemanda(
+        at, dt, etapaOrdem1, demandOrdem1);
+    if (arq.isEmpty) return [];
+    final did = dt.demand.id;
+    final exp = _kanbanEntregaArquivadosExpandido.contains(did);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        child: InkWell(
+          onTap: () => setState(() {
+            if (exp) {
+              _kanbanEntregaArquivadosExpandido.remove(did);
+            } else {
+              _kanbanEntregaArquivadosExpandido.add(did);
+            }
+          }),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: Row(
+              children: [
+                Icon(
+                  exp ? Icons.expand_less : Icons.archive_outlined,
+                  size: 22,
+                  color: Colors.brown.shade700,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tarefas arquivadas (${arq.length})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.brown.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (exp)
+        for (final tf in arq)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
+          ),
+    ];
+  }
+
   /// Entregas ativas sem tarefas: visíveis em «A fazer» para não «sumirem» do quadro.
   List<Widget> _widgetsEntregasSemTarefasColunaAfazer({
     required bool podeEditar,
+    required DateFormat df,
   }) {
     final tree = _tree;
     if (tree == null) return [];
@@ -2796,6 +2983,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               ordemEtapa: ai + 1,
               ordemEntrega: di + 1,
               podeEditar: podeEditar,
+              df: df,
             ),
           ),
         );
@@ -2810,6 +2998,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     required int ordemEtapa,
     required int ordemEntrega,
     required bool podeEditar,
+    required DateFormat df,
   }) {
     final nome = dt.demand.nome;
     return Material(
@@ -2847,6 +3036,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     onSelected: (v) =>
                         unawaited(_acaoMenuEntregaKanban(v, at, dt)),
                     itemBuilder: (ctx) => [
+                      const PopupMenuItem(
+                        value: 'editar_entrega',
+                        child: Text('Editar entrega…'),
+                      ),
+                      const PopupMenuDivider(),
                       const PopupMenuItem(
                         value: 'arquivar_entrega',
                         child: Text('Arquivar entrega'),
@@ -2886,6 +3080,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 ),
               ),
             ],
+            ..._kanbanBlocoArquivadosNaEntrega(
+              at,
+              dt,
+              ordemEtapa,
+              ordemEntrega,
+              df,
+              podeEditar: podeEditar,
+            ),
           ],
         ),
       ),
@@ -3124,6 +3326,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final aberto5 = _kanban5w2hAberto.contains(t.id);
     final itensCk =
         t.checklistItems.where((c) => c.arquivadoAt == null).toList();
+    final itensCkArq =
+        t.checklistItems.where((c) => c.arquivadoAt != null).toList();
     final nCkOk = itensCk.where((c) => c.concluido).length;
 
     return Material(
@@ -3508,6 +3712,61 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           ),
                         ),
                       ],
+                      if (itensCkArq.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        InkWell(
+                          onTap: () => setState(() {
+                            if (_kanbanChecklistArquivadoExpandido
+                                .contains(t.id)) {
+                              _kanbanChecklistArquivadoExpandido.remove(t.id);
+                            } else {
+                              _kanbanChecklistArquivadoExpandido.add(t.id);
+                            }
+                          }),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 6, horizontal: 2),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _kanbanChecklistArquivadoExpandido
+                                          .contains(t.id)
+                                      ? Icons.expand_less
+                                      : Icons.inventory_2_outlined,
+                                  size: 22,
+                                  color: Colors.brown.shade700,
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    'Checklist arquivado (${itensCkArq.length})',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.brown.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_kanbanChecklistArquivadoExpandido.contains(t.id))
+                          for (final it in itensCkArq)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                it.titulo,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  height: 1.3,
+                                  color: Colors.brown.shade800,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ),
+                      ],
                     ],
                   ),
                 ),
@@ -3653,7 +3912,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       ),
     );
     final extrasAfazer = colunaStatus == TaskStatusProjeto.aberta
-        ? _widgetsEntregasSemTarefasColunaAfazer(podeEditar: podeEditar)
+        ? _widgetsEntregasSemTarefasColunaAfazer(
+            podeEditar: podeEditar, df: df)
         : <Widget>[];
 
     final grupos = tasks.isEmpty
@@ -5503,13 +5763,45 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final sel = c.selection;
     final start = sel.isValid ? sel.start.clamp(0, t.length) : t.length;
     final end = sel.isValid ? sel.end.clamp(0, t.length) : t.length;
-    final a = start <= end ? start : end;
-    final b = start <= end ? end : start;
-    final insert = trecho.endsWith(' ') ? trecho : '$trecho ';
-    c.value = TextEditingValue(
-      text: t.replaceRange(a, b, insert),
-      selection: TextSelection.collapsed(offset: a + insert.length),
-    );
+    final lo = start <= end ? start : end;
+    final hi = start <= end ? end : start;
+
+    var before = t.substring(0, lo);
+    final after = t.substring(hi);
+    final sep = _kSepDepoisCitacaoComentario;
+
+    if (before.endsWith(sep)) {
+      before = before.substring(0, before.length - sep.length);
+    }
+
+    final bTrim = before.trimRight();
+    final kind = _kindTrechoComentarioInserido(trecho);
+
+    if (kind != null &&
+        (bTrim.isEmpty || _textoTerminaComTokenCitacaoComentario(bTrim))) {
+      final newBefore = bTrim;
+      final insert = bTrim.isEmpty
+          ? '$trecho$sep'
+          : () {
+              final prev = _ultimoTokenCitacaoNoFim(bTrim);
+              if (prev == null) return '$trecho$sep';
+              final pk = _kindTrechoComentarioInserido(prev);
+              final joiner = pk == kind ? ' - ' : ' | ';
+              return '$joiner$trecho$sep';
+            }();
+      final newText = newBefore + insert + after;
+      c.value = TextEditingValue(
+        text: newText,
+        selection:
+            TextSelection.collapsed(offset: newBefore.length + insert.length),
+      );
+    } else {
+      final ins = trecho.endsWith(' ') ? trecho : '$trecho ';
+      c.value = TextEditingValue(
+        text: t.replaceRange(lo, hi, ins),
+        selection: TextSelection.collapsed(offset: lo + ins.length),
+      );
+    }
     _comentarioFocus.requestFocus();
   }
 
@@ -6211,8 +6503,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
           child: Text(
-            'Visível para quem tem acesso ao projeto. Use # para citar o plano e @ para mencionar '
-            'alguém da equipe (matrícula); menções geram aviso no Painel até você abrir esta aba.',
+            'Visível para quem tem acesso ao projeto. # insere citação ao plano e @ insere menção; '
+            'entre citações do mesmo tipo use traço ( - ), entre menção e plano use barra ( | ). '
+            'Após o bloco de citações o app coloca 5 espaços para você escrever a mensagem; '
+            'também pode usar « : » antes do texto (será normalizado ao enviar). '
+            'Menções geram aviso no Painel até você abrir esta aba.',
             style: TextStyle(
                 fontSize: 12, color: Colors.grey.shade600, height: 1.35),
           ),
@@ -6238,7 +6533,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Use o campo abaixo. Botão # cita etapa, entrega ou tarefa; @ menciona usuário (com matrícula).',
+                              'Use o campo abaixo. # cita etapa, entrega ou tarefa; @ menciona usuário. '
+                              'Várias citações: traço entre iguais, barra entre menção e plano; 5 espaços antes da mensagem.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   color: Colors.grey.shade600, height: 1.35),
@@ -6350,7 +6646,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       ),
                       Expanded(
                         child: Text(
-                          '# cita o plano · @ menciona pessoa',
+                          '# plano · @ pessoa · - iguais · | misto · 5 espaços → mensagem',
                           style: TextStyle(
                               fontSize: 11, color: Colors.grey.shade600),
                           textAlign: TextAlign.end,
