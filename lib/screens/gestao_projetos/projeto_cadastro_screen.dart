@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../modules/gestao_projetos/services/projetos_date_bounds_service.dart';
+import '../../modules/gestao_projetos/services/projeto_visibilidade_ses.dart';
 import '../../modules/gestao_projetos/services/tap_hierarquia_codigo.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
@@ -43,7 +44,8 @@ class ProjetoCadastroScreen extends StatefulWidget {
   /// Usuário da sessão: registro do TAP (nome, cargo, matrícula, unidade) e trilha de aprovação.
   final UsuarioModel? usuarioLogado;
 
-  /// Aberto pelo workspace: mantém a aba Plano editável mesmo com projeto em execução.
+  /// Legado: a aba Plano usa as mesmas regras do workspace (equipe RACI, gestor, etc.);
+  /// este flag não altera mais essa permissão (mantido por compatibilidade de chamadas).
   final bool permitirEdicaoPlanoForaRascunho;
 
   @override
@@ -108,8 +110,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   /// Membro do time **Alta Gestão** (homologação do TAP no painel dedicado).
   bool _membroAltaGestao = false;
 
-  /// Conteúdo do TAP (termo + plano) só pode ser alterado por quem cadastrou ou pela Alta Gestão.
-  bool get _usuarioPodeEditarConteudoTap {
+  /// Equipe formal do projeto (aba Equipe no workspace / `project_team_members`).
+  List<ProjectTeamMemberModel> _equipeProjeto = [];
+
+  /// Termo de abertura, envio do TAP e botões **Salvar** / rascunho: criador ou Alta Gestão.
+  bool get _usuarioPodeEditarTermoTapCompleto {
     if (_projetoId.isEmpty) return true;
     final u = widget.usuarioLogado?.id;
     if (u == null || u.isEmpty) return false;
@@ -119,8 +124,26 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     return _membroAltaGestao;
   }
 
+  /// Etapas, entregas e tarefas: mesmo critério do workspace (equipe RACI, gestor, patrocinador, etc.).
+  bool get _usuarioPodeOperarNoPlanoProjeto {
+    final u = widget.usuarioLogado?.id;
+    if (u == null || u.isEmpty) return false;
+    if (_membroAltaGestao) return true;
+    final p = _projetoSalvo ?? widget.projetoExistente;
+    if (p == null) return true;
+    if (p.createdBy != null && p.createdBy == u) return true;
+    if (p.gerenteProjetoId == u) return true;
+    if (p.patrocinadorId == u) return true;
+    if (_equipeProjeto.any((m) => m.usuarioId == u)) return true;
+    final tree = _planoArvore;
+    if (tree != null && usuarioEhResponsavelEmAlgumaTarefa(tree, u)) {
+      return true;
+    }
+    return false;
+  }
+
   bool get _termoSomenteLeitura =>
-      _projetoId.isNotEmpty && !_usuarioPodeEditarConteudoTap;
+      _projetoId.isNotEmpty && !_usuarioPodeEditarTermoTapCompleto;
 
   @override
   void initState() {
@@ -197,16 +220,28 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   Map<String, String> _responsaveisRapidosPlanoTarefa() =>
       responsaveisPlanoVisiveisParaTarefa(responsaveisUnicosDoPlano(_planoArvore), _membrosTimesIds);
 
-  bool get _podeEditarPlanoNoTap =>
-      _usuarioPodeEditarConteudoTap &&
-      (widget.permitirEdicaoPlanoForaRascunho ||
-          _status == StatusProjetoPublico.rascunho ||
-          _status == StatusProjetoPublico.emAnalise);
+  bool get _podeEditarPlanoNoTap {
+    if (_projetoId.isEmpty) return true;
+    if (_status == StatusProjetoPublico.encerrado ||
+        _status == StatusProjetoPublico.cancelado) {
+      return false;
+    }
+    return _usuarioPodeOperarNoPlanoProjeto;
+  }
 
   Future<void> _carregarPlano() async {
-    if (_projetoId.isEmpty) return;
+    if (_projetoId.isEmpty) {
+      if (mounted) {
+        setState(() => _equipeProjeto = []);
+      }
+      return;
+    }
     setState(() => _planoCarregando = true);
     try {
+      var equipe = <ProjectTeamMemberModel>[];
+      try {
+        equipe = await _repo.listarEquipeProjeto(_projetoId);
+      } catch (_) {}
       final results = await Future.wait([
         _repo.listarTimes(),
         _repo.carregarArvoreProjeto(_projetoId),
@@ -218,6 +253,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         _times = results[0] as List<TeamModel>;
         _planoArvore = tree;
         _membrosTimesIds = results[2] as Set<String>;
+        _equipeProjeto = equipe;
         _planoCarregando = false;
       });
       await _carregarDadosUsuariosDoPlano(tree);
@@ -533,7 +569,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     setState(() {
       _erroForm = null;
     });
-    if (_projetoId.isNotEmpty && !_usuarioPodeEditarConteudoTap) {
+    if (_projetoId.isNotEmpty && !_usuarioPodeEditarTermoTapCompleto) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -701,7 +737,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       );
       return;
     }
-    if (!_usuarioPodeEditarConteudoTap) {
+    if (!_usuarioPodeEditarTermoTapCompleto) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -1128,14 +1164,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     label: const Text('PDF'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarTermoTapCompleto)
                         ? _salvarComoRascunho
                         : null,
                     icon: const Icon(Icons.drafts_outlined, size: 20),
                     label: const Text('Salvar como rascunho'),
                   ),
                   TextButton.icon(
-                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarTermoTapCompleto)
                         ? () => _salvarProjeto()
                         : null,
                     icon: const Icon(Icons.save_outlined, size: 20),
@@ -1168,14 +1204,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
             label: const Text('PDF'),
           ),
           OutlinedButton.icon(
-            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarTermoTapCompleto)
                 ? _salvarComoRascunho
                 : null,
             icon: const Icon(Icons.drafts_outlined),
             label: const Text('Rascunho'),
           ),
           TextButton.icon(
-            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarTermoTapCompleto)
                 ? () => _salvarProjeto()
                 : null,
             icon: const Icon(Icons.save_outlined),
@@ -1974,7 +2010,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   Widget _fluxoAprovacaoTap() {
     final enviar = _status == StatusProjetoPublico.rascunho &&
         _projetoId.isNotEmpty &&
-        _usuarioPodeEditarConteudoTap;
+        _usuarioPodeEditarTermoTapCompleto;
     final u = widget.usuarioLogado;
     final podeAprovar = u != null &&
         _status == StatusProjetoPublico.emAnalise &&

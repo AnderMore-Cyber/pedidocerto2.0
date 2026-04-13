@@ -30,7 +30,8 @@ class GestaoProjetosRepository {
         resp_demanda:usuarios!project_demands_responsavel_id_fkey ( id, nome ),
         tasks!tasks_demand_id_fkey (
           *,
-          resp_task:usuarios!tasks_responsavel_id_fkey ( id, nome )
+          resp_task:usuarios!tasks_responsavel_id_fkey ( id, nome ),
+          task_checklist_items ( * )
         )
       )
     )
@@ -291,6 +292,7 @@ class GestaoProjetosRepository {
       'responsavel_id': a.responsavelId,
       'depends_on_demand_id': a.dependsOnDemandId,
       'incluido_alta_gestao': a.incluidoAltaGestao,
+      'arquivado_at': a.arquivadoAt?.toUtc().toIso8601String(),
     }).eq('id', a.id);
   }
 
@@ -304,6 +306,7 @@ class GestaoProjetosRepository {
       'responsavel_id': d.responsavelId,
       'depends_on_demand_id': d.dependsOnDemandId,
       'incluido_alta_gestao': d.incluidoAltaGestao,
+      'arquivado_at': d.arquivadoAt?.toUtc().toIso8601String(),
     }).eq('id', d.id);
   }
 
@@ -332,6 +335,7 @@ class GestaoProjetosRepository {
       'responsavel_id': t.responsavelId,
       'depends_on_demand_id': t.dependsOnDemandId,
       'incluido_alta_gestao': t.incluidoAltaGestao,
+      'arquivado_at': t.arquivadoAt?.toUtc().toIso8601String(),
     }).eq('id', t.id);
   }
 
@@ -736,5 +740,383 @@ class GestaoProjetosRepository {
           .inFilter('comment_id', ids)
           .isFilter('read_at', null);
     } catch (_) {}
+  }
+
+  // --- Plano: checklist, Kanban persistido, auditoria, arquivar / excluir ---
+
+  Future<void> registrarAuditoriaPlano({
+    required String projectId,
+    required String actorId,
+    required String acao,
+    required String entidadeTipo,
+    required String entidadeId,
+    Map<String, dynamic>? detalhe,
+  }) async {
+    try {
+      await _c.from('project_plano_audit_log').insert({
+        'project_id': projectId,
+        'actor_id': actorId,
+        'acao': acao,
+        'entidade_tipo': entidadeTipo,
+        'entidade_id': entidadeId,
+        if (detalhe != null && detalhe.isNotEmpty) 'detalhe': detalhe,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> registrarMovimentacaoKanban({
+    required String projectId,
+    required String taskId,
+    required String usuarioId,
+    required TaskStatusProjeto de,
+    required TaskStatusProjeto para,
+    String? observacao,
+  }) async {
+    final obs = observacao?.trim();
+    await _c.from('task_kanban_movimentacoes').insert({
+      'project_id': projectId,
+      'task_id': taskId,
+      'usuario_id': usuarioId,
+      'status_de': de.dbValue,
+      'status_para': para.dbValue,
+      if (obs != null && obs.isNotEmpty) 'observacao': obs,
+    });
+  }
+
+  Future<Map<String, String>> _nomesUsuariosPorIds(Iterable<String> ids) async {
+    final u = ids.where((e) => e.isNotEmpty).toSet().toList();
+    if (u.isEmpty) return {};
+    try {
+      final res =
+          await _c.from('usuarios').select('id, nome').inFilter('id', u);
+      final out = <String, String>{};
+      for (final e in res as List<dynamic>) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        final id = m['id'] as String?;
+        if (id == null) continue;
+        out[id] = m['nome'] as String? ?? 'Usuário';
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<List<TaskKanbanMovimentacaoModel>> listarMovimentacoesKanbanProjeto(
+      String projectId) async {
+    try {
+      final res = await _c
+          .from('task_kanban_movimentacoes')
+          .select()
+          .eq('project_id', projectId)
+          .order('created_at', ascending: false);
+      final rows = res as List<dynamic>;
+      if (rows.isEmpty) return [];
+      final ids = <String>{};
+      for (final e in rows) {
+        if (e is! Map) continue;
+        final uid = e['usuario_id']?.toString();
+        if (uid != null && uid.isNotEmpty) ids.add(uid);
+      }
+      final nomes = await _nomesUsuariosPorIds(ids);
+      return rows.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final uid = m['usuario_id'] as String? ?? '';
+        return TaskKanbanMovimentacaoModel(
+          id: m['id'] as String,
+          projectId: m['project_id'] as String,
+          taskId: m['task_id'] as String,
+          usuarioId: uid,
+          usuarioNome: nomes[uid] ?? 'Usuário',
+          statusDe: TaskStatusProjetoX.fromDb(m['status_de'] as String?),
+          statusPara: TaskStatusProjetoX.fromDb(m['status_para'] as String?),
+          observacao: m['observacao'] as String?,
+          createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<ProjectPlanoAuditEntryModel>> listarAuditoriaPlanoProjeto(
+      String projectId) async {
+    try {
+      final res = await _c
+          .from('project_plano_audit_log')
+          .select()
+          .eq('project_id', projectId)
+          .order('created_at', ascending: false);
+      final rows = res as List<dynamic>;
+      if (rows.isEmpty) return [];
+      final ids = <String>{};
+      for (final e in rows) {
+        if (e is! Map) continue;
+        final aid = e['actor_id']?.toString();
+        if (aid != null && aid.isNotEmpty) ids.add(aid);
+      }
+      final nomes = await _nomesUsuariosPorIds(ids);
+      return rows.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final aid = m['actor_id'] as String? ?? '';
+        Map<String, dynamic>? det;
+        final raw = m['detalhe'];
+        if (raw is Map) det = Map<String, dynamic>.from(raw);
+        return ProjectPlanoAuditEntryModel(
+          id: m['id'] as String,
+          projectId: m['project_id'] as String,
+          actorId: aid,
+          actorNome: nomes[aid] ?? 'Usuário',
+          acao: m['acao'] as String? ?? '',
+          entidadeTipo: m['entidade_tipo'] as String? ?? '',
+          entidadeId: m['entidade_id'] as String? ?? '',
+          detalhe: det,
+          createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<String> inserirChecklistItem({
+    required String projectId,
+    required String taskId,
+    required String actorId,
+    required String titulo,
+    int ordem = 0,
+  }) async {
+    final row = await _c.from('task_checklist_items').insert({
+      'task_id': taskId,
+      'titulo': titulo.trim(),
+      'ordem': ordem,
+    }).select('id').single();
+    final id = row['id'] as String;
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'criar_checklist_item',
+      entidadeTipo: 'checklist_item',
+      entidadeId: id,
+      detalhe: {'task_id': taskId, 'titulo': titulo.trim()},
+    );
+    return id;
+  }
+
+  Future<void> atualizarChecklistItem(TaskChecklistItemModel item) async {
+    await _c.from('task_checklist_items').update({
+      'titulo': item.titulo,
+      'concluido': item.concluido,
+      'ordem': item.ordem,
+      'arquivado_at': item.arquivadoAt?.toUtc().toIso8601String(),
+    }).eq('id', item.id);
+  }
+
+  Future<void> excluirChecklistItem({
+    required String projectId,
+    required String actorId,
+    required String itemId,
+    required String taskId,
+    String? titulo,
+  }) async {
+    await _c.from('task_checklist_items').delete().eq('id', itemId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'excluir_checklist_item',
+      entidadeTipo: 'checklist_item',
+      entidadeId: itemId,
+      detalhe: {
+        'task_id': taskId,
+        if (titulo != null) 'titulo': titulo,
+      },
+    );
+  }
+
+  Future<void> arquivarItemChecklist({
+    required String projectId,
+    required String actorId,
+    required TaskChecklistItemModel item,
+  }) async {
+    final agora = DateTime.now().toUtc();
+    await atualizarChecklistItem(item.copyWith(arquivadoAt: agora));
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'arquivar_checklist_item',
+      entidadeTipo: 'checklist_item',
+      entidadeId: item.id,
+      detalhe: {'task_id': item.taskId},
+    );
+  }
+
+  Future<void> desarquivarItemChecklist({
+    required String projectId,
+    required String actorId,
+    required TaskChecklistItemModel item,
+  }) async {
+    await atualizarChecklistItem(item.copyWith(clearArquivadoAt: true));
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'desarquivar_checklist_item',
+      entidadeTipo: 'checklist_item',
+      entidadeId: item.id,
+      detalhe: {'task_id': item.taskId},
+    );
+  }
+
+  Future<void> arquivarArea({
+    required String projectId,
+    required String actorId,
+    required String areaId,
+  }) async {
+    await _c.from('project_areas').update({
+      'arquivado_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', areaId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'arquivar_etapa',
+      entidadeTipo: 'area',
+      entidadeId: areaId,
+    );
+  }
+
+  Future<void> desarquivarArea({
+    required String projectId,
+    required String actorId,
+    required String areaId,
+  }) async {
+    await _c.from('project_areas').update({
+      'arquivado_at': null,
+    }).eq('id', areaId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'desarquivar_etapa',
+      entidadeTipo: 'area',
+      entidadeId: areaId,
+    );
+  }
+
+  Future<void> arquivarDemanda({
+    required String projectId,
+    required String actorId,
+    required String demandId,
+  }) async {
+    await _c.from('project_demands').update({
+      'arquivado_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', demandId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'arquivar_entrega',
+      entidadeTipo: 'demand',
+      entidadeId: demandId,
+    );
+  }
+
+  Future<void> desarquivarDemanda({
+    required String projectId,
+    required String actorId,
+    required String demandId,
+  }) async {
+    await _c.from('project_demands').update({
+      'arquivado_at': null,
+    }).eq('id', demandId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'desarquivar_entrega',
+      entidadeTipo: 'demand',
+      entidadeId: demandId,
+    );
+  }
+
+  Future<void> arquivarTarefa({
+    required String projectId,
+    required String actorId,
+    required String taskId,
+  }) async {
+    await _c.from('tasks').update({
+      'arquivado_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', taskId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'arquivar_tarefa',
+      entidadeTipo: 'task',
+      entidadeId: taskId,
+    );
+  }
+
+  Future<void> desarquivarTarefa({
+    required String projectId,
+    required String actorId,
+    required String taskId,
+  }) async {
+    await _c.from('tasks').update({
+      'arquivado_at': null,
+    }).eq('id', taskId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'desarquivar_tarefa',
+      entidadeTipo: 'task',
+      entidadeId: taskId,
+    );
+  }
+
+  Future<void> excluirTarefa({
+    required String projectId,
+    required String actorId,
+    required String taskId,
+    String? titulo,
+  }) async {
+    await _c.from('tasks').delete().eq('id', taskId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'excluir_tarefa',
+      entidadeTipo: 'task',
+      entidadeId: taskId,
+      detalhe: {if (titulo != null) 'titulo': titulo},
+    );
+  }
+
+  Future<void> excluirDemanda({
+    required String projectId,
+    required String actorId,
+    required String demandId,
+    String? nome,
+  }) async {
+    await _c.from('project_demands').delete().eq('id', demandId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'excluir_entrega',
+      entidadeTipo: 'demand',
+      entidadeId: demandId,
+      detalhe: {if (nome != null) 'nome': nome},
+    );
+  }
+
+  Future<void> excluirArea({
+    required String projectId,
+    required String actorId,
+    required String areaId,
+    String? nome,
+  }) async {
+    await _c.from('project_areas').delete().eq('id', areaId);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'excluir_etapa',
+      entidadeTipo: 'area',
+      entidadeId: areaId,
+      detalhe: {if (nome != null) 'nome': nome},
+    );
   }
 }

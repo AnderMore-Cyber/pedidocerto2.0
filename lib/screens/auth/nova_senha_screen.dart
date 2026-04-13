@@ -20,6 +20,7 @@ class _NovaSenhaScreenState extends State<NovaSenhaScreen> {
   final _formKey = GlobalKey<FormState>();
   final _senhaController = TextEditingController();
   final _confirmarController = TextEditingController();
+  bool _obscureSenhas = true;
   bool _loading = false;
   String? _erro;
 
@@ -96,10 +97,23 @@ class _NovaSenhaScreenState extends State<NovaSenhaScreen> {
                   const SizedBox(height: 20),
                   TextFormField(
                     controller: _senhaController,
-                    obscureText: true,
+                    obscureText: _obscureSenhas,
                     decoration: authInputDecoration(
                       labelText: 'Nova senha',
                       hintText: '••••••••',
+                      suffixIcon: IconButton(
+                        tooltip: _obscureSenhas
+                            ? 'Mostrar senhas'
+                            : 'Ocultar senhas',
+                        onPressed: () => setState(
+                            () => _obscureSenhas = !_obscureSenhas),
+                        icon: Icon(
+                          _obscureSenhas
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          color: const Color(0xFF6B7280),
+                        ),
+                      ),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) return 'Informe a nova senha';
@@ -110,7 +124,7 @@ class _NovaSenhaScreenState extends State<NovaSenhaScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _confirmarController,
-                    obscureText: true,
+                    obscureText: _obscureSenhas,
                     decoration: authInputDecoration(
                       labelText: 'Confirmar nova senha',
                       hintText: '••••••••',

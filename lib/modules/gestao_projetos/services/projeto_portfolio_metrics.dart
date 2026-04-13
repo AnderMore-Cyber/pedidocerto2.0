@@ -1,12 +1,10 @@
 import 'dart:math' as math;
 
 import '../models/gestao_projetos_models.dart';
+import 'projeto_plano_progresso.dart';
 
 double? percentualTarefasConcluidas(ProjectTree? tree) {
-  if (tree == null) return null;
-  final t = tree.totalTarefas;
-  if (t == 0) return null;
-  return 100.0 * tree.tarefasConcluidas / t;
+  return percentualPlanoProjeto(tree);
 }
 
 /// Projeção linear do término: `diasDecorridos / (tarefasConcluídas / total)`.
@@ -93,8 +91,11 @@ Map<TaskStatusProjeto, int> contarTarefasKanbanConsolidado(Iterable<ProjectTree>
   };
   for (final tree in trees) {
     for (final a in tree.areas) {
+      if (a.area.arquivadoAt != null) continue;
       for (final d in a.demands) {
+        if (d.demand.arquivadoAt != null) continue;
         for (final t in d.tasks) {
+          if (t.arquivadoAt != null) continue;
           m[t.status] = (m[t.status] ?? 0) + 1;
         }
       }

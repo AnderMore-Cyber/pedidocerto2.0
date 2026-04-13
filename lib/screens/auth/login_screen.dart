@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -25,6 +26,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _manterConectado = false;
+  bool _obscurePassword = true;
   bool _loading = false;
   String? _erro;
 
@@ -36,19 +38,25 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _entrar() async {
-    _erro = null;
+    if (!mounted) return;
+    setState(() => _erro = null);
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
+      final email = _emailController.text.trim().toLowerCase();
       await Supabase.instance.client.auth.signInWithPassword(
-        email: _emailController.text.trim(),
+        email: email,
         password: _passwordController.text,
       );
       if (mounted) widget.onLoginSuccess?.call();
     } on AuthException catch (e) {
       if (mounted) {
         setState(() {
-          _erro = mensagemErroAuthAmigavel(e.message);
+          var msg = mensagemErroAuthAmigavel(e.message);
+          if (kDebugMode) {
+            msg = '$msg\n\n(Detalhe técnico: ${e.message})';
+          }
+          _erro = msg;
           _loading = false;
         });
       }
@@ -64,7 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _esqueciMinhaSenha() async {
-    final email = _emailController.text.trim();
+    final email = _emailController.text.trim().toLowerCase();
     String? emailParaEnvio = email.isNotEmpty ? email : null;
 
     if (emailParaEnvio == null && mounted) {
@@ -92,7 +100,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     border: OutlineInputBorder(),
                   ),
                   onSubmitted: (v) {
-                    if (v.trim().isNotEmpty) Navigator.of(context).pop(v.trim());
+                    final t = v.trim().toLowerCase();
+                    if (t.isNotEmpty) Navigator.of(context).pop(t);
                   },
                 ),
               ],
@@ -104,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               FilledButton(
                 onPressed: () {
-                  final e = controller.text.trim();
+                  final e = controller.text.trim().toLowerCase();
                   if (e.isEmpty) return;
                   Navigator.of(context).pop(e);
                 },
@@ -194,12 +203,25 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _passwordController,
-                    obscureText: true,
+                    obscureText: _obscurePassword,
                     textInputAction: TextInputAction.done,
                     onFieldSubmitted: (_) => _entrar(),
                     decoration: authInputDecoration(
                       labelText: 'Senha',
                       hintText: '••••••••',
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Mostrar senha'
+                            : 'Ocultar senha',
+                        onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          color: const Color(0xFF6B7280),
+                        ),
+                      ),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) return 'Informe a senha';

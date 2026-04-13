@@ -851,6 +851,7 @@ class ProjectAreaModel {
     /// Só pode concluir esta etapa após a entrega referenciada estar finalizada (regra de negócio na UI).
     this.dependsOnDemandId,
     this.incluidoAltaGestao = false,
+    this.arquivadoAt,
   });
 
   final String id;
@@ -866,6 +867,7 @@ class ProjectAreaModel {
   final String? dependsOnDemandId;
   /// Incluída pelo fluxo de solicitação da Alta Gestão na devolução do TAP.
   final bool incluidoAltaGestao;
+  final DateTime? arquivadoAt;
 
   factory ProjectAreaModel.fromJson(Map<String, dynamic> json) {
     String? teamNome;
@@ -892,6 +894,8 @@ class ProjectAreaModel {
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
       incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
+      arquivadoAt: DateTime.tryParse(
+          json['arquivado_at']?.toString() ?? '')?.toUtc(),
     );
   }
 
@@ -931,6 +935,7 @@ class ProjectDemandModel {
     this.responsavelNome,
     this.dependsOnDemandId,
     this.incluidoAltaGestao = false,
+    this.arquivadoAt,
   });
 
   final String id;
@@ -945,6 +950,7 @@ class ProjectDemandModel {
   final String? responsavelNome;
   final String? dependsOnDemandId;
   final bool incluidoAltaGestao;
+  final DateTime? arquivadoAt;
 
   factory ProjectDemandModel.fromJson(Map<String, dynamic> json) {
     String? respNome;
@@ -966,6 +972,8 @@ class ProjectDemandModel {
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
       incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
+      arquivadoAt: DateTime.tryParse(
+          json['arquivado_at']?.toString() ?? '')?.toUtc(),
     );
   }
 
@@ -1012,6 +1020,62 @@ extension TaskStatusProjetoX on TaskStatusProjeto {
   }
 }
 
+class TaskChecklistItemModel {
+  TaskChecklistItemModel({
+    required this.id,
+    required this.taskId,
+    required this.titulo,
+    this.concluido = false,
+    this.ordem = 0,
+    this.arquivadoAt,
+    this.createdAt,
+  });
+
+  final String id;
+  final String taskId;
+  final String titulo;
+  final bool concluido;
+  final int ordem;
+  final DateTime? arquivadoAt;
+  final DateTime? createdAt;
+
+  factory TaskChecklistItemModel.fromJson(Map<String, dynamic> json) {
+    return TaskChecklistItemModel(
+      id: json['id'] as String,
+      taskId: json['task_id'] as String,
+      titulo: json['titulo'] as String? ?? '',
+      concluido: json['concluido'] as bool? ?? false,
+      ordem: json['ordem'] is int ? json['ordem'] as int : int.tryParse('${json['ordem']}') ?? 0,
+      arquivadoAt: DateTime.tryParse(
+          json['arquivado_at']?.toString() ?? '')?.toUtc(),
+      createdAt: DateTime.tryParse(
+          json['created_at']?.toString() ?? '')?.toUtc(),
+    );
+  }
+
+  TaskChecklistItemModel copyWith({
+    String? id,
+    String? taskId,
+    String? titulo,
+    bool? concluido,
+    int? ordem,
+    DateTime? arquivadoAt,
+    DateTime? createdAt,
+    bool clearArquivadoAt = false,
+  }) {
+    return TaskChecklistItemModel(
+      id: id ?? this.id,
+      taskId: taskId ?? this.taskId,
+      titulo: titulo ?? this.titulo,
+      concluido: concluido ?? this.concluido,
+      ordem: ordem ?? this.ordem,
+      arquivadoAt:
+          clearArquivadoAt ? null : (arquivadoAt ?? this.arquivadoAt),
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+}
+
 class TaskProjetoModel {
   TaskProjetoModel({
     required this.id,
@@ -1029,6 +1093,8 @@ class TaskProjetoModel {
     this.responsavelNome,
     this.dependsOnDemandId,
     this.incluidoAltaGestao = false,
+    this.checklistItems = const [],
+    this.arquivadoAt,
   });
 
   final String id;
@@ -1048,31 +1114,47 @@ class TaskProjetoModel {
   final String? responsavelNome;
   final String? dependsOnDemandId;
   final bool incluidoAltaGestao;
+  final List<TaskChecklistItemModel> checklistItems;
+  final DateTime? arquivadoAt;
 
   factory TaskProjetoModel.fromJson(Map<String, dynamic> json) {
+    final j = Map<String, dynamic>.from(json);
+    final rawCheck = j.remove('task_checklist_items');
+    final checklist = <TaskChecklistItemModel>[];
+    if (rawCheck is List) {
+      for (final x in rawCheck) {
+        if (x is! Map) continue;
+        checklist.add(
+            TaskChecklistItemModel.fromJson(Map<String, dynamic>.from(x)));
+      }
+      checklist.sort((a, b) => a.ordem.compareTo(b.ordem));
+    }
     String? respNome;
     String? respId;
-    final rt = json['resp_task'];
+    final rt = j['resp_task'];
     if (rt is Map<String, dynamic>) {
       respNome = rt['nome'] as String?;
       respId = rt['id'] as String?;
     }
     return TaskProjetoModel(
-      id: json['id'] as String,
-      demandId: json['demand_id'] as String,
-      titulo: json['titulo'] as String? ?? '',
-      descricao: json['descricao'] as String?,
-      porQue: json['por_que'] as String?,
-      onde: json['onde'] as String?,
-      como: json['como'] as String?,
-      quanto: _doubleFromJson(json['quanto']),
-      status: TaskStatusProjetoX.fromDb(json['status'] as String?),
-      dataInicio: DateTime.parse(json['data_inicio'] as String),
-      dataFim: DateTime.parse(json['data_fim'] as String),
-      responsavelId: (json['responsavel_id'] as String?) ?? respId,
+      id: j['id'] as String,
+      demandId: j['demand_id'] as String,
+      titulo: j['titulo'] as String? ?? '',
+      descricao: j['descricao'] as String?,
+      porQue: j['por_que'] as String?,
+      onde: j['onde'] as String?,
+      como: j['como'] as String?,
+      quanto: _doubleFromJson(j['quanto']),
+      status: TaskStatusProjetoX.fromDb(j['status'] as String?),
+      dataInicio: DateTime.parse(j['data_inicio'] as String),
+      dataFim: DateTime.parse(j['data_fim'] as String),
+      responsavelId: (j['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
-      dependsOnDemandId: json['depends_on_demand_id'] as String?,
-      incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
+      dependsOnDemandId: j['depends_on_demand_id'] as String?,
+      incluidoAltaGestao: j['incluido_alta_gestao'] as bool? ?? false,
+      checklistItems: checklist,
+      arquivadoAt:
+          DateTime.tryParse(j['arquivado_at']?.toString() ?? '')?.toUtc(),
     );
   }
 
@@ -1108,6 +1190,8 @@ class TaskProjetoModel {
     String? responsavelNome,
     String? dependsOnDemandId,
     bool? incluidoAltaGestao,
+    List<TaskChecklistItemModel>? checklistItems,
+    DateTime? arquivadoAt,
     bool clearDescricao = false,
     bool clearPorQue = false,
     bool clearOnde = false,
@@ -1115,6 +1199,7 @@ class TaskProjetoModel {
     bool clearQuanto = false,
     bool clearResponsavel = false,
     bool clearDependsOnDemand = false,
+    bool clearArquivadoAt = false,
   }) {
     return TaskProjetoModel(
       id: id ?? this.id,
@@ -1133,8 +1218,61 @@ class TaskProjetoModel {
       dependsOnDemandId:
           clearDependsOnDemand ? null : (dependsOnDemandId ?? this.dependsOnDemandId),
       incluidoAltaGestao: incluidoAltaGestao ?? this.incluidoAltaGestao,
+      checklistItems: checklistItems ?? this.checklistItems,
+      arquivadoAt:
+          clearArquivadoAt ? null : (arquivadoAt ?? this.arquivadoAt),
     );
   }
+}
+
+/// Movimentação persistida no Kanban (histórico).
+class TaskKanbanMovimentacaoModel {
+  TaskKanbanMovimentacaoModel({
+    required this.id,
+    required this.projectId,
+    required this.taskId,
+    required this.usuarioId,
+    required this.usuarioNome,
+    required this.statusDe,
+    required this.statusPara,
+    this.observacao,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String projectId;
+  final String taskId;
+  final String usuarioId;
+  final String usuarioNome;
+  final TaskStatusProjeto statusDe;
+  final TaskStatusProjeto statusPara;
+  final String? observacao;
+  final DateTime createdAt;
+}
+
+/// Entrada de auditoria do plano (arquivar / excluir / checklist).
+class ProjectPlanoAuditEntryModel {
+  ProjectPlanoAuditEntryModel({
+    required this.id,
+    required this.projectId,
+    required this.actorId,
+    required this.actorNome,
+    required this.acao,
+    required this.entidadeTipo,
+    required this.entidadeId,
+    this.detalhe,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String projectId;
+  final String actorId;
+  final String actorNome;
+  final String acao;
+  final String entidadeTipo;
+  final String entidadeId;
+  final Map<String, dynamic>? detalhe;
+  final DateTime createdAt;
 }
 
 double? _doubleFromJson(dynamic v) {
@@ -1174,12 +1312,17 @@ class ProjectTree {
   final ProjectModel project;
   final List<ProjectAreaTree> areas;
 
-  /// Tarefas totais na árvore.
+  /// Tarefas ativas (não arquivadas) no plano.
   int get totalTarefas {
     var n = 0;
     for (final a in areas) {
+      if (a.area.arquivadoAt != null) continue;
       for (final d in a.demands) {
-        n += d.tasks.length;
+        if (d.demand.arquivadoAt != null) continue;
+        for (final t in d.tasks) {
+          if (t.arquivadoAt != null) continue;
+          n++;
+        }
       }
     }
     return n;
@@ -1188,8 +1331,11 @@ class ProjectTree {
   int get tarefasConcluidas {
     var n = 0;
     for (final a in areas) {
+      if (a.area.arquivadoAt != null) continue;
       for (final d in a.demands) {
+        if (d.demand.arquivadoAt != null) continue;
         for (final t in d.tasks) {
+          if (t.arquivadoAt != null) continue;
           if (t.status == TaskStatusProjeto.concluida) n++;
         }
       }
@@ -1197,12 +1343,15 @@ class ProjectTree {
     return n;
   }
 
-  /// Soma dos valores 5W2H "Quanto?" (R$) de todas as tarefas do plano.
+  /// Soma dos valores 5W2H "Quanto?" (R$) de todas as tarefas ativas do plano.
   double get somaQuanto5w2h {
     var s = 0.0;
     for (final a in areas) {
+      if (a.area.arquivadoAt != null) continue;
       for (final d in a.demands) {
+        if (d.demand.arquivadoAt != null) continue;
         for (final t in d.tasks) {
+          if (t.arquivadoAt != null) continue;
           final v = t.quanto;
           if (v != null) s += v;
         }

@@ -1,12 +1,27 @@
 /// Converte mensagens de erro do Supabase para texto amigável em português.
 String mensagemErroAuthAmigavel(String mensagem) {
   final m = mensagem.toLowerCase();
-  if (m.contains('email rate limit') || m.contains('rate limit exceeded')) {
-    return 'Muitas tentativas de envio de e-mail no momento. '
-        'Aguarde alguns minutos e tente novamente.';
+  if (m.contains('email rate limit') ||
+      m.contains('rate limit exceeded') ||
+      m.contains('over_email_send_rate_limit') ||
+      m.contains('over_request_rate_limit') ||
+      m.contains('too many requests')) {
+    return 'Limite de tentativas atingido: o Supabase bloqueia temporariamente '
+        'após muitos logins falhos ou vários e-mails de recuperação. '
+        'Aguarde alguns minutos. No painel: Authentication → Rate Limits '
+        '(em desenvolvimento dá para afrouxar).';
   }
-  if (m.contains('invalid login') || m.contains('invalid email')) {
+  // GoTrue costuma retornar "Invalid login credentials" (evite mapear só "invalid email",
+  // pois outras mensagens de validação de e-mail seriam confundidas com senha errada).
+  if (m.contains('invalid login') ||
+      m.contains('invalid email or password') ||
+      m.contains('invalid credentials') ||
+      m.contains('wrong password')) {
     return 'E-mail ou senha inválidos. Verifique e tente novamente.';
+  }
+  if (m.contains('auth session missing')) {
+    return 'O link de recuperação não gerou uma sessão válida (expirou ou o app não leu o link). '
+        'Solicite outro e-mail em "Esqueci minha senha" e abra o link logo em seguida neste navegador.';
   }
   if (m.contains('email not confirmed') || m.contains('not confirmed')) {
     return 'Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada e o spam.';
