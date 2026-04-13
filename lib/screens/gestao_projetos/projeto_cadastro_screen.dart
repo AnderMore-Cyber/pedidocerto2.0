@@ -103,6 +103,23 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   int? _gutUrgencia;
   int? _gutTendencia;
 
+  /// Membro do time **Alta Gestão** (homologação do TAP no painel dedicado).
+  bool _membroAltaGestao = false;
+
+  /// Conteúdo do TAP (termo + plano) só pode ser alterado por quem cadastrou ou pela Alta Gestão.
+  bool get _usuarioPodeEditarConteudoTap {
+    if (_projetoId.isEmpty) return true;
+    final u = widget.usuarioLogado?.id;
+    if (u == null || u.isEmpty) return false;
+    final criador =
+        _projetoSalvo?.createdBy ?? widget.projetoExistente?.createdBy;
+    if (criador != null && criador.isNotEmpty && criador == u) return true;
+    return _membroAltaGestao;
+  }
+
+  bool get _termoSomenteLeitura =>
+      _projetoId.isNotEmpty && !_usuarioPodeEditarConteudoTap;
+
   @override
   void initState() {
     super.initState();
@@ -143,6 +160,18 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _gutTendencia = p.gutTendencia;
     }
     _carregarMembrosTimesIds();
+    _carregarMembroAltaGestao();
+  }
+
+  Future<void> _carregarMembroAltaGestao() async {
+    final id = widget.usuarioLogado?.id;
+    if (id == null || id.isEmpty) return;
+    try {
+      final ok = await _repo.usuarioMembroAltaGestao(id);
+      if (mounted) setState(() => _membroAltaGestao = ok);
+    } catch (_) {
+      if (mounted) setState(() => _membroAltaGestao = false);
+    }
   }
 
   Future<void> _carregarMembrosTimesIds() async {
@@ -159,9 +188,10 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       responsaveisPlanoVisiveisParaTarefa(responsaveisUnicosDoPlano(_planoArvore), _membrosTimesIds);
 
   bool get _podeEditarPlanoNoTap =>
-      widget.permitirEdicaoPlanoForaRascunho ||
-      _status == StatusProjetoPublico.rascunho ||
-      _status == StatusProjetoPublico.emAnalise;
+      _usuarioPodeEditarConteudoTap &&
+      (widget.permitirEdicaoPlanoForaRascunho ||
+          _status == StatusProjetoPublico.rascunho ||
+          _status == StatusProjetoPublico.emAnalise);
 
   Future<void> _carregarPlano() async {
     if (_projetoId.isEmpty) return;
@@ -465,6 +495,19 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     setState(() {
       _erroForm = null;
     });
+    if (_projetoId.isNotEmpty && !_usuarioPodeEditarConteudoTap) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sem permissão para alterar este TAP: apenas quem cadastrou o termo '
+              'ou membros da Alta Gestão podem editar.',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
     final nome = _nome.text.trim();
     if (nome.isEmpty) {
       setState(() => _erroForm = 'Informe o nome do projeto.');
@@ -620,6 +663,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       );
       return;
     }
+    if (!_usuarioPodeEditarConteudoTap) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Apenas quem cadastrou o TAP ou a Alta Gestão pode enviar para análise.',
+          ),
+        ),
+      );
+      return;
+    }
     if (!_patrocinadorDefinido || !_gerenteDefinido) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -712,13 +765,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   Future<void> _aprovarTapEIniciarExecucao() async {
     final u = widget.usuarioLogado;
     if (_projetoId.isEmpty || u?.id == null) return;
-    final pode =
-        u!.id == _patrocinadorId || u.adminModuloProjetos || u.isAdministrador;
+    final pode = u!.id == _patrocinadorId ||
+        u.adminModuloProjetos ||
+        u.isAdministrador ||
+        _membroAltaGestao;
     if (!pode) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Apenas o patrocinador cadastrado, administrador do sistema ou administrador do módulo pode aprovar o TAP.',
+            'Apenas o patrocinador cadastrado, administrador do sistema, administrador do módulo '
+            'ou membro do time Alta Gestão pode aprovar o TAP.',
           ),
         ),
       );
@@ -952,6 +1008,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   Widget _linhaPatrocinadorGerente({
     required bool patrocinador,
     required String tituloCurto,
+    bool bloquearEdicao = false,
   }) {
     final label = patrocinador ? _patrocinadorLabel : _gerenteLabel;
     final id = patrocinador ? _patrocinadorId : _gerenteId;
@@ -970,14 +1027,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton.icon(
-              onPressed: () =>
-                  _definirPatGerenteBusca(patrocinador: patrocinador),
+              onPressed: bloquearEdicao
+                  ? null
+                  : () => _definirPatGerenteBusca(patrocinador: patrocinador),
               icon: const Icon(Icons.person_search_outlined, size: 20),
               label: Text('Buscar $tituloCurto'),
             ),
             OutlinedButton.icon(
-              onPressed: () =>
-                  _definirPatGerenteManual(patrocinador: patrocinador),
+              onPressed: bloquearEdicao
+                  ? null
+                  : () => _definirPatGerenteManual(patrocinador: patrocinador),
               icon: const Icon(Icons.edit_note_outlined, size: 20),
               label: Text('Manual: $tituloCurto'),
             ),
@@ -1031,12 +1090,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     label: const Text('PDF'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _salvarComoRascunho,
+                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                        ? _salvarComoRascunho
+                        : null,
                     icon: const Icon(Icons.drafts_outlined, size: 20),
                     label: const Text('Salvar como rascunho'),
                   ),
                   TextButton.icon(
-                    onPressed: () => _salvarProjeto(),
+                    onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                        ? () => _salvarProjeto()
+                        : null,
                     icon: const Icon(Icons.save_outlined, size: 20),
                     label: const Text('Salvar'),
                   ),
@@ -1067,12 +1130,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
             label: const Text('PDF'),
           ),
           OutlinedButton.icon(
-            onPressed: _salvarComoRascunho,
+            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                ? _salvarComoRascunho
+                : null,
             icon: const Icon(Icons.drafts_outlined),
             label: const Text('Rascunho'),
           ),
           TextButton.icon(
-            onPressed: () => _salvarProjeto(),
+            onPressed: (_projetoId.isEmpty || _usuarioPodeEditarConteudoTap)
+                ? () => _salvarProjeto()
+                : null,
             icon: const Icon(Icons.save_outlined),
             label: const Text('Salvar projeto'),
           ),
@@ -1083,6 +1150,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   }
 
   Widget _abaTermo() {
+    final ro = _termoSomenteLeitura;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Center(
@@ -1096,6 +1164,36 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(_erroForm!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
+              if (ro)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Material(
+                    color: const Color(0xFFE8EAF6),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.visibility_outlined,
+                              color: Theme.of(context).colorScheme.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'TAP em somente leitura. Apenas quem cadastrou o termo ou '
+                              'membros da Alta Gestão podem alterar o conteúdo.',
+                              style: TextStyle(
+                                height: 1.4,
+                                color: Colors.grey.shade900,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               _cardRegistroTap(),
               const SizedBox(height: 12),
               _cardGovernancaInstitucional(),
@@ -1104,11 +1202,13 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 20),
               TextField(
                 controller: _nome,
+                readOnly: ro,
                 decoration: const InputDecoration(labelText: 'Nome do projeto *', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _descricao,
+                readOnly: ro,
                 decoration: const InputDecoration(labelText: 'Descrição resumida', border: OutlineInputBorder()),
                 maxLines: 2,
               ),
@@ -1124,7 +1224,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                       ),
                     )
                     .toList(),
-                onChanged: (v) => setState(() => _tipo = v),
+                onChanged: ro ? null : (v) => setState(() => _tipo = v),
               ),
               const SizedBox(height: 12),
               Text(
@@ -1132,7 +1232,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
-              if (_podeEscolherModoPlano)
+              if (_podeEscolherModoPlano && !ro)
                 SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment<bool>(
@@ -1151,6 +1251,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     if (s.isEmpty) return;
                     setState(() => _planoSimples = s.first);
                   },
+                )
+              else if (_podeEscolherModoPlano && ro)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(
+                    avatar: Icon(
+                      _planoSimples ? Icons.view_list_outlined : Icons.account_tree_outlined,
+                      size: 18,
+                    ),
+                    label: Text(_planoSimples ? 'Plano simples' : 'Plano padrão'),
+                  ),
                 )
               else
                 Align(
@@ -1193,15 +1304,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                         borderRadius: BorderRadius.circular(8),
                         side: BorderSide(color: Colors.grey.shade400),
                       ),
-                      onTap: () async {
-                        final d = await showDatePicker(
-                          context: context,
-                          initialDate: _ini,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                        );
-                        if (d != null) setState(() => _ini = d);
-                      },
+                      onTap: ro
+                          ? null
+                          : () async {
+                              final d = await showDatePicker(
+                                context: context,
+                                initialDate: _ini,
+                                firstDate: DateTime(2000),
+                                lastDate: DateTime(2100),
+                              );
+                              if (d != null) setState(() => _ini = d);
+                            },
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1213,15 +1326,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                         borderRadius: BorderRadius.circular(8),
                         side: BorderSide(color: Colors.grey.shade400),
                       ),
-                      onTap: () async {
-                        final d = await showDatePicker(
-                          context: context,
-                          initialDate: _fim,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                        );
-                        if (d != null) setState(() => _fim = d);
-                      },
+                      onTap: ro
+                          ? null
+                          : () async {
+                              final d = await showDatePicker(
+                                context: context,
+                                initialDate: _fim,
+                                firstDate: DateTime(2000),
+                                lastDate: DateTime(2100),
+                              );
+                              if (d != null) setState(() => _fim = d);
+                            },
                     ),
                   ),
                 ],
@@ -1229,6 +1344,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 12),
               TextField(
                 controller: _orcamento,
+                readOnly: ro,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                 decoration: const InputDecoration(
@@ -1244,6 +1360,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     child: _linhaPatrocinadorGerente(
                       patrocinador: true,
                       tituloCurto: 'patrocinador',
+                      bloquearEdicao: ro,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1251,6 +1368,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     child: _linhaPatrocinadorGerente(
                       patrocinador: false,
                       tituloCurto: 'gerente',
+                      bloquearEdicao: ro,
                     ),
                   ),
                 ],
@@ -1260,6 +1378,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 8),
               TextField(
                 controller: _justificativa,
+                readOnly: ro,
                 maxLines: 4,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
@@ -1268,6 +1387,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 8),
               TextField(
                 controller: _objetivos,
+                readOnly: ro,
                 maxLines: 4,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
@@ -1276,6 +1396,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 8),
               TextField(
                 controller: _escopo,
+                readOnly: ro,
                 maxLines: 4,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
@@ -1284,6 +1405,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               const SizedBox(height: 8),
               TextField(
                 controller: _alinhamento,
+                readOnly: ro,
                 maxLines: 3,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
@@ -1293,14 +1415,16 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   Text('Riscos iniciais', style: Theme.of(context).textTheme.titleSmall),
                   const Spacer(),
                   TextButton.icon(
-                    onPressed: () => setState(() {
-                      _riscos.add(ProjetoRiscoInicial(
-                        descricao: '',
-                        probabilidade: 3,
-                        impacto: 3,
-                        status: 'aberto',
-                      ));
-                    }),
+                    onPressed: ro
+                        ? null
+                        : () => setState(() {
+                              _riscos.add(ProjetoRiscoInicial(
+                                descricao: '',
+                                probabilidade: 3,
+                                impacto: 3,
+                                status: 'aberto',
+                              ));
+                            }),
                     icon: const Icon(Icons.add),
                     label: const Text('Adicionar risco'),
                   ),
@@ -1327,24 +1451,29 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                                 child: TextFormField(
                                   key: ValueKey('risco_nome_$i'),
                                   initialValue: r.descricao,
+                                  readOnly: ro,
                                   decoration: InputDecoration(
                                     labelText: 'Nome do risco ${i + 1}',
                                     hintText: 'Texto curto e direto',
                                     border: const OutlineInputBorder(),
                                     isDense: true,
                                   ),
-                                  onChanged: (v) => setState(() {
-                                    _riscos[i] = r.copyWith(descricao: v);
-                                  }),
+                                  onChanged: ro
+                                      ? null
+                                      : (v) => setState(() {
+                                            _riscos[i] = r.copyWith(descricao: v);
+                                          }),
                                 ),
                               ),
                               IconButton(
                                 tooltip: 'Remover',
                                 icon: const Icon(Icons.delete_outline,
                                     color: PedidoCertoTheme.errorRed),
-                                onPressed: () {
-                                  setState(() => _riscos.removeAt(i));
-                                },
+                                onPressed: ro
+                                    ? null
+                                    : () {
+                                        setState(() => _riscos.removeAt(i));
+                                      },
                               ),
                             ],
                           ),
@@ -1369,12 +1498,15 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                                       ),
                                     ),
                                   ),
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _riscos[i] = r.copyWith(probabilidade: v);
-                                    });
-                                  },
+                                  onChanged: ro
+                                      ? null
+                                      : (v) {
+                                          if (v == null) return;
+                                          setState(() {
+                                            _riscos[i] =
+                                                r.copyWith(probabilidade: v);
+                                          });
+                                        },
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -1396,12 +1528,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                                       ),
                                     ),
                                   ),
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _riscos[i] = r.copyWith(impacto: v);
-                                    });
-                                  },
+                                  onChanged: ro
+                                      ? null
+                                      : (v) {
+                                          if (v == null) return;
+                                          setState(() {
+                                            _riscos[i] = r.copyWith(impacto: v);
+                                          });
+                                        },
                                 ),
                               ),
                             ],
@@ -1443,12 +1577,14 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                                         value: 'resolvido',
                                         child: Text('Risco resolvido')),
                                   ],
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _riscos[i] = r.copyWith(status: v);
-                                    });
-                                  },
+                                  onChanged: ro
+                                      ? null
+                                      : (v) {
+                                          if (v == null) return;
+                                          setState(() {
+                                            _riscos[i] = r.copyWith(status: v);
+                                          });
+                                        },
                                 ),
                               ),
                             ],
@@ -1465,6 +1601,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   Expanded(
                     child: TextField(
                       controller: _sei,
+                      readOnly: ro,
                       decoration: const InputDecoration(
                         labelText: 'Nº processo SEI (futura integração)',
                         border: OutlineInputBorder(),
@@ -1475,6 +1612,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   Expanded(
                     child: TextField(
                       controller: _pncp,
+                      readOnly: ro,
                       decoration: const InputDecoration(
                         labelText: 'Identificador PNCP (futura integração)',
                         border: OutlineInputBorder(),
@@ -1597,7 +1735,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
-  Widget _gutDropdownField(String label, int? v, ValueChanged<int?> onChanged) {
+  Widget _gutDropdownField(String label, int? v, ValueChanged<int?>? onChanged) {
     return DropdownButtonFormField<int?>(
       decoration: InputDecoration(
         labelText: label,
@@ -1642,7 +1780,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   'Usado nos painéis executivos: estes projetos aparecem como prioritários no portfólio.',
                 ),
                 value: _projetoEstrategico,
-                onChanged: (v) => setState(() => _projetoEstrategico = v),
+                onChanged: _termoSomenteLeitura
+                    ? null
+                    : (v) => setState(() => _projetoEstrategico = v),
               ),
               const SizedBox(height: 8),
               Text(
@@ -1661,7 +1801,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                           child: _gutDropdownField(
                             'Gravidade (G)',
                             _gutGravidade,
-                            (x) => setState(() => _gutGravidade = x),
+                            _termoSomenteLeitura
+                                ? null
+                                : (x) => setState(() => _gutGravidade = x),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1669,7 +1811,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                           child: _gutDropdownField(
                             'Urgência (U)',
                             _gutUrgencia,
-                            (x) => setState(() => _gutUrgencia = x),
+                            _termoSomenteLeitura
+                                ? null
+                                : (x) => setState(() => _gutUrgencia = x),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1677,7 +1821,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                           child: _gutDropdownField(
                             'Tendência (T)',
                             _gutTendencia,
-                            (x) => setState(() => _gutTendencia = x),
+                            _termoSomenteLeitura
+                                ? null
+                                : (x) => setState(() => _gutTendencia = x),
                           ),
                         ),
                       ],
@@ -1685,11 +1831,29 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   }
                   return Column(
                     children: [
-                      _gutDropdownField('Gravidade (G)', _gutGravidade, (x) => setState(() => _gutGravidade = x)),
+                      _gutDropdownField(
+                        'Gravidade (G)',
+                        _gutGravidade,
+                        _termoSomenteLeitura
+                            ? null
+                            : (x) => setState(() => _gutGravidade = x),
+                      ),
                       const SizedBox(height: 8),
-                      _gutDropdownField('Urgência (U)', _gutUrgencia, (x) => setState(() => _gutUrgencia = x)),
+                      _gutDropdownField(
+                        'Urgência (U)',
+                        _gutUrgencia,
+                        _termoSomenteLeitura
+                            ? null
+                            : (x) => setState(() => _gutUrgencia = x),
+                      ),
                       const SizedBox(height: 8),
-                      _gutDropdownField('Tendência (T)', _gutTendencia, (x) => setState(() => _gutTendencia = x)),
+                      _gutDropdownField(
+                        'Tendência (T)',
+                        _gutTendencia,
+                        _termoSomenteLeitura
+                            ? null
+                            : (x) => setState(() => _gutTendencia = x),
+                      ),
                     ],
                   );
                 },
@@ -1736,12 +1900,17 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   }
 
   Widget _fluxoAprovacaoTap() {
-    final enviar = _status == StatusProjetoPublico.rascunho && _projetoId.isNotEmpty;
+    final enviar = _status == StatusProjetoPublico.rascunho &&
+        _projetoId.isNotEmpty &&
+        _usuarioPodeEditarConteudoTap;
     final u = widget.usuarioLogado;
     final podeAprovar = u != null &&
         _status == StatusProjetoPublico.emAnalise &&
         _projetoId.isNotEmpty &&
-        (u.id == _patrocinadorId || u.adminModuloProjetos || u.isAdministrador);
+        (u.id == _patrocinadorId ||
+            u.adminModuloProjetos ||
+            u.isAdministrador ||
+            _membroAltaGestao);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

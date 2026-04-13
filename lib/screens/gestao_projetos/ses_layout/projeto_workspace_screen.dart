@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -107,6 +108,33 @@ abstract final class _KanbanColores {
   static const Color doneBorder = Color(0xFF90CAF9);
 }
 
+/// Contagem de tarefas por coluna Kanban (visão geral / gráficos).
+Map<TaskStatusProjeto, int> _contarTarefasPorStatusWorkspace(ProjectTree? tree) {
+  final m = {for (final k in TaskStatusProjeto.values) k: 0};
+  if (tree == null) return m;
+  for (final a in tree.areas) {
+    for (final d in a.demands) {
+      for (final t in d.tasks) {
+        m[t.status] = (m[t.status] ?? 0) + 1;
+      }
+    }
+  }
+  return m;
+}
+
+Color _corStatusTarefaWorkspace(TaskStatusProjeto s) {
+  switch (s) {
+    case TaskStatusProjeto.aberta:
+      return const Color(0xFF546E7A);
+    case TaskStatusProjeto.emAndamento:
+      return const Color(0xFFF9A825);
+    case TaskStatusProjeto.revisao:
+      return const Color(0xFF7E57C2);
+    case TaskStatusProjeto.concluida:
+      return const Color(0xFF2E7D32);
+  }
+}
+
 /// Sem arrastar com **mouse** nos eixos do scroll: na web isso roubava o gesto do [Draggable].
 /// Toque/trackpad continuam rolando; mouse usa roda para rolar listas horizontais/verticais.
 class _KanbanScrollBehavior extends MaterialScrollBehavior {
@@ -153,6 +181,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   int? _riskFiltroImpacto;
   Set<String> _membrosTimesIds = {};
   List<ProjectTeamMemberModel> _equipeProjeto = [];
+  bool _membroAltaGestao = false;
 
   /// Movimentações entre colunas do Kanban (sessão atual; inclui nome, matrícula, data/hora).
   final _kanbanMovimentacaoLogs = <_KanbanMovimentacaoLog>[];
@@ -214,6 +243,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final m = p?.gerenteProjetoNomeManual?.trim();
         if (m != null && m.isNotEmpty) gn = m;
       }
+      var alta = false;
+      final uid = widget.usuarioLogado?.id;
+      if (uid != null && uid.isNotEmpty) {
+        try {
+          alta = await _repo.usuarioMembroAltaGestao(uid);
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           _project = p;
@@ -221,6 +257,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           _gerenteNome = gn;
           _membrosTimesIds = membros;
           _equipeProjeto = equipe;
+          _membroAltaGestao = alta;
           _riskSelected = null;
           _riskFiltroProb = null;
           _riskFiltroImpacto = null;
@@ -229,6 +266,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  bool _podeEditarTapNoWorkspace(ProjectModel proj) {
+    final u = widget.usuarioLogado?.id;
+    if (u == null || u.isEmpty) return false;
+    final c = proj.createdBy;
+    if (c != null && c.isNotEmpty && c == u) return true;
+    return _membroAltaGestao;
   }
 
   double _pctTempoDecorridoProjeto(ProjectModel p) {
@@ -494,7 +539,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ),
         actions: [
           if (proj.status != StatusProjetoPublico.encerrado &&
-              proj.status != StatusProjetoPublico.cancelado)
+              proj.status != StatusProjetoPublico.cancelado &&
+              _podeEditarTapNoWorkspace(proj))
             IconButton(
               tooltip: 'Editar termo e plano (TAP)',
               icon: const Icon(Icons.edit_note_outlined),
@@ -1187,81 +1233,581 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final tipo = TipoProjetoPublico.label(
       TipoProjetoPublico.fromDb(proj.tipoProjeto) ?? TipoProjetoPublico.outros,
     );
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                  child: _workspaceSectionTitle(
-                      Icons.summarize_outlined, 'Resumo executivo')),
-              IconButton(
-                tooltip: 'Baixar PDF do TAP',
-                icon: const Icon(Icons.picture_as_pdf_outlined,
-                    color: SesProjetosTheme.sidebarBg),
-                onPressed: () => _abrirDownloadTapPdf(proj),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Material(
-            color: Colors.white,
-            elevation: 1,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tarefas concluídas no plano: $progPct%',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 15),
+    final tree = _tree;
+    final pctTempo =
+        (_pctTempoDecorridoProjeto(proj) * 100).clamp(0, 100).round();
+    final mapSt = _contarTarefasPorStatusWorkspace(tree);
+    final totT = mapSt.values.fold<int>(0, (a, b) => a + b);
+    final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$');
+    final riscos = proj.riscosIniciais;
+    var expostoBaixo = 0;
+    var expostoMed = 0;
+    var expostoAlto = 0;
+    for (final r in riscos) {
+      final s = r.score;
+      if (s <= 7) {
+        expostoBaixo++;
+      } else if (s <= 14) {
+        expostoMed++;
+      } else {
+        expostoAlto++;
+      }
+    }
+    final projLin = projecaoAposPrazoPlanejado(proj, tree);
+    final gut = proj.gutProduto;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final pad = w > 900 ? 20.0 : 12.0;
+        final wideCharts = w >= 760;
+
+        Widget linhaCharts() {
+          final pie = _vgCard(
+            'Distribuição do plano (Kanban)',
+            totT == 0
+                ? const SizedBox(
+                    height: 120,
+                    child: Center(child: Text('Sem tarefas no plano')),
+                  )
+                : SizedBox(height: 220, child: _vgPieTarefas(mapSt)),
+          );
+          final risco = _vgCard(
+            'Nível de exposição — riscos do TAP (score P×I)',
+            riscos.isEmpty
+                ? const SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: Text('Nenhum risco cadastrado no termo.'),
+                    ),
+                  )
+                : SizedBox(
+                    height: 220,
+                    child: _vgBarExposicaoRiscos(
+                        expostoBaixo, expostoMed, expostoAlto),
                   ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: (progPct / 100).clamp(0.0, 1.0),
-                      minHeight: 8,
-                      backgroundColor: Colors.grey.shade200,
-                      color: SesProjetosTheme.sidebarActive,
+          );
+          if (wideCharts) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: pie),
+                const SizedBox(width: 12),
+                Expanded(child: risco),
+              ],
+            );
+          }
+          return Column(
+            children: [
+              pie,
+              const SizedBox(height: 12),
+              risco,
+            ],
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(pad),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _workspaceSectionTitle(
+                          Icons.dashboard_customize_outlined,
+                          'Painel estratégico — visão geral',
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Baixar PDF do TAP',
+                        icon: const Icon(Icons.picture_as_pdf_outlined,
+                            color: SesProjetosTheme.sidebarBg),
+                        onPressed: () => _abrirDownloadTapPdf(proj),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'KPIs e gráficos alinhados ao TAP e ao cronograma. Tipo: $tipo. '
+                    'Percentual de entregas = tarefas “Concluído” / total (mesma base do Kanban).',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.grey.shade700,
+                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Tipo de projeto: $tipo. O percentual do cabeçalho é a proporção de tarefas em “Concluído” '
-                    'sobre o total do plano (mesma base do contador e do Kanban).',
-                    style: TextStyle(color: Colors.grey.shade800, height: 1.45),
+                  if (proj.status == StatusProjetoPublico.emAnalise) ...[
+                    const SizedBox(height: 12),
+                    Material(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(12),
+                      child: ListTile(
+                        leading: Icon(Icons.hourglass_top,
+                            color: Colors.orange.shade800),
+                        title: const Text('TAP em análise'),
+                        subtitle: Text(
+                          'Aguardando decisão da Alta Gestão. '
+                          'Quem pode editar o termo: autor do cadastro ou membros do time Alta Gestão.',
+                          style: TextStyle(
+                            color: Colors.grey.shade800,
+                            height: 1.35,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (context, c) {
+                      const gap = 10.0;
+                      final n = c.maxWidth > 920 ? 4 : (c.maxWidth > 520 ? 2 : 1);
+                      final cell =
+                          n <= 1 ? c.maxWidth : (c.maxWidth - (n - 1) * gap) / n;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          SizedBox(
+                            width: cell,
+                            child: _vgKpiTile(
+                              'Avanço do plano',
+                              '$progPct%',
+                              '$totT tarefa(s) no cronograma',
+                              progPct / 100,
+                              SesProjetosTheme.sidebarBg,
+                            ),
+                          ),
+                          SizedBox(
+                            width: cell,
+                            child: _vgKpiTile(
+                              'Tempo do prazo macro',
+                              '$pctTempo%',
+                              'Decorrido (início → data fim)',
+                              pctTempo / 100,
+                              Colors.indigo,
+                            ),
+                          ),
+                          SizedBox(
+                            width: cell,
+                            child: _vgKpiTile(
+                              'Riscos no TAP',
+                              '${riscos.length}',
+                              projLin
+                                  ? 'Projeção linear: término após prazo'
+                                  : 'Projeção linear sob controle',
+                              null,
+                              projLin
+                                  ? SesProjetosTheme.danger
+                                  : SesProjetosTheme.success,
+                              subHighlight: projLin,
+                            ),
+                          ),
+                          SizedBox(
+                            width: cell,
+                            child: _vgKpiTile(
+                              'Prioridade GUT',
+                              gut?.toString() ?? '—',
+                              proj.projetoEstrategico
+                                  ? 'Marcado estratégico no portfólio'
+                                  : 'Demais projetos',
+                              null,
+                              proj.projetoEstrategico
+                                  ? Colors.deepOrange
+                                  : Colors.blueGrey,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
+                  const SizedBox(height: 10),
+                  Text(
+                    proj.orcamentoEstimado != null
+                        ? 'Orçamento estimado (TAP): ${fmtMoeda.format(proj.orcamentoEstimado!)}'
+                        : 'Orçamento estimado não informado no TAP.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 16),
+                  _vgCard(
+                    'Comparativo: % entregas × % tempo decorrido',
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: SizedBox(
+                        height: 200,
+                        child: _vgBarComparativo(
+                          progPct.toDouble(), pctTempo.toDouble()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  linhaCharts(),
+                  if ((proj.alinhamentoEstrategico ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _workspaceSectionTitle(Icons.alt_route_outlined,
+                        'Alinhamento estratégico (texto do TAP)'),
+                    const SizedBox(height: 10),
+                    _vgCard(
+                      '',
+                      Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Text(
+                          proj.alinhamentoEstrategico!.trim(),
+                          style: TextStyle(
+                            height: 1.45,
+                            color: Colors.grey.shade900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          if ((proj.alinhamentoEstrategico ?? '').isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _workspaceSectionTitle(
-                Icons.alt_route_outlined, 'Alinhamento estratégico'),
-            const SizedBox(height: 10),
-            Material(
-              color: Colors.white,
-              elevation: 1,
-              shadowColor: Colors.black26,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  proj.alinhamentoEstrategico!,
-                  style: TextStyle(height: 1.45, color: Colors.grey.shade900),
+        );
+      },
+    );
+  }
+
+  Widget _vgCard(String title, Widget child) {
+    return Material(
+      color: Colors.white,
+      elevation: 1,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (title.isNotEmpty) ...[
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                  color: Color(0xFF0F172A),
                 ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _vgKpiTile(
+    String titulo,
+    String valor,
+    String subtitulo,
+    double? progress,
+    Color accent, {
+    bool subHighlight = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 3,
+            height: 18,
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            titulo,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 11.5,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            valor,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitulo,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: subHighlight
+                  ? SesProjetosTheme.danger
+                  : Colors.grey.shade600,
+              fontWeight:
+                  subHighlight ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+          if (progress != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: progress.clamp(0.0, 1.0),
+                minHeight: 5,
+                backgroundColor: accent.withValues(alpha: 0.12),
+                color: accent,
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _vgPieTarefas(Map<TaskStatusProjeto, int> mapSt) {
+    final entries = TaskStatusProjeto.values
+        .where((k) => (mapSt[k] ?? 0) > 0)
+        .map((k) => MapEntry(k, mapSt[k]!))
+        .toList();
+    if (entries.isEmpty) {
+      return const Center(child: Text('Sem dados'));
+    }
+    return Column(
+      children: [
+        Expanded(
+          child: PieChart(
+            PieChartData(
+              sectionsSpace: 1,
+              centerSpaceRadius: 44,
+              sections: [
+                for (var i = 0; i < entries.length; i++)
+                  PieChartSectionData(
+                    color: _corStatusTarefaWorkspace(entries[i].key),
+                    value: entries[i].value.toDouble(),
+                    title: '${entries[i].value}',
+                    radius: 54,
+                    titleStyle: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            for (final e in entries)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: _corStatusTarefaWorkspace(e.key),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${labelColunaKanbanPt(e.key)}: ${e.value}',
+                    style: const TextStyle(fontSize: 10.5),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _vgBarExposicaoRiscos(int baixo, int med, int alto) {
+    final sum = baixo + med + alto;
+    final maxY = math.max(1, sum).toDouble();
+    return BarChart(
+      BarChartData(
+        alignment: BarChartAlignment.spaceAround,
+        maxY: maxY * 1.12,
+        minY: 0,
+        barGroups: [
+          BarChartGroupData(
+            x: 0,
+            barRods: [
+              BarChartRodData(
+                toY: baixo.toDouble(),
+                width: 22,
+                color: SesProjetosTheme.success,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ],
+          ),
+          BarChartGroupData(
+            x: 1,
+            barRods: [
+              BarChartRodData(
+                toY: med.toDouble(),
+                width: 22,
+                color: SesProjetosTheme.accentOrange,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ],
+          ),
+          BarChartGroupData(
+            x: 2,
+            barRods: [
+              BarChartRodData(
+                toY: alto.toDouble(),
+                width: 22,
+                color: SesProjetosTheme.danger,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ],
+          ),
+        ],
+        titlesData: FlTitlesData(
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 30,
+              getTitlesWidget: (v, m) {
+                const labels = ['Baixo\n(1–7)', 'Médio\n(8–14)', 'Alto\n(15–25)'];
+                final i = v.toInt();
+                if (i < 0 || i > 2) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    labels[i],
+                    style: const TextStyle(fontSize: 9, height: 1.1),
+                    textAlign: TextAlign.center,
+                  ),
+                );
+              },
+            ),
+          ),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 26,
+              interval: maxY <= 4 ? 1 : null,
+              getTitlesWidget: (v, m) => Text(
+                '${v.toInt()}',
+                style: const TextStyle(fontSize: 10),
+              ),
+            ),
+          ),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        ),
+        gridData: const FlGridData(show: true, drawVerticalLine: false),
+        borderData: FlBorderData(show: true),
+      ),
+    );
+  }
+
+  Widget _vgBarComparativo(double progEntrega, double progTempo) {
+    return BarChart(
+      BarChartData(
+        alignment: BarChartAlignment.spaceAround,
+        maxY: 100,
+        minY: 0,
+        barGroups: [
+          BarChartGroupData(
+            x: 0,
+            barRods: [
+              BarChartRodData(
+                toY: progEntrega.clamp(0, 100),
+                width: 40,
+                color: SesProjetosTheme.sidebarBg,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ],
+          ),
+          BarChartGroupData(
+            x: 1,
+            barRods: [
+              BarChartRodData(
+                toY: progTempo.clamp(0, 100),
+                width: 40,
+                color: Colors.indigo,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ],
+          ),
+        ],
+        titlesData: FlTitlesData(
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 36,
+              getTitlesWidget: (v, m) {
+                if (v.toInt() == 0) {
+                  return const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child:
+                        Text('% entregas', style: TextStyle(fontSize: 10)),
+                  );
+                }
+                if (v.toInt() == 1) {
+                  return const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('% tempo macro',
+                        style: TextStyle(fontSize: 10)),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 34,
+              interval: 25,
+              getTitlesWidget: (v, m) => Text(
+                '${v.toInt()}%',
+                style: const TextStyle(fontSize: 10),
+              ),
+            ),
+          ),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        ),
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: 25,
+        ),
+        borderData: FlBorderData(show: true),
       ),
     );
   }
@@ -2999,11 +3545,55 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     const qual = 94.0;
 
     final data = [
-      _KpiData('Execução física', progFisico.toDouble(), metaFis,
-          progFisico >= metaFis),
-      _KpiData('Execução financeira', fin, metaFin, fin >= metaFin),
-      _KpiData('Prazo cumprido', prazo, metaPrazo, prazo >= metaPrazo),
-      _KpiData('Qualidade (QA)', qual, metaQ, qual >= metaQ),
+      _KpiData(
+        'Execução física',
+        progFisico.toDouble(),
+        metaFis,
+        progFisico >= metaFis,
+        significado:
+            'Quanto do escopo já virou entrega concluída: tarefas em “Concluído” '
+            'sobre o total do plano (mesma lógica do Kanban e da visão geral).',
+        ideal:
+            'O ideal é acompanhar ou superar a curva esperada no tempo: valor próximo '
+            'ou acima da meta quando o prazo macro já avançou — evita atraso acumulado '
+            'de entregas.',
+      ),
+      _KpiData(
+        'Execução financeira',
+        fin,
+        metaFin,
+        fin >= metaFin,
+        significado:
+            'Relaciona uso do orçamento ao avanço físico e ao tempo (ideia de curva S). '
+            'Nesta tela os números são ilustrativos até integrar medições e notas reais.',
+        ideal:
+            'Desejável que gastos evoluam alinhados ao físico: nem estouro prematuro '
+            'nem grande sobra sem justificativa (pode indicar atraso de contratação ou de obra).',
+      ),
+      _KpiData(
+        'Prazo cumprido',
+        prazo,
+        metaPrazo,
+        prazo >= metaPrazo,
+        significado:
+            'Sintetiza se marcos e prazos do cronograma macro estão sendo honrados '
+            '(indicador agregado; aqui em modo demonstração).',
+        ideal:
+            'Manter percentual alto: marcos no prazo. Abaixo da meta convida a replanejar, '
+            'reforçar equipe ou escopo, ou rever dependências críticas.',
+      ),
+      _KpiData(
+        'Qualidade (QA)',
+        qual,
+        metaQ,
+        qual >= metaQ,
+        significado:
+            'Reflete conformidade com requisitos, revisões aceitas e baixo retrabalho '
+            'crítico nos entregáveis (valor simulado neste protótipo).',
+        ideal:
+            'Igual ou acima da meta, com tendência de melhoria: qualidade estável evita '
+            'custo oculto e retrabalho no fim do projeto.',
+      ),
     ];
 
     return SingleChildScrollView(
@@ -3012,27 +3602,79 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _workspaceSectionTitle(
-              Icons.insights_outlined, 'Indicadores (mock SES)'),
-          const SizedBox(height: 4),
-          Text(
-            'Valores ilustrativos para layout; conecte às fontes reais quando disponíveis.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              Icons.insights_outlined, 'Indicadores de desempenho'),
+          const SizedBox(height: 8),
+          Material(
+            color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline,
+                          size: 20, color: SesProjetosTheme.sidebarBg),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Como ler os quadros',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: Colors.grey.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Cada cartão mostra um valor atual (%) e uma meta de referência definida '
+                    'para a governança do portfólio. A barra verde indica que o indicador '
+                    'atingiu ou passou a meta; laranja indica gap em relação ao esperado.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: Colors.grey.shade800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'A “meta” não é teto máximo: é o mínimo desejável neste recorte para '
+                    'considerar o projeto saudável naquele eixo (físico, financeiro, prazo ou qualidade). '
+                    'Execução física aqui repete o % de tarefas concluídas do plano; os demais '
+                    'indicadores usam valores de exemplo até ligação com dados financeiros e de campo.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, c) {
               final n = c.maxWidth > 1000 ? 4 : (c.maxWidth > 600 ? 2 : 1);
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: n,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.25,
-                ),
-                itemCount: data.length,
-                itemBuilder: (context, i) => _kpiCard(data[i]),
+              const gap = 12.0;
+              final w = n <= 1
+                  ? c.maxWidth
+                  : ((c.maxWidth - gap * (n - 1)) / n).clamp(120.0, double.infinity);
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final d in data)
+                    SizedBox(
+                      width: w,
+                      child: _kpiCard(d),
+                    ),
+                ],
               );
             },
           ),
@@ -3044,20 +3686,34 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Widget _kpiCard(_KpiData d) {
     final ratio = (d.valor / d.meta).clamp(0.0, 1.5);
     final ok = d.valor >= d.meta;
+    final tooltipMsg =
+        '${d.significado}\n\nIdeal: ${d.ideal}';
     return Material(
       color: Colors.white,
       elevation: 1,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                    child: Text(d.nome,
-                        style: const TextStyle(fontWeight: FontWeight.w700))),
+                  child: Tooltip(
+                    message: tooltipMsg,
+                    waitDuration: const Duration(milliseconds: 400),
+                    child: Text(
+                      d.nome,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ),
                 Icon(
                   d.trendUp ? Icons.trending_up : Icons.trending_down,
                   color: d.trendUp
@@ -3067,7 +3723,30 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 ),
               ],
             ),
-            const Spacer(),
+            const SizedBox(height: 6),
+            Text(
+              d.significado,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.35,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Ideal: ${d.ideal}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.35,
+                color: SesProjetosTheme.success.withValues(alpha: 0.95),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: d.valor),
               duration: const Duration(milliseconds: 900),
@@ -3076,12 +3755,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 return Text(
                   '${v.toStringAsFixed(1)}%',
                   style: const TextStyle(
-                      fontSize: 28, fontWeight: FontWeight.w800),
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                  ),
                 );
               },
             ),
-            Text('Meta: ${d.meta.toStringAsFixed(0)}%',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+            Text(
+              'Meta mínima desejável: ${d.meta.toStringAsFixed(0)}%',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+            ),
             const SizedBox(height: 8),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: ratio.clamp(0, 1)),
@@ -3103,8 +3786,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              '${((d.valor / d.meta) * 100).round()}% da meta',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              '${((d.valor / d.meta) * 100).round()}% em relação à meta',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
             ),
           ],
         ),
@@ -4326,11 +5009,20 @@ class _TaskFlat {
 }
 
 class _KpiData {
-  _KpiData(this.nome, this.valor, this.meta, this.trendUp);
+  _KpiData(
+    this.nome,
+    this.valor,
+    this.meta,
+    this.trendUp, {
+    required this.significado,
+    required this.ideal,
+  });
   final String nome;
   final double valor;
   final double meta;
   final bool trendUp;
+  final String significado;
+  final String ideal;
 }
 
 class _ComentarioLocal {

@@ -340,13 +340,52 @@ class GestaoProjetosRepository {
     }).eq('id', projectId);
   }
 
-  /// Aprovação pelo patrocinador: TAP [em_analise] → projeto [em_execucao].
+  /// Aprovação do TAP [em_analise] → projeto [em_execucao] (patrocinador, admin ou time **Alta Gestão**).
   Future<void> aprovarTapIniciarExecucao(String projectId, String aprovadorUsuarioId) async {
     await _c.from('projects').update({
       'status': StatusProjetoPublico.emExecucao.dbValue,
       'tap_aprovado_em': DateTime.now().toUtc().toIso8601String(),
       'tap_aprovado_por': aprovadorUsuarioId,
     }).eq('id', projectId);
+  }
+
+  /// Devolve TAP de [em_analise] para [rascunho] (ex.: reprovação pela Alta Gestão).
+  Future<void> devolverTapAoRascunho(String projectId) async {
+    await _c.from('projects').update({
+      'status': StatusProjetoPublico.rascunho.dbValue,
+      'tap_enviado_em': null,
+    }).eq('id', projectId).eq('status', StatusProjetoPublico.emAnalise.dbValue);
+  }
+
+  /// Nome do time que homologa TAP no painel dedicado (cadastrado em **Gestão de times**).
+  static const String nomeTimeAltaGestao = 'Alta Gestão';
+
+  /// [null] se não existir time com esse nome (após normalizar espaços e ignorar maiúsculas).
+  Future<String?> idDoTimeAltaGestao() async {
+    final res = await _c.from('teams').select('id, nome');
+    final list = res as List<dynamic>;
+    for (final e in list) {
+      if (e is! Map) continue;
+      final m = Map<String, dynamic>.from(e);
+      final n = (m['nome'] as String?)?.trim().toLowerCase() ?? '';
+      if (n == nomeTimeAltaGestao.toLowerCase()) {
+        return m['id'] as String?;
+      }
+    }
+    return null;
+  }
+
+  Future<bool> usuarioMembroAltaGestao(String usuarioId) async {
+    if (usuarioId.isEmpty) return false;
+    final teamId = await idDoTimeAltaGestao();
+    if (teamId == null) return false;
+    final row = await _c
+        .from('team_members')
+        .select('team_id')
+        .eq('team_id', teamId)
+        .eq('usuario_id', usuarioId)
+        .maybeSingle();
+    return row != null;
   }
 
   Future<List<TeamModel>> listarTimes() async {

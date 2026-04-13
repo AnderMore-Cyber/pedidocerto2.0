@@ -1,15 +1,15 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
+import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../projeto_cadastro_screen.dart';
 import '../projetos_equipes_screen.dart';
+import 'ses_aprovacao_tap_page.dart';
 import 'ses_dashboard_page.dart';
 import 'ses_meu_trabalho_page.dart';
 import 'ses_rascunhos_page.dart';
 import 'ses_projetos_theme.dart';
-import 'ses_relatorios_page.dart';
-import 'ses_sprints_page.dart';
 
 /// Shell SES: sidebar + conteúdo (Painel com KPI + lista, TAP, times, …).
 class SesProjetosShell extends StatefulWidget {
@@ -33,24 +33,81 @@ class SesProjetosShell extends StatefulWidget {
 class _SesProjetosShellState extends State<SesProjetosShell> {
   int _index = 0;
   final _searchCtrl = TextEditingController();
-
-  static const _titles = [
-    'Painel',
-    'TAP (Termo de Abertura de Projeto)',
-    'Rascunhos',
-    'Gestão de times',
-    'Meu trabalho',
-    'Sprints',
-    'Relatórios',
-  ];
+  bool _membroAltaGestao = false;
 
   @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _carregarAltaGestao();
+  }
+
+  Future<void> _carregarAltaGestao() async {
+    final uid = widget.usuarioLogado?.id;
+    if (uid == null || uid.isEmpty) {
+      if (mounted) setState(() => _membroAltaGestao = false);
+      return;
+    }
+    try {
+      final ok = await GestaoProjetosRepository().usuarioMembroAltaGestao(uid);
+      if (!mounted) return;
+      setState(() {
+        final tinha = _membroAltaGestao;
+        _membroAltaGestao = ok;
+        if (ok && !tinha && _index >= 3) {
+          _index++;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _membroAltaGestao = false);
+    }
+  }
+
+  List<String> get _titles {
+    final t = <String>[
+      'Painel',
+      'TAP (Termo de Abertura de Projeto)',
+      'Rascunhos',
+    ];
+    if (_membroAltaGestao) {
+      t.add('Aprovação de TAP — Alta Gestão');
+    }
+    t.addAll(const [
+      'Gestão de times',
+      'Meu trabalho',
+    ]);
+    return t;
+  }
+
+  int get _indiceMaximo => _membroAltaGestao ? 5 : 4;
+
+  Widget _timesPage() {
+    if (!widget.podeGerirEquipes) {
+      return const _AcessoNegadoTimes();
+    }
+    return const ProjetosEquipesScreen(embedded: true);
   }
 
   Widget _page() {
+    if (!_membroAltaGestao) {
+      switch (_index) {
+        case 0:
+          return SesDashboardPage(usuarioLogado: widget.usuarioLogado);
+        case 1:
+          return ProjetoCadastroScreen(
+            usuarioLogado: widget.usuarioLogado,
+            createdBy: widget.usuarioLogado?.id,
+            embedded: true,
+          );
+        case 2:
+          return SesRascunhosPage(usuarioLogado: widget.usuarioLogado);
+        case 3:
+          return _timesPage();
+        case 4:
+          return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
+        default:
+          return const SizedBox.shrink();
+      }
+    }
     switch (_index) {
       case 0:
         return SesDashboardPage(usuarioLogado: widget.usuarioLogado);
@@ -63,23 +120,30 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
       case 2:
         return SesRascunhosPage(usuarioLogado: widget.usuarioLogado);
       case 3:
-        if (!widget.podeGerirEquipes) {
-          return const _AcessoNegadoTimes();
-        }
-        return const ProjetosEquipesScreen(embedded: true);
+        return SesAprovacaoTapPage(usuarioLogado: widget.usuarioLogado);
       case 4:
-        return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
+        return _timesPage();
       case 5:
-        return SesSprintsPage(usuarioLogado: widget.usuarioLogado);
-      case 6:
-        return const SesRelatoriosPage();
+        return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
       default:
         return const SizedBox.shrink();
     }
   }
 
   @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_index > _indiceMaximo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _index = _indiceMaximo);
+      });
+    }
+
     final narrow = MediaQuery.sizeOf(context).width < 760;
 
     final sidebarTheme = SesProjetosTheme.sidebarListTileTheme(Theme.of(context));
@@ -120,11 +184,16 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                   tooltip: 'Termo de Abertura de Projeto',
                 ),
                 _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
-                _navItem(Icons.groups_outlined, 3, 'Times'),
+                if (_membroAltaGestao)
+                  _navItem(
+                    Icons.fact_check_outlined,
+                    3,
+                    'Aprovação TAP',
+                    tooltip: 'Projetos em análise — Alta Gestão',
+                  ),
+                _navItem(Icons.groups_outlined, _membroAltaGestao ? 4 : 3, 'Times'),
                 const Divider(color: Colors.white24, height: 20),
-                _navItem(Icons.task_alt, 4, 'Meu trabalho'),
-                _navItem(Icons.bolt, 5, 'Sprints'),
-                _navItem(Icons.bar_chart, 6, 'Relatórios'),
+                _navItem(Icons.task_alt, _membroAltaGestao ? 5 : 4, 'Meu trabalho'),
                 const Spacer(),
                 _footerUser(),
               ],
@@ -142,7 +211,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
           foregroundColor: Colors.black87,
           elevation: 0,
           surfaceTintColor: Colors.transparent,
-          title: Text(_titles[_index]),
+          title: Text(_titles[_index.clamp(0, _indiceMaximo)]),
           leading: narrow
               ? Builder(
                   builder: (ctx) => IconButton(
@@ -248,11 +317,16 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                           tooltip: 'Termo de Abertura de Projeto',
                         ),
                         _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
-                        _navItem(Icons.groups_outlined, 3, 'Times'),
+                        if (_membroAltaGestao)
+                          _navItem(
+                            Icons.fact_check_outlined,
+                            3,
+                            'Aprovação TAP',
+                            tooltip: 'Projetos em análise — Alta Gestão',
+                          ),
+                        _navItem(Icons.groups_outlined, _membroAltaGestao ? 4 : 3, 'Times'),
                         const Divider(color: Colors.white24, height: 20),
-                        _navItem(Icons.task_alt, 4, 'Meu trabalho'),
-                        _navItem(Icons.bolt, 5, 'Sprints'),
-                        _navItem(Icons.bar_chart, 6, 'Relatórios'),
+                        _navItem(Icons.task_alt, _membroAltaGestao ? 5 : 4, 'Meu trabalho'),
                         const Spacer(),
                         _footerUser(),
                       ],

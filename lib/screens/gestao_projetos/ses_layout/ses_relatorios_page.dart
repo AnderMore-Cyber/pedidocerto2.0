@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
@@ -49,6 +50,24 @@ double _pctTempoDecorrido(ProjectModel p) {
   if (total <= 0) return 1;
   final decorrido = h.difference(ini).inDays.clamp(0, total);
   return decorrido / total;
+}
+
+String _fmtMoedaResumo(double? v) {
+  if (v == null) return '—';
+  final fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+  return fmt.format(v);
+}
+
+String _fmtDataPt(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+/// Rótulos do eixo Y (orçamento): evita “0k” repetido quando o máximo é baixo.
+String _fmtEixoReais(double v) {
+  if (v <= 0) return '0';
+  if (v >= 1e9) return '${(v / 1e9).toStringAsFixed(1)}B';
+  if (v >= 1e6) return '${(v / 1e6).toStringAsFixed(1)}M';
+  if (v >= 1e3) return '${(v / 1e3).toStringAsFixed(0)}k';
+  return v.round().toString();
 }
 
 String _projecaoPrazo(ProjectModel p, ProjectTree? tree) {
@@ -180,15 +199,18 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
       );
     }
 
+    final screenW = MediaQuery.sizeOf(context).width;
+    final padH = screenW > 960 ? 28.0 : (screenW > 520 ? 16.0 : 12.0);
+
     return RefreshIndicator(
       onRefresh: _load,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: EdgeInsets.fromLTRB(padH, 16, padH, 24),
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
+            constraints: const BoxConstraints(maxWidth: 1280),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -281,10 +303,12 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                   builder: (context, c) {
                     final rowInfo = c.maxWidth >= 480;
                     final infoText = Text(
-                      'Indicadores usam tarefas do plano. A projeção considera prazo macro, tempo decorrido e tarefas com fim vencido.',
+                      'Indicadores usam tarefas do plano cadastrado. A projeção combina prazo macro do projeto, '
+                      '% de tempo decorrido e volume de tarefas com data fim vencida. '
+                      'A matriz GUT e o recorte ano/projeto aplicam-se a todo o portfólio visível nos filtros.',
                       style: TextStyle(
                           fontSize: 12.5,
-                          height: 1.4,
+                          height: 1.45,
                           color: Colors.grey.shade800),
                     );
                     return Container(
@@ -323,10 +347,12 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                 ),
                 const SizedBox(height: 16),
                 _filtros(),
+                const SizedBox(height: 14),
+                _faixaRecortePortfolio(),
                 const SizedBox(height: 16),
                 LayoutBuilder(
                   builder: (context, c) {
-                    final row = c.maxWidth > 720;
+                    final w = c.maxWidth;
                     final cards = [
                       _nivelCard(0, Icons.public, 'Estratégico',
                           'Portfólio, GUT, prioridades'),
@@ -335,16 +361,33 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                       _nivelCard(2, Icons.precision_manufacturing_outlined,
                           'Operacional', 'Entregas e prazos'),
                     ];
-                    if (row) {
-                      return Row(children: [
-                        for (final w in cards) Expanded(child: w)
-                      ]);
+                    if (w >= 720) {
+                      return Row(
+                          children: [for (final x in cards) Expanded(child: x)]);
                     }
-                    return Column(children: [
-                      for (final w in cards)
-                        Padding(
-                            padding: const EdgeInsets.only(bottom: 8), child: w)
-                    ]);
+                    if (w >= 520) {
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final x in cards)
+                            SizedBox(
+                              width: (w - 8) / 2,
+                              child: x,
+                            ),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final x in cards)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: x,
+                          ),
+                      ],
+                    );
                   },
                 ),
                 const SizedBox(height: 20),
@@ -359,6 +402,158 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _faixaRecortePortfolio() {
+    final base = _filtrados;
+    if (base.isEmpty) {
+      return Material(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.filter_alt_off_outlined, color: Colors.orange.shade900),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Nenhum projeto no recorte (ajuste o ano ou o projeto nos filtros acima).',
+                  style: TextStyle(
+                    color: Colors.grey.shade900,
+                    height: 1.35,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    int n(StatusProjetoPublico s) => base.where((p) => p.status == s).length;
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          gradient: LinearGradient(
+            colors: [
+              SesProjetosTheme.sidebarBg.withValues(alpha: 0.05),
+              Colors.white,
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.insights_outlined,
+                    size: 22, color: SesProjetosTheme.sidebarBg),
+                const SizedBox(width: 8),
+                Text(
+                  'Panorama do recorte',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: Colors.grey.shade900,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _chipRecorte(
+                    'Total', '${base.length}', Icons.folder_special_outlined),
+                _chipRecorte('Rascunho',
+                    '${n(StatusProjetoPublico.rascunho)}', Icons.drafts_outlined),
+                _chipRecorte(
+                    'Em análise',
+                    '${n(StatusProjetoPublico.emAnalise)}',
+                    Icons.pending_actions_outlined),
+                _chipRecorte(
+                    'Em execução',
+                    '${n(StatusProjetoPublico.emExecucao)}',
+                    Icons.play_circle_outline),
+                _chipRecorte('Aprovado (aguardando início)',
+                    '${n(StatusProjetoPublico.aprovado)}', Icons.verified_outlined),
+                _chipRecorte('Suspenso',
+                    '${n(StatusProjetoPublico.suspenso)}', Icons.pause_circle_outline),
+                _chipRecorte('Encerrado',
+                    '${n(StatusProjetoPublico.encerrado)}', Icons.flag_outlined),
+                _chipRecorte('Cancelado',
+                    '${n(StatusProjetoPublico.cancelado)}', Icons.cancel_outlined),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Mesmo recorte de ano${_filtroProjetoId != null ? ' e projeto' : ''} usado nas abas Estratégico, Tático e Operacional. '
+              '“Em análise” costuma indicar TAP aguardando homologação.',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: Colors.grey.shade700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chipRecorte(String label, String value, IconData icon) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 108),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: SesProjetosTheme.sidebarBg),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.2,
+                    color: Colors.grey.shade700,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -726,71 +921,258 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         const SizedBox(height: 16),
         _card(
           title: 'Projeção por projeto',
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowColor: WidgetStateProperty.all(Colors.grey.shade200),
-              columns: const [
-                DataColumn(label: Text('Projeto')),
-                DataColumn(label: Text('Status')),
-                DataColumn(label: Text('Fim')),
-                DataColumn(label: Text('Dias p/ fim')),
-                DataColumn(label: Text('Tarefas')),
-                DataColumn(label: Text('% entrega')),
-                DataColumn(label: Text('Fim venc.')),
-                DataColumn(label: Text('% tempo')),
-                DataColumn(label: Text('Projeção')),
-                DataColumn(label: Text('Est.')),
-                DataColumn(label: Text('GUT')),
-              ],
-              rows: [
-                for (final p in base)
-                  () {
-                    final tree = _arvores[p.id];
-                    final (tot, atr) = _contarTarefas(tree);
-                    final pctEnt = percentualTarefasConcluidas(tree);
-                    final h = DateTime.now();
-                    final f = DateTime(
-                        p.dataFim.year, p.dataFim.month, p.dataFim.day);
-                    final dias =
-                        f.difference(DateTime(h.year, h.month, h.day)).inDays;
-                    final pctT = (_pctTempoDecorrido(p) * 100)
-                        .clamp(0, 100)
-                        .toStringAsFixed(0);
-                    return DataRow(
-                      cells: [
-                        DataCell(SizedBox(
-                            width: 200,
-                            child:
-                                Text(p.nome, overflow: TextOverflow.ellipsis))),
-                        DataCell(Text(StatusProjetoPublico.labelPt(p.status))),
-                        DataCell(Text(
-                            '${p.dataFim.day.toString().padLeft(2, '0')}/${p.dataFim.month.toString().padLeft(2, '0')}/${p.dataFim.year}')),
-                        DataCell(Text(dias < 0 ? '$dias' : '$dias')),
-                        DataCell(Text('$tot')),
-                        DataCell(Text(pctEnt == null
-                            ? '—'
-                            : '${pctEnt.toStringAsFixed(0)}%')),
-                        DataCell(Text('$atr')),
-                        DataCell(Text('$pctT%')),
-                        DataCell(SizedBox(
-                            width: 280,
-                            child: Text(_projecaoPrazo(p, tree),
-                                style: const TextStyle(fontSize: 12)))),
-                        DataCell(Text(p.projetoEstrategico ? 'Sim' : '—')),
-                        DataCell(Text(p.gutProduto?.toString() ?? '—')),
-                      ],
-                    );
-                  }(),
-              ],
-            ),
-          ),
+          subtitle:
+              'Em telas estreitas cada projeto vira um cartão; em telas largas, use a tabela com rolagem horizontal.',
+          child: _projecaoPorProjetoResponsiva(base),
         ),
         const SizedBox(height: 16),
         _card(
           title: 'Riscos iniciais (cadastro do TAP)',
           child: _listaRiscosFiltrada(base),
         ),
+      ],
+    );
+  }
+
+  Widget _projecaoPorProjetoResponsiva(List<ProjectModel> base) {
+    if (base.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'Nenhum projeto em execução, suspenso ou encerrado no recorte.',
+          style: TextStyle(color: Colors.grey.shade700, height: 1.4),
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth >= 800) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: _dataTableProjecao(base),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final p in base) _projecaoCardMobile(p)],
+        );
+      },
+    );
+  }
+
+  Widget _badgeStatusOperacional(String texto, {bool alerta = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: alerta
+            ? SesProjetosTheme.danger.withValues(alpha: 0.12)
+            : SesProjetosTheme.sidebarBg.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: alerta
+              ? SesProjetosTheme.danger.withValues(alpha: 0.35)
+              : SesProjetosTheme.sidebarBg.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: alerta ? SesProjetosTheme.danger : SesProjetosTheme.sidebarBg,
+        ),
+      ),
+    );
+  }
+
+  Widget _projecaoCardMobile(ProjectModel p) {
+    final tree = _arvores[p.id];
+    final (tot, atr) = _contarTarefas(tree);
+    final pctEnt = percentualTarefasConcluidas(tree);
+    final h = DateTime.now();
+    final f = DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
+    final dias = f.difference(DateTime(h.year, h.month, h.day)).inDays;
+    final pctT =
+        (_pctTempoDecorrido(p) * 100).clamp(0, 100).toStringAsFixed(0);
+    final tipo = TipoProjetoPublico.fromDb(p.tipoProjeto);
+    final tipoStr =
+        tipo == null ? (p.tipoProjeto ?? '—') : TipoProjetoPublico.label(tipo);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                p.nome,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _badgeStatusOperacional(
+                      StatusProjetoPublico.labelPt(p.status)),
+                  _badgeStatusOperacional('Tipo: $tipoStr'),
+                  if (p.projetoEstrategico) _badgeStatusOperacional('Estratégico'),
+                  if (atr > 0)
+                    _badgeStatusOperacional('$atr fim venc.', alerta: true),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _linhaInfoMobile('Prazo macro (fim)', _fmtDataPt(p.dataFim)),
+              _linhaInfoMobile(
+                'Dias até o fim',
+                dias < 0 ? '$dias (atrasado)' : '$dias',
+              ),
+              _linhaInfoMobile('Tarefas no plano', '$tot'),
+              _linhaInfoMobile(
+                '% entregas',
+                pctEnt == null ? '—' : '${pctEnt.toStringAsFixed(0)}%',
+              ),
+              _linhaInfoMobile('% tempo decorrido', '$pctT%'),
+              _linhaInfoMobile(
+                  'Orçamento TAP', _fmtMoedaResumo(p.orcamentoEstimado)),
+              _linhaInfoMobile(
+                  'GUT (G×U×T)', p.gutProduto?.toString() ?? '—'),
+              if ((p.orgaoUnidade ?? '').trim().isNotEmpty)
+                _linhaInfoMobile('Órgão / unidade', p.orgaoUnidade!.trim()),
+              const SizedBox(height: 10),
+              Text(
+                'Projeção',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  color: SesProjetosTheme.sidebarBg,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _projecaoPrazo(p, tree),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: Colors.grey.shade800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _linhaInfoMobile(String rotulo, String valor) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 132,
+            child: Text(
+              rotulo,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.grey.shade600,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              valor,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dataTableProjecao(List<ProjectModel> base) {
+    return DataTable(
+      headingRowColor: WidgetStateProperty.all(const Color(0xFFE8EAF6)),
+      columns: const [
+        DataColumn(label: Text('Projeto')),
+        DataColumn(label: Text('Tipo')),
+        DataColumn(label: Text('Status')),
+        DataColumn(label: Text('Fim')),
+        DataColumn(label: Text('Dias p/ fim')),
+        DataColumn(label: Text('Tarefas')),
+        DataColumn(label: Text('% entrega')),
+        DataColumn(label: Text('Fim venc.')),
+        DataColumn(label: Text('% tempo')),
+        DataColumn(label: Text('Orçamento')),
+        DataColumn(label: Text('Projeção')),
+        DataColumn(label: Text('Est.')),
+        DataColumn(label: Text('GUT')),
+      ],
+      rows: [
+        for (final p in base)
+          () {
+            final tree = _arvores[p.id];
+            final (tot, atr) = _contarTarefas(tree);
+            final pctEnt = percentualTarefasConcluidas(tree);
+            final h = DateTime.now();
+            final f =
+                DateTime(p.dataFim.year, p.dataFim.month, p.dataFim.day);
+            final dias =
+                f.difference(DateTime(h.year, h.month, h.day)).inDays;
+            final pctT = (_pctTempoDecorrido(p) * 100)
+                .clamp(0, 100)
+                .toStringAsFixed(0);
+            final tipo = TipoProjetoPublico.fromDb(p.tipoProjeto);
+            final tipoStr = tipo == null
+                ? (p.tipoProjeto ?? '—')
+                : TipoProjetoPublico.label(tipo);
+            return DataRow(
+              cells: [
+                DataCell(SizedBox(
+                  width: 200,
+                  child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                )),
+                DataCell(Text(tipoStr)),
+                DataCell(Text(StatusProjetoPublico.labelPt(p.status))),
+                DataCell(Text(_fmtDataPt(p.dataFim))),
+                DataCell(Text('$dias')),
+                DataCell(Text('$tot')),
+                DataCell(Text(pctEnt == null
+                    ? '—'
+                    : '${pctEnt.toStringAsFixed(0)}%')),
+                DataCell(Text('$atr')),
+                DataCell(Text('$pctT%')),
+                DataCell(Text(_fmtMoedaResumo(p.orcamentoEstimado))),
+                DataCell(SizedBox(
+                  width: 260,
+                  child: Text(
+                    _projecaoPrazo(p, tree),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                )),
+                DataCell(Text(p.projetoEstrategico ? 'Sim' : '—')),
+                DataCell(Text(p.gutProduto?.toString() ?? '—')),
+              ],
+            );
+          }(),
       ],
     );
   }
@@ -994,28 +1376,75 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
     if (base.isEmpty) {
       return const Center(child: Text('Nenhum projeto em curso no filtro'));
     }
-    final maxY = base.fold<double>(
-      1,
+    final maxOrc = base.fold<double>(
+      0,
       (s, p) => math.max(s, p.orcamentoEstimado ?? 0),
     );
+    if (maxOrc <= 0) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.payments_outlined,
+                  size: 44, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(
+                'Sem orçamento estimado no TAP',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  color: Colors.grey.shade800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${base.length} projeto(s) no recorte — preencha o valor no cadastro '
+                'do TAP para visualizar barras comparativas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final maxY = maxOrc * 1.18;
+    final interval = maxY <= 0 ? 1.0 : math.max(maxY / 5, 1.0);
     return BarChart(
       BarChartData(
         alignment: BarChartAlignment.spaceAround,
-        maxY: maxY * 1.15,
-        gridData: const FlGridData(show: true),
+        minY: 0,
+        maxY: maxY,
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: interval,
+        ),
         titlesData: FlTitlesData(
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
+              reservedSize: 52,
               getTitlesWidget: (v, m) {
                 final i = v.toInt();
                 if (i < 0 || i >= base.length) return const SizedBox.shrink();
                 final n = base[i].nome;
+                final short = n.length > 14 ? '${n.substring(0, 12)}…' : n;
                 return Padding(
-                  padding: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    n.length > 12 ? '${n.substring(0, 10)}…' : n,
-                    style: const TextStyle(fontSize: 8),
+                    short,
+                    style: const TextStyle(fontSize: 9, height: 1.1),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 );
               },
@@ -1024,13 +1453,18 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 40,
-              getTitlesWidget: (v, m) => Text(
-                v >= 1e6
-                    ? '${(v / 1e6).toStringAsFixed(1)}M'
-                    : '${(v / 1000).toStringAsFixed(0)}k',
-                style: const TextStyle(fontSize: 9),
-              ),
+              reservedSize: 46,
+              interval: interval,
+              getTitlesWidget: (v, m) {
+                if (v < -0.01 || v > maxY + 0.01) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    _fmtEixoReais(v),
+                    style: const TextStyle(fontSize: 9.5),
+                  ),
+                );
+              },
             ),
           ),
           topTitles:
@@ -1046,7 +1480,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               barRods: [
                 BarChartRodData(
                   toY: base[i].orcamentoEstimado ?? 0,
-                  width: 14,
+                  width: math.min(20, 280 / math.max(base.length, 1)),
                   color: base[i].projetoEstrategico
                       ? Colors.deepOrange
                       : SesProjetosTheme.sidebarBg,
@@ -1066,28 +1500,63 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
       pts.add(FlSpot(
           i.toDouble(), (_pctTempoDecorrido(base[i]) * 100).clamp(0, 100)));
     }
+    final maxX = (base.length - 1).toDouble();
+    final padX = base.length <= 1 ? 0.8 : 0.35;
     return LineChart(
       LineChartData(
+        minX: -padX,
+        maxX: math.max(maxX, 0) + padX,
         minY: 0,
         maxY: 100,
-        gridData: const FlGridData(show: true),
+        gridData: FlGridData(
+          show: true,
+          horizontalInterval: 25,
+          drawVerticalLine: false,
+        ),
+        lineTouchData: LineTouchData(
+          enabled: true,
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipItems: (touched) {
+              return touched.map((LineBarSpot spot) {
+                final i = spot.x.round().clamp(0, base.length - 1);
+                final n = base[i].nome;
+                return LineTooltipItem(
+                  '$n\n${spot.y.toStringAsFixed(0)}%',
+                  TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
+                );
+              }).toList();
+            },
+          ),
+        ),
         titlesData: FlTitlesData(
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
+              reservedSize: 36,
+              interval: base.length > 6 ? (maxX / 4).clamp(1, 99) : 1,
               getTitlesWidget: (v, m) {
-                final i = v.toInt();
+                final i = v.round();
                 if (i < 0 || i >= base.length) return const SizedBox.shrink();
                 final n = base[i].nome;
-                return Text(n.length > 6 ? '${n.substring(0, 5)}…' : n,
-                    style: const TextStyle(fontSize: 8));
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    n.length > 10 ? '${n.substring(0, 8)}…' : n,
+                    style: const TextStyle(fontSize: 8.5),
+                  ),
+                );
               },
             ),
           ),
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 32,
+              reservedSize: 36,
+              interval: 25,
               getTitlesWidget: (v, m) =>
                   Text('${v.toInt()}%', style: const TextStyle(fontSize: 10)),
             ),
@@ -1101,9 +1570,20 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         lineBarsData: [
           LineChartBarData(
             spots: pts,
-            isCurved: true,
+            isCurved: base.length > 2,
             color: SesProjetosTheme.sidebarBg,
             barWidth: 3,
+            dotData: FlDotData(
+              show: true,
+              getDotPainter: (spot, percent, bar, index) {
+                return FlDotCirclePainter(
+                  radius: 4,
+                  color: SesProjetosTheme.sidebarBg,
+                  strokeWidth: 1.5,
+                  strokeColor: Colors.white,
+                );
+              },
+            ),
             belowBarData: BarAreaData(
               show: true,
               color: SesProjetosTheme.sidebarBg.withValues(alpha: 0.12),
@@ -1120,36 +1600,76 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         final gb = b.gutProduto ?? -1;
         return gb.compareTo(ga);
       });
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
-        columns: const [
-          DataColumn(label: Text('Projeto')),
-          DataColumn(label: Text('Estratégico')),
-          DataColumn(label: Text('G')),
-          DataColumn(label: Text('U')),
-          DataColumn(label: Text('T')),
-          DataColumn(label: Text('G×U×T')),
-          DataColumn(label: Text('Status')),
-        ],
-        rows: [
-          for (final p in sorted.take(40))
-            DataRow(
-              color: WidgetStateProperty.all(
-                p.projetoEstrategico ? Colors.orange.shade50 : null,
-              ),
-              cells: [
-                DataCell(Text(p.nome, overflow: TextOverflow.ellipsis)),
-                DataCell(Text(p.projetoEstrategico ? 'Sim' : 'Não')),
-                DataCell(Text(p.gutGravidade?.toString() ?? '—')),
-                DataCell(Text(p.gutUrgencia?.toString() ?? '—')),
-                DataCell(Text(p.gutTendencia?.toString() ?? '—')),
-                DataCell(Text(p.gutProduto?.toString() ?? '—')),
-                DataCell(Text(StatusProjetoPublico.labelPt(p.status))),
+    String tipoLabel(ProjectModel p) {
+      final e = TipoProjetoPublico.fromDb(p.tipoProjeto);
+      return e == null ? (p.tipoProjeto ?? '—') : TipoProjetoPublico.label(e);
+    }
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        final dense = c.maxWidth < 640;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: c.maxWidth),
+            child: DataTable(
+              headingRowHeight: dense ? 44 : 48,
+              dataRowMinHeight: dense ? 40 : 44,
+              dataRowMaxHeight: dense ? 52 : 64,
+              headingRowColor:
+                  WidgetStateProperty.all(const Color(0xFFE8EAF6)),
+              columns: const [
+                DataColumn(label: Text('Projeto')),
+                DataColumn(label: Text('Tipo')),
+                DataColumn(label: Text('Início')),
+                DataColumn(label: Text('Fim')),
+                DataColumn(label: Text('Orçamento')),
+                DataColumn(label: Text('Estrat.')),
+                DataColumn(label: Text('G')),
+                DataColumn(label: Text('U')),
+                DataColumn(label: Text('T')),
+                DataColumn(label: Text('G×U×T')),
+                DataColumn(label: Text('Status')),
+              ],
+              rows: [
+                for (final p in sorted.take(50))
+                  DataRow(
+                    color: WidgetStateProperty.all(
+                      p.projetoEstrategico ? Colors.orange.shade50 : null,
+                    ),
+                    cells: [
+                      DataCell(
+                        SizedBox(
+                          width: dense ? 160 : 220,
+                          child: Text(
+                            p.nome,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
+                          ),
+                        ),
+                      ),
+                      DataCell(Text(tipoLabel(p))),
+                      DataCell(Text(_fmtDataPt(p.dataInicio))),
+                      DataCell(Text(_fmtDataPt(p.dataFim))),
+                      DataCell(Text(_fmtMoedaResumo(p.orcamentoEstimado))),
+                      DataCell(Text(p.projetoEstrategico ? 'Sim' : 'Não')),
+                      DataCell(Text(p.gutGravidade?.toString() ?? '—')),
+                      DataCell(Text(p.gutUrgencia?.toString() ?? '—')),
+                      DataCell(Text(p.gutTendencia?.toString() ?? '—')),
+                      DataCell(Text(p.gutProduto?.toString() ?? '—')),
+                      DataCell(
+                        Text(
+                          StatusProjetoPublico.labelPt(p.status),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 
