@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
@@ -188,7 +189,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   /// Movimentações entre colunas do Kanban (sessão atual; inclui nome, matrícula, data/hora).
   final _kanbanMovimentacaoLogs = <_KanbanMovimentacaoLog>[];
 
-  final _comentarios = <_ComentarioLocal>[];
+  List<ProjectCommentModel> _comentariosRemoto = [];
+  bool _carregandoComentarios = false;
+  /// Matrícula (minúscula) → id de usuário, para resolver `[[user:…|mat]]` ao enviar.
+  final Map<String, String> _matriculaLowerParaUsuarioId = {};
   final _comentarioCtrl = TextEditingController();
   final _comentarioFocus = FocusNode();
   bool _heroDescExpanded = false;
@@ -213,14 +217,34 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final idx = widget.initialTab.clamp(0, _tabLabels.length - 1);
     _tabController = TabController(
         length: _tabLabels.length, vsync: this, initialIndex: idx);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging && mounted) setState(() {});
-    });
+    _tabController.addListener(_onTabWorkspaceChanged);
     _load();
+  }
+
+  static const _tabIndexComentarios = 8;
+
+  void _onTabWorkspaceChanged() {
+    if (_tabController.indexIsChanging) return;
+    if (_tabController.index == _tabIndexComentarios) {
+      unawaited(_marcarMencoesLidasSePossivel());
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _marcarMencoesLidasSePossivel() async {
+    final uid = widget.usuarioLogado?.id;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      await _repo.marcarMencoesComoLidasNoProjeto(
+        projectId: widget.projetoId,
+        usuarioId: uid,
+      );
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabWorkspaceChanged);
     _tabController.dispose();
     _comentarioCtrl.dispose();
     _comentarioFocus.dispose();
@@ -269,6 +293,111 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+    if (mounted) {
+      await _atualizarMapaMatriculasMencao();
+      await _carregarComentariosDoServidor();
+      if (mounted && _tabController.index == _tabIndexComentarios) {
+        await _marcarMencoesLidasSePossivel();
+      }
+    }
+  }
+
+  Future<void> _atualizarMapaMatriculasMencao() async {
+    _matriculaLowerParaUsuarioId.clear();
+    final ids = <String>{};
+    for (final m in _equipeProjeto) {
+      ids.add(m.usuarioId);
+    }
+    final p = _project;
+    if (p?.gerenteProjetoId != null) ids.add(p!.gerenteProjetoId!);
+    if (p?.patrocinadorId != null) ids.add(p!.patrocinadorId!);
+    final cb = p?.createdBy;
+    if (cb != null && cb.isNotEmpty) ids.add(cb);
+    final tree = _tree;
+    if (tree != null) {
+      for (final a in tree.areas) {
+        for (final d in a.demands) {
+          for (final t in d.tasks) {
+            final rid = t.responsavelId;
+            if (rid != null && rid.isNotEmpty) ids.add(rid);
+          }
+        }
+      }
+    }
+    if (ids.isEmpty) return;
+    try {
+      final todos = await _userRepo.getUsuarios();
+      for (final u in todos) {
+        if (u.id == null || !ids.contains(u.id)) continue;
+        final mat = u.matricula?.trim();
+        if (mat != null && mat.isNotEmpty) {
+          _matriculaLowerParaUsuarioId[mat.toLowerCase()] = u.id!;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _carregarComentariosDoServidor() async {
+    if (!mounted) return;
+    setState(() => _carregandoComentarios = true);
+    try {
+      final list = await _repo.listarComentariosProjeto(widget.projetoId);
+      if (mounted) setState(() => _comentariosRemoto = list);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _comentariosRemoto = []);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível carregar comentários: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _carregandoComentarios = false);
+    }
+  }
+
+  Set<String> _extrairUsuarioIdsMencionadosNoTexto(String body) {
+    final re = RegExp(r'\[\[user:([^\]|]+)\|([^\]]+)\]\]');
+    final out = <String>{};
+    for (final m in re.allMatches(body)) {
+      final matRaw = m.group(2)!.replaceAll('¦', '|').trim();
+      if (matRaw.isEmpty || matRaw == '—' || matRaw == '-') continue;
+      final uid = _matriculaLowerParaUsuarioId[matRaw.toLowerCase()];
+      if (uid != null) out.add(uid);
+    }
+    return out;
+  }
+
+  Future<void> _enviarComentarioServidor() async {
+    final t = _comentarioCtrl.text.trim();
+    if (t.isEmpty) return;
+    final aid = widget.usuarioLogado?.id;
+    if (aid == null || aid.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('É necessário estar logado para comentar.')),
+        );
+      }
+      return;
+    }
+    final mencoes = _extrairUsuarioIdsMencionadosNoTexto(t).toList();
+    try {
+      await _repo.inserirComentarioProjeto(
+        projectId: widget.projetoId,
+        authorId: aid,
+        body: t,
+        mentionedUserIds: mencoes,
+      );
+      if (!mounted) return;
+      _comentarioCtrl.clear();
+      await _carregarComentariosDoServidor();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível enviar o comentário: $e')),
+        );
+      }
     }
   }
 
@@ -4574,6 +4703,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final g = await _userRepo.getUsuarioById(gid);
         if (g != null) list = [g, ...list];
       }
+      final equipeIds = _equipeProjeto.map((m) => m.usuarioId).toSet();
+      if (equipeIds.isNotEmpty) {
+        final todos = await _userRepo.getUsuarios();
+        for (final u in todos) {
+          if (u.id != null &&
+              equipeIds.contains(u.id) &&
+              !list.any((x) => x.id == u.id)) {
+            list.add(u);
+          }
+        }
+      }
       list.sort((a, b) => a.nome.compareTo(b.nome));
     } catch (e) {
       if (!mounted) return;
@@ -4618,7 +4758,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Gerente do projeto e integrantes em times (cadastro SES Projetos).',
+                          'Equipe formal (RACI), gerente e integrantes em times do módulo.',
                           style: TextStyle(
                               fontSize: 12, color: Colors.grey.shade700),
                         ),
@@ -5133,111 +5273,115 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
           child: Text(
-            'Discussões locais nesta sessão (não persistidas no servidor). '
-            'Use os botões # e @ para citar o plano ou mencionar quem está no projeto.',
+            'Visível para quem tem acesso ao projeto. Use # para citar o plano e @ para mencionar '
+            'alguém da equipe (matrícula); menções geram aviso no Painel até você abrir esta aba.',
             style: TextStyle(
                 fontSize: 12, color: Colors.grey.shade600, height: 1.35),
           ),
         ),
         Expanded(
-          child: _comentarios.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.forum_outlined,
-                            size: 48, color: Colors.grey.shade400),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Nenhum comentário ainda.',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: Colors.grey.shade800),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Use o campo abaixo. Botão # cita etapa, entrega ou tarefa; @ menciona usuário (com matrícula).',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              color: Colors.grey.shade600, height: 1.35),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _comentarios.length,
-                  itemBuilder: (context, i) {
-                    final c = _comentarios[i];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Material(
-                        color: Colors.white,
-                        elevation: 1,
-                        shadowColor: Colors.black26,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CircleAvatar(
-                                backgroundColor: SesProjetosTheme.sidebarBg
-                                    .withValues(alpha: 0.15),
-                                foregroundColor: SesProjetosTheme.sidebarBg,
-                                child: Text(c.iniciais,
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700)),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(c.nome,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 15)),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Mat. ${c.matricula?.trim().isNotEmpty == true ? c.matricula!.trim() : '—'}',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade700),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${dfData.format(c.data)} · ${dfHora.format(c.data)}',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade600),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text.rich(
-                                      TextSpan(
-                                        children: _spansComentarioTexto(
-                                          c.texto,
-                                          TextStyle(
-                                              height: 1.45,
-                                              color: Colors.grey.shade900,
-                                              fontSize: 14),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+          child: _carregandoComentarios
+              ? const Center(child: CircularProgressIndicator())
+              : _comentariosRemoto.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.forum_outlined,
+                                size: 48, color: Colors.grey.shade400),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Nenhum comentário ainda.',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.grey.shade800),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Use o campo abaixo. Botão # cita etapa, entrega ou tarefa; @ menciona usuário (com matrícula).',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  color: Colors.grey.shade600, height: 1.35),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _comentariosRemoto.length,
+                      itemBuilder: (context, i) {
+                        final c = _comentariosRemoto[i];
+                        final ini = _iniciaisAutorComentario(c.authorNome);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Material(
+                            color: Colors.white,
+                            elevation: 1,
+                            shadowColor: Colors.black26,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: SesProjetosTheme.sidebarBg
+                                        .withValues(alpha: 0.15),
+                                    foregroundColor: SesProjetosTheme.sidebarBg,
+                                    child: Text(ini,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700)),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(c.authorNome,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 15)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Mat. ${c.authorMatricula?.trim().isNotEmpty == true ? c.authorMatricula!.trim() : '—'}',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade700),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${dfData.format(c.createdAt)} · ${dfHora.format(c.createdAt)}',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade600),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text.rich(
+                                          TextSpan(
+                                            children: _spansComentarioTexto(
+                                              c.body,
+                                              TextStyle(
+                                                  height: 1.45,
+                                                  color: Colors.grey.shade900,
+                                                  fontSize: 14),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
         ),
         Material(
           color: SesProjetosTheme.cardWhite,
@@ -5321,21 +5465,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12)),
                         ),
-                        onPressed: () {
-                          final t = _comentarioCtrl.text.trim();
-                          if (t.isEmpty) return;
-                          setState(() {
-                            _comentarios.add(
-                              _ComentarioLocal(
-                                nome: widget.usuarioLogado?.nome ?? 'Usuário',
-                                matricula: widget.usuarioLogado?.matricula,
-                                texto: t,
-                                data: DateTime.now(),
-                              ),
-                            );
-                            _comentarioCtrl.clear();
-                          });
-                        },
+                        onPressed: () => unawaited(_enviarComentarioServidor()),
                         child: const Icon(Icons.send_rounded, size: 20),
                       ),
                     ],
@@ -5347,6 +5477,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ),
       ],
     );
+  }
+
+  String _iniciaisAutorComentario(String nome) {
+    final p = nome
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .toList();
+    if (p.isEmpty) return '?';
+    return p.map((e) => e[0].toUpperCase()).join();
   }
 
   String _statusLabel(TaskStatusProjeto s) {
@@ -5426,29 +5567,6 @@ class _KpiData {
   final bool trendUp;
   final String significado;
   final String ideal;
-}
-
-class _ComentarioLocal {
-  _ComentarioLocal({
-    required this.nome,
-    required this.matricula,
-    required this.texto,
-    required this.data,
-  });
-  final String nome;
-  final String? matricula;
-  final String texto;
-  final DateTime data;
-  String get iniciais {
-    final p = nome
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((e) => e.isNotEmpty)
-        .take(2)
-        .toList();
-    if (p.isEmpty) return '?';
-    return p.map((e) => e[0].toUpperCase()).join();
-  }
 }
 
 class _Hist {

@@ -87,6 +87,9 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
   /// União de projetos com RACI + projetos com tarefa atribuída ao usuário.
   Set<String> _idsProjetosVinculoUsuario = {};
 
+  /// Menções (@) não lidas em comentários do workspace, por `project_id`.
+  Map<String, int> _mencoesNaoLidasPorProjeto = {};
+
   @override
   void initState() {
     super.initState();
@@ -111,6 +114,20 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
               ),
         )
         .toList();
+  }
+
+  Future<void> _carregarIndicadoresMencoes() async {
+    final uid = widget.usuarioLogado?.id ?? '';
+    if (uid.isEmpty) {
+      if (mounted) setState(() => _mencoesNaoLidasPorProjeto = {});
+      return;
+    }
+    try {
+      final map = await _repo.contarMencoesNaoLidasAgrupadasPorProjeto(uid);
+      if (mounted) setState(() => _mencoesNaoLidasPorProjeto = map);
+    } catch (_) {
+      if (mounted) setState(() => _mencoesNaoLidasPorProjeto = {});
+    }
   }
 
   Future<void> _refreshTudo() async {
@@ -234,6 +251,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
           _loadingLista = false;
         });
       }
+      await _carregarIndicadoresMencoes();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1533,8 +1551,43 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     );
   }
 
+  Widget _badgeMencoesComentarioNaoLida(int n) {
+    if (n <= 0) return const SizedBox.shrink();
+    return Tooltip(
+      message:
+          'Você tem menção(ões) não lidas nos comentários deste projeto. Abra o projeto e a aba Comentários.',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEDE7F6),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: const Color(0xFF7E57C2).withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.alternate_email,
+                size: 14, color: Color(0xFF6A1B9A)),
+            const SizedBox(width: 4),
+            Text(
+              '$n',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                color: Color(0xFF6A1B9A),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _projetoListCard(BuildContext context, ProjectModel p) {
     final tree = _arvores[p.id];
+    final mencoesN = _mencoesNaoLidasPorProjeto[p.id] ?? 0;
     final pct = percentualTarefasConcluidas(tree);
     final proj = dataProjecaoFimPorRitmo(p, tree);
     final df = DateFormat('dd/MM/y');
@@ -1564,14 +1617,18 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
-          Navigator.of(context).push<void>(
+          Navigator.of(context)
+              .push<void>(
             MaterialPageRoute<void>(
               builder: (ctx) => ProjetoWorkspaceScreen(
                 projetoId: p.id,
                 usuarioLogado: widget.usuarioLogado,
               ),
             ),
-          );
+          )
+              .then((_) {
+            if (mounted) _carregarIndicadoresMencoes();
+          });
         },
         child: Container(
           decoration: BoxDecoration(
@@ -1705,6 +1762,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                                 if (p.projetoEstrategico)
                                   _chipProjetoEstrategico(),
                                 if (p.planoSimples) _chipPlanoSimples(),
+                                if (mencoesN > 0)
+                                  _badgeMencoesComentarioNaoLida(mencoesN),
                               ],
                             ),
                           ),
@@ -1750,6 +1809,14 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                                     ],
                                     const SizedBox(width: 8),
                                     _statusChip(p.status),
+                                    if (mencoesN > 0) ...[
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: _badgeMencoesComentarioNaoLida(
+                                            mencoesN),
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 const SizedBox(height: 6),

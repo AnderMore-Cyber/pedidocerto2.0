@@ -1228,3 +1228,47 @@ class TarefaComContexto {
   final String demandNome;
   final TaskProjetoModel task;
 }
+
+/// Comentário persistido na aba Comentários do workspace (Supabase: `project_comments`).
+class ProjectCommentModel {
+  ProjectCommentModel({
+    required this.id,
+    required this.projectId,
+    required this.authorId,
+    required this.authorNome,
+    this.authorMatricula,
+    required this.body,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String projectId;
+  final String authorId;
+  final String authorNome;
+  final String? authorMatricula;
+  final String body;
+  final DateTime createdAt;
+
+  factory ProjectCommentModel.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic>? perfil;
+    final a = json['author'];
+    final u = json['usuarios'];
+    if (a is Map) perfil = Map<String, dynamic>.from(a);
+    if (perfil == null && u is Map) perfil = Map<String, dynamic>.from(u);
+    var nome = 'Usuário';
+    String? mat;
+    if (perfil != null) {
+      nome = perfil['nome'] as String? ?? nome;
+      mat = perfil['matricula'] as String?;
+    }
+    return ProjectCommentModel(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      authorId: json['author_id'] as String,
+      authorNome: nome,
+      authorMatricula: mat,
+      body: json['body'] as String,
+      createdAt: DateTime.parse(json['created_at'] as String),
+    );
+  }
+}

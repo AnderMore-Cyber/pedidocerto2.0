@@ -605,4 +605,136 @@ class GestaoProjetosRepository {
     out.sort((a, b) => a.task.dataFim.compareTo(b.task.dataFim));
     return out;
   }
+
+  /// Comentários do workspace (aba Comentários), do mais antigo ao mais recente.
+  Future<List<ProjectCommentModel>> listarComentariosProjeto(String projectId) async {
+    final res = await _c
+        .from('project_comments')
+        .select('id, project_id, author_id, body, created_at')
+        .eq('project_id', projectId)
+        .order('created_at', ascending: true);
+    final rows = res as List<dynamic>;
+    if (rows.isEmpty) return [];
+    final authorIds = <String>{};
+    for (final e in rows) {
+      if (e is! Map) continue;
+      final aid = e['author_id']?.toString();
+      if (aid != null && aid.isNotEmpty) authorIds.add(aid);
+    }
+    final perfis = <String, ({String nome, String? mat})>{};
+    if (authorIds.isNotEmpty) {
+      final ru = await _c
+          .from('usuarios')
+          .select('id, nome, matricula')
+          .inFilter('id', authorIds.toList());
+      for (final e in ru as List<dynamic>) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        final id = m['id'] as String?;
+        if (id == null) continue;
+        perfis[id] = (
+          nome: m['nome'] as String? ?? 'Usuário',
+          mat: m['matricula'] as String?,
+        );
+      }
+    }
+    return rows.map((e) {
+      final row = Map<String, dynamic>.from(e as Map);
+      final aid = row['author_id'] as String;
+      final p = perfis[aid];
+      return ProjectCommentModel(
+        id: row['id'] as String,
+        projectId: row['project_id'] as String,
+        authorId: aid,
+        authorNome: p?.nome ?? 'Usuário',
+        authorMatricula: p?.mat,
+        body: row['body'] as String,
+        createdAt: DateTime.parse(row['created_at'] as String),
+      );
+    }).toList();
+  }
+
+  /// Insere comentário e menções (@) para notificação de leitura no painel.
+  Future<void> inserirComentarioProjeto({
+    required String projectId,
+    required String authorId,
+    required String body,
+    List<String> mentionedUserIds = const [],
+  }) async {
+    final row = await _c.from('project_comments').insert({
+      'project_id': projectId,
+      'author_id': authorId,
+      'body': body,
+    }).select('id').single();
+    final cid = row['id'] as String;
+    final alvo = mentionedUserIds.toSet()..remove(authorId);
+    if (alvo.isEmpty) return;
+    final batch = alvo
+        .map((uid) => {'comment_id': cid, 'mentioned_user_id': uid})
+        .toList();
+    await _c.from('project_comment_mentions').insert(batch);
+  }
+
+  /// Contagem de menções ainda não lidas por projeto (para o painel).
+  Future<Map<String, int>> contarMencoesNaoLidasAgrupadasPorProjeto(
+      String usuarioId) async {
+    if (usuarioId.isEmpty) return {};
+    try {
+      final res = await _c
+          .from('project_comment_mentions')
+          .select('comment_id')
+          .eq('mentioned_user_id', usuarioId)
+          .isFilter('read_at', null);
+      final rows = res as List<dynamic>;
+      if (rows.isEmpty) return {};
+      final commentIds = <String>[];
+      for (final e in rows) {
+        if (e is! Map) continue;
+        final cid = e['comment_id']?.toString();
+        if (cid != null && cid.isNotEmpty) commentIds.add(cid);
+      }
+      if (commentIds.isEmpty) return {};
+      final resC = await _c
+          .from('project_comments')
+          .select('id, project_id')
+          .inFilter('id', commentIds);
+      final contagem = <String, int>{};
+      for (final e in resC as List<dynamic>) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        final pid = m['project_id'] as String?;
+        if (pid == null) continue;
+        contagem[pid] = (contagem[pid] ?? 0) + 1;
+      }
+      return contagem;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Marca como lidas todas as menções ao usuário em comentários deste projeto.
+  Future<void> marcarMencoesComoLidasNoProjeto({
+    required String projectId,
+    required String usuarioId,
+  }) async {
+    if (usuarioId.isEmpty) return;
+    try {
+      final res =
+          await _c.from('project_comments').select('id').eq('project_id', projectId);
+      final ids = <String>[];
+      for (final e in res as List<dynamic>) {
+        if (e is! Map) continue;
+        final id = e['id']?.toString();
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+      if (ids.isEmpty) return;
+      final now = DateTime.now().toUtc().toIso8601String();
+      await _c
+          .from('project_comment_mentions')
+          .update({'read_at': now})
+          .eq('mentioned_user_id', usuarioId)
+          .inFilter('comment_id', ids)
+          .isFilter('read_at', null);
+    } catch (_) {}
+  }
 }
