@@ -290,6 +290,7 @@ class GestaoProjetosRepository {
       'data_fim': a.dataFim.toIso8601String().split('T').first,
       'responsavel_id': a.responsavelId,
       'depends_on_demand_id': a.dependsOnDemandId,
+      'incluido_alta_gestao': a.incluidoAltaGestao,
     }).eq('id', a.id);
   }
 
@@ -302,6 +303,7 @@ class GestaoProjetosRepository {
       'data_fim': d.dataFim.toIso8601String().split('T').first,
       'responsavel_id': d.responsavelId,
       'depends_on_demand_id': d.dependsOnDemandId,
+      'incluido_alta_gestao': d.incluidoAltaGestao,
     }).eq('id', d.id);
   }
 
@@ -329,6 +331,7 @@ class GestaoProjetosRepository {
       'data_fim': t.dataFim.toIso8601String().split('T').first,
       'responsavel_id': t.responsavelId,
       'depends_on_demand_id': t.dependsOnDemandId,
+      'incluido_alta_gestao': t.incluidoAltaGestao,
     }).eq('id', t.id);
   }
 
@@ -355,6 +358,75 @@ class GestaoProjetosRepository {
       'status': StatusProjetoPublico.rascunho.dbValue,
       'tap_enviado_em': null,
     }).eq('id', projectId).eq('status', StatusProjetoPublico.emAnalise.dbValue);
+  }
+
+  /// Devolve o TAP e registra escopo + solicitações (chat) da Alta Gestão no mesmo update.
+  /// Se o banco ainda não tiver as colunas novas, faz apenas [devolverTapAoRascunho].
+  Future<void> devolverTapAoRascunhoComSolicitacaoAltaGestao({
+    required String projectId,
+    List<TapSolicitacaoAltaGestaoEntry> novasMensagens = const [],
+    String? escopoInclui,
+    String? escopoExclui,
+  }) async {
+    String? z(String? s) {
+      if (s == null) return null;
+      final t = s.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final payload = <String, dynamic>{
+      'status': StatusProjetoPublico.rascunho.dbValue,
+      'tap_enviado_em': null,
+    };
+    if (escopoInclui != null) payload['escopo_inclui'] = z(escopoInclui);
+    if (escopoExclui != null) payload['escopo_exclui'] = z(escopoExclui);
+    if (novasMensagens.isNotEmpty) {
+      try {
+        final row = await _c
+            .from('projects')
+            .select('tap_solicitacoes_alta_gestao')
+            .eq('id', projectId)
+            .maybeSingle();
+        final cur = TapSolicitacaoAltaGestaoEntry.listFromDynamic(
+            row == null ? null : row['tap_solicitacoes_alta_gestao']);
+        payload['tap_solicitacoes_alta_gestao'] =
+            [...cur, ...novasMensagens].map((e) => e.toJson()).toList();
+      } catch (_) {
+        payload['tap_solicitacoes_alta_gestao'] =
+            novasMensagens.map((e) => e.toJson()).toList();
+      }
+    }
+    try {
+      await _c
+          .from('projects')
+          .update(payload)
+          .eq('id', projectId)
+          .eq('status', StatusProjetoPublico.emAnalise.dbValue);
+    } catch (_) {
+      await devolverTapAoRascunho(projectId);
+    }
+  }
+
+  Future<void> marcarInclusaoAltaGestaoArea(String areaId, bool valor) async {
+    try {
+      await _c
+          .from('project_areas')
+          .update({'incluido_alta_gestao': valor}).eq('id', areaId);
+    } catch (_) {}
+  }
+
+  Future<void> marcarInclusaoAltaGestaoDemanda(String demandId, bool valor) async {
+    try {
+      await _c
+          .from('project_demands')
+          .update({'incluido_alta_gestao': valor}).eq('id', demandId);
+    } catch (_) {}
+  }
+
+  Future<void> marcarInclusaoAltaGestaoTarefa(String taskId, bool valor) async {
+    try {
+      await _c.from('tasks').update({'incluido_alta_gestao': valor}).eq('id', taskId);
+    } catch (_) {}
   }
 
   /// Nome do time que homologa TAP no painel dedicado (cadastrado em **Gestão de times**).

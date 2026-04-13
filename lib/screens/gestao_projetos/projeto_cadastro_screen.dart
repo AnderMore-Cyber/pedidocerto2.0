@@ -8,6 +8,7 @@ import '../../modules/gestao_projetos/services/tap_hierarquia_codigo.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
+import '../../widgets/expandable_multiline_field.dart';
 import 'projetos_form_dialogs.dart';
 import 'tap_pdf_preview_screen.dart';
 
@@ -64,7 +65,8 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   late TextEditingController _orgao;
   late TextEditingController _justificativa;
   late TextEditingController _objetivos;
-  late TextEditingController _escopo;
+  late TextEditingController _escopoInclui;
+  late TextEditingController _escopoExclui;
   late TextEditingController _orcamento;
   late TextEditingController _alinhamento;
   late TextEditingController _sei;
@@ -131,7 +133,15 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     _orgao = TextEditingController(text: p?.orgaoUnidade ?? '');
     _justificativa = TextEditingController(text: p?.justificativa ?? '');
     _objetivos = TextEditingController(text: p?.objetivos ?? '');
-    _escopo = TextEditingController(text: p?.escopo ?? '');
+    final legEsc = (p?.escopo ?? '').trim();
+    final inc = (p?.escopoInclui ?? '').trim();
+    final exc = (p?.escopoExclui ?? '').trim();
+    _escopoInclui = TextEditingController(
+      text: inc.isNotEmpty ? p!.escopoInclui! : legEsc,
+    );
+    _escopoExclui = TextEditingController(
+      text: exc.isNotEmpty ? p!.escopoExclui! : '',
+    );
     _orcamento = TextEditingController(
       text: p?.orcamentoEstimado != null ? p!.orcamentoEstimado!.toStringAsFixed(2) : '',
     );
@@ -311,6 +321,25 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     return list;
   }
 
+  Widget _chipInclusaoAltaGestao() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.deepOrange.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.deepOrange.shade200),
+      ),
+      child: Text(
+        'Incl. pela Alta Gestão',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: Colors.deepOrange.shade900,
+        ),
+      ),
+    );
+  }
+
   /// Rótulo "n.m Nome" da entrega pré-requisito no plano atual.
   String? _legendaEntregaPredecessoraNoPlano(String? depDemandId) {
     final tree = _planoArvore;
@@ -345,6 +374,10 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       _gutGravidade = novo.gutGravidade;
       _gutUrgencia = novo.gutUrgencia;
       _gutTendencia = novo.gutTendencia;
+      final nInc = (novo.escopoInclui ?? '').trim();
+      final nLeg = (novo.escopo ?? '').trim();
+      _escopoInclui.text = nInc.isNotEmpty ? novo.escopoInclui! : nLeg;
+      _escopoExclui.text = (novo.escopoExclui ?? '').trim();
     });
     await _carregarNomesResponsaveis();
     await _carregarPlano();
@@ -400,7 +433,8 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     _orgao.dispose();
     _justificativa.dispose();
     _objetivos.dispose();
-    _escopo.dispose();
+    _escopoInclui.dispose();
+    _escopoExclui.dispose();
     _orcamento.dispose();
     _alinhamento.dispose();
     _sei.dispose();
@@ -444,7 +478,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       orgaoUnidade: _orgao.text.trim().isEmpty ? null : _orgao.text.trim(),
       justificativa: _justificativa.text.trim().isEmpty ? null : _justificativa.text.trim(),
       objetivos: _objetivos.text.trim().isEmpty ? null : _objetivos.text.trim(),
-      escopo: _escopo.text.trim().isEmpty ? null : _escopo.text.trim(),
+      escopo: _escopoInclui.text.trim().isEmpty ? null : _escopoInclui.text.trim(),
+      escopoInclui: _escopoInclui.text.trim().isEmpty ? null : _escopoInclui.text.trim(),
+      escopoExclui: _escopoExclui.text.trim().isEmpty ? null : _escopoExclui.text.trim(),
+      tapSolicitacoesAltaGestao:
+          prev?.tapSolicitacoesAltaGestao ?? const [],
       orcamentoEstimado: orc,
       patrocinadorId: _patrocinadorId,
       gerenteProjetoId: _gerenteId,
@@ -1374,41 +1412,75 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 ],
               ),
               const SizedBox(height: 16),
-              Text('Justificativa', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              TextField(
+              ExpandableMultilineField(
+                label: 'Justificativa',
                 controller: _justificativa,
                 readOnly: ro,
-                maxLines: 4,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
-              Text('Objetivos', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              TextField(
+              ExpandableMultilineField(
+                label: 'Objetivos',
                 controller: _objetivos,
                 readOnly: ro,
-                maxLines: 4,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
-              Text('Escopo', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _escopo,
+              ExpandableMultilineField(
+                label: 'Escopo — o que será incluído',
+                controller: _escopoInclui,
                 readOnly: ro,
-                maxLines: 4,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
-              Text('Alinhamento estratégico', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              TextField(
+              ExpandableMultilineField(
+                label: 'Escopo — o que não será incluído',
+                controller: _escopoExclui,
+                readOnly: ro,
+              ),
+              const SizedBox(height: 12),
+              ExpandableMultilineField(
+                label: 'Alinhamento estratégico',
                 controller: _alinhamento,
                 readOnly: ro,
-                maxLines: 3,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
+                maxLinesCompact: 3,
               ),
+              if ((_projetoSalvo?.tapSolicitacoesAltaGestao ?? const [])
+                  .isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Text(
+                  'Solicitações registradas pela Alta Gestão (devoluções)',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                ...(_projetoSalvo!.tapSolicitacoesAltaGestao.map((m) {
+                  final fmt = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+                  final cit = m.citacoesCodigoTap.isEmpty
+                      ? ''
+                      : ' · Citado: ${m.citacoesCodigoTap.join(', ')}';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${m.autorNome} · ${fmt.format(m.emUtc.toLocal())}$cit',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(m.texto),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                })),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -2335,6 +2407,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 ),
               ),
             ),
+            if (a.incluidoAltaGestao)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, top: 2),
+                child: _chipInclusaoAltaGestao(),
+              ),
             if (podeEditar)
               PopupMenuButton<String>(
                 tooltip: 'Ações da etapa',
@@ -2528,6 +2605,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     ),
                   ),
                 ),
+                if (d.incluidoAltaGestao)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, top: 2),
+                    child: _chipInclusaoAltaGestao(),
+                  ),
                 if (podeEditar)
                   PopupMenuButton<String>(
                     tooltip: 'Ações da entrega',
@@ -2662,13 +2744,24 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '$cod · ${tk.titulo}',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5,
-                          height: 1.25,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$cod · ${tk.titulo}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                          if (tk.incluidoAltaGestao) ...[
+                            const SizedBox(width: 6),
+                            _chipInclusaoAltaGestao(),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 4),
                       Text(

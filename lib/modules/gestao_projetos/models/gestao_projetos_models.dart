@@ -153,6 +153,74 @@ extension RaciCodigoX on RaciCodigo {
   }
 }
 
+/// Registro de solicitação de mudança ao devolver o TAP (Alta Gestão).
+class TapSolicitacaoAltaGestaoEntry {
+  TapSolicitacaoAltaGestaoEntry({
+    required this.id,
+    required this.autorNome,
+    this.autorUsuarioId,
+    required this.emUtc,
+    required this.texto,
+    this.citacoesCodigoTap = const [],
+  });
+
+  final String id;
+  final String autorNome;
+  final String? autorUsuarioId;
+  final DateTime emUtc;
+  final String texto;
+  final List<String> citacoesCodigoTap;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'autor_nome': autorNome,
+        if (autorUsuarioId != null) 'autor_usuario_id': autorUsuarioId,
+        'em': emUtc.toUtc().toIso8601String(),
+        'texto': texto,
+        'citacoes_codigo_tap': citacoesCodigoTap,
+      };
+
+  factory TapSolicitacaoAltaGestaoEntry.fromJson(Map<String, dynamic> json) {
+    final cit = json['citacoes_codigo_tap'];
+    var codes = <String>[];
+    if (cit is List) {
+      codes = cit.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    }
+    return TapSolicitacaoAltaGestaoEntry(
+      id: json['id'] as String? ?? '',
+      autorNome: json['autor_nome'] as String? ?? '',
+      autorUsuarioId: json['autor_usuario_id'] as String?,
+      emUtc: DateTime.tryParse(json['em']?.toString() ?? '')?.toUtc() ??
+          DateTime.now().toUtc(),
+      texto: json['texto'] as String? ?? '',
+      citacoesCodigoTap: codes,
+    );
+  }
+
+  static List<TapSolicitacaoAltaGestaoEntry> listFromDynamic(dynamic raw) {
+    if (raw == null) return [];
+    if (raw is String) {
+      try {
+        final decoded = jsonDecode(raw);
+        return listFromDynamic(decoded);
+      } catch (_) {
+        return [];
+      }
+    }
+    if (raw is List) {
+      final out = <TapSolicitacaoAltaGestaoEntry>[];
+      for (final e in raw) {
+        if (e is Map) {
+          out.add(
+              TapSolicitacaoAltaGestaoEntry.fromJson(Map<String, dynamic>.from(e)));
+        }
+      }
+      return out;
+    }
+    return [];
+  }
+}
+
 class ProjetoRiscoInicial {
   ProjetoRiscoInicial({
     required this.descricao,
@@ -345,6 +413,9 @@ class ProjectModel {
     this.justificativa,
     this.objetivos,
     this.escopo,
+    this.escopoInclui,
+    this.escopoExclui,
+    this.tapSolicitacoesAltaGestao = const [],
     this.orcamentoEstimado,
     this.patrocinadorId,
     this.gerenteProjetoId,
@@ -382,7 +453,11 @@ class ProjectModel {
   final String? orgaoUnidade;
   final String? justificativa;
   final String? objetivos;
+  /// Campo legado (texto único); preferir [escopoInclui] / [escopoExclui].
   final String? escopo;
+  final String? escopoInclui;
+  final String? escopoExclui;
+  final List<TapSolicitacaoAltaGestaoEntry> tapSolicitacoesAltaGestao;
   final double? orcamentoEstimado;
   final String? patrocinadorId;
   final String? gerenteProjetoId;
@@ -459,6 +534,10 @@ class ProjectModel {
       justificativa: json['justificativa'] as String?,
       objetivos: json['objetivos'] as String?,
       escopo: json['escopo'] as String?,
+      escopoInclui: json['escopo_inclui'] as String?,
+      escopoExclui: json['escopo_exclui'] as String?,
+      tapSolicitacoesAltaGestao: TapSolicitacaoAltaGestaoEntry.listFromDynamic(
+          json['tap_solicitacoes_alta_gestao']),
       orcamentoEstimado: json['orcamento_estimado'] != null
           ? (json['orcamento_estimado'] is num
               ? (json['orcamento_estimado'] as num).toDouble()
@@ -508,6 +587,8 @@ class ProjectModel {
       if (justificativa != null) 'justificativa': justificativa,
       if (objetivos != null) 'objetivos': objetivos,
       if (escopo != null) 'escopo': escopo,
+      if (escopoInclui != null) 'escopo_inclui': escopoInclui,
+      if (escopoExclui != null) 'escopo_exclui': escopoExclui,
       if (orcamentoEstimado != null) 'orcamento_estimado': orcamentoEstimado,
       if (patrocinadorId != null) 'patrocinador_id': patrocinadorId,
       if (gerenteProjetoId != null) 'gerente_projeto_id': gerenteProjetoId,
@@ -536,6 +617,10 @@ class ProjectModel {
       if (gutTendencia != null) m['gut_tendencia'] = gutTendencia;
     }
     m['plano_simples'] = planoSimples;
+    if (tapSolicitacoesAltaGestao.isNotEmpty) {
+      m['tap_solicitacoes_alta_gestao'] =
+          tapSolicitacoesAltaGestao.map((e) => e.toJson()).toList();
+    }
     return m;
   }
 
@@ -550,6 +635,8 @@ class ProjectModel {
       'justificativa': justificativa,
       'objetivos': objetivos,
       'escopo': escopo,
+      'escopo_inclui': escopoInclui,
+      'escopo_exclui': escopoExclui,
       'orcamento_estimado': orcamentoEstimado,
       'patrocinador_id': patrocinadorId,
       'gerente_projeto_id': gerenteProjetoId,
@@ -595,6 +682,9 @@ class ProjectModel {
     String? justificativa,
     String? objetivos,
     String? escopo,
+    String? escopoInclui,
+    String? escopoExclui,
+    List<TapSolicitacaoAltaGestaoEntry>? tapSolicitacoesAltaGestao,
     double? orcamentoEstimado,
     String? patrocinadorId,
     String? gerenteProjetoId,
@@ -632,6 +722,10 @@ class ProjectModel {
       justificativa: justificativa ?? this.justificativa,
       objetivos: objetivos ?? this.objetivos,
       escopo: escopo ?? this.escopo,
+      escopoInclui: escopoInclui ?? this.escopoInclui,
+      escopoExclui: escopoExclui ?? this.escopoExclui,
+      tapSolicitacoesAltaGestao:
+          tapSolicitacoesAltaGestao ?? this.tapSolicitacoesAltaGestao,
       orcamentoEstimado: orcamentoEstimado ?? this.orcamentoEstimado,
       patrocinadorId: patrocinadorId ?? this.patrocinadorId,
       gerenteProjetoId: gerenteProjetoId ?? this.gerenteProjetoId,
@@ -756,6 +850,7 @@ class ProjectAreaModel {
     this.responsavelNome,
     /// Só pode concluir esta etapa após a entrega referenciada estar finalizada (regra de negócio na UI).
     this.dependsOnDemandId,
+    this.incluidoAltaGestao = false,
   });
 
   final String id;
@@ -769,6 +864,8 @@ class ProjectAreaModel {
   final String? responsavelId;
   final String? responsavelNome;
   final String? dependsOnDemandId;
+  /// Incluída pelo fluxo de solicitação da Alta Gestão na devolução do TAP.
+  final bool incluidoAltaGestao;
 
   factory ProjectAreaModel.fromJson(Map<String, dynamic> json) {
     String? teamNome;
@@ -794,6 +891,7 @@ class ProjectAreaModel {
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
+      incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
     );
   }
 
@@ -805,6 +903,7 @@ class ProjectAreaModel {
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
         if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
+        if (incluidoAltaGestao) 'incluido_alta_gestao': true,
       };
 }
 
@@ -831,6 +930,7 @@ class ProjectDemandModel {
     this.responsavelId,
     this.responsavelNome,
     this.dependsOnDemandId,
+    this.incluidoAltaGestao = false,
   });
 
   final String id;
@@ -844,6 +944,7 @@ class ProjectDemandModel {
   final String? responsavelId;
   final String? responsavelNome;
   final String? dependsOnDemandId;
+  final bool incluidoAltaGestao;
 
   factory ProjectDemandModel.fromJson(Map<String, dynamic> json) {
     String? respNome;
@@ -864,6 +965,7 @@ class ProjectDemandModel {
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
+      incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
     );
   }
 
@@ -876,6 +978,7 @@ class ProjectDemandModel {
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
         if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
+        if (incluidoAltaGestao) 'incluido_alta_gestao': true,
       };
 }
 
@@ -925,6 +1028,7 @@ class TaskProjetoModel {
     this.responsavelId,
     this.responsavelNome,
     this.dependsOnDemandId,
+    this.incluidoAltaGestao = false,
   });
 
   final String id;
@@ -943,6 +1047,7 @@ class TaskProjetoModel {
   final String? responsavelId;
   final String? responsavelNome;
   final String? dependsOnDemandId;
+  final bool incluidoAltaGestao;
 
   factory TaskProjetoModel.fromJson(Map<String, dynamic> json) {
     String? respNome;
@@ -967,6 +1072,7 @@ class TaskProjetoModel {
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
+      incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
     );
   }
 
@@ -983,6 +1089,7 @@ class TaskProjetoModel {
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
         if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
+        if (incluidoAltaGestao) 'incluido_alta_gestao': true,
       };
 
   TaskProjetoModel copyWith({
@@ -1000,6 +1107,7 @@ class TaskProjetoModel {
     String? responsavelId,
     String? responsavelNome,
     String? dependsOnDemandId,
+    bool? incluidoAltaGestao,
     bool clearDescricao = false,
     bool clearPorQue = false,
     bool clearOnde = false,
@@ -1024,6 +1132,7 @@ class TaskProjetoModel {
       responsavelNome: clearResponsavel ? null : (responsavelNome ?? this.responsavelNome),
       dependsOnDemandId:
           clearDependsOnDemand ? null : (dependsOnDemandId ?? this.dependsOnDemandId),
+      incluidoAltaGestao: incluidoAltaGestao ?? this.incluidoAltaGestao,
     );
   }
 }

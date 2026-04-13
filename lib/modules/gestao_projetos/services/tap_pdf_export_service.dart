@@ -256,7 +256,8 @@ class TapPdfExportService {
           _secaoParagrafoRich('Descrição', projeto.descricao),
           _secaoParagrafoRich('Justificativa', projeto.justificativa),
           _secaoParagrafoRich('Objetivos', projeto.objetivos),
-          _secaoParagrafoRich('Escopo', projeto.escopo),
+          _secaoEscopoPdf(projeto),
+          _secaoSolicitacoesAltaGestaoPdf(projeto),
           _secaoParagrafoRich(
               'Alinhamento estratégico', projeto.alinhamentoEstrategico),
           _secaoRiscos(projeto),
@@ -351,6 +352,61 @@ class TapPdfExportService {
             ...lines,
           ],
         ),
+      ),
+    );
+  }
+
+  static pw.Widget _secaoEscopoPdf(ProjectModel projeto) {
+    final inc = projeto.escopoInclui?.trim();
+    final exc = projeto.escopoExclui?.trim();
+    final leg = projeto.escopo?.trim();
+    final incTxt = inc ?? '';
+    final excTxt = exc ?? '';
+    final temInc = incTxt.isNotEmpty;
+    final temExc = excTxt.isNotEmpty;
+    if (!temInc && !temExc) {
+      if (leg != null && leg.isNotEmpty) {
+        return _secaoParagrafoRich('Escopo', leg);
+      }
+      return pw.SizedBox();
+    }
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        if (temInc) _secaoParagrafoRich('Escopo: o que será incluído', incTxt),
+        if (temExc) _secaoParagrafoRich('Escopo: o que não será incluído', excTxt),
+      ],
+    );
+  }
+
+  static pw.Widget _secaoSolicitacoesAltaGestaoPdf(ProjectModel projeto) {
+    final list = projeto.tapSolicitacoesAltaGestao;
+    if (list.isEmpty) return pw.SizedBox();
+    final fmt = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+    final children = <pw.Widget>[
+      _barraTituloSecao('Solicitações da Alta Gestão (devoluções do TAP)'),
+      pw.SizedBox(height: 4),
+    ];
+    for (final m in list) {
+      final cit = m.citacoesCodigoTap.isEmpty
+          ? ''
+          : ' Citado: ${_pdfSafe(m.citacoesCodigoTap.join(', '))}.';
+      children.add(
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 5),
+          child: pw.Text(
+            '- ${_pdfSafe(m.autorNome)} (${fmt.format(m.emUtc.toLocal())}): '
+            '${_pdfSafe(m.texto)}$cit',
+            style: _estiloCorpo,
+          ),
+        ),
+      );
+    }
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: children,
       ),
     );
   }
@@ -536,7 +592,8 @@ class TapPdfExportService {
                       ),
                     ),
                     pw.TextSpan(
-                      text: '$ce  ${_pdfSafe(a.nome)}',
+                      text: '$ce  ${_pdfSafe(a.nome)}'
+                          '${a.incluidoAltaGestao ? ' [Incluido pela Alta Gestao]' : ''}',
                       style: pw.TextStyle(
                         fontSize: 10.2,
                         fontWeight: pw.FontWeight.bold,
@@ -606,7 +663,8 @@ class TapPdfExportService {
                           ),
                         ),
                         pw.TextSpan(
-                          text: '$cd  ${_pdfSafe(d.nome)}',
+                          text: '$cd  ${_pdfSafe(d.nome)}'
+                              '${d.incluidoAltaGestao ? ' [Incluido pela Alta Gestao]' : ''}',
                           style: pw.TextStyle(
                               fontSize: 9.3, fontWeight: pw.FontWeight.bold),
                         ),
@@ -681,7 +739,8 @@ class TapPdfExportService {
                                 ),
                               ),
                               pw.TextSpan(
-                                text: '$ct  ${_pdfSafe(tk.titulo)}',
+                                text: '$ct  ${_pdfSafe(tk.titulo)}'
+                                    '${tk.incluidoAltaGestao ? ' [Incluido pela Alta Gestao]' : ''}',
                                 style: const pw.TextStyle(
                                     fontSize: 8.6, lineSpacing: 0.06),
                               ),

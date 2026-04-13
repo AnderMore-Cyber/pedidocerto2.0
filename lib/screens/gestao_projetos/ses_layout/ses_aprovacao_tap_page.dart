@@ -7,6 +7,7 @@ import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../projeto_cadastro_screen.dart';
+import '../tap_devolucao_alta_gestao_screen.dart';
 import 'ses_projetos_theme.dart';
 
 /// Projetos com TAP **em análise**: fila para membros do time [GestaoProjetosRepository.nomeTimeAltaGestao].
@@ -122,25 +123,51 @@ class _SesAprovacaoTapPageState extends State<SesAprovacaoTapPage> {
   }
 
   Future<void> _devolver(ProjectModel p) async {
-    final ok = await showDialog<bool>(
+    final escolha = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Devolver TAP ao rascunho?'),
         content: Text(
-          'O projeto “${p.nome}” volta para rascunho e poderá ser ajustado e reenviado para análise.',
+          'O projeto “${p.nome}” volta para rascunho e poderá ser ajustado e reenviado para análise.\n\n'
+          'Deseja registrar solicitação de mudança da Alta Gestão (escopo, mensagens e eventual inclusão no plano)?',
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+            onPressed: () => Navigator.pop(ctx, 'cancelar'),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'so_devolver'),
+            child: const Text('Apenas devolver'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Devolver'),
+            onPressed: () => Navigator.pop(ctx, 'com_solicitacao'),
+            child: const Text('Registrar solicitação'),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
+    if (escolha == 'cancelar' || escolha == null || !mounted) return;
+
+    if (escolha == 'com_solicitacao') {
+      final ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (ctx) => TapDevolucaoAltaGestaoScreen(
+            projeto: p,
+            usuarioLogado: widget.usuarioLogado,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (ok == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('“${p.nome}” devolvido ao rascunho com registro da Alta Gestão.')),
+        );
+        await _carregar();
+      }
+      return;
+    }
+
     try {
       await _repo.devolverTapAoRascunho(p.id);
       if (!mounted) return;

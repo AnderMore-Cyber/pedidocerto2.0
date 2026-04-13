@@ -182,7 +182,22 @@ class _ProjetoDetalheScreenState extends State<ProjetoDetalheScreen> {
                               _linha('Descrição', _p!.descricao ?? '—', multiline: true),
                               _linha('Justificativa', _p!.justificativa ?? '—', multiline: true),
                               _linha('Objetivos', _p!.objetivos ?? '—', multiline: true),
-                              _linha('Escopo', _p!.escopo ?? '—', multiline: true),
+                              _linha(
+                                'Escopo — incluído',
+                                (_p!.escopoInclui?.trim().isNotEmpty == true)
+                                    ? _p!.escopoInclui!
+                                    : (_p!.escopo?.trim().isNotEmpty == true
+                                        ? _p!.escopo!
+                                        : '—'),
+                                multiline: true,
+                              ),
+                              _linha(
+                                'Escopo — excluído',
+                                (_p!.escopoExclui?.trim().isNotEmpty == true)
+                                    ? _p!.escopoExclui!
+                                    : '—',
+                                multiline: true,
+                              ),
                               _linha('Alinhamento estratégico', _p!.alinhamentoEstrategico ?? '—', multiline: true),
                             ]),
                             if (_p!.riscosIniciais.isNotEmpty)
