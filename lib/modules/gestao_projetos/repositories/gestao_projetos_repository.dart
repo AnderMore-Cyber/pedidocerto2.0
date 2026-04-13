@@ -429,6 +429,68 @@ class GestaoProjetosRepository {
     } catch (_) {}
   }
 
+  /// Projetos em que o usuário figura na equipe formal (RACI / `project_team_members`).
+  Future<Set<String>> listarIdsProjetosComUsuarioNaEquipeRaci(String usuarioId) async {
+    if (usuarioId.isEmpty) return {};
+    try {
+      final res = await _c
+          .from('project_team_members')
+          .select('project_id')
+          .eq('usuario_id', usuarioId);
+      final out = <String>{};
+      for (final row in res as List<dynamic>) {
+        if (row is! Map) continue;
+        final id = row['project_id']?.toString();
+        if (id != null && id.isNotEmpty) out.add(id);
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Projetos em que o usuário é responsável por pelo menos uma tarefa (ex.: “Meu trabalho”).
+  Future<Set<String>> listarIdsProjetosComTarefaDoUsuario(String usuarioId) async {
+    if (usuarioId.isEmpty) return {};
+    try {
+      final resT = await _c
+          .from('tasks')
+          .select('demand_id')
+          .eq('responsavel_id', usuarioId);
+      final demandIds = <String>{};
+      for (final row in resT as List<dynamic>) {
+        if (row is! Map) continue;
+        final id = row['demand_id']?.toString();
+        if (id != null && id.isNotEmpty) demandIds.add(id);
+      }
+      if (demandIds.isEmpty) return {};
+      final resD = await _c
+          .from('project_demands')
+          .select('area_id')
+          .inFilter('id', demandIds.toList());
+      final areaIds = <String>{};
+      for (final row in resD as List<dynamic>) {
+        if (row is! Map) continue;
+        final id = row['area_id']?.toString();
+        if (id != null && id.isNotEmpty) areaIds.add(id);
+      }
+      if (areaIds.isEmpty) return {};
+      final resA = await _c
+          .from('project_areas')
+          .select('project_id')
+          .inFilter('id', areaIds.toList());
+      final out = <String>{};
+      for (final row in resA as List<dynamic>) {
+        if (row is! Map) continue;
+        final id = row['project_id']?.toString();
+        if (id != null && id.isNotEmpty) out.add(id);
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// Nome do time que homologa TAP no painel dedicado (cadastrado em **Gestão de times**).
   static const String nomeTimeAltaGestao = 'Alta Gestão';
 

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
@@ -45,6 +46,8 @@ class PortalModulosScreen extends StatefulWidget {
 class _PortalModulosScreenState extends State<PortalModulosScreen> {
   final _repo = UsuarioRepository();
   ({int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
+  List<UsuarioModel> _aniversariantesMes = [];
+  bool _carregandoAniv = true;
 
   @override
   void initState() {
@@ -56,7 +59,20 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _carregarResumoNotificacoesAdmin();
+      _carregarAniversariantes();
     });
+  }
+
+  Future<void> _carregarAniversariantes() async {
+    setState(() => _carregandoAniv = true);
+    try {
+      final list = await _repo.getAniversariantesDoMes();
+      if (mounted) setState(() => _aniversariantesMes = list);
+    } catch (_) {
+      if (mounted) setState(() => _aniversariantesMes = []);
+    } finally {
+      if (mounted) setState(() => _carregandoAniv = false);
+    }
   }
 
   @override
@@ -72,6 +88,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _carregarResumoNotificacoesAdmin();
+      _carregarAniversariantes();
     }
   }
 
@@ -585,33 +602,61 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     setState(() {});
   }
 
+  Future<void> _onRefreshPortal() async {
+    await Future.wait<void>([
+      _carregarResumoNotificacoesAdmin(),
+      _carregarAniversariantes(),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.usuarioLogado;
     final nome = u?.nome ?? 'Usuário';
     final theme = Theme.of(context);
+    final hoje = DateTime.now();
+    final dataHoje = DateFormat("EEEE, d 'de' MMMM 'de' y", 'pt_BR').format(hoje);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFE8EEF4),
+      backgroundColor: const Color(0xFFF1F5F9),
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+        title: Row(
           children: [
-            Text(
-              'Portal do sistema',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: PedidoCertoTheme.brandNavy.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.account_balance_outlined,
                 color: PedidoCertoTheme.brandNavy,
-                letterSpacing: -0.3,
+                size: 22,
               ),
             ),
-            Text(
-              'Secretaria de Estado de Saúde · MT',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: PedidoCertoTheme.labelGray,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 0.2,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Portal institucional',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: PedidoCertoTheme.brandNavy,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  Text(
+                    'Secretaria de Estado de Saúde · Mato Grosso',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: PedidoCertoTheme.labelGray,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.15,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -619,9 +664,23 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         backgroundColor: PedidoCertoTheme.white,
         foregroundColor: const Color(0xFF1F2937),
         elevation: 0,
+        scrolledUnderElevation: 0.5,
         surfaceTintColor: Colors.transparent,
-        shadowColor: const Color(0x14000000),
+        shadowColor: const Color(0x12000000),
         actions: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: PedidoCertoTheme.brandNavy.withValues(alpha: 0.12),
+            child: Text(
+              _iniciaisParaAvatar(nome),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: PedidoCertoTheme.brandNavy,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           TextButton.icon(
             style: TextButton.styleFrom(
               foregroundColor: PedidoCertoTheme.brandNavy,
@@ -633,11 +692,11 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
             label: const Text('Meus dados'),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 10),
             child: TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: const Color(0xFF1F2937),
-                backgroundColor: const Color(0xFFF3F4F6),
+                backgroundColor: const Color(0xFFF1F5F9),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               ),
@@ -651,7 +710,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
           preferredSize: const Size.fromHeight(1),
           child: Container(
             height: 1,
-            color: PedidoCertoTheme.borderGray.withValues(alpha: 0.65),
+            color: PedidoCertoTheme.borderGray.withValues(alpha: 0.55),
           ),
         ),
       ),
@@ -664,67 +723,75 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
             ),
           ),
           ConstrainedContent(
-            maxWidth: 1000,
+            maxWidth: 1180,
             child: RefreshIndicator(
-              onRefresh: _carregarResumoNotificacoesAdmin,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+              onRefresh: _onRefreshPortal,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 960;
+                  final aniv = _PortalAniversariantesCard(
+                    carregando: _carregandoAniv,
+                    aniversariantes: _aniversariantesMes,
+                    mesReferencia: hoje,
+                  );
+                  final colunaPrincipal = <Widget>[
                     DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            PedidoCertoTheme.white,
-                            PedidoCertoTheme.white.withValues(alpha: 0.92),
-                            const Color(0xFFF0F5FA),
-                          ],
-                        ),
+                        color: PedidoCertoTheme.white,
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
                             color: PedidoCertoTheme.brandNavy
-                                .withValues(alpha: 0.06),
-                            blurRadius: 24,
-                            offset: const Offset(0, 8),
+                                .withValues(alpha: 0.07),
+                            blurRadius: 28,
+                            offset: const Offset(0, 10),
                           ),
                         ],
                         border: Border.all(
                           color: PedidoCertoTheme.borderGray
-                              .withValues(alpha: 0.5),
+                              .withValues(alpha: 0.45),
                         ),
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Olá, $nome',
+                              'Bem-vindo(a), $nome',
                               style: theme.textTheme.headlineSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 color: const Color(0xFF0F172A),
-                                letterSpacing: -0.6,
-                                height: 1.15,
+                                letterSpacing: -0.5,
+                                height: 1.2,
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 6),
                             Text(
-                              'Escolha um módulo para continuar. Os blocos SES-MT exigem '
-                              'aprovação de acesso, exceto para administradores globais.',
+                              dataHoje[0].toUpperCase() + dataHoje.substring(1),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: const Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Acesse os sistemas abaixo conforme o seu perfil. '
+                              'Módulos SES-MT podem exigir aprovação prévia; administradores '
+                              'globais têm acesso liberado.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: const Color(0xFF475569),
-                                height: 1.45,
+                                height: 1.5,
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
+                    if (!wide) ...[
+                      const SizedBox(height: 18),
+                      aniv,
+                    ],
                     if (_exibirChamadaPortalWeb()) ...[
                       const SizedBox(height: 16),
                       Builder(
@@ -751,60 +818,20 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                       ),
                     ],
                     if (u?.isAdministrador == true) ...[
-                      const SizedBox(height: 16),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: PedidoCertoTheme.brandNavy
-                              .withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: PedidoCertoTheme.brandNavy
-                                .withValues(alpha: 0.12),
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: PedidoCertoTheme.white,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: PedidoCertoTheme.brandNavy
-                                          .withValues(alpha: 0.12),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.verified_user_outlined,
-                                  size: 22,
-                                  color: PedidoCertoTheme.brandNavy,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  'Perfil administrador: todos os módulos abaixo estão liberados.',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: const Color(0xFF1E3A5F),
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.35,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      const SizedBox(height: 14),
+                      _PortalInfoStrip(
+                        icon: Icons.verified_user_outlined,
+                        iconBg: PedidoCertoTheme.white,
+                        borderColor: PedidoCertoTheme.brandNavy
+                            .withValues(alpha: 0.14),
+                        backgroundColor: PedidoCertoTheme.brandNavy
+                            .withValues(alpha: 0.05),
+                        textColor: const Color(0xFF1E3A5F),
+                        text:
+                            'Perfil administrador: todos os módulos estão liberados para este usuário.',
                       ),
                     ],
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 20),
                     if (_pendentesRelevantesParaBanner() > 0 &&
                         _ehAlgumTipoAdmin &&
                         _resumoSolicitacoes != null) ...[
@@ -812,7 +839,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                         total: _pendentesRelevantesParaBanner(),
                         onAbrir: () => _abrirEscolhaFilaAprovacoes(context),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                     ],
                     if (u?.isAdministrador == true) ...[
                       const _SectionLabel(text: 'Administração'),
@@ -820,7 +847,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                       _AdminDestaqueCard(
                         onTap: () => _abrirAreaAdministradores(context),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
                     ],
                     const _SectionLabel(text: 'Módulos'),
                     const SizedBox(height: 14),
@@ -851,19 +878,46 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                         );
                       },
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 32),
                     Center(
                       child: Text(
                         'Macro Sigma-H · SES-MT',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: Colors.grey.shade500,
-                          letterSpacing: 0.8,
+                          letterSpacing: 0.85,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ];
+
+                  return SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+                    child: wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: colunaPrincipal,
+                                ),
+                              ),
+                              const SizedBox(width: 22),
+                              SizedBox(
+                                width: 300,
+                                child: aniv,
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: colunaPrincipal,
+                          ),
+                  );
+                },
               ),
             ),
           ),
@@ -884,6 +938,284 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
       ),
     );
     await _carregarResumoNotificacoesAdmin();
+  }
+}
+
+String _iniciaisParaAvatar(String nome) {
+  final partes = nome
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((s) => s.isNotEmpty)
+      .take(2)
+      .toList();
+  if (partes.isEmpty) return '?';
+  if (partes.length == 1) {
+    final s = partes[0];
+    return s.isNotEmpty ? s[0].toUpperCase() : '?';
+  }
+  final a = partes[0].isNotEmpty ? partes[0][0] : '';
+  final b = partes[1].isNotEmpty ? partes[1][0] : '';
+  return ('$a$b').toUpperCase();
+}
+
+/// Colaboradores com [UsuarioModel.nascimento] no mês corrente (cadastro aprovado).
+class _PortalAniversariantesCard extends StatelessWidget {
+  const _PortalAniversariantesCard({
+    required this.carregando,
+    required this.aniversariantes,
+    required this.mesReferencia,
+  });
+
+  final bool carregando;
+  final List<UsuarioModel> aniversariantes;
+  final DateTime mesReferencia;
+
+  static const int _maxLista = 14;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nomeMes = DateFormat.MMMM('pt_BR').format(
+      DateTime(mesReferencia.year, mesReferencia.month, 1),
+    );
+    final tituloMes = nomeMes.isNotEmpty
+        ? '${nomeMes[0].toUpperCase()}${nomeMes.substring(1)}'
+        : nomeMes;
+    final exibir = aniversariantes.length > _maxLista
+        ? aniversariantes.sublist(0, _maxLista)
+        : aniversariantes;
+    final restantes = aniversariantes.length - exibir.length;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: PedidoCertoTheme.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8B5CF6).withValues(alpha: 0.07),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        const Color(0xFF8B5CF6).withValues(alpha: 0.2),
+                        const Color(0xFF8B5CF6).withValues(alpha: 0.07),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.cake_outlined,
+                    color: Color(0xFF6D28D9),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Aniversariantes do mês',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF0F172A),
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      Text(
+                        tituloMes,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: const Color(0xFF64748B),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (carregando)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                ),
+              )
+            else if (aniversariantes.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4, top: 4),
+                child: Text(
+                  'Nenhum colaborador com data de nascimento neste mês. '
+                  'Datas são preenchidas em «Meus dados» / cadastro de usuários.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFF64748B),
+                    height: 1.45,
+                  ),
+                ),
+              )
+            else ...[
+              for (final p in exibir)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor:
+                            const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+                        child: Text(
+                          _iniciaisParaAvatar(p.nome),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF5B21B6),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.nome,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                                height: 1.25,
+                              ),
+                            ),
+                            if (p.cargo != null &&
+                                p.cargo!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                p.cargo!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: const Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        DateFormat('d MMM', 'pt_BR').format(p.nascimento!),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF6D28D9),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (restantes > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'E mais $restantes colaborador(es) neste mês.',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: const Color(0xFF64748B),
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PortalInfoStrip extends StatelessWidget {
+  const _PortalInfoStrip({
+    required this.icon,
+    required this.iconBg,
+    required this.borderColor,
+    required this.backgroundColor,
+    required this.textColor,
+    required this.text,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final Color borderColor;
+  final Color backgroundColor;
+  final Color textColor;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: iconBg,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: PedidoCertoTheme.brandNavy.withValues(alpha: 0.08),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+              child: Icon(icon, size: 21, color: PedidoCertoTheme.brandNavy),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: textColor,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

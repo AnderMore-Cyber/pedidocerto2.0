@@ -315,4 +315,29 @@ class UsuarioRepository {
     );
     return novo;
   }
+
+  /// Usuários aprovados com aniversário no mês de [referencia] (ordenados por dia).
+  Future<List<UsuarioModel>> getAniversariantesDoMes({DateTime? referencia}) async {
+    final ref = referencia ?? DateTime.now();
+    final mes = ref.month;
+    final response = await _supabase
+        .from(_tableName)
+        .select()
+        .not('nascimento', 'is', null);
+    final list = (response as List<dynamic>)
+        .map((e) => UsuarioModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .where((u) {
+          final n = u.nascimento;
+          if (n == null || n.month != mes) return false;
+          if (u.isPendenteAprovacao) return false;
+          return true;
+        })
+        .toList();
+    list.sort((a, b) {
+      final da = a.nascimento!.day.compareTo(b.nascimento!.day);
+      if (da != 0) return da;
+      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    });
+    return list;
+  }
 }

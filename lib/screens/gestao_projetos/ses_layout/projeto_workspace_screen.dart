@@ -9,6 +9,7 @@ import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../../modules/gestao_projetos/services/plano_dependencia_ui.dart';
 import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
+import '../../../modules/gestao_projetos/services/projeto_visibilidade_ses.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../projeto_cadastro_screen.dart';
@@ -180,6 +181,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   int? _riskFiltroProb;
   int? _riskFiltroImpacto;
   Set<String> _membrosTimesIds = {};
+  List<TeamModel> _times = [];
   List<ProjectTeamMemberModel> _equipeProjeto = [];
   bool _membroAltaGestao = false;
 
@@ -250,12 +252,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           alta = await _repo.usuarioMembroAltaGestao(uid);
         } catch (_) {}
       }
+      final times = await _repo.listarTimes();
       if (mounted) {
         setState(() {
           _project = p;
           _tree = tree;
           _gerenteNome = gn;
           _membrosTimesIds = membros;
+          _times = times;
           _equipeProjeto = equipe;
           _membroAltaGestao = alta;
           _riskSelected = null;
@@ -268,13 +272,43 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
   }
 
-  bool _podeEditarTapNoWorkspace(ProjectModel proj) {
+  /// Abre o cadastro completo do TAP (termo + abas): criador ou Alta Gestão.
+  bool _podeEditarTermoTapCompleto(ProjectModel proj) {
     final u = widget.usuarioLogado?.id;
     if (u == null || u.isEmpty) return false;
     final c = proj.createdBy;
     if (c != null && c.isNotEmpty && c == u) return true;
     return _membroAltaGestao;
   }
+
+  /// Acesso ao workspace (painel / URL): criador, gerente, patrocinador, equipe RACI ou responsável por tarefa.
+  bool _acessoWorkspace(ProjectModel p) {
+    final u = widget.usuarioLogado?.id;
+    if (u == null || u.isEmpty) return false;
+    if (_membroAltaGestao) return true;
+    if (p.createdBy == u) return true;
+    if (p.gerenteProjetoId == u) return true;
+    if (p.patrocinadorId == u) return true;
+    if (_equipeProjeto.any((m) => m.usuarioId == u)) return true;
+    final tree = _tree;
+    if (tree != null && usuarioEhResponsavelEmAlgumaTarefa(tree, u)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Etapas, entregas e tarefas no workspace (FAB, Kanban, lista).
+  bool _podeEditarPlanoEstrutura(ProjectModel proj) {
+    if (proj.status == StatusProjetoPublico.encerrado ||
+        proj.status == StatusProjetoPublico.cancelado) {
+      return false;
+    }
+    return _acessoWorkspace(proj);
+  }
+
+  /// Inclusão / edição / remoção de pessoas na equipe formal (RACI).
+  bool _podeGerirEquipeFormal(ProjectModel proj) =>
+      _podeEditarTermoTapCompleto(proj);
 
   double _pctTempoDecorridoProjeto(ProjectModel p) {
     final ini =
@@ -450,6 +484,215 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  Future<void> _sheetIncluirNoPlano() async {
+    final proj = _project;
+    if (proj == null || !_podeEditarPlanoEstrutura(proj)) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!proj.planoSimples)
+                ListTile(
+                  leading: const Icon(Icons.view_timeline_outlined),
+                  title: const Text('Nova etapa'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _abrirNovaEtapaWorkspace();
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('Nova entrega'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _abrirNovaEntregaWorkspace();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_task_outlined),
+                title: const Text('Nova tarefa'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _abrirNovaTarefa();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<String?> _escolherTimeCronogramaSimplesWorkspace() async {
+    if (_times.isEmpty) return null;
+    String? tid = _times.first.id;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Time do cronograma'),
+          content: StatefulBuilder(
+            builder: (context, setSt) {
+              return DropdownButtonFormField<String>(
+                initialValue: tid,
+                decoration: const InputDecoration(labelText: 'Time'),
+                items: _times
+                    .map((t) =>
+                        DropdownMenuItem(value: t.id, child: Text(t.nome)))
+                    .toList(),
+                onChanged: (v) => setSt(() => tid = v),
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                tid = null;
+                Navigator.pop(ctx);
+              },
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Ok'),
+            ),
+          ],
+        );
+      },
+    );
+    return tid;
+  }
+
+  Future<ProjectAreaModel?> _garantirAreaPlanoSimplesWorkspace(
+      ProjectModel projeto) async {
+    var tree = _tree;
+    if (tree != null && tree.areas.isNotEmpty) {
+      return tree.areas.first.area;
+    }
+    final teamId = await _escolherTimeCronogramaSimplesWorkspace();
+    if (teamId == null || teamId.isEmpty) return null;
+    try {
+      await _repo.criarArea(
+        ProjectAreaModel(
+          id: '',
+          projectId: projeto.id,
+          teamId: teamId,
+          nome: 'Cronograma',
+          dataInicio: projeto.dataInicio,
+          dataFim: projeto.dataFim,
+        ),
+      );
+      await _load();
+      tree = _tree;
+      if (tree != null && tree.areas.isNotEmpty) {
+        return tree.areas.first.area;
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+    return null;
+  }
+
+  Future<void> _abrirNovaEtapaWorkspace() async {
+    final proj = _project;
+    if (proj == null || !_podeEditarPlanoEstrutura(proj)) return;
+    if (proj.planoSimples) return;
+    if (_times.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cadastre um time em Gestão de times antes.'),
+          ),
+        );
+      }
+      return;
+    }
+    final m = await showAreaFormDialog(
+      context,
+      projeto: proj,
+      times: _times,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      usuarioRepo: _userRepo,
+      arvorePlano: _tree,
+    );
+    if (m == null) return;
+    try {
+      await _repo.criarArea(m);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Etapa criada.')),
+        );
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
+  Future<void> _abrirNovaEntregaWorkspace() async {
+    final proj = _project;
+    if (proj == null || !_podeEditarPlanoEstrutura(proj)) return;
+    ProjectAreaModel? area;
+    final tree = _tree;
+    if (proj.planoSimples) {
+      area = await _garantirAreaPlanoSimplesWorkspace(proj);
+    } else {
+      if (tree == null || tree.areas.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Inclua uma etapa antes (Nova etapa).'),
+            ),
+          );
+        }
+        return;
+      }
+      if (tree.areas.length == 1) {
+        area = tree.areas.first.area;
+      } else {
+        if (!mounted) return;
+        area = await showDialog<ProjectAreaModel>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: const Text('Em qual etapa?'),
+            children: [
+              for (final at in tree.areas)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, at.area),
+                  child: Text(at.area.nome, maxLines: 2),
+                ),
+            ],
+          ),
+        );
+      }
+    }
+    if (area == null) return;
+    if (!mounted) return;
+    final d = await showDemandaFormDialog(
+      context,
+      area: area,
+      usuarioIdsMembrosDeTimes: _membrosTimesIds,
+      usuarioRepo: _userRepo,
+      arvorePlano: _tree,
+    );
+    if (d == null) return;
+    try {
+      await _repo.criarDemanda(d);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrega criada.')),
+        );
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
   Future<void> _abrirNovaTarefa() async {
     final d = await _escolherEntregaDialog();
     if (d == null || !mounted) return;
@@ -481,6 +724,34 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       );
     }
 
+    if (!_acessoWorkspace(proj)) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Projeto'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Você não tem permissão para ver este projeto. '
+              'Peça para ser incluído na equipe do TAP (aba Equipe), '
+              'ou fale com a Alta Gestão.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.4,
+                color: Colors.grey.shade800,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final hoje = DateTime.now();
     final diasRest = proj.dataFim
@@ -498,6 +769,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final fabRisco = tabIx == 4;
     final projBloqueado = proj.status == StatusProjetoPublico.encerrado ||
         proj.status == StatusProjetoPublico.cancelado;
+    final podePlano = _podeEditarPlanoEstrutura(proj);
+    final mostrarFabPlano =
+        fabTarefas && podePlano && !projBloqueado && !_loading;
 
     return Scaffold(
       backgroundColor: SesProjetosTheme.pageBg,
@@ -540,7 +814,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         actions: [
           if (proj.status != StatusProjetoPublico.encerrado &&
               proj.status != StatusProjetoPublico.cancelado &&
-              _podeEditarTapNoWorkspace(proj))
+              _podeEditarTermoTapCompleto(proj))
             IconButton(
               tooltip: 'Editar termo e plano (TAP)',
               icon: const Icon(Icons.edit_note_outlined),
@@ -562,13 +836,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ],
       ),
       floatingActionButton: !_loading
-          ? (fabTarefas
+          ? (mostrarFabPlano
               ? FloatingActionButton.extended(
                   backgroundColor: SesProjetosTheme.sidebarBg,
                   foregroundColor: Colors.white,
-                  onPressed: _abrirNovaTarefa,
-                  icon: const Icon(Icons.add_task_outlined),
-                  label: const Text('Nova tarefa'),
+                  onPressed: _sheetIncluirNoPlano,
+                  icon: const Icon(Icons.add_chart_outlined),
+                  label: const Text('Incluir no plano'),
                 )
               : fabRisco && !projBloqueado
                   ? FloatingActionButton.extended(
@@ -1802,7 +2076,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           rightTitles:
               const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         ),
-        gridData: FlGridData(
+        gridData: const FlGridData(
           show: true,
           drawVerticalLine: false,
           horizontalInterval: 25,
@@ -1813,14 +2087,45 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Widget _tabTarefas() {
+    final proj = _project!;
+    final podePlano = _podeEditarPlanoEstrutura(proj);
     final tree = _tree;
     if (tree == null || tree.areas.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-              'Nenhuma entrega no plano. Edite o projeto no TAP (cronograma).'),
-        ),
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          Text(
+            podePlano
+                ? 'Ainda não há etapas ou entregas. Use os botões abaixo ou “Incluir no plano”.'
+                : 'Nenhuma entrega no plano. Quem gerencia o projeto pode montar o cronograma.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade800, height: 1.4),
+          ),
+          if (podePlano &&
+              proj.status != StatusProjetoPublico.encerrado &&
+              proj.status != StatusProjetoPublico.cancelado) ...[
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                if (!proj.planoSimples)
+                  FilledButton.tonalIcon(
+                    onPressed: _abrirNovaEtapaWorkspace,
+                    icon: const Icon(Icons.view_timeline_outlined),
+                    label: const Text('Nova etapa'),
+                  ),
+                FilledButton.tonalIcon(
+                  onPressed: _abrirNovaEntregaWorkspace,
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('Nova entrega'),
+                ),
+              ],
+            ),
+          ],
+        ],
       );
     }
     final df = DateFormat('dd MMM', 'pt_BR');
@@ -1831,28 +2136,79 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       }
     }
     if (nTarefas == 0) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Nenhuma tarefa cadastrada.'),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _abrirNovaTarefa,
-                icon: const Icon(Icons.add_task_outlined),
-                label: const Text('Nova tarefa'),
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (podePlano &&
+              proj.status != StatusProjetoPublico.encerrado &&
+              proj.status != StatusProjetoPublico.cancelado)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!proj.planoSimples)
+                    OutlinedButton.icon(
+                      onPressed: _abrirNovaEtapaWorkspace,
+                      icon: const Icon(Icons.view_timeline_outlined, size: 18),
+                      label: const Text('Nova etapa'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _abrirNovaEntregaWorkspace,
+                    icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                    label: const Text('Nova entrega'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _abrirNovaTarefa,
+                    icon: const Icon(Icons.add_task_outlined),
+                    label: const Text('Nova tarefa'),
+                  ),
+                ],
               ),
-            ],
+            ),
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.only(top: 24),
+              child: Text('Nenhuma tarefa cadastrada nas entregas.'),
+            ),
           ),
-        ),
+        ],
       );
     }
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (podePlano &&
+            proj.status != StatusProjetoPublico.encerrado &&
+            proj.status != StatusProjetoPublico.cancelado)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!proj.planoSimples)
+                  OutlinedButton.icon(
+                    onPressed: _abrirNovaEtapaWorkspace,
+                    icon: const Icon(Icons.view_timeline_outlined, size: 18),
+                    label: const Text('Nova etapa'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: _abrirNovaEntregaWorkspace,
+                  icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                  label: const Text('Nova entrega'),
+                ),
+                FilledButton.icon(
+                  onPressed: _abrirNovaTarefa,
+                  icon: const Icon(Icons.add_task_outlined, size: 18),
+                  label: const Text('Nova tarefa'),
+                ),
+              ],
+            ),
+          ),
         for (var ai = 0; ai < tree.areas.length; ai++)
           for (var di = 0; di < tree.areas[ai].demands.length; di++)
             if (tree.areas[ai].demands[di].tasks.isNotEmpty) ...[
@@ -1914,6 +2270,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             tarefaOrdem: ti + 1,
                           ),
                           df,
+                          podeEditar: podePlano,
                         ),
                     ],
                   ),
@@ -1924,7 +2281,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
-  Widget _tarefaPlanoTile(_TaskFlat tf, DateFormat df) {
+  Widget _tarefaPlanoTile(
+    _TaskFlat tf,
+    DateFormat df, {
+    required bool podeEditar,
+  }) {
     final t = tf.task;
     final feito = t.status == TaskStatusProjeto.concluida;
     return Material(
@@ -1933,13 +2294,15 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         dense: true,
         leading: Checkbox(
           value: feito,
-          onChanged: (v) {
-            if (v == true) {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
-            } else if (v == false) {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
-            }
-          },
+          onChanged: podeEditar
+              ? (v) {
+                  if (v == true) {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
+                  } else if (v == false) {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
+                  }
+                }
+              : null,
         ),
         title: Text(
           t.titulo,
@@ -1962,39 +2325,43 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   prefixo: 'Tarefa só após'),
           ],
         ),
-        trailing: PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert),
-          onSelected: (v) {
-            if (v == 'done') {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
-            }
-            if (v == 'doing') {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
-            }
-            if (v == 'review') {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
-            }
-            if (v == 'todo') {
-              _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
-            }
-            if (v == 'edit') {
-              _editarTarefaDialog(tf);
-            }
-          },
-          itemBuilder: (ctx) => const [
-            PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
-            PopupMenuItem(value: 'doing', child: Text('Em andamento')),
-            PopupMenuItem(value: 'review', child: Text('Em revisão')),
-            PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
-            PopupMenuItem(value: 'edit', child: Text('Editar…')),
-          ],
-        ),
-        onTap: () => _editarTarefaDialog(tf),
+        trailing: podeEditar
+            ? PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert),
+                onSelected: (v) {
+                  if (v == 'done') {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.concluida);
+                  }
+                  if (v == 'doing') {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.emAndamento);
+                  }
+                  if (v == 'review') {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.revisao);
+                  }
+                  if (v == 'todo') {
+                    _atualizarTarefaStatus(t, TaskStatusProjeto.aberta);
+                  }
+                  if (v == 'edit') {
+                    _editarTarefaDialog(tf);
+                  }
+                },
+                itemBuilder: (ctx) => const [
+                  PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
+                  PopupMenuItem(value: 'doing', child: Text('Em andamento')),
+                  PopupMenuItem(value: 'review', child: Text('Em revisão')),
+                  PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
+                  PopupMenuItem(value: 'edit', child: Text('Editar…')),
+                ],
+              )
+            : null,
+        onTap: podeEditar ? () => _editarTarefaDialog(tf) : null,
       ),
     );
   }
 
   Widget _tabKanban() {
+    final proj = _project!;
+    final podePlano = _podeEditarPlanoEstrutura(proj);
     final list = _tasksFlat;
     final aFazer =
         list.where((e) => e.task.status == TaskStatusProjeto.aberta).toList();
@@ -2018,6 +2385,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             internalScroll: horizontal,
             washBg: _KanbanColores.todoBg,
             washBorder: _KanbanColores.todoBorder,
+            podeEditar: podePlano,
           ),
           _kanbanCol(
             'Em andamento',
@@ -2026,6 +2394,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             internalScroll: horizontal,
             washBg: _KanbanColores.doingBg,
             washBorder: _KanbanColores.doingBorder,
+            podeEditar: podePlano,
           ),
           _kanbanCol(
             'Revisão',
@@ -2034,6 +2403,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             internalScroll: horizontal,
             washBg: _KanbanColores.revBg,
             washBorder: _KanbanColores.revBorder,
+            podeEditar: podePlano,
           ),
           _kanbanCol(
             'Concluído',
@@ -2042,13 +2412,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             internalScroll: horizontal,
             washBg: _KanbanColores.doneBg,
             washBorder: _KanbanColores.doneBorder,
+            podeEditar: podePlano,
           ),
         ];
         final hint = Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Text(
-            'Arraste o cartão para outra coluna (clique e arraste em qualquer área do cartão, exceto checkbox e menu ⋮). '
-            'Na web, use a roda do mouse para rolar as listas. Movimentações ficam em Histórico.',
+            podePlano
+                ? 'Arraste o cartão para outra coluna (clique e arraste em qualquer área do cartão, exceto checkbox e menu ⋮). '
+                    'Na web, use a roda do mouse para rolar as listas. Movimentações ficam em Histórico.'
+                : 'Visualização do Kanban. Quem faz parte do projeto pode alterar status e mover cartões quando o plano estiver editável.',
             style: TextStyle(
                 fontSize: 12, color: Colors.grey.shade700, height: 1.35),
           ),
@@ -2103,14 +2476,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   /// Cartões do Kanban agrupados por entrega (sem nível de etapa na UI).
-  List<Widget> _kanbanGrupoPorEntrega(List<_TaskFlat> coluna, DateFormat df) {
+  List<Widget> _kanbanGrupoPorEntrega(
+    List<_TaskFlat> coluna,
+    DateFormat df, {
+    required bool podeEditar,
+  }) {
     final tree = _tree;
     if (tree == null || coluna.isEmpty) {
       return coluna
           .map(
             (tf) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _kanbanTaskCard(tf, df),
+              child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
             ),
           )
           .toList();
@@ -2162,7 +2539,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   final tf = coluna.firstWhere((x) => x.task.id == tk.id);
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: _kanbanTaskCard(tf, df),
+                    child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
                   );
                 }).toList(),
               ),
@@ -2176,7 +2553,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           .map(
             (tf) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _kanbanTaskCard(tf, df),
+              child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
             ),
           )
           .toList();
@@ -2184,8 +2561,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return out;
   }
 
-  Widget _kanbanTaskCard(_TaskFlat tf, DateFormat df) {
-    final card = _kanbanTaskCardBody(tf, df);
+  Widget _kanbanTaskCard(
+    _TaskFlat tf,
+    DateFormat df, {
+    required bool podeEditar,
+  }) {
+    final card = _kanbanTaskCardBody(tf, df, podeEditar: podeEditar);
+    if (!podeEditar) return card;
     return Draggable<_KanbanDragPayload>(
       data: _KanbanDragPayload(tf),
       maxSimultaneousDrags: 1,
@@ -2239,7 +2621,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   /// Corpo visual do cartão; o [Draggable] envolve tudo — toques rápidos no checkbox/menu competem com o reconhecedor de arraste.
-  Widget _kanbanTaskCardBody(_TaskFlat tf, DateFormat df) {
+  Widget _kanbanTaskCardBody(
+    _TaskFlat tf,
+    DateFormat df, {
+    required bool podeEditar,
+  }) {
     final t = tf.task;
     final feito = t.status == TaskStatusProjeto.concluida;
     return Material(
@@ -2254,42 +2640,47 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tooltip(
-              message: 'Arrastar cartão',
-              child: Padding(
-                padding: const EdgeInsets.only(left: 2, top: 6, right: 2),
-                child: Icon(Icons.drag_indicator,
-                    size: 20, color: Colors.grey.shade600),
-              ),
-            ),
+            if (podeEditar)
+              Tooltip(
+                message: 'Arrastar cartão',
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2, top: 6, right: 2),
+                  child: Icon(Icons.drag_indicator,
+                      size: 20, color: Colors.grey.shade600),
+                ),
+              )
+            else
+              const SizedBox(width: 6),
             SizedBox(
               width: 36,
               height: 40,
               child: Checkbox(
                 value: feito,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (v) {
-                  if (v == true) {
-                    _atualizarTarefaStatus(
-                      t,
-                      TaskStatusProjeto.concluida,
-                      registrarMovimentacaoKanban: true,
-                      contextoPlano: tf,
-                    );
-                  } else if (v == false) {
-                    _atualizarTarefaStatus(
-                      t,
-                      TaskStatusProjeto.aberta,
-                      registrarMovimentacaoKanban: true,
-                      contextoPlano: tf,
-                    );
-                  }
-                },
+                onChanged: podeEditar
+                    ? (v) {
+                        if (v == true) {
+                          _atualizarTarefaStatus(
+                            t,
+                            TaskStatusProjeto.concluida,
+                            registrarMovimentacaoKanban: true,
+                            contextoPlano: tf,
+                          );
+                        } else if (v == false) {
+                          _atualizarTarefaStatus(
+                            t,
+                            TaskStatusProjeto.aberta,
+                            registrarMovimentacaoKanban: true,
+                            contextoPlano: tf,
+                          );
+                        }
+                      }
+                    : null,
               ),
             ),
             Expanded(
               child: InkWell(
-                onTap: () => _editarTarefaDialog(tf),
+                onTap: podeEditar ? () => _editarTarefaDialog(tf) : null,
                 borderRadius: BorderRadius.circular(6),
                 child: Padding(
                   padding:
@@ -2342,52 +2733,55 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 ),
               ),
             ),
-            PopupMenuButton<String>(
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.more_vert, size: 20),
-              onSelected: (v) {
-                if (v == 'done') {
-                  _atualizarTarefaStatus(
-                    t,
-                    TaskStatusProjeto.concluida,
-                    registrarMovimentacaoKanban: true,
-                    contextoPlano: tf,
-                  );
-                }
-                if (v == 'doing') {
-                  _atualizarTarefaStatus(
-                    t,
-                    TaskStatusProjeto.emAndamento,
-                    registrarMovimentacaoKanban: true,
-                    contextoPlano: tf,
-                  );
-                }
-                if (v == 'review') {
-                  _atualizarTarefaStatus(
-                    t,
-                    TaskStatusProjeto.revisao,
-                    registrarMovimentacaoKanban: true,
-                    contextoPlano: tf,
-                  );
-                }
-                if (v == 'todo') {
-                  _atualizarTarefaStatus(
-                    t,
-                    TaskStatusProjeto.aberta,
-                    registrarMovimentacaoKanban: true,
-                    contextoPlano: tf,
-                  );
-                }
-                if (v == 'edit') _editarTarefaDialog(tf);
-              },
-              itemBuilder: (ctx) => const [
-                PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
-                PopupMenuItem(value: 'doing', child: Text('Em andamento')),
-                PopupMenuItem(value: 'review', child: Text('Em revisão')),
-                PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
-                PopupMenuItem(value: 'edit', child: Text('Editar…')),
-              ],
-            ),
+            if (podeEditar)
+              PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.more_vert, size: 20),
+                onSelected: (v) {
+                  if (v == 'done') {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.concluida,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  }
+                  if (v == 'doing') {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.emAndamento,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  }
+                  if (v == 'review') {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.revisao,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  }
+                  if (v == 'todo') {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.aberta,
+                      registrarMovimentacaoKanban: true,
+                      contextoPlano: tf,
+                    );
+                  }
+                  if (v == 'edit') _editarTarefaDialog(tf);
+                },
+                itemBuilder: (ctx) => const [
+                  PopupMenuItem(value: 'done', child: Text('Marcar concluída')),
+                  PopupMenuItem(value: 'doing', child: Text('Em andamento')),
+                  PopupMenuItem(value: 'review', child: Text('Em revisão')),
+                  PopupMenuItem(value: 'todo', child: Text('Voltar a fazer')),
+                  PopupMenuItem(value: 'edit', child: Text('Editar…')),
+                ],
+              )
+            else
+              const SizedBox(width: 4),
           ],
         ),
       ),
@@ -2416,20 +2810,25 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     required bool internalScroll,
     required Color washBg,
     required Color washBorder,
+    required bool podeEditar,
   }) {
     final df = DateFormat('dd MMM', 'pt_BR');
     final empty = Center(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
-          'Nenhuma tarefa nesta coluna.\nArraste uma tarefa até aqui.',
+          podeEditar
+              ? 'Nenhuma tarefa nesta coluna.\nArraste uma tarefa até aqui.'
+              : 'Nenhuma tarefa nesta coluna.',
           textAlign: TextAlign.center,
           style: TextStyle(
               color: Colors.grey.shade600, fontSize: 13, height: 1.35),
         ),
       ),
     );
-    final children = tasks.isEmpty ? <Widget>[] : _kanbanGrupoPorEntrega(tasks, df);
+    final children = tasks.isEmpty
+        ? <Widget>[]
+        : _kanbanGrupoPorEntrega(tasks, df, podeEditar: podeEditar);
     final list = tasks.isEmpty
         ? empty
         : ListView(
@@ -2442,8 +2841,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
     return DragTarget<_KanbanDragPayload>(
       onWillAcceptWithDetails: (details) =>
-          details.data.flat.task.status != colunaStatus,
+          podeEditar && details.data.flat.task.status != colunaStatus,
       onAcceptWithDetails: (details) {
+        if (!podeEditar) return;
         final tf = details.data.flat;
         if (tf.task.status == colunaStatus) return;
         _atualizarTarefaStatus(
@@ -4592,6 +4992,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Widget _tabEquipe(ProjectModel proj) {
     final bloqueado = proj.status == StatusProjetoPublico.encerrado ||
         proj.status == StatusProjetoPublico.cancelado;
+    final podeGerirMembros = _podeGerirEquipeFormal(proj) && !bloqueado;
     return RefreshIndicator(
       onRefresh: _recarregarEquipe,
       child: ListView(
@@ -4626,7 +5027,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   backgroundColor: SesProjetosTheme.sidebarBg,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: bloqueado ? null : _dialogAdicionarMembroEquipe,
+                onPressed:
+                    podeGerirMembros ? _dialogAdicionarMembroEquipe : null,
                 icon: const Icon(Icons.person_add_outlined, size: 20),
                 label: const Text('Adicionar'),
               ),
@@ -4661,13 +5063,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               ),
             )
           else
-            ..._equipeProjeto.map((m) => _tileMembroEquipe(m, bloqueado)),
+            ..._equipeProjeto.map((m) => _tileMembroEquipe(m, podeGerirMembros)),
         ],
       ),
     );
   }
 
-  Widget _tileMembroEquipe(ProjectTeamMemberModel m, bool bloqueado) {
+  Widget _tileMembroEquipe(ProjectTeamMemberModel m, bool podeEditar) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
@@ -4699,16 +5101,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             IconButton(
               tooltip: 'Editar papel e RACI',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: bloqueado ? null : () => _dialogEditarMembroEquipe(m),
+              onPressed:
+                  podeEditar ? () => _dialogEditarMembroEquipe(m) : null,
             ),
             IconButton(
               tooltip: 'Remover',
               icon: Icon(
                 Icons.delete_outline,
-                color: bloqueado ? Colors.grey : SesProjetosTheme.danger,
+                color: podeEditar ? SesProjetosTheme.danger : Colors.grey,
               ),
               onPressed:
-                  bloqueado ? null : () => _confirmarRemoverMembroEquipe(m),
+                  podeEditar ? () => _confirmarRemoverMembroEquipe(m) : null,
             ),
           ],
         ),

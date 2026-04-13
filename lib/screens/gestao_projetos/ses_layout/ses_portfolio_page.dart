@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
+import '../../../modules/gestao_projetos/services/projeto_visibilidade_ses.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../projeto_cadastro_screen.dart';
 import 'projeto_workspace_screen.dart';
@@ -38,10 +39,35 @@ class _SesPortfolioPageState extends State<SesPortfolioPage> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final list = await _repo.listarProjetos(
+      final uid = widget.usuarioLogado?.id ?? '';
+      var alta = false;
+      var vinc = <String>{};
+      if (uid.isNotEmpty) {
+        try {
+          alta = await _repo.usuarioMembroAltaGestao(uid);
+        } catch (_) {}
+        if (!alta) {
+          final raci = await _repo.listarIdsProjetosComUsuarioNaEquipeRaci(uid);
+          final tarefas = await _repo.listarIdsProjetosComTarefaDoUsuario(uid);
+          vinc = {...raci, ...tarefas};
+        }
+      }
+      final all = await _repo.listarProjetos(
         buscaNome: _busca.text.trim().isEmpty ? null : _busca.text.trim(),
       );
-      if (mounted) setState(() => _lista = list);
+      final filtrada = alta
+          ? all
+          : all
+              .where(
+                (p) => projetoVisivelParaUsuarioSes(
+                      projeto: p,
+                      usuarioId: uid.isEmpty ? null : uid,
+                      membroAltaGestao: alta,
+                      idsProjetosComVinculo: vinc,
+                    ),
+              )
+              .toList();
+      if (mounted) setState(() => _lista = filtrada);
     } finally {
       if (mounted) setState(() => _loading = false);
     }

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
 import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
+import '../../../modules/gestao_projetos/services/projeto_visibilidade_ses.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import 'projeto_workspace_screen.dart';
 import 'ses_projetos_theme.dart';
@@ -80,6 +81,12 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
   _FiltroEstrategicoPainel _filtroEstrategico = _FiltroEstrategicoPainel.todos;
   _FiltroPlanoPainel _filtroPlano = _FiltroPlanoPainel.todos;
 
+  /// Time **Alta Gestão**: vê todos os projetos no painel.
+  bool _membroAltaGestao = false;
+
+  /// União de projetos com RACI + projetos com tarefa atribuída ao usuário.
+  Set<String> _idsProjetosVinculoUsuario = {};
+
   @override
   void initState() {
     super.initState();
@@ -91,12 +98,40 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     super.dispose();
   }
 
+  List<ProjectModel> _filtrarProjetosPorVisibilidade(List<ProjectModel> all) {
+    final uid = widget.usuarioLogado?.id;
+    if (_membroAltaGestao) return all;
+    return all
+        .where(
+          (p) => projetoVisivelParaUsuarioSes(
+                projeto: p,
+                usuarioId: uid,
+                membroAltaGestao: _membroAltaGestao,
+                idsProjetosComVinculo: _idsProjetosVinculoUsuario,
+              ),
+        )
+        .toList();
+  }
+
   Future<void> _refreshTudo() async {
     setState(() {
       _loading = true;
       _erroLista = null;
     });
     try {
+      final uid = widget.usuarioLogado?.id ?? '';
+      var alta = false;
+      var vinc = <String>{};
+      if (uid.isNotEmpty) {
+        try {
+          alta = await _repo.usuarioMembroAltaGestao(uid);
+        } catch (_) {}
+        if (!alta) {
+          final raci = await _repo.listarIdsProjetosComUsuarioNaEquipeRaci(uid);
+          final tarefas = await _repo.listarIdsProjetosComTarefaDoUsuario(uid);
+          vinc = {...raci, ...tarefas};
+        }
+      }
       final all = await _repo.listarProjetos();
       List<ProjectTree> trees = [];
       try {
@@ -105,9 +140,18 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         /* árvore opcional para KPIs — lista de projetos segue disponível */
       }
       if (!mounted) return;
+      final visivel = alta
+          ? all
+          : _filtrarProjetosPorVisibilidade(all);
+      final idsOk = {for (final p in visivel) p.id};
       setState(() {
-        _todos = all;
-        _arvores = {for (final t in trees) t.project.id: t};
+        _membroAltaGestao = alta;
+        _idsProjetosVinculoUsuario = vinc;
+        _todos = visivel;
+        _arvores = {
+          for (final t in trees)
+            if (idsOk.contains(t.project.id)) t.project.id: t
+        };
         _ajustarFiltrosEntreSi();
       });
       await _carregarLista();
@@ -183,9 +227,10 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         projetoEstrategico: _filtroEstrategico.asBoolDb,
         planoSimples: _filtroPlano.asPlanoSimplesDb,
       );
+      final filtrada = _filtrarProjetosPorVisibilidade(list);
       if (mounted) {
         setState(() {
-          _lista = list;
+          _lista = filtrada;
           _loadingLista = false;
         });
       }
