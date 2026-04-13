@@ -173,7 +173,7 @@ class ProjetoWorkspaceScreen extends StatefulWidget {
 }
 
 class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _repo = GestaoProjetosRepository();
   final _userRepo = UsuarioRepository();
 
@@ -195,6 +195,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   List<ProjectPlanoAuditEntryModel> _auditServidor = [];
   bool _mostrarArquivadosKanban = false;
   final Set<String> _kanban5w2hAberto = {};
+  /// Checklist do cartão Kanban: fechado por padrão para não poluir o cartão.
+  final Set<String> _kanbanChecklistAberto = {};
 
   List<ProjectCommentModel> _comentariosRemoto = [];
   bool _carregandoComentarios = false;
@@ -220,6 +222,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final idx = widget.initialTab.clamp(0, _tabLabels.length - 1);
     _tabController = TabController(
         length: _tabLabels.length, vsync: this, initialIndex: idx);
@@ -250,11 +253,20 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.removeListener(_onTabWorkspaceChanged);
     _tabController.dispose();
     _comentarioCtrl.dispose();
     _comentarioFocus.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && mounted && !_loading) {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {
@@ -918,9 +930,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Future<void> _abrirNovaTarefa() async {
     final d = await _escolherEntregaDialog();
     if (d == null || !mounted) return;
+    await _abrirNovaTarefaParaDemanda(d);
+  }
+
+  Future<void> _abrirNovaTarefaParaDemanda(ProjectDemandModel demanda) async {
+    if (!mounted) return;
     await fluxoNovaTarefaComOpcaoRepetir(
       context: context,
-      demanda: d,
+      demanda: demanda,
       usuarioIdsMembrosDeTimes: _membrosTimesIds,
       usuarioRepo: _userRepo,
       persistir: (tk) async {
@@ -2416,23 +2433,47 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   final h = lc.maxHeight.isFinite
                       ? lc.maxHeight
                       : MediaQuery.sizeOf(context).height * 0.55;
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    child: SizedBox(
-                      height: (h - 8).clamp(280.0, 900.0),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final w in children)
-                            SizedBox(
-                              width: 312,
-                              child: Padding(
-                                  padding: const EdgeInsets.only(right: 12),
-                                  child: w),
-                            ),
+                  final boardH = (h - 8).clamp(280.0, 900.0);
+                  final n = children.length;
+                  const spacing = 12.0;
+                  const padH = 12.0;
+                  final innerW =
+                      (lc.maxWidth - padH * 2).clamp(0.0, double.infinity);
+                  const minCol = 260.0;
+                  final idealCol =
+                      n > 0 ? (innerW - (n - 1) * spacing) / n : minCol;
+                  final preencherLargura = idealCol >= minCol;
+                  final colFixa = idealCol.clamp(260.0, 340.0);
+
+                  Widget linhaColunas(List<Widget> cols) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < cols.length; i++) ...[
+                          if (i > 0) const SizedBox(width: spacing),
+                          if (preencherLargura)
+                            Expanded(child: cols[i])
+                          else
+                            SizedBox(width: colFixa, child: cols[i]),
                         ],
-                      ),
+                      ],
+                    );
+                  }
+
+                  final cols = children;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(padH, 0, padH, 12),
+                    child: SizedBox(
+                      height: boardH,
+                      child: preencherLargura
+                          ? linhaColunas(cols)
+                          : SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                height: boardH,
+                                child: linhaColunas(cols),
+                              ),
+                            ),
                     ),
                   );
                 },
@@ -2591,6 +2632,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
     final ids = {for (final t in coluna) t.task.id};
     final out = <Widget>[];
+    final idsColocados = <String>{};
     for (var ai = 0; ai < tree.areas.length; ai++) {
       final at = tree.areas[ai];
       for (var di = 0; di < at.demands.length; di++) {
@@ -2598,6 +2640,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final nestaColuna =
             dt.tasks.where((tk) => ids.contains(tk.id)).toList();
         if (nestaColuna.isEmpty) continue;
+        for (final tk in nestaColuna) {
+          idsColocados.add(tk.id);
+        }
         final demandaArq = dt.demand.arquivadoAt != null;
         final etapaArq = at.area.arquivadoAt != null;
         out.add(
@@ -2606,6 +2651,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             child: Theme(
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
+                initiallyExpanded: true,
                 tilePadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: demandaOuTarefasComDependencia(dt)
                     ? Padding(
@@ -2704,6 +2750,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         );
       }
     }
+    final orfas =
+        coluna.where((tf) => !idsColocados.contains(tf.task.id)).toList();
+    for (final tf in orfas) {
+      out.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _kanbanTaskCard(tf, df, podeEditar: podeEditar),
+        ),
+      );
+    }
     if (out.isEmpty) {
       return coluna
           .map(
@@ -2715,6 +2771,125 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           .toList();
     }
     return out;
+  }
+
+  /// Entregas ativas sem tarefas: visíveis em «A fazer» para não «sumirem» do quadro.
+  List<Widget> _widgetsEntregasSemTarefasColunaAfazer({
+    required bool podeEditar,
+  }) {
+    final tree = _tree;
+    if (tree == null) return [];
+    final out = <Widget>[];
+    for (var ai = 0; ai < tree.areas.length; ai++) {
+      final at = tree.areas[ai];
+      if (at.area.arquivadoAt != null) continue;
+      for (var di = 0; di < at.demands.length; di++) {
+        final dt = at.demands[di];
+        if (dt.demand.arquivadoAt != null) continue;
+        if (dt.tasks.isNotEmpty) continue;
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _kanbanCartaoEntregaSemTarefas(
+              at,
+              dt,
+              ordemEtapa: ai + 1,
+              ordemEntrega: di + 1,
+              podeEditar: podeEditar,
+            ),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  Widget _kanbanCartaoEntregaSemTarefas(
+    ProjectAreaTree at,
+    ProjectDemandTree dt, {
+    required int ordemEtapa,
+    required int ordemEntrega,
+    required bool podeEditar,
+  }) {
+    final nome = dt.demand.nome;
+    return Material(
+      color: Colors.blueGrey.shade50,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: Colors.blueGrey.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.inventory_2_outlined,
+                    size: 20, color: Colors.blueGrey.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$nome · Entrega $ordemEtapa.$ordemEntrega',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (podeEditar)
+                  PopupMenuButton<String>(
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.more_horiz,
+                        size: 20, color: Colors.grey.shade700),
+                    onSelected: (v) =>
+                        unawaited(_acaoMenuEntregaKanban(v, at, dt)),
+                    itemBuilder: (ctx) => [
+                      const PopupMenuItem(
+                        value: 'arquivar_entrega',
+                        child: Text('Arquivar entrega'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'excluir_entrega',
+                        child: Text('Excluir entrega…'),
+                      ),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: 'arquivar_etapa',
+                        child: Text('Arquivar etapa inteira'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'excluir_etapa',
+                        child: Text('Excluir etapa inteira…'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Ainda não há tarefas nesta entrega. Ela aparece aqui até você incluir tarefas no plano.',
+              style: TextStyle(
+                  fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+            ),
+            if (podeEditar) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => unawaited(
+                      _abrirNovaTarefaParaDemanda(dt.demand)),
+                  icon: const Icon(Icons.add_task, size: 18),
+                  label: const Text('Nova tarefa'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   bool _tarefaTem5w2h(TaskProjetoModel t) {
@@ -3117,9 +3292,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        itensCk.isEmpty
-                            ? 'Progresso (status / tarefa): $pct%'
-                            : 'Checklist: $nCkOk/${itensCk.length} · $pct%',
+                        'Progresso (status / tarefa): $pct%',
                         style: TextStyle(
                             fontSize: 11,
                             color: Colors.grey.shade800,
@@ -3196,7 +3369,130 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           ),
                         ),
                       ],
-                      if (podeEditar && fluxoOk) ...[
+                      if (itensCk.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Tooltip(
+                          message: 'Expandir ou recolher itens do checklist',
+                          child: InkWell(
+                            onTap: () {
+                              setState(() {
+                                if (_kanbanChecklistAberto.contains(t.id)) {
+                                  _kanbanChecklistAberto.remove(t.id);
+                                } else {
+                                  _kanbanChecklistAberto.add(t.id);
+                                }
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 6, horizontal: 2),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _kanbanChecklistAberto.contains(t.id)
+                                        ? Icons.expand_more
+                                        : Icons.chevron_right,
+                                    size: 22,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      'Checklist · $nCkOk/${itensCk.length} concluído(s)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey.shade800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_kanbanChecklistAberto.contains(t.id)) ...[
+                          if (podeEditar && fluxoOk) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    unawaited(_adicionarChecklistItemUi(t)),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text('Item checklist'),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ),
+                          ],
+                          for (final it in itensCk)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 28,
+                                    height: 32,
+                                    child: Checkbox(
+                                      value: it.concluido,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      onChanged: (podeEditar && fluxoOk)
+                                          ? (v) {
+                                              if (v == null) return;
+                                              unawaited(_toggleChecklistItemUi(
+                                                  t, it, v));
+                                            }
+                                          : null,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: Text(
+                                        it.titulo,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          decoration: it.concluido
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                          color: it.concluido
+                                              ? Colors.grey.shade600
+                                              : Colors.grey.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (podeEditar && fluxoOk)
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(Icons.more_vert,
+                                          size: 18,
+                                          color: Colors.grey.shade600),
+                                      onSelected: (v) => unawaited(
+                                          _menuChecklistItemUi(v, t, it)),
+                                      itemBuilder: (ctx) => const [
+                                        PopupMenuItem(
+                                          value: 'arq',
+                                          child: Text('Arquivar item'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'del',
+                                          child: Text('Excluir item…'),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ] else if (podeEditar && fluxoOk) ...[
                         const SizedBox(height: 8),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -3212,66 +3508,6 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           ),
                         ),
                       ],
-                      for (final it in itensCk)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: 28,
-                                height: 32,
-                                child: Checkbox(
-                                  value: it.concluido,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  onChanged: (podeEditar && fluxoOk)
-                                      ? (v) {
-                                          if (v == null) return;
-                                          unawaited(_toggleChecklistItemUi(
-                                              t, it, v));
-                                        }
-                                      : null,
-                                ),
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    it.titulo,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      decoration: it.concluido
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: it.concluido
-                                          ? Colors.grey.shade600
-                                          : Colors.grey.shade900,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (podeEditar && fluxoOk)
-                                PopupMenuButton<String>(
-                                  padding: EdgeInsets.zero,
-                                  icon: Icon(Icons.more_vert,
-                                      size: 18, color: Colors.grey.shade600),
-                                  onSelected: (v) => unawaited(
-                                      _menuChecklistItemUi(v, t, it)),
-                                  itemBuilder: (ctx) => const [
-                                    PopupMenuItem(
-                                      value: 'arq',
-                                      child: Text('Arquivar item'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'del',
-                                      child: Text('Excluir item…'),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -3416,10 +3652,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ),
       ),
     );
-    final children = tasks.isEmpty
+    final extrasAfazer = colunaStatus == TaskStatusProjeto.aberta
+        ? _widgetsEntregasSemTarefasColunaAfazer(podeEditar: podeEditar)
+        : <Widget>[];
+
+    final grupos = tasks.isEmpty
         ? <Widget>[]
         : _kanbanGrupoPorEntrega(tasks, df, podeEditar: podeEditar);
-    final list = tasks.isEmpty
+
+    final children = [...grupos, ...extrasAfazer];
+
+    final list = children.isEmpty
         ? empty
         : ListView(
             shrinkWrap: !internalScroll,
@@ -3428,6 +3671,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             padding: EdgeInsets.zero,
             children: children,
           );
+
+    final badgeCount = colunaStatus == TaskStatusProjeto.aberta
+        ? tasks.length + extrasAfazer.length
+        : tasks.length;
 
     return DragTarget<_KanbanDragPayload>(
       onWillAcceptWithDetails: (details) =>
@@ -3485,7 +3732,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        '${tasks.length}',
+                        '$badgeCount',
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 12,
@@ -5024,6 +5271,26 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
   }
 
+  String _nomeEtapaNoPlanoPorId(String areaId) {
+    final tree = _tree;
+    if (tree == null) return '';
+    for (final a in tree.areas) {
+      if (a.area.id == areaId) return a.area.nome;
+    }
+    return '';
+  }
+
+  String _nomeEntregaNoPlanoPorId(String demandId) {
+    final tree = _tree;
+    if (tree == null) return '';
+    for (final a in tree.areas) {
+      for (final d in a.demands) {
+        if (d.demand.id == demandId) return d.demand.nome;
+      }
+    }
+    return '';
+  }
+
   Widget _tabHistorico() {
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final dfHora = DateFormat('HH:mm', 'pt_BR');
@@ -5038,6 +5305,82 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         }
       }
       return taskId;
+    }
+
+    String rotuloTarefa(String? taskId) {
+      if (taskId == null || taskId.isEmpty) {
+        return 'tarefa não identificada';
+      }
+      final t = tituloTarefaNoPlano(taskId);
+      if (t == taskId) return 'tarefa removida ou fora do plano atual';
+      return t;
+    }
+
+    /// Texto principal do cartão (sem UUIDs): o que a pessoa escreveu + nomes do plano.
+    String textoAuditoriaLegivel(ProjectPlanoAuditEntryModel a) {
+      final det = a.detalhe;
+      String? dStr(String k) {
+        final v = det?[k];
+        if (v == null) return null;
+        final s = v.toString().trim();
+        return s.isEmpty ? null : s;
+      }
+
+      switch (a.acao) {
+        case 'criar_checklist_item':
+          final item = dStr('titulo') ?? 'item';
+          return '“$item” adicionado à tarefa “${rotuloTarefa(dStr('task_id'))}”.';
+        case 'excluir_checklist_item':
+          final item = dStr('titulo') ?? 'item';
+          return '“$item” removido da tarefa “${rotuloTarefa(dStr('task_id'))}”.';
+        case 'arquivar_checklist_item':
+          return 'Item de checklist arquivado na tarefa “${rotuloTarefa(dStr('task_id'))}”.';
+        case 'desarquivar_checklist_item':
+          return 'Item de checklist desarquivado na tarefa “${rotuloTarefa(dStr('task_id'))}”.';
+        case 'arquivar_etapa':
+          final n = _nomeEtapaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Etapa arquivada.' : 'Etapa “$n” arquivada.';
+        case 'desarquivar_etapa':
+          final n = _nomeEtapaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Etapa desarquivada.' : 'Etapa “$n” desarquivada.';
+        case 'excluir_etapa':
+          final n = dStr('nome') ?? _nomeEtapaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Etapa excluída do plano.' : 'Etapa “$n” excluída.';
+        case 'arquivar_entrega':
+          final n = _nomeEntregaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Entrega arquivada.' : 'Entrega “$n” arquivada.';
+        case 'desarquivar_entrega':
+          final n = _nomeEntregaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Entrega desarquivada.' : 'Entrega “$n” desarquivada.';
+        case 'excluir_entrega':
+          final n = dStr('nome') ?? _nomeEntregaNoPlanoPorId(a.entidadeId);
+          return n.isEmpty ? 'Entrega excluída do plano.' : 'Entrega “$n” excluída.';
+        case 'arquivar_tarefa':
+          final n = tituloTarefaNoPlano(a.entidadeId);
+          return n == a.entidadeId
+              ? 'Tarefa arquivada.'
+              : 'Tarefa “$n” arquivada.';
+        case 'desarquivar_tarefa':
+          final n = tituloTarefaNoPlano(a.entidadeId);
+          return n == a.entidadeId
+              ? 'Tarefa desarquivada.'
+              : 'Tarefa “$n” desarquivada.';
+        case 'excluir_tarefa':
+          final n = dStr('titulo') ?? tituloTarefaNoPlano(a.entidadeId);
+          return n == a.entidadeId
+              ? 'Tarefa excluída do plano.'
+              : 'Tarefa “$n” excluída.';
+        default:
+          final partes = <String>[];
+          final tit = dStr('titulo');
+          final nom = dStr('nome');
+          if (tit != null) partes.add('“$tit”');
+          if (nom != null) partes.add('“$nom”');
+          final tid = dStr('task_id');
+          if (tid != null) partes.add('tarefa “${rotuloTarefa(tid)}”');
+          if (partes.isNotEmpty) return partes.join(' · ');
+          return _rotuloAuditoriaPlano(a.acao);
+      }
     }
 
     final kanbanHists = _movKanbanServidor.map((k) {
@@ -5055,15 +5398,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       );
     }).toList();
     final auditHists = _auditServidor.map((a) {
-      final det = a.detalhe;
-      final extra = det == null || det.isEmpty
-          ? ''
-          : '\nDetalhe: ${det.entries.map((e) => '${e.key}=${e.value}').join('; ')}';
       return _HistEntry(
         tipo: _HistTipo.auditoria,
         titulo: _rotuloAuditoriaPlano(a.acao),
-        texto:
-            '${a.entidadeTipo} · ${a.entidadeId}$extra',
+        texto: textoAuditoriaLegivel(a),
         autor: a.actorNome,
         quando: a.createdAt,
       );

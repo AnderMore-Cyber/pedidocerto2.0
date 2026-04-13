@@ -21,8 +21,8 @@ String? _fmtDataHora(DateTime? d) {
   return DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(d.toLocal());
 }
 
-/// Evita linhas de plano esticadas em telas ultralargas (melhor leitura e ícones mais próximos do texto).
-const double _kPlanoListaLarguraMax = 920;
+/// Largura máxima do editor de plano no desktop (telas largas aproveitam melhor o espaço).
+const double _kPlanoListaLarguraMax = 1280;
 
 /// Cadastro / edição do Termo de Abertura + plano (etapas → entregas → tarefas) + pessoas no plano.
 class ProjetoCadastroScreen extends StatefulWidget {
@@ -231,8 +231,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
 
   Future<void> _carregarPlano() async {
     if (_projetoId.isEmpty) {
-      if (mounted) {
-        setState(() => _equipeProjeto = []);
+      setState(() => _planoCarregando = true);
+      try {
+        final results = await Future.wait([
+          _repo.listarTimes(),
+          _repo.listarUsuarioIdsMembrosDeAlgumTime(),
+        ]);
+        if (!mounted) return;
+        setState(() {
+          _times = results[0] as List<TeamModel>;
+          _membrosTimesIds = results[1] as Set<String>;
+          _planoArvore = null;
+          _equipeProjeto = [];
+          _planoCarregando = false;
+        });
+      } catch (_) {
+        if (mounted) setState(() => _planoCarregando = false);
       }
       return;
     }
@@ -564,8 +578,38 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     await _salvarProjeto(salvarComoRascunho: true);
   }
 
+  /// Atualiza a ficha do projeto no banco com os campos atuais do Termo (sem snackbars).
+  /// Mantém TAP e plano alinhados para o workspace/Kanban após criar etapa/entrega/tarefa.
+  Future<void> _atualizarProjetoComFormularioQuiet() async {
+    if (_projetoId.isEmpty) return;
+    if (!_usuarioPodeEditarTermoTapCompleto) return;
+    final nome = _nome.text.trim();
+    if (nome.isEmpty) return;
+    final val = ProjetosDateBoundsService.validarIntervalo(
+      inicio: _ini,
+      fim: _fim,
+      paiInicio: DateTime(2000),
+      paiFim: DateTime(2100),
+      entidade: 'Projeto',
+    );
+    if (val != null) return;
+    try {
+      await _repo
+          .atualizarProjeto(_montarModelo().copyWith(id: _projetoId));
+    } catch (_) {}
+  }
+
+  /// Garante [project_id] antes de gravar etapas/entregas/tarefas no plano.
+  Future<bool> _garantirProjetoSalvoAntesDoPlano() async {
+    if (_projetoId.isNotEmpty) return true;
+    return _salvarProjeto(salvarComoRascunho: true, quiet: true);
+  }
+
   /// Retorna `true` se persistiu com sucesso.
-  Future<bool> _salvarProjeto({bool salvarComoRascunho = false}) async {
+  Future<bool> _salvarProjeto({
+    bool salvarComoRascunho = false,
+    bool quiet = false,
+  }) async {
     setState(() {
       _erroForm = null;
     });
@@ -618,49 +662,51 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         await _carregarPlano();
         if (!mounted) return false;
         final planoOk = _planoMinimoParaEnvio(_planoArvore);
-        if (salvarComoRascunho) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                planoOk
-                    ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
-                    : (_planoSimples
-                        ? 'Rascunho salvo. Inclua no Plano pelo menos uma entrega antes de enviar. Retome pelo menu Meus rascunhos.'
-                        : 'Rascunho salvo. Inclua no Plano pelo menos uma etapa e uma entrega antes de enviar. '
-                            'Retome pelo menu Meus rascunhos.'),
+        if (!quiet) {
+          if (salvarComoRascunho) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  planoOk
+                      ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
+                      : (_planoSimples
+                          ? 'Rascunho salvo. Inclua no Plano pelo menos uma entrega antes de enviar. Retome pelo menu Meus rascunhos.'
+                          : 'Rascunho salvo. Inclua no Plano pelo menos uma etapa e uma entrega antes de enviar. '
+                              'Retome pelo menu Meus rascunhos.'),
+                ),
+                action: planoOk
+                    ? null
+                    : SnackBarAction(
+                        label: 'Abrir Plano',
+                        onPressed: () {
+                          if (_tabs.length > 1) _tabs.animateTo(1);
+                        },
+                      ),
               ),
-              action: planoOk
-                  ? null
-                  : SnackBarAction(
-                      label: 'Abrir Plano',
-                      onPressed: () {
-                        if (_tabs.length > 1) _tabs.animateTo(1);
-                      },
-                    ),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                planoOk
-                    ? 'TAP gravado. Defina responsáveis e vínculos no Plano, se ainda não cadastrou.'
-                    : (_planoSimples
-                        ? 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma entrega para poder enviar à análise.'
-                        : 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma etapa e uma entrega para poder enviar à análise.'),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  planoOk
+                      ? 'TAP gravado. Defina responsáveis e vínculos no Plano, se ainda não cadastrou.'
+                      : (_planoSimples
+                          ? 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma entrega para poder enviar à análise.'
+                          : 'TAP gravado. Acesse a aba Plano e inclua pelo menos uma etapa e uma entrega para poder enviar à análise.'),
+                ),
+                action: planoOk
+                    ? null
+                    : SnackBarAction(
+                        label: 'Abrir Plano',
+                        onPressed: () {
+                          if (_tabs.length > 1) _tabs.animateTo(1);
+                        },
+                      ),
               ),
-              action: planoOk
-                  ? null
-                  : SnackBarAction(
-                      label: 'Abrir Plano',
-                      onPressed: () {
-                        if (_tabs.length > 1) _tabs.animateTo(1);
-                      },
-                    ),
-            ),
-          );
+            );
+          }
         }
-        if (!prioridadeOk) _snackMigracaoPrioridadePortfolio();
+        if (!quiet && !prioridadeOk) _snackMigracaoPrioridadePortfolio();
         return true;
       } else {
         final prioridadeOk = await _repo.atualizarProjeto(m.copyWith(id: _projetoId));
@@ -676,56 +722,60 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         await _carregarPlano();
         if (!mounted) return false;
         final planoOk = _planoMinimoParaEnvio(_planoArvore);
-        if (salvarComoRascunho) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                planoOk
-                    ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
-                    : (_planoSimples
-                        ? 'Rascunho salvo. Complete o plano (pelo menos uma entrega) antes de enviar. Retome pelo menu Meus rascunhos.'
-                        : 'Rascunho salvo. Complete o plano (etapa + entrega) antes de enviar. '
-                            'Retome pelo menu Meus rascunhos.'),
+        if (!quiet) {
+          if (salvarComoRascunho) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  planoOk
+                      ? 'Rascunho salvo. Retome quando quiser pelo menu Meus rascunhos.'
+                      : (_planoSimples
+                          ? 'Rascunho salvo. Complete o plano (pelo menos uma entrega) antes de enviar. Retome pelo menu Meus rascunhos.'
+                          : 'Rascunho salvo. Complete o plano (etapa + entrega) antes de enviar. '
+                              'Retome pelo menu Meus rascunhos.'),
+                ),
+                action: planoOk
+                    ? null
+                    : SnackBarAction(
+                        label: 'Abrir Plano',
+                        onPressed: () {
+                          if (_tabs.length > 1) _tabs.animateTo(1);
+                        },
+                      ),
               ),
-              action: planoOk
-                  ? null
-                  : SnackBarAction(
-                      label: 'Abrir Plano',
-                      onPressed: () {
-                        if (_tabs.length > 1) _tabs.animateTo(1);
-                      },
-                    ),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                planoOk
-                    ? 'TAP atualizado.'
-                    : (_planoSimples
-                        ? 'TAP atualizado. Complete o plano na aba Plano (pelo menos uma entrega) para enviar à análise.'
-                        : 'TAP atualizado. Complete o plano na aba Plano (etapa + entrega) para enviar à análise.'),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  planoOk
+                      ? 'TAP atualizado.'
+                      : (_planoSimples
+                          ? 'TAP atualizado. Complete o plano na aba Plano (pelo menos uma entrega) para enviar à análise.'
+                          : 'TAP atualizado. Complete o plano na aba Plano (etapa + entrega) para enviar à análise.'),
+                ),
+                action: planoOk
+                    ? null
+                    : SnackBarAction(
+                        label: 'Abrir Plano',
+                        onPressed: () {
+                          if (_tabs.length > 1) _tabs.animateTo(1);
+                        },
+                      ),
               ),
-              action: planoOk
-                  ? null
-                  : SnackBarAction(
-                      label: 'Abrir Plano',
-                      onPressed: () {
-                        if (_tabs.length > 1) _tabs.animateTo(1);
-                      },
-                    ),
-            ),
-          );
+            );
+          }
         }
-        if (!prioridadeOk) _snackMigracaoPrioridadePortfolio();
+        if (!quiet && !prioridadeOk) _snackMigracaoPrioridadePortfolio();
         return true;
       }
     } catch (e) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao salvar: $e')),
-      );
+      if (!quiet) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao salvar: $e')),
+        );
+      }
       return false;
     }
   }
@@ -2128,19 +2178,31 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     );
   }
 
-  Widget _abaPlano() {
-    if (_projetoId.isEmpty) {
-      return Center(
+  /// Aviso quando o TAP ainda não tem `project_id` (primeira inclusão no plano dispara salvamento automático).
+  Widget _bannerAutoSavePlanoSeNecessario() {
+    if (_projetoId.isNotEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(14),
           child: Text(
-            'Salve o termo na primeira aba para montar etapas, entregas e tarefas.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade700),
+            'O projeto ainda não está gravado. Ao incluir etapa, entrega ou tarefa, o rascunho é salvo automaticamente '
+            '(nome e datas do Termo precisam estar válidos).',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.35,
+              color: Colors.blue.shade900,
+            ),
           ),
         ),
-      );
-    }
+      ),
+    );
+  }
+
+  Widget _abaPlano() {
     if (_planoCarregando) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -2180,6 +2242,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 'Edição ampliada pelo fluxo do projeto após aprovação.',
               ),
             ),
+          _bannerAutoSavePlanoSeNecessario(),
           _planoContextoInfo(
             'Plano simples: cadastre entregas e, em cada uma, as tarefas. '
             'Não há etapas na tela — na base existe um registro técnico único (Cronograma) com o time escolhido.',
@@ -2262,8 +2325,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               'Edição ampliada pelo fluxo do projeto após aprovação.',
             ),
           ),
+        _bannerAutoSavePlanoSeNecessario(),
         _planoContextoInfo(
-          'Hierarquia numerada: etapa n.0 → entregas n.1, n.2… → tarefas n.m.p (ex.: 1.0 → 1.1 → 1.1.1). '
+            'Hierarquia numerada: etapa n.0 → entregas n.1, n.2… → tarefas n.m.p (ex.: 1.0 → 1.1 → 1.1.1). '
           'Cada nível pode ter responsável.',
         ),
         const SizedBox(height: 14),
@@ -2276,9 +2340,22 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               ),
             ),
             onPressed: () async {
+              if (!await _garantirProjetoSalvoAntesDoPlano()) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Preencha nome e datas no Termo (ou salve o rascunho) antes de incluir etapas no plano.',
+                      ),
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!mounted) return;
               final a = await showAreaFormDialog(
                 context,
-                projeto: projeto,
+                projeto: _projetoParaPlano(),
                 times: _times,
                 usuarioIdsMembrosDeTimes: _membrosTimesIds,
                 usuarioRepo: _usuarioRepo,
@@ -2288,6 +2365,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
               try {
                 await _repo.criarArea(a);
                 await _carregarPlano();
+                await _atualizarProjetoComFormularioQuiet();
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Etapa criada.')),
@@ -2371,6 +2449,18 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   }
 
   Future<void> _novaEntregaPlanoSimples() async {
+    if (!await _garantirProjetoSalvoAntesDoPlano()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Preencha nome e datas no Termo (ou salve o rascunho) antes de incluir entregas no plano.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     final projeto = _projetoParaPlano();
     var area = _areaExibidaPlanoSimples(_planoArvore);
     if (area == null) {
@@ -2387,6 +2477,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       try {
         await _repo.criarArea(a);
         await _carregarPlano();
+        await _atualizarProjetoComFormularioQuiet();
         if (!mounted) return;
         area = _areaExibidaPlanoSimples(_planoArvore);
       } catch (e) {
@@ -2540,6 +2631,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     try {
       await _repo.criarDemanda(d);
       await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Entrega criada.')),
@@ -2582,6 +2674,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       persistir: (tk) async {
         await _repo.criarTarefa(tk);
         await _carregarPlano();
+        await _atualizarProjetoComFormularioQuiet();
       },
       onErro: _snack,
       responsaveisRapidosResolver: _responsaveisRapidosPlanoTarefa,
