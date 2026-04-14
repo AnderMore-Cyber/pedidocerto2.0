@@ -1197,6 +1197,8 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         return const Color(0xFF2E7D32);
       case TaskStatusProjeto.emAndamento:
         return const Color(0xFFF9A825);
+      case TaskStatusProjeto.impedida:
+        return const Color(0xFFC62828);
       case TaskStatusProjeto.revisao:
         return const Color(0xFF78909C);
       case TaskStatusProjeto.concluida:

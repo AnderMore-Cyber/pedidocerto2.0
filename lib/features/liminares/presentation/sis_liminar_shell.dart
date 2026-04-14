@@ -36,7 +36,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   bool _prefsCarregadas = false;
   bool _dialogSetorEmCurso = false;
 
-  static const _titles = ['Dashboard', 'Liminares', 'Alertas', 'Relatórios', 'Configurações'];
+  static const _titles = [
+    'Dashboard',
+    'Liminares',
+    'Alertas',
+    'Relatórios',
+    'Configurações'
+  ];
 
   @override
   void initState() {
@@ -62,7 +68,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   Future<void> _garantirDialogSetorOperador() async {
     if (!_prefsCarregadas || _dialogSetorEmCurso) return;
-    final falta = _meuSetorCompetenteId == null || _meuSetorCompetenteId!.isEmpty;
+    final falta =
+        _meuSetorCompetenteId == null || _meuSetorCompetenteId!.isEmpty;
     if (!falta) return;
     _dialogSetorEmCurso = true;
     final setores = await widget.repo.listarSetoresLiminar();
@@ -95,7 +102,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     )
                   else
                     DropdownButtonFormField<String>(
-                      value: local,
+                      initialValue: local,
                       decoration: const InputDecoration(
                         labelText: 'Setor de lotação / atuação',
                         border: OutlineInputBorder(),
@@ -104,7 +111,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
-                              child: Text('${s.sigla} — ${s.descricao}', maxLines: 2),
+                              child: Text('${s.sigla} — ${s.descricao}',
+                                  maxLines: 2),
                             ),
                           )
                           .toList(),
@@ -162,7 +170,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     Widget page() {
       switch (_index) {
         case 0:
-          return SisLiminarDashboardPage(repo: widget.repo, onAbrirLiminar: _abrirDetalhe);
+          return SisLiminarDashboardPage(
+              repo: widget.repo, onAbrirLiminar: _abrirDetalhe);
         case 1:
           return SisLiminarListaPage(
             repo: widget.repo,
@@ -185,18 +194,27 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         child: Material(
-          color: sel ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.35) : Colors.transparent,
+          color: sel
+              ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.35)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           child: ListTile(
             leading: Icon(icon, color: Colors.white),
             title: Text(label, style: const TextStyle(color: Colors.white)),
             trailing: badge != null && badge > 0
                 ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
-                    child: Text('$badge', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                        color: Colors.red,
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Text('$badge',
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 12)),
                   )
-                : (sel ? const Icon(Icons.chevron_right, color: Colors.white70) : null),
+                : (sel
+                    ? const Icon(Icons.chevron_right, color: Colors.white70)
+                    : null),
             selected: sel,
             onTap: () {
               setState(() => _index = i);
@@ -226,14 +244,19 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         children: [
                           Text(
                             'SisLiminar',
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
                                 ),
                           ),
                           Text(
                             'Controle judicial',
-                            style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.75),
+                                fontSize: 12),
                           ),
                         ],
                       ),
@@ -243,7 +266,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
               ListTile(
                 leading: const Icon(Icons.home_outlined, color: Colors.white70),
-                title: const Text('Voltar ao portal', style: TextStyle(color: Colors.white70)),
+                title: const Text('Voltar ao portal',
+                    style: TextStyle(color: Colors.white70)),
                 onTap: () {
                   Navigator.of(context).pop();
                   widget.onVoltarAoPortal();
@@ -251,7 +275,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
               navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
               navItem(Icons.list_alt, 1, 'Liminares'),
-              navItem(Icons.notifications_outlined, 2, 'Alertas', badge: naoLidos),
+              navItem(Icons.notifications_outlined, 2, 'Alertas',
+                  badge: naoLidos),
               navItem(Icons.bar_chart, 3, 'Relatórios'),
               navItem(Icons.settings_outlined, 4, 'Configurações'),
               const Spacer(),
@@ -312,10 +337,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   top: 8,
                   child: Container(
                     padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                    decoration: const BoxDecoration(
+                        color: Colors.red, shape: BoxShape.circle),
                     child: Text(
                       '$naoLidos',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -339,7 +368,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                       padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          const Icon(Icons.balance, color: Colors.white, size: 28),
+                          const Icon(Icons.balance,
+                              color: Colors.white, size: 28),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -347,14 +377,20 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                               children: [
                                 Text(
                                   'SisLiminar',
-                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w800,
                                       ),
                                 ),
                                 Text(
                                   'Controle judicial',
-                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
+                                  style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.75),
+                                      fontSize: 12),
                                 ),
                               ],
                             ),
@@ -364,7 +400,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     ),
                     navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
                     navItem(Icons.list_alt, 1, 'Liminares'),
-                    navItem(Icons.notifications_outlined, 2, 'Alertas', badge: naoLidos),
+                    navItem(Icons.notifications_outlined, 2, 'Alertas',
+                        badge: naoLidos),
                     navItem(Icons.bar_chart, 3, 'Relatórios'),
                     navItem(Icons.settings_outlined, 4, 'Configurações'),
                     const Spacer(),
@@ -402,7 +439,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 backgroundColor: Colors.white24,
                 child: Text(
                   _iniciais(n),
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700),
                 ),
               ),
               const SizedBox(width: 8),
@@ -410,10 +450,16 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(n, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                    Text(n,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13)),
                     Text(
                       'Gestor(a)',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11),
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 11),
                     ),
                   ],
                 ),
@@ -426,7 +472,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   }
 
   String _iniciais(String nome) {
-    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    final p = nome
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .toList();
     if (p.isEmpty) return '?';
     return p.map((e) => e[0].toUpperCase()).join();
   }

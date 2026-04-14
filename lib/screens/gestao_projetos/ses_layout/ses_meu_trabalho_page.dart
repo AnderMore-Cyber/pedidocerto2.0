@@ -275,6 +275,8 @@ class _SesMeuTrabalhoPageState extends State<SesMeuTrabalhoPage> {
         return 'A fazer';
       case TaskStatusProjeto.emAndamento:
         return 'Em andamento';
+      case TaskStatusProjeto.impedida:
+        return 'Impedido';
       case TaskStatusProjeto.revisao:
         return 'Em revisão';
       case TaskStatusProjeto.concluida:

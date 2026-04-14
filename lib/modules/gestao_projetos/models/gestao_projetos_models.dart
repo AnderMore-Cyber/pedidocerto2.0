@@ -332,6 +332,90 @@ class ProjetoRiscoInicial {
   }
 }
 
+/// Risco da matriz P×I persistido em `project_risks` (execução do projeto).
+enum RiscoMatrizStatus { monitorado, ocorrido, mitigado }
+
+extension RiscoMatrizStatusX on RiscoMatrizStatus {
+  String get dbValue => name;
+  static RiscoMatrizStatus fromDb(String? v) {
+    switch (v) {
+      case 'ocorrido':
+        return RiscoMatrizStatus.ocorrido;
+      case 'mitigado':
+        return RiscoMatrizStatus.mitigado;
+      default:
+        return RiscoMatrizStatus.monitorado;
+    }
+  }
+}
+
+class ProjectRiscoMatrizModel {
+  ProjectRiscoMatrizModel({
+    required this.id,
+    required this.projectId,
+    required this.descricaoDoRisco,
+    required this.probabilidade,
+    required this.impacto,
+    required this.pontuacaoRisco,
+    this.planoDeMitigacao,
+    this.status = RiscoMatrizStatus.monitorado,
+  });
+
+  final String id;
+  final String projectId;
+  final String descricaoDoRisco;
+  final int probabilidade;
+  final int impacto;
+  /// Coluna gerada no banco (P×I); mantida espelhada no modelo para UI offline.
+  final int pontuacaoRisco;
+  final String? planoDeMitigacao;
+  final RiscoMatrizStatus status;
+
+  int get score => probabilidade * impacto;
+
+  factory ProjectRiscoMatrizModel.fromJson(Map<String, dynamic> json) {
+    final p = json['probabilidade'] is int
+        ? json['probabilidade'] as int
+        : int.tryParse('${json['probabilidade']}') ?? 1;
+    final im = json['impacto'] is int
+        ? json['impacto'] as int
+        : int.tryParse('${json['impacto']}') ?? 1;
+    final gen = json['pontuacao_risco'] is int
+        ? json['pontuacao_risco'] as int
+        : int.tryParse('${json['pontuacao_risco']}');
+    return ProjectRiscoMatrizModel(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      descricaoDoRisco: json['descricao_do_risco'] as String? ?? '',
+      probabilidade: p.clamp(1, 5),
+      impacto: im.clamp(1, 5),
+      pontuacaoRisco: gen ?? (p * im),
+      planoDeMitigacao: json['plano_de_mitigacao'] as String?,
+      status: RiscoMatrizStatusX.fromDb(json['status_do_risco'] as String?),
+    );
+  }
+
+  Map<String, dynamic> toJsonInsert() => {
+        'project_id': projectId,
+        'descricao_do_risco': descricaoDoRisco,
+        'probabilidade': probabilidade.clamp(1, 5),
+        'impacto': impacto.clamp(1, 5),
+        if (planoDeMitigacao != null && planoDeMitigacao!.trim().isNotEmpty)
+          'plano_de_mitigacao': planoDeMitigacao!.trim(),
+        'status_do_risco': status.dbValue,
+      };
+
+  Map<String, dynamic> toJsonUpdate() => {
+        'descricao_do_risco': descricaoDoRisco,
+        'probabilidade': probabilidade.clamp(1, 5),
+        'impacto': impacto.clamp(1, 5),
+        'plano_de_mitigacao': planoDeMitigacao == null || planoDeMitigacao!.trim().isEmpty
+            ? null
+            : planoDeMitigacao!.trim(),
+        'status_do_risco': status.dbValue,
+      };
+}
+
 class TeamModel {
   TeamModel({
     required this.id,
@@ -850,8 +934,14 @@ class ProjectAreaModel {
     this.responsavelNome,
     /// Só pode concluir esta etapa após a entrega referenciada estar finalizada (regra de negócio na UI).
     this.dependsOnDemandId,
+    this.marcoDeConclusao = false,
     this.incluidoAltaGestao = false,
     this.arquivadoAt,
+    this.justificativa,
+    this.objetivos,
+    this.escopoInclui,
+    this.escopoExclui,
+    this.alinhamentoEstrategico,
   });
 
   final String id;
@@ -865,9 +955,16 @@ class ProjectAreaModel {
   final String? responsavelId;
   final String? responsavelNome;
   final String? dependsOnDemandId;
+  /// Marco (milestone) ao término desta etapa.
+  final bool marcoDeConclusao;
   /// Incluída pelo fluxo de solicitação da Alta Gestão na devolução do TAP.
   final bool incluidoAltaGestao;
   final DateTime? arquivadoAt;
+  final String? justificativa;
+  final String? objetivos;
+  final String? escopoInclui;
+  final String? escopoExclui;
+  final String? alinhamentoEstrategico;
 
   factory ProjectAreaModel.fromJson(Map<String, dynamic> json) {
     String? teamNome;
@@ -893,9 +990,15 @@ class ProjectAreaModel {
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
+      marcoDeConclusao: json['marco_de_conclusao'] as bool? ?? false,
       incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
       arquivadoAt: DateTime.tryParse(
           json['arquivado_at']?.toString() ?? '')?.toUtc(),
+      justificativa: json['justificativa'] as String?,
+      objetivos: json['objetivos'] as String?,
+      escopoInclui: json['escopo_inclui'] as String?,
+      escopoExclui: json['escopo_exclui'] as String?,
+      alinhamentoEstrategico: json['alinhamento_estrategico'] as String?,
     );
   }
 
@@ -907,7 +1010,19 @@ class ProjectAreaModel {
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
         if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
+        if (marcoDeConclusao) 'marco_de_conclusao': true,
         if (incluidoAltaGestao) 'incluido_alta_gestao': true,
+        if (justificativa != null && justificativa!.trim().isNotEmpty)
+          'justificativa': justificativa!.trim(),
+        if (objetivos != null && objetivos!.trim().isNotEmpty)
+          'objetivos': objetivos!.trim(),
+        if (escopoInclui != null && escopoInclui!.trim().isNotEmpty)
+          'escopo_inclui': escopoInclui!.trim(),
+        if (escopoExclui != null && escopoExclui!.trim().isNotEmpty)
+          'escopo_exclui': escopoExclui!.trim(),
+        if (alinhamentoEstrategico != null &&
+            alinhamentoEstrategico!.trim().isNotEmpty)
+          'alinhamento_estrategico': alinhamentoEstrategico!.trim(),
       };
 }
 
@@ -933,6 +1048,11 @@ class ProjectDemandModel {
     required this.dataFim,
     this.responsavelId,
     this.responsavelNome,
+    this.criteriosDeAceite,
+    this.responsavelAprovacaoId,
+    this.responsavelAprovacaoNome,
+    this.dataLimite,
+    this.riscoVinculadoId,
     this.dependsOnDemandId,
     this.incluidoAltaGestao = false,
     this.arquivadoAt,
@@ -948,6 +1068,11 @@ class ProjectDemandModel {
   /// Servidor responsável pela entrega.
   final String? responsavelId;
   final String? responsavelNome;
+  final String? criteriosDeAceite;
+  final String? responsavelAprovacaoId;
+  final String? responsavelAprovacaoNome;
+  final DateTime? dataLimite;
+  final String? riscoVinculadoId;
   final String? dependsOnDemandId;
   final bool incluidoAltaGestao;
   final DateTime? arquivadoAt;
@@ -960,6 +1085,18 @@ class ProjectDemandModel {
       respNome = rd['nome'] as String?;
       respId = rd['id'] as String?;
     }
+    String? apNome;
+    String? apId;
+    final ra = json['resp_aprovacao'];
+    if (ra is Map<String, dynamic>) {
+      apNome = ra['nome'] as String?;
+      apId = ra['id'] as String?;
+    }
+    DateTime? dLim;
+    final dl = json['data_limite'];
+    if (dl is String && dl.isNotEmpty) {
+      dLim = DateTime.tryParse(dl);
+    }
     return ProjectDemandModel(
       id: json['id'] as String,
       areaId: json['area_id'] as String,
@@ -970,6 +1107,12 @@ class ProjectDemandModel {
       dataFim: DateTime.parse(json['data_fim'] as String),
       responsavelId: (json['responsavel_id'] as String?) ?? respId,
       responsavelNome: respNome,
+      criteriosDeAceite: json['criterios_de_aceite'] as String?,
+      responsavelAprovacaoId:
+          (json['responsavel_aprovacao_id'] as String?) ?? apId,
+      responsavelAprovacaoNome: apNome,
+      dataLimite: dLim,
+      riscoVinculadoId: json['risco_vinculado_id'] as String?,
       dependsOnDemandId: json['depends_on_demand_id'] as String?,
       incluidoAltaGestao: json['incluido_alta_gestao'] as bool? ?? false,
       arquivadoAt: DateTime.tryParse(
@@ -985,12 +1128,20 @@ class ProjectDemandModel {
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
         if (responsavelId != null) 'responsavel_id': responsavelId,
+        if (criteriosDeAceite != null && criteriosDeAceite!.trim().isNotEmpty)
+          'criterios_de_aceite': criteriosDeAceite!.trim(),
+        if (responsavelAprovacaoId != null)
+          'responsavel_aprovacao_id': responsavelAprovacaoId,
+        if (dataLimite != null)
+          'data_limite':
+              '${dataLimite!.year}-${dataLimite!.month.toString().padLeft(2, '0')}-${dataLimite!.day.toString().padLeft(2, '0')}',
+        if (riscoVinculadoId != null) 'risco_vinculado_id': riscoVinculadoId,
         if (dependsOnDemandId != null) 'depends_on_demand_id': dependsOnDemandId,
         if (incluidoAltaGestao) 'incluido_alta_gestao': true,
       };
 }
 
-enum TaskStatusProjeto { aberta, emAndamento, revisao, concluida }
+enum TaskStatusProjeto { aberta, emAndamento, impedida, revisao, concluida }
 
 extension TaskStatusProjetoX on TaskStatusProjeto {
   String get dbValue {
@@ -999,6 +1150,8 @@ extension TaskStatusProjetoX on TaskStatusProjeto {
         return 'aberta';
       case TaskStatusProjeto.emAndamento:
         return 'em_andamento';
+      case TaskStatusProjeto.impedida:
+        return 'impedida';
       case TaskStatusProjeto.revisao:
         return 'revisao';
       case TaskStatusProjeto.concluida:
@@ -1010,6 +1163,8 @@ extension TaskStatusProjetoX on TaskStatusProjeto {
     switch (v) {
       case 'em_andamento':
         return TaskStatusProjeto.emAndamento;
+      case 'impedida':
+        return TaskStatusProjeto.impedida;
       case 'revisao':
         return TaskStatusProjeto.revisao;
       case 'concluida':
@@ -1086,6 +1241,9 @@ class TaskProjetoModel {
     this.onde,
     this.como,
     this.quanto,
+    this.estimativaEsforco,
+    this.temImpedimento = false,
+    this.impedimentoTexto,
     required this.status,
     required this.dataInicio,
     required this.dataFim,
@@ -1107,6 +1265,10 @@ class TaskProjetoModel {
   final String? como;
   /// 5W2H: valor em R$ (opcional); somado no total do projeto.
   final double? quanto;
+  /// Horas ou story points (texto livre).
+  final String? estimativaEsforco;
+  final bool temImpedimento;
+  final String? impedimentoTexto;
   final TaskStatusProjeto status;
   final DateTime dataInicio;
   final DateTime dataFim;
@@ -1145,6 +1307,9 @@ class TaskProjetoModel {
       onde: j['onde'] as String?,
       como: j['como'] as String?,
       quanto: _doubleFromJson(j['quanto']),
+      estimativaEsforco: j['estimativa_esforco'] as String?,
+      temImpedimento: j['tem_impedimento'] as bool? ?? false,
+      impedimentoTexto: j['impedimento_texto'] as String?,
       status: TaskStatusProjetoX.fromDb(j['status'] as String?),
       dataInicio: DateTime.parse(j['data_inicio'] as String),
       dataFim: DateTime.parse(j['data_fim'] as String),
@@ -1166,6 +1331,11 @@ class TaskProjetoModel {
         if (onde != null && onde!.trim().isNotEmpty) 'onde': onde!.trim(),
         if (como != null && como!.trim().isNotEmpty) 'como': como!.trim(),
         if (quanto != null) 'quanto': quanto,
+        if (estimativaEsforco != null && estimativaEsforco!.trim().isNotEmpty)
+          'estimativa_esforco': estimativaEsforco!.trim(),
+        'tem_impedimento': temImpedimento,
+        if (impedimentoTexto != null && impedimentoTexto!.trim().isNotEmpty)
+          'impedimento_texto': impedimentoTexto!.trim(),
         'status': status.dbValue,
         'data_inicio': dataInicio.toIso8601String().split('T').first,
         'data_fim': dataFim.toIso8601String().split('T').first,
@@ -1183,6 +1353,9 @@ class TaskProjetoModel {
     String? onde,
     String? como,
     double? quanto,
+    String? estimativaEsforco,
+    bool? temImpedimento,
+    String? impedimentoTexto,
     TaskStatusProjeto? status,
     DateTime? dataInicio,
     DateTime? dataFim,
@@ -1197,6 +1370,8 @@ class TaskProjetoModel {
     bool clearOnde = false,
     bool clearComo = false,
     bool clearQuanto = false,
+    bool clearEstimativaEsforco = false,
+    bool clearImpedimentoTexto = false,
     bool clearResponsavel = false,
     bool clearDependsOnDemand = false,
     bool clearArquivadoAt = false,
@@ -1210,6 +1385,13 @@ class TaskProjetoModel {
       onde: clearOnde ? null : (onde ?? this.onde),
       como: clearComo ? null : (como ?? this.como),
       quanto: clearQuanto ? null : (quanto ?? this.quanto),
+      estimativaEsforco: clearEstimativaEsforco
+          ? null
+          : (estimativaEsforco ?? this.estimativaEsforco),
+      temImpedimento: temImpedimento ?? this.temImpedimento,
+      impedimentoTexto: clearImpedimentoTexto
+          ? null
+          : (impedimentoTexto ?? this.impedimentoTexto),
       status: status ?? this.status,
       dataInicio: dataInicio ?? this.dataInicio,
       dataFim: dataFim ?? this.dataFim,
@@ -1307,10 +1489,12 @@ class ProjectTree {
   ProjectTree({
     required this.project,
     required this.areas,
+    this.riscosMatriz = const [],
   });
 
   final ProjectModel project;
   final List<ProjectAreaTree> areas;
+  final List<ProjectRiscoMatrizModel> riscosMatriz;
 
   /// Tarefas ativas (não arquivadas) no plano.
   int get totalTarefas {

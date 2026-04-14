@@ -834,12 +834,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   Widget _buildComarcaTjDropdown(BuildContext context) {
     if (_carregandoComarcasTj) {
-      return InputDecorator(
-        decoration: const InputDecoration(
+      return const InputDecorator(
+        decoration: InputDecoration(
           labelText: 'Comarca *',
           border: OutlineInputBorder(),
         ),
-        child: const SizedBox(
+        child: SizedBox(
           height: 24,
           child: Align(
             alignment: Alignment.centerLeft,
@@ -853,14 +853,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
     }
     if (_comarcasTj.isEmpty) {
-      return InputDecorator(
+      return const InputDecorator(
         decoration: InputDecoration(
           labelText: 'Comarca *',
-          border: const OutlineInputBorder(),
+          border: OutlineInputBorder(),
           errorText:
               'Não foi possível carregar as comarcas. Verifique a conexão e se a migração TJMT foi aplicada.',
         ),
-        child: const SizedBox(height: 8),
+        child: SizedBox(height: 8),
       );
     }
     return DropdownButtonFormField<String?>(
@@ -929,12 +929,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   Widget _buildVaraTjField(BuildContext context) {
     if (_carregandoVarasTj) {
-      return InputDecorator(
-        decoration: const InputDecoration(
+      return const InputDecorator(
+        decoration: InputDecoration(
           labelText: 'Vara *',
           border: OutlineInputBorder(),
         ),
-        child: const SizedBox(
+        child: SizedBox(
           height: 24,
           child: Align(
             alignment: Alignment.centerLeft,
@@ -948,13 +948,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
     }
     if (_comarcaTjId == null) {
-      return InputDecorator(
-        decoration: const InputDecoration(
+      return const InputDecorator(
+        decoration: InputDecoration(
           labelText: 'Vara *',
           border: OutlineInputBorder(),
           helperText: 'Escolha primeiro a comarca.',
         ),
-        child: const SizedBox(height: 8),
+        child: SizedBox(height: 8),
       );
     }
     if (_varasTj.isEmpty) {
@@ -1529,14 +1529,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: SisLiminarTheme.sidebarBg, width: 2),
+                side: const BorderSide(color: SisLiminarTheme.sidebarBg, width: 2),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.schedule, color: SisLiminarTheme.sidebarBg, size: 28),
+                    const Icon(Icons.schedule, color: SisLiminarTheme.sidebarBg, size: 28),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -1558,7 +1558,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           const SizedBox(height: 8),
                           Text(
                             'Data limite: ${dfData.format(prazoCalc)}',
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 16,
                               color: SisLiminarTheme.sidebarBg,
@@ -1660,8 +1660,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         keyboardType: TextInputType.number,
                         inputFormatters: [SesProProcessoInputFormatter()],
                         validator: (v) {
-                          if (v == null || v.trim().isEmpty)
+                          if (v == null || v.trim().isEmpty) {
                             return 'Obrigatório';
+                          }
                           if (normalizarProcessoSesPro(v) == null) {
                             return 'Informe ano (4 dígitos) e a inscrição (após a /), só números.';
                           }
@@ -1999,12 +2000,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                           _prioridadeManual = false;
                                           _atualizarInferenciaPrioridade();
                                         }),
-                                icon: Icon(Icons.refresh,
+                                icon: const Icon(Icons.refresh,
                                     size: 18,
                                     color: SisLiminarTheme.sidebarActive),
                                 label: Text(
                                   'Voltar à sugestão automática (${_inferenciaPrioridade.prioridade.labelPt})',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                       color: SisLiminarTheme.sidebarActive),
                                 ),
                               ),
@@ -2128,8 +2129,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                     onSelected: _salvando
                                         ? null
                                         : (v) {
-                                            if (v)
+                                            if (v) {
                                               setState(() => _prioridadeDp = p);
+                                            }
                                           },
                                   ),
                               ],
@@ -2188,8 +2190,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           counterText: '',
                         ),
                         validator: (v) {
-                          if (v == null || v.trim().isEmpty)
+                          if (v == null || v.trim().isEmpty) {
                             return 'Obrigatório';
+                          }
                           if (!processoJudicialCnjVinteDigitos(v)) {
                             return 'Informe os 20 dígitos da Numeração Única (Res. CNJ 65/2008).';
                           }
@@ -2393,7 +2396,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<ClassificacaoSituacaoTipo?>(
-                        value: _classificacaoSituacao,
+                        initialValue: _classificacaoSituacao,
                         decoration: const InputDecoration(
                           labelText: 'Situação (natureza do caso)',
                           border: OutlineInputBorder(),
@@ -2444,7 +2447,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         )
                       else
                         DropdownButtonFormField<String?>(
-                          value: _setorId,
+                          initialValue: _setorId,
                           decoration: const InputDecoration(
                             labelText: 'Setor competente *',
                             border: OutlineInputBorder(),

@@ -269,12 +269,13 @@ class TapPdfExportService {
               mainAxisSize: pw.MainAxisSize.min,
               children: [
                 pw.Text(
-                  'Plano executivo (etapas -> entregas -> tarefas)',
+                  'Plano executivo (etapas -> entregas -> tarefas -> checklist)',
                   style: _estiloTituloSecao,
                 ),
                 pw.SizedBox(height: 3),
                 pw.Text(
-                  'Numeração: etapa n.0; entregas n.1, n.2, ...; tarefas n.m.1, n.m.2, ...',
+                  'Numeração: etapa n.0; entregas n.1, n.2, ...; tarefas n.m.1, n.m.2, ...; '
+                  'abaixo de cada tarefa, itens de checklist ativos (quando houver).',
                   style: pw.TextStyle(
                     fontSize: 8.2,
                     fontStyle: pw.FontStyle.italic,
@@ -768,6 +769,7 @@ class TapPdfExportService {
                               ),
                             ),
                           ),
+                        ..._checklistTarefaPdf(tk),
                         ..._w2hTarefaPdf(tk),
                       ],
                     ),
@@ -778,6 +780,45 @@ class TapPdfExportService {
           );
         }
       }
+    }
+    return out;
+  }
+
+  /// Itens de checklist ativos (nao arquivados), ordenados; marca [X]/[ ] em ASCII para o PDF.
+  static List<pw.Widget> _checklistTarefaPdf(TaskProjetoModel tk) {
+    final itens = tk.checklistItems.where((c) => c.arquivadoAt == null).toList()
+      ..sort((a, b) => a.ordem.compareTo(b.ordem));
+    if (itens.isEmpty) return <pw.Widget>[];
+
+    final out = <pw.Widget>[
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 3),
+        child: pw.Text(
+          'Checklist:',
+          style: pw.TextStyle(
+            fontSize: 7,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColors.grey700,
+            lineSpacing: 0.04,
+          ),
+        ),
+      ),
+    ];
+    for (final c in itens) {
+      final marca = c.concluido ? '[X]' : '[ ]';
+      out.add(
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(left: 5, top: 1),
+          child: pw.Text(
+            '$marca ${_pdfSafe(c.titulo)}',
+            style: const pw.TextStyle(
+              fontSize: 7.35,
+              color: PdfColors.grey800,
+              lineSpacing: 0.04,
+            ),
+          ),
+        ),
+      );
     }
     return out;
   }

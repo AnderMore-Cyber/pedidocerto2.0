@@ -13,6 +13,29 @@ String? _textoCampoOpcional(String raw) {
 }
 
 /// Outras entregas do mesmo projeto como possível pré-requisito (concluir antes).
+List<DropdownMenuItem<String?>> dropdownRiscosMatriz(ProjectTree? tree) {
+  final items = <DropdownMenuItem<String?>>[
+    const DropdownMenuItem<String?>(
+      value: null,
+      child: Text('Nenhum'),
+    ),
+  ];
+  if (tree == null) return items;
+  for (final r in tree.riscosMatriz) {
+    items.add(
+      DropdownMenuItem<String?>(
+        value: r.id,
+        child: Text(
+          '${r.descricaoDoRisco} (P×I=${r.pontuacaoRisco})',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+  return items;
+}
+
 List<DropdownMenuItem<String?>> dropdownEntregasPredecessoras(
   ProjectTree? tree, {
   String? excluirDemandId,
@@ -304,6 +327,15 @@ Future<ProjectAreaModel?> showAreaFormDialog(
     return null;
   }
   final nome = TextEditingController(text: existente?.nome ?? '');
+  final justificativa =
+      TextEditingController(text: existente?.justificativa ?? '');
+  final objetivos = TextEditingController(text: existente?.objetivos ?? '');
+  final escopoInclui =
+      TextEditingController(text: existente?.escopoInclui ?? '');
+  final escopoExclui =
+      TextEditingController(text: existente?.escopoExclui ?? '');
+  final alinhamentoEstrategico =
+      TextEditingController(text: existente?.alinhamentoEstrategico ?? '');
   final teamInicial = existente?.teamId;
   String? teamId =
       (teamInicial != null && times.any((t) => t.id == teamInicial))
@@ -315,6 +347,7 @@ Future<ProjectAreaModel?> showAreaFormDialog(
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
   String? depOnDemandId = existente?.dependsOnDemandId;
+  var marcoConclusao = existente?.marcoDeConclusao ?? false;
 
   return showDialog<ProjectAreaModel>(
     context: context,
@@ -331,6 +364,69 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                   controller: nome,
                   decoration: const InputDecoration(labelText: 'Nome da etapa'),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: justificativa,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Justificativa',
+                    helperText:
+                        'Por que esta etapa existe e qual problema ela endereça.',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: objetivos,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Objetivos',
+                    helperText: 'O que se pretende alcançar ao concluir a etapa.',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: escopoInclui,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Escopo — o que inclui',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: escopoExclui,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Escopo — o que não inclui',
+                    helperText:
+                        'Fronteiras explícitas (fora de escopo) para evitar expectativas ambíguas.',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: alinhamentoEstrategico,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Alinhamento estratégico',
+                    helperText:
+                        'Como esta etapa se conecta ao TAP, ao portfólio ou às metas institucionais.',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: teamId,
                   decoration:
@@ -403,6 +499,17 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     onChanged: (v) => setSt(() => depOnDemandId = v),
                   ),
                 ],
+                CheckboxListTile(
+                  value: marcoConclusao,
+                  onChanged: (v) => setSt(() => marcoConclusao = v ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Marco de conclusão (milestone)'),
+                  subtitle: Text(
+                    'Indica que o fim desta etapa é um marco importante do projeto.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                ),
                 ListTile(
                   title: const Text('Início'),
                   subtitle: Text(_fmt(ini)),
@@ -489,6 +596,11 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                   setSt(() => erro = e);
                   return;
                 }
+                String? nz(String s) {
+                  final x = s.trim();
+                  return x.isEmpty ? null : x;
+                }
+
                 Navigator.pop(
                   ctx,
                   ProjectAreaModel(
@@ -501,6 +613,14 @@ Future<ProjectAreaModel?> showAreaFormDialog(
                     responsavelId: respId,
                     responsavelNome: respNome,
                     dependsOnDemandId: depOnDemandId,
+                    marcoDeConclusao: marcoConclusao,
+                    incluidoAltaGestao: existente?.incluidoAltaGestao ?? false,
+                    arquivadoAt: existente?.arquivadoAt,
+                    justificativa: nz(justificativa.text),
+                    objetivos: nz(objetivos.text),
+                    escopoInclui: nz(escopoInclui.text),
+                    escopoExclui: nz(escopoExclui.text),
+                    alinhamentoEstrategico: nz(alinhamentoEstrategico.text),
                   ),
                 );
               },
@@ -523,13 +643,19 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
 }) async {
   final nome = TextEditingController(text: existente?.nome ?? '');
   final desc = TextEditingController(text: existente?.descricao ?? '');
+  final criteriosAceite =
+      TextEditingController(text: existente?.criteriosDeAceite ?? '');
   DemandaTipoRito rito = existente?.tipoRito ?? DemandaTipoRito.agile;
   DateTime ini = existente?.dataInicio ?? area.dataInicio;
   DateTime fim = existente?.dataFim ?? area.dataFim;
+  DateTime? dataLimite = existente?.dataLimite;
   String? erro;
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
+  String? apId = existente?.responsavelAprovacaoId;
+  String? apNome = existente?.responsavelAprovacaoNome;
   String? depOnDemandId = existente?.dependsOnDemandId;
+  String? riscoVinculadoId = existente?.riscoVinculadoId;
 
   return showDialog<ProjectDemandModel>(
     context: context,
@@ -552,6 +678,16 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                 TextField(
                   controller: desc,
                   decoration: const InputDecoration(labelText: 'Descrição'),
+                ),
+                TextField(
+                  controller: criteriosAceite,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Critérios de aceite',
+                    hintText: 'O que define que a entrega está pronta?',
+                    alignLabelWithHint: true,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text('Rito', style: Theme.of(context).textTheme.labelLarge),
@@ -622,6 +758,52 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                         ],
                       ),
                     ),
+                  const SizedBox(height: 12),
+                  if (usuarioIdsMembrosDeTimes.isEmpty)
+                    Text(
+                      'Responsável pela aprovação: inclua usuários em Gestão de times.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    )
+                  else
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Responsável pela aprovação (homologação)',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                          if (apNome != null)
+                            Chip(
+                              label: Text(apNome!,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onDeleted: () => setSt(() {
+                                apId = null;
+                                apNome = null;
+                              }),
+                            ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final u = await showUsuarioResponsavelPicker(
+                                context,
+                                usuarioRepo,
+                                usuarioIdsMembrosDeTimes: usuarioIdsMembrosDeTimes,
+                              );
+                              if (u?.id != null) {
+                                setSt(() {
+                                  apId = u!.id;
+                                  apNome = u.nome;
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.verified_user_outlined, size: 18),
+                            label: Text(apNome == null ? 'Definir' : 'Alterar'),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
                 if (arvorePlano != null) ...[
                   const SizedBox(height: 12),
@@ -637,6 +819,17 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                       excluirDemandId: existente?.id,
                     ),
                     onChanged: (v) => setSt(() => depOnDemandId = v),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String?>(
+                    initialValue: riscoVinculadoId,
+                    decoration: const InputDecoration(
+                      labelText: 'Risco vinculado (matriz)',
+                      helperText:
+                          'Associe um risco cadastrado na aba Riscos do workspace.',
+                    ),
+                    items: dropdownRiscosMatriz(arvorePlano),
+                    onChanged: (v) => setSt(() => riscoVinculadoId = v),
                   ),
                 ],
                 ListTile(
@@ -697,6 +890,34 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     }
                   },
                 ),
+                ListTile(
+                  title: const Text('Data limite crítica (entrega)'),
+                  subtitle: Text(
+                    dataLimite == null ? 'Opcional' : _fmt(dataLimite!),
+                  ),
+                  trailing: dataLimite != null
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          tooltip: 'Remover',
+                          onPressed: () => setSt(() => dataLimite = null),
+                        )
+                      : null,
+                  onTap: () async {
+                    final r = ProjetosDateBoundsService.rangePicker(
+                      paiInicio: area.dataInicio,
+                      paiFim: area.dataFim,
+                    );
+                    final base = dataLimite ?? fim;
+                    final d = await showDatePicker(
+                      context: context,
+                      initialDate: ProjetosDateBoundsService.clampPick(
+                          base, r.start, r.end),
+                      firstDate: r.start,
+                      lastDate: r.end,
+                    );
+                    if (d != null) setSt(() => dataLimite = d);
+                  },
+                ),
                 if (erro != null)
                   Text(erro!,
                       style: TextStyle(
@@ -738,6 +959,11 @@ Future<ProjectDemandModel?> showDemandaFormDialog(
                     dataFim: fim,
                     responsavelId: respId,
                     responsavelNome: respNome,
+                    criteriosDeAceite: _textoCampoOpcional(criteriosAceite.text),
+                    responsavelAprovacaoId: apId,
+                    responsavelAprovacaoNome: apNome,
+                    dataLimite: dataLimite,
+                    riscoVinculadoId: riscoVinculadoId,
                     dependsOnDemandId: depOnDemandId,
                   ),
                 );
@@ -766,6 +992,7 @@ Map<String, String> responsaveisUnicosDoPlano(ProjectTree? tree) {
     put(at.area.responsavelId, at.area.responsavelNome);
     for (final dt in at.demands) {
       put(dt.demand.responsavelId, dt.demand.responsavelNome);
+      put(dt.demand.responsavelAprovacaoId, dt.demand.responsavelAprovacaoNome);
       for (final tk in dt.tasks) {
         put(tk.responsavelId, tk.responsavelNome);
       }
@@ -807,6 +1034,10 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
         ? formatarMoedaBr(existente!.quanto!)
         : '',
   );
+  final estimativaEsforco =
+      TextEditingController(text: existente?.estimativaEsforco ?? '');
+  final impedimentoTexto =
+      TextEditingController(text: existente?.impedimentoTexto ?? '');
   TaskStatusProjeto st = existente?.status ?? TaskStatusProjeto.aberta;
   DateTime ini = existente?.dataInicio ?? demanda.dataInicio;
   DateTime fim = existente?.dataFim ?? demanda.dataFim;
@@ -814,6 +1045,7 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
   String? respId = existente?.responsavelId;
   String? respNome = existente?.responsavelNome;
   String? depOnDemandId = existente?.dependsOnDemandId;
+  var temImpedimento = existente?.temImpedimento ?? false;
   var mostrar5w2h = false;
 
   return showDialog<TaskProjetoModel>(
@@ -849,6 +1081,32 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                   ),
                   onTap: () => setSt(() => mostrar5w2h = !mostrar5w2h),
                 ),
+                TextField(
+                  controller: estimativaEsforco,
+                  decoration: const InputDecoration(
+                    labelText: 'Estimativa de esforço',
+                    hintText: 'Ex.: 8h, 3 SP',
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Impedimento'),
+                  subtitle: const Text(
+                    'Marque se a tarefa está travada e bloqueia a entrega.',
+                  ),
+                  value: temImpedimento,
+                  onChanged: (v) => setSt(() => temImpedimento = v),
+                ),
+                if (temImpedimento)
+                  TextField(
+                    controller: impedimentoTexto,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Descrição do impedimento',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
                 if (mostrar5w2h) ...[
                   TextField(
                     controller: porQue,
@@ -1129,6 +1387,11 @@ Future<TaskProjetoModel?> showTarefaFormDialog(
                     onde: _textoCampoOpcional(onde.text),
                     como: _textoCampoOpcional(como.text),
                     quanto: moedaBrParaDoubleOpcional(quanto.text),
+                    estimativaEsforco: _textoCampoOpcional(estimativaEsforco.text),
+                    temImpedimento: temImpedimento,
+                    impedimentoTexto: temImpedimento
+                        ? _textoCampoOpcional(impedimentoTexto.text)
+                        : null,
                     status: st,
                     dataInicio: ini,
                     dataFim: fim,
@@ -1217,6 +1480,8 @@ String _rotuloStatusTarefa(TaskStatusProjeto s) {
       return 'Aberta';
     case TaskStatusProjeto.emAndamento:
       return 'Em andamento';
+    case TaskStatusProjeto.impedida:
+      return 'Impedida';
     case TaskStatusProjeto.revisao:
       return 'Em revisão';
     case TaskStatusProjeto.concluida:

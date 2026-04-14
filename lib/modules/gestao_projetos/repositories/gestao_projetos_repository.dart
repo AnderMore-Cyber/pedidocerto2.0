@@ -21,6 +21,7 @@ class GestaoProjetosRepository {
 
   static const _selTree = '''
     *,
+    project_risks ( * ),
     project_areas (
       *,
       teams ( id, nome ),
@@ -28,6 +29,7 @@ class GestaoProjetosRepository {
       project_demands!project_demands_area_id_fkey (
         *,
         resp_demanda:usuarios!project_demands_responsavel_id_fkey ( id, nome ),
+        resp_aprovacao:usuarios!project_demands_responsavel_aprovacao_id_fkey ( id, nome ),
         tasks!tasks_demand_id_fkey (
           *,
           resp_task:usuarios!tasks_responsavel_id_fkey ( id, nome ),
@@ -52,6 +54,16 @@ class GestaoProjetosRepository {
 
   ProjectTree _parseProjectTree(Map<String, dynamic> json) {
     final project = ProjectModel.fromJson(json);
+    final rawRisks = json['project_risks'];
+    final riscosMatriz = <ProjectRiscoMatrizModel>[];
+    if (rawRisks is List) {
+      for (final r in rawRisks) {
+        if (r is! Map) continue;
+        riscosMatriz.add(
+            ProjectRiscoMatrizModel.fromJson(Map<String, dynamic>.from(r)));
+      }
+    }
+    riscosMatriz.sort((a, b) => a.descricaoDoRisco.compareTo(b.descricaoDoRisco));
     final rawAreas = json['project_areas'];
     final areas = <ProjectAreaTree>[];
     if (rawAreas is List) {
@@ -83,7 +95,11 @@ class GestaoProjetosRepository {
       }
     }
     areas.sort((a, b) => a.area.dataInicio.compareTo(b.area.dataInicio));
-    return ProjectTree(project: project, areas: areas);
+    return ProjectTree(
+      project: project,
+      areas: areas,
+      riscosMatriz: riscosMatriz,
+    );
   }
 
   Future<ProjectModel?> getProjetoPorId(String id) async {
@@ -284,6 +300,12 @@ class GestaoProjetosRepository {
   }
 
   Future<void> atualizarArea(ProjectAreaModel a) async {
+    String? nz(String? s) {
+      if (s == null) return null;
+      final x = s.trim();
+      return x.isEmpty ? null : x;
+    }
+
     await _c.from('project_areas').update({
       'team_id': a.teamId,
       'nome': a.nome,
@@ -291,8 +313,14 @@ class GestaoProjetosRepository {
       'data_fim': a.dataFim.toIso8601String().split('T').first,
       'responsavel_id': a.responsavelId,
       'depends_on_demand_id': a.dependsOnDemandId,
+      'marco_de_conclusao': a.marcoDeConclusao,
       'incluido_alta_gestao': a.incluidoAltaGestao,
       'arquivado_at': a.arquivadoAt?.toUtc().toIso8601String(),
+      'justificativa': nz(a.justificativa),
+      'objetivos': nz(a.objetivos),
+      'escopo_inclui': nz(a.escopoInclui),
+      'escopo_exclui': nz(a.escopoExclui),
+      'alinhamento_estrategico': nz(a.alinhamentoEstrategico),
     }).eq('id', a.id);
   }
 
@@ -304,6 +332,14 @@ class GestaoProjetosRepository {
       'data_inicio': d.dataInicio.toIso8601String().split('T').first,
       'data_fim': d.dataFim.toIso8601String().split('T').first,
       'responsavel_id': d.responsavelId,
+      'criterios_de_aceite': d.criteriosDeAceite == null || d.criteriosDeAceite!.trim().isEmpty
+          ? null
+          : d.criteriosDeAceite!.trim(),
+      'responsavel_aprovacao_id': d.responsavelAprovacaoId,
+      'data_limite': d.dataLimite == null
+          ? null
+          : '${d.dataLimite!.year}-${d.dataLimite!.month.toString().padLeft(2, '0')}-${d.dataLimite!.day.toString().padLeft(2, '0')}',
+      'risco_vinculado_id': d.riscoVinculadoId,
       'depends_on_demand_id': d.dependsOnDemandId,
       'incluido_alta_gestao': d.incluidoAltaGestao,
       'arquivado_at': d.arquivadoAt?.toUtc().toIso8601String(),
@@ -329,6 +365,9 @@ class GestaoProjetosRepository {
       'onde': nz(t.onde),
       'como': nz(t.como),
       'quanto': t.quanto,
+      'estimativa_esforco': nz(t.estimativaEsforco),
+      'tem_impedimento': t.temImpedimento,
+      'impedimento_texto': nz(t.impedimentoTexto),
       'status': t.status.dbValue,
       'data_inicio': t.dataInicio.toIso8601String().split('T').first,
       'data_fim': t.dataFim.toIso8601String().split('T').first,
@@ -337,6 +376,23 @@ class GestaoProjetosRepository {
       'incluido_alta_gestao': t.incluidoAltaGestao,
       'arquivado_at': t.arquivadoAt?.toUtc().toIso8601String(),
     }).eq('id', t.id);
+  }
+
+  Future<String> criarRiscoMatriz(ProjectRiscoMatrizModel r) async {
+    final row = await _c
+        .from('project_risks')
+        .insert(r.toJsonInsert())
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+
+  Future<void> atualizarRiscoMatriz(ProjectRiscoMatrizModel r) async {
+    await _c.from('project_risks').update(r.toJsonUpdate()).eq('id', r.id);
+  }
+
+  Future<void> excluirRiscoMatriz(String riscoId) async {
+    await _c.from('project_risks').delete().eq('id', riscoId);
   }
 
   /// TAP em [rascunho] → [em_analise] (trilha de envio).

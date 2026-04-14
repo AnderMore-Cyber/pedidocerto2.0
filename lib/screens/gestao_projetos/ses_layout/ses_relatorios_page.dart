@@ -457,7 +457,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
           children: [
             Row(
               children: [
-                Icon(Icons.insights_outlined,
+                const Icon(Icons.insights_outlined,
                     size: 22, color: SesProjetosTheme.sidebarBg),
                 const SizedBox(width: 8),
                 Text(
@@ -1052,7 +1052,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
               if ((p.orgaoUnidade ?? '').trim().isNotEmpty)
                 _linhaInfoMobile('Órgão / unidade', p.orgaoUnidade!.trim()),
               const SizedBox(height: 10),
-              Text(
+              const Text(
                 'Projeção',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
@@ -1508,7 +1508,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
         maxX: math.max(maxX, 0) + padX,
         minY: 0,
         maxY: 100,
-        gridData: FlGridData(
+        gridData: const FlGridData(
           show: true,
           horizontalInterval: 25,
           drawVerticalLine: false,
@@ -1522,7 +1522,7 @@ class _SesRelatoriosPageState extends State<SesRelatoriosPage> {
                 final n = base[i].nome;
                 return LineTooltipItem(
                   '$n\n${spot.y.toStringAsFixed(0)}%',
-                  TextStyle(
+                  const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
                     fontSize: 11,

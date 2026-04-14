@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/gestures.dart';
@@ -158,10 +159,56 @@ abstract final class _KanbanColores {
   static const Color todoBorder = Color(0xFFB2DFDB);
   static const Color doingBg = Color(0xFFFFFDE7);
   static const Color doingBorder = Color(0xFFFFF59D);
+  static const Color blockedBg = Color(0xFFFFEBEE);
+  static const Color blockedBorder = Color(0xFFEF9A9A);
   static const Color revBg = Color(0xFFF0F0F0);
   static const Color revBorder = Color(0xFFBDBDBD);
   static const Color doneBg = Color(0xFFE8EEF7);
   static const Color doneBorder = Color(0xFF90CAF9);
+}
+
+/// Ordem das colunas do Kanban de tarefas (workflow).
+const List<TaskStatusProjeto> _kStatusColunas = [
+  TaskStatusProjeto.aberta,
+  TaskStatusProjeto.emAndamento,
+  TaskStatusProjeto.impedida,
+  TaskStatusProjeto.revisao,
+  TaskStatusProjeto.concluida,
+];
+
+/// Altura útil padrão de cada coluna do Kanban (cartões empilham com scroll interno).
+const double _kKanbanAlturaColunaPadrao = 300;
+/// Altura máx. da lista “Outras entregas” quando o usuário a abre (modo foco).
+const double _kKanbanOutrasEntregasMaxH = 128;
+
+(Color bg, Color border) _kanbanWashPair(TaskStatusProjeto s) {
+  switch (s) {
+    case TaskStatusProjeto.aberta:
+      return (_KanbanColores.todoBg, _KanbanColores.todoBorder);
+    case TaskStatusProjeto.emAndamento:
+      return (_KanbanColores.doingBg, _KanbanColores.doingBorder);
+    case TaskStatusProjeto.impedida:
+      return (_KanbanColores.blockedBg, _KanbanColores.blockedBorder);
+    case TaskStatusProjeto.revisao:
+      return (_KanbanColores.revBg, _KanbanColores.revBorder);
+    case TaskStatusProjeto.concluida:
+      return (_KanbanColores.doneBg, _KanbanColores.doneBorder);
+  }
+}
+
+String _kanbanTituloColuna(TaskStatusProjeto s) {
+  switch (s) {
+    case TaskStatusProjeto.aberta:
+      return 'A fazer';
+    case TaskStatusProjeto.emAndamento:
+      return 'Em progresso';
+    case TaskStatusProjeto.impedida:
+      return 'Impedido';
+    case TaskStatusProjeto.revisao:
+      return 'Revisão';
+    case TaskStatusProjeto.concluida:
+      return 'Concluído';
+  }
 }
 
 /// Contagem de tarefas por coluna Kanban (visão geral / gráficos).
@@ -187,6 +234,8 @@ Color _corStatusTarefaWorkspace(TaskStatusProjeto s) {
       return const Color(0xFF546E7A);
     case TaskStatusProjeto.emAndamento:
       return const Color(0xFFF9A825);
+    case TaskStatusProjeto.impedida:
+      return const Color(0xFFC62828);
     case TaskStatusProjeto.revisao:
       return const Color(0xFF7E57C2);
     case TaskStatusProjeto.concluida:
@@ -246,11 +295,23 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   List<TaskKanbanMovimentacaoModel> _movKanbanServidor = [];
   List<ProjectPlanoAuditEntryModel> _auditServidor = [];
   bool _mostrarArquivadosKanban = false;
+  /// Filtro por etapa no Kanban de tarefas (`null` = todas as etapas ativas).
+  String? _kanbanFiltroEtapaId;
   final Set<String> _kanban5w2hAberto = {};
   /// Checklist do cartão Kanban: fechado por padrão para não poluir o cartão.
   final Set<String> _kanbanChecklistAberto = {};
   /// Por entrega: lista de tarefas arquivadas expandida no agrupamento do Kanban.
   final Set<String> _kanbanEntregaArquivadosExpandido = {};
+  /// Swimlanes (entregas) expandidas no Kanban de tarefas; vazio = todas recolhidas (padrão).
+  final Set<String> _kanbanSwimlanesExpandidas = {};
+  /// Com uma entrega em foco: lista “Outras entregas” fica numa linha até o usuário abrir.
+  bool _kanbanOutrasEntregasListaAberta = false;
+
+  /// Scroll horizontal das colunas do Kanban no layout estreito (uma por entrega).
+  final Map<String, ScrollController> _kanbanScrollColunasMobil = {};
+  ui.PointerDataPacketCallback? _kanbanPointerPacketEncadeado;
+  bool _kanbanArrasteAutoScrollAtivo = false;
+  String? _kanbanArrasteDemandId;
   /// Por tarefa: itens de checklist arquivados expandidos no cartão.
   final Set<String> _kanbanChecklistArquivadoExpandido = {};
 
@@ -309,6 +370,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   @override
   void dispose() {
+    _kanbanArrasteKanbanEncerrado();
+    for (final c in _kanbanScrollColunasMobil.values) {
+      c.dispose();
+    }
+    _kanbanScrollColunasMobil.clear();
     WidgetsBinding.instance.removeObserver(this);
     _tabController.removeListener(_onTabWorkspaceChanged);
     _tabController.dispose();
@@ -321,12 +387,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed && mounted && !_loading) {
-      unawaited(_load());
+      unawaited(_load(blockUi: false));
     }
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  /// Recarrega projeto e árvore. Com [blockUi]=false não troca a tela por loading
+  /// (evita “piscar” a cada drag/checklist/atualização no Kanban).
+  Future<void> _load({bool blockUi = true}) async {
+    if (blockUi) {
+      setState(() => _loading = true);
+    }
     try {
       final p = await _repo.getProjetoPorId(widget.projetoId);
       final tree = await _repo.carregarArvoreProjeto(widget.projetoId);
@@ -371,10 +441,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           _riskFiltroImpacto = null;
           _movKanbanServidor = movs;
           _auditServidor = auds;
+          _pruneKanbanSwimlanesExpandidas(tree);
+          _pruneKanbanScrollColunasMobil();
         });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && blockUi) setState(() => _loading = false);
     }
     if (mounted) {
       await _atualizarMapaMatriculasMencao();
@@ -550,15 +622,28 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         final demandaArquivada = d.demand.arquivadoAt != null;
         for (var ti = 0; ti < d.tasks.length; ti++) {
           final task = d.tasks[ti];
+          String? riscoTitulo;
+          final rid = d.demand.riscoVinculadoId;
+          if (rid != null && rid.isNotEmpty) {
+            for (final rm in tree.riscosMatriz) {
+              if (rm.id == rid) {
+                riscoTitulo = rm.descricaoDoRisco;
+                break;
+              }
+            }
+          }
           out.add(_TaskFlat(
+            areaId: a.area.id,
             areaNome: a.area.nome,
             demandNome: d.demand.nome,
+            demandDataLimite: d.demand.dataLimite,
             task: task,
             etapaOrdem: ai + 1,
             demandOrdem: di + 1,
             tarefaOrdem: ti + 1,
             etapaArquivada: etapaArquivada,
             demandaArquivada: demandaArquivada,
+            riscoVinculadoTitulo: riscoTitulo,
           ));
         }
       }
@@ -579,15 +664,29 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     for (var ti = 0; ti < dt.tasks.length; ti++) {
       final task = dt.tasks[ti];
       if (task.arquivadoAt == null) continue;
+      String? riscoTitulo;
+      final rid = dt.demand.riscoVinculadoId;
+      final tree = _tree;
+      if (rid != null && rid.isNotEmpty && tree != null) {
+        for (final rm in tree.riscosMatriz) {
+          if (rm.id == rid) {
+            riscoTitulo = rm.descricaoDoRisco;
+            break;
+          }
+        }
+      }
       out.add(_TaskFlat(
+        areaId: at.area.id,
         areaNome: at.area.nome,
         demandNome: dt.demand.nome,
+        demandDataLimite: dt.demand.dataLimite,
         task: task,
         etapaOrdem: etapaOrdem1,
         demandOrdem: demandOrdem1,
         tarefaOrdem: ti + 1,
         etapaArquivada: etapaArq,
         demandaArquivada: demArq,
+        riscoVinculadoTitulo: riscoTitulo,
       ));
     }
     return out;
@@ -713,7 +812,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           }
         }
       }
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Status: ${_statusLabel(status)}')),
@@ -742,10 +841,22 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (m == null) return;
     try {
       await _repo.atualizarTarefa(m);
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Tarefa atualizada.')));
+        final rv = demanda.riscoVinculadoId;
+        if (m.temImpedimento && rv != null && rv.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: Colors.deepOrange.shade800,
+              content: const Text(
+                'Impedimento em entrega com risco vinculado — '
+                'o gerente deve acompanhar a matriz de riscos.',
+              ),
+            ),
+          );
+        }
       }
     } catch (e) {
       await _snackErro(e);
@@ -764,7 +875,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (m == null) return;
     try {
       await _repo.atualizarDemanda(m);
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Entrega atualizada.')),
@@ -925,7 +1036,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           dataFim: projeto.dataFim,
         ),
       );
-      await _load();
+      await _load(blockUi: false);
       tree = _tree;
       if (tree != null && tree.areas.isNotEmpty) {
         return tree.areas.first.area;
@@ -961,7 +1072,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (m == null) return;
     try {
       await _repo.criarArea(m);
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Etapa criada.')),
@@ -1021,7 +1132,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (d == null) return;
     try {
       await _repo.criarDemanda(d);
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Entrega criada.')),
@@ -1047,7 +1158,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       usuarioRepo: _userRepo,
       persistir: (tk) async {
         await _repo.criarTarefa(tk);
-        await _load();
+        await _load(blockUi: false);
       },
       onErro: _snackErro,
       responsaveisRapidosResolver: _responsaveisRapidosPlano,
@@ -1106,7 +1217,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final orcPct = proj.orcamentoEstimado != null && proj.orcamentoEstimado! > 0
         ? (progPct.clamp(0, 100))
         : 66;
-    final riscoCount = proj.riscosIniciais.length;
+    final riscoCount = (_tree?.riscosMatriz ?? const []).length;
 
     final tabIx = _tabController.index;
     final fabKanban = tabIx == 2;
@@ -1174,7 +1285,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     ),
                   ),
                 );
-                if (mounted) await _load();
+                if (mounted) await _load(blockUi: false);
               },
             ),
         ],
@@ -1765,7 +1876,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     ).format(soma5w2h);
     final cards = <Widget>[
       card(Icons.checklist, 'Tarefas no plano', wTarefas, compact: narrow),
-      card(Icons.warning_amber_outlined, 'Riscos (termo)', '$riscoCount',
+      card(Icons.warning_amber_outlined, 'Riscos (matriz)', '$riscoCount',
           compact: narrow),
       card(Icons.pie_chart_outline, 'Budget (estim.)', '$orcPct%',
           compact: narrow),
@@ -1856,12 +1967,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final mapSt = _contarTarefasPorStatusWorkspace(tree);
     final totT = mapSt.values.fold<int>(0, (a, b) => a + b);
     final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$');
-    final riscos = proj.riscosIniciais;
+    final riscosMatriz = tree?.riscosMatriz ?? const <ProjectRiscoMatrizModel>[];
+    final riscosTap = proj.riscosIniciais;
     var expostoBaixo = 0;
     var expostoMed = 0;
     var expostoAlto = 0;
-    for (final r in riscos) {
-      final s = r.score;
+    void contarScore(int s) {
       if (s <= 7) {
         expostoBaixo++;
       } else if (s <= 14) {
@@ -1870,6 +1981,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         expostoAlto++;
       }
     }
+
+    if (riscosMatriz.isNotEmpty) {
+      for (final r in riscosMatriz) {
+        contarScore(r.pontuacaoRisco);
+      }
+    } else {
+      for (final r in riscosTap) {
+        contarScore(r.score);
+      }
+    }
+    final nRiscosExposicao =
+        riscosMatriz.isNotEmpty ? riscosMatriz.length : riscosTap.length;
     final projLin = projecaoAposPrazoPlanejado(proj, tree);
     final gut = proj.gutProduto;
 
@@ -1890,12 +2013,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 : SizedBox(height: 220, child: _vgPieTarefas(mapSt)),
           );
           final risco = _vgCard(
-            'Nível de exposição — riscos do TAP (score P×I)',
-            riscos.isEmpty
+            riscosMatriz.isNotEmpty
+                ? 'Nível de exposição — matriz de riscos (P×I)'
+                : 'Nível de exposição — riscos do TAP (P×I)',
+            nRiscosExposicao == 0
                 ? const SizedBox(
                     height: 120,
                     child: Center(
-                      child: Text('Nenhum risco cadastrado no termo.'),
+                      child: Text(
+                        'Nenhum risco na matriz do projeto. Cadastre na aba Riscos '
+                        'ou preencha riscos iniciais no TAP.',
+                      ),
                     ),
                   )
                 : SizedBox(
@@ -2013,8 +2141,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           SizedBox(
                             width: cell,
                             child: _vgKpiTile(
-                              'Riscos no TAP',
-                              '${riscos.length}',
+                              riscosMatriz.isNotEmpty
+                                  ? 'Riscos (matriz)'
+                                  : 'Riscos no TAP',
+                              '$nRiscosExposicao',
                               projLin
                                   ? 'Projeção linear: término após prazo'
                                   : 'Projeção linear sob controle',
@@ -2429,89 +2559,925 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  List<_TaskFlat> _tasksKanbanAtivasFiltradas() {
+    return _tasksFlat.where((e) {
+      if (e.foraDoFluxoAtivoKanban) return false;
+      if (_kanbanFiltroEtapaId != null && e.areaId != _kanbanFiltroEtapaId) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<
+      ({
+        ProjectAreaTree at,
+        ProjectDemandTree dt,
+        int ordemEtapa,
+        int ordemEntrega,
+      })> _kanbanDemandasOrdenadasFiltradas() {
+    final tree = _tree;
+    if (tree == null) return [];
+    final out = <
+        ({
+          ProjectAreaTree at,
+          ProjectDemandTree dt,
+          int ordemEtapa,
+          int ordemEntrega,
+        })>[];
+    for (var ai = 0; ai < tree.areas.length; ai++) {
+      final at = tree.areas[ai];
+      if (at.area.arquivadoAt != null) continue;
+      if (_kanbanFiltroEtapaId != null && at.area.id != _kanbanFiltroEtapaId) {
+        continue;
+      }
+      for (var di = 0; di < at.demands.length; di++) {
+        final dt = at.demands[di];
+        if (dt.demand.arquivadoAt != null) continue;
+        out.add((
+          at: at,
+          dt: dt,
+          ordemEtapa: ai + 1,
+          ordemEntrega: di + 1,
+        ));
+      }
+    }
+    return out;
+  }
+
+  int _kanbanContagemColuna(
+    TaskStatusProjeto s,
+    List<_TaskFlat> ativas,
+    List<
+            ({
+              ProjectAreaTree at,
+              ProjectDemandTree dt,
+              int ordemEtapa,
+              int ordemEntrega,
+            })>
+        demands,
+  ) {
+    var n = ativas.where((e) => e.task.status == s).length;
+    if (s == TaskStatusProjeto.aberta) {
+      for (final row in demands) {
+        if (row.dt.tasks.isEmpty) n++;
+      }
+    }
+    return n;
+  }
+
+  Widget _kanbanTituloColunaCell(TaskStatusProjeto s, int count) {
+    final (bg, bdr) = _kanbanWashPair(s);
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border(left: BorderSide(color: bdr, width: 3)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _kanbanTituloColuna(s),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '$count',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _pruneKanbanSwimlanesExpandidas(ProjectTree? tree) {
+    if (tree == null) {
+      _kanbanSwimlanesExpandidas.clear();
+      return;
+    }
+    final valid = <String>{};
+    for (final at in tree.areas) {
+      for (final dt in at.demands) {
+        final id = dt.demand.id;
+        if (id.isNotEmpty) valid.add(id);
+      }
+    }
+    _kanbanSwimlanesExpandidas.removeWhere((id) => !valid.contains(id));
+  }
+
+  void _pruneKanbanScrollColunasMobil() {
+    final tree = _tree;
+    final valid = <String>{};
+    if (tree != null) {
+      for (final a in tree.areas) {
+        for (final d in a.demands) {
+          final id = d.demand.id;
+          if (id.isNotEmpty) valid.add(id);
+        }
+      }
+    }
+    _kanbanScrollColunasMobil.removeWhere((id, c) {
+      if (valid.contains(id)) return false;
+      c.dispose();
+      return true;
+    });
+  }
+
+  ScrollController _kanbanScrollControllerMobilParaDemanda(String demandId) {
+    return _kanbanScrollColunasMobil.putIfAbsent(
+      demandId,
+      ScrollController.new,
+    );
+  }
+
+  void _kanbanInstalarAutoScrollPointerHook() {
+    if (_kanbanPointerPacketEncadeado != null) return;
+    final d = ui.PlatformDispatcher.instance;
+    _kanbanPointerPacketEncadeado = d.onPointerDataPacket;
+    d.onPointerDataPacket = (ui.PointerDataPacket packet) {
+      _kanbanPointerPacketEncadeado?.call(packet);
+      _kanbanTratarPointerDuranteArrasteKanban(packet);
+    };
+  }
+
+  void _kanbanRemoverAutoScrollPointerHook() {
+    final prev = _kanbanPointerPacketEncadeado;
+    if (prev == null) return;
+    ui.PlatformDispatcher.instance.onPointerDataPacket = prev;
+    _kanbanPointerPacketEncadeado = null;
+  }
+
+  void _kanbanTratarPointerDuranteArrasteKanban(ui.PointerDataPacket packet) {
+    if (!_kanbanArrasteAutoScrollAtivo || !mounted) return;
+    final did = _kanbanArrasteDemandId;
+    if (did == null || did.isEmpty) return;
+    final ctrl = _kanbanScrollColunasMobil[did];
+    if (ctrl == null || !ctrl.hasClients) return;
+
+    final views = ui.PlatformDispatcher.instance.views;
+    if (views.isEmpty) return;
+    final view = views.first;
+    final dpr = view.devicePixelRatio;
+    if (dpr <= 0) return;
+    final screenW = view.physicalSize.width / dpr;
+
+    const margem = 72.0;
+    const passo = 40.0;
+
+    for (final p in packet.data) {
+      if (p.change != ui.PointerChange.move &&
+          p.change != ui.PointerChange.hover) {
+        continue;
+      }
+      final dx = p.physicalX / dpr;
+      if (dx < margem) {
+        final alvo = (ctrl.offset - passo)
+            .clamp(0.0, ctrl.position.maxScrollExtent);
+        if ((alvo - ctrl.offset).abs() > 0.5) ctrl.jumpTo(alvo);
+      } else if (dx > screenW - margem) {
+        final alvo = (ctrl.offset + passo)
+            .clamp(0.0, ctrl.position.maxScrollExtent);
+        if ((alvo - ctrl.offset).abs() > 0.5) ctrl.jumpTo(alvo);
+      }
+    }
+  }
+
+  void _kanbanArrasteKanbanIniciado(String demandId) {
+    if (!mounted) return;
+    final w = MediaQuery.sizeOf(context).width;
+    if (w >= 900) return;
+    if (demandId.isEmpty) return;
+    _kanbanArrasteAutoScrollAtivo = true;
+    _kanbanArrasteDemandId = demandId;
+    _kanbanInstalarAutoScrollPointerHook();
+  }
+
+  void _kanbanArrasteKanbanEncerrado() {
+    _kanbanArrasteAutoScrollAtivo = false;
+    _kanbanArrasteDemandId = null;
+    _kanbanRemoverAutoScrollPointerHook();
+  }
+
+  Widget _kanbanCabecalhoColunasSwimlane({
+    required List<_TaskFlat> ativas,
+    required List<
+            ({
+              ProjectAreaTree at,
+              ProjectDemandTree dt,
+              int ordemEtapa,
+              int ordemEntrega,
+            })>
+        demands,
+    required bool wide,
+    bool compacto = false,
+    ScrollController? scrollColunasMobil,
+  }) {
+    const labelW = 176.0;
+    final titulos = <Widget>[
+      for (final s in _kStatusColunas)
+        wide
+            ? Expanded(
+                child: _kanbanTituloColunaCell(
+                  s,
+                  _kanbanContagemColuna(s, ativas, demands),
+                ),
+              )
+            : SizedBox(
+                width: 204,
+                child: _kanbanTituloColunaCell(
+                  s,
+                  _kanbanContagemColuna(s, ativas, demands),
+                ),
+              ),
+    ];
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 12,
+        right: 12,
+        bottom: compacto ? 4 : 8,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: labelW,
+            child: Padding(
+              padding: EdgeInsets.only(top: compacto ? 2 : 6, right: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    compacto ? 'Entrega' : 'Entrega (swimlane)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: compacto ? 11 : 12,
+                      color: Colors.grey.shade800,
+                    ),
+                  ),
+                  if (demands.isNotEmpty) ...[
+                    SizedBox(height: compacto ? 2 : 4),
+                    Wrap(
+                      spacing: 2,
+                      runSpacing: 0,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _kanbanOutrasEntregasListaAberta = false;
+                              for (final row in demands) {
+                                final id = row.dt.demand.id;
+                                if (id.isNotEmpty) {
+                                  _kanbanSwimlanesExpandidas.add(id);
+                                }
+                              }
+                            });
+                          },
+                          child: const Text(
+                            'Expandir tudo',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: SesProjetosTheme.sidebarActive,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _kanbanOutrasEntregasListaAberta = false;
+                              _kanbanSwimlanesExpandidas.clear();
+                            });
+                          },
+                          child: const Text(
+                            'Recolher tudo',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF616161),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (wide)
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: titulos,
+              ),
+            )
+          else
+            Expanded(
+              child: SingleChildScrollView(
+                controller: scrollColunasMobil,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: titulos,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kanbanCelulaSoltar({
+    required String demandId,
+    required TaskStatusProjeto colunaStatus,
+    required List<_TaskFlat> tasks,
+    required DateFormat df,
+    required bool podeEditar,
+    Widget? slotExtra,
+    double? alturaColuna,
+  }) {
+    final colH = alturaColuna ?? _kKanbanAlturaColunaPadrao;
+    final (washBg, washBorder) = _kanbanWashPair(colunaStatus);
+    return DragTarget<_KanbanDragPayload>(
+      onWillAcceptWithDetails: (details) =>
+          podeEditar &&
+          !details.data.flat.foraDoFluxoAtivoKanban &&
+          details.data.flat.task.demandId == demandId &&
+          details.data.flat.task.status != colunaStatus,
+      onAcceptWithDetails: (details) {
+        if (!podeEditar) return;
+        final tf = details.data.flat;
+        if (tf.foraDoFluxoAtivoKanban) return;
+        if (tf.task.demandId != demandId) return;
+        if (tf.task.status == colunaStatus) return;
+        _atualizarTarefaStatus(
+          tf.task,
+          colunaStatus,
+          registrarMovimentacaoKanban: true,
+          contextoPlano: tf,
+        );
+      },
+      builder: (context, candidate, rejected) {
+        final hover = candidate.isNotEmpty;
+        final Widget inner = slotExtra ??
+            (tasks.isEmpty
+                ? Center(
+                    child: Text(
+                      '—',
+                      style:
+                          TextStyle(color: Colors.grey.shade500, fontSize: 13),
+                    ),
+                  )
+                : ListView(
+                    primary: false,
+                    padding: const EdgeInsets.only(
+                        left: 4, top: 4, right: 2, bottom: 4),
+                    children: [
+                      for (final tf in tasks)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _kanbanTaskCard(
+                            tf,
+                            df,
+                            podeEditar: podeEditar,
+                            cartoesAmpliados: alturaColuna != null &&
+                                alturaColuna >= 360,
+                          ),
+                        ),
+                    ],
+                  ));
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          margin: const EdgeInsets.only(left: 6),
+          height: colH,
+          decoration: BoxDecoration(
+            color: hover
+                ? Color.lerp(washBg, SesProjetosTheme.sidebarActive, 0.08)!
+                : washBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border(left: BorderSide(color: washBorder, width: 3)),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: inner,
+          ),
+        );
+      },
+    );
+  }
+
+  PopupMenuButton<String> _kanbanPopupMenuAcaoEntrega({
+    required ProjectAreaTree at,
+    required ProjectDemandTree dt,
+    required bool demandaArq,
+    required bool etapaArq,
+  }) {
+    return PopupMenuButton<String>(
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_horiz, size: 20, color: Colors.grey.shade700),
+      onSelected: (v) => unawaited(_acaoMenuEntregaKanban(v, at, dt)),
+      itemBuilder: (ctx) => [
+        const PopupMenuItem(
+          value: 'editar_entrega',
+          child: Text('Editar entrega…'),
+        ),
+        const PopupMenuDivider(),
+        if (!demandaArq)
+          const PopupMenuItem(
+            value: 'arquivar_entrega',
+            child: Text('Arquivar entrega'),
+          )
+        else
+          const PopupMenuItem(
+            value: 'desarquivar_entrega',
+            child: Text('Desarquivar entrega'),
+          ),
+        const PopupMenuItem(
+          value: 'excluir_entrega',
+          child: Text('Excluir entrega…'),
+        ),
+        const PopupMenuDivider(),
+        if (!etapaArq)
+          const PopupMenuItem(
+            value: 'arquivar_etapa',
+            child: Text('Arquivar etapa inteira'),
+          )
+        else
+          const PopupMenuItem(
+            value: 'desarquivar_etapa',
+            child: Text('Desarquivar etapa'),
+          ),
+        const PopupMenuItem(
+          value: 'excluir_etapa',
+          child: Text('Excluir etapa inteira…'),
+        ),
+      ],
+    );
+  }
+
+  Widget _kanbanSwimlaneRow({
+    required ProjectAreaTree at,
+    required ProjectDemandTree dt,
+    required int ordemEtapa,
+    required int ordemEntrega,
+    required List<_TaskFlat> ativas,
+    required DateFormat df,
+    required bool podeEditar,
+    required bool wide,
+    double? alturaColunasKanban,
+    ScrollController? scrollColunasMobil,
+  }) {
+    const labelW = 176.0;
+    final demandId = dt.demand.id;
+    final semTarefas = dt.tasks.isEmpty;
+    final demandaArq = dt.demand.arquivadoAt != null;
+    final etapaArq = at.area.arquivadoAt != null;
+
+    final porStatus = {for (final s in _kStatusColunas) s: <_TaskFlat>[]};
+    for (final tf in ativas) {
+      if (tf.task.demandId != demandId) continue;
+      porStatus[tf.task.status]?.add(tf);
+    }
+    for (final list in porStatus.values) {
+      list.sort((a, b) => a.task.dataFim.compareTo(b.task.dataFim));
+    }
+
+    final pctEntrega = percentualEntregaSwimlaneArredondado(dt);
+    final expandida =
+        demandId.isNotEmpty && _kanbanSwimlanesExpandidas.contains(demandId);
+    final nAtivas = dt.tasks.where((t) => t.arquivadoAt == null).length;
+
+    if (!expandida) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
+        child: Material(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: demandId.isEmpty
+                ? null
+                : () => setState(() {
+                      _kanbanOutrasEntregasListaAberta = false;
+                      _kanbanSwimlanesExpandidas
+                        ..clear()
+                        ..add(demandId);
+                    }),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Icon(Icons.chevron_right,
+                      color: Colors.grey.shade700, size: 22),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          at.area.nome,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.grey.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          dt.demand.nome,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message:
+                            'Progresso médio da entrega (tarefas ativas: status e checklist)',
+                        child: Text(
+                          nAtivas == 0 ? '—' : '$pctEntrega%',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: nAtivas == 0
+                                ? Colors.grey.shade600
+                                : SesProjetosTheme.sidebarActive,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        nAtivas == 0
+                            ? 'Sem tarefas ativas'
+                            : '$nAtivas taref${nAtivas == 1 ? 'a' : 'as'}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (podeEditar)
+                    _kanbanPopupMenuAcaoEntrega(
+                      at: at,
+                      dt: dt,
+                      demandaArq: demandaArq,
+                      etapaArq: etapaArq,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final labelCell = Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconButton(
+                    tooltip: 'Recolher entrega',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                        minWidth: 32, minHeight: 32),
+                    icon: Icon(Icons.expand_less,
+                        color: Colors.grey.shade800, size: 22),
+                    onPressed: demandId.isEmpty
+                        ? null
+                        : () => setState(
+                              () =>
+                                  _kanbanSwimlanesExpandidas.remove(demandId),
+                            ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          at.area.nome,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.grey.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          dt.demand.nome,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (podeEditar)
+                    _kanbanPopupMenuAcaoEntrega(
+                      at: at,
+                      dt: dt,
+                      demandaArq: demandaArq,
+                      etapaArq: etapaArq,
+                    ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 6, top: 6, right: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.data_usage_outlined,
+                        size: 14, color: Colors.teal.shade800),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        nAtivas == 0
+                            ? 'Sem tarefas ativas na entrega'
+                            : 'Progresso da entrega: $pctEntrega% (média das tarefas)',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: Colors.teal.shade900,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (demandaArq || etapaArq)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    [
+                      if (etapaArq) 'Etapa arquivada',
+                      if (demandaArq) 'Entrega arquivada',
+                    ].join(' · '),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Colors.brown.shade800,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    List<Widget> celulas() => [
+          for (final s in _kStatusColunas)
+            wide
+                ? Expanded(
+                    child: semTarefas && s == TaskStatusProjeto.aberta
+                        ? _kanbanCelulaSoltar(
+                            demandId: demandId,
+                            colunaStatus: s,
+                            tasks: const [],
+                            df: df,
+                            podeEditar: podeEditar,
+                            alturaColuna: alturaColunasKanban,
+                            slotExtra: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: _kanbanCartaoEntregaSemTarefas(
+                                at,
+                                dt,
+                                ordemEtapa: ordemEtapa,
+                                ordemEntrega: ordemEntrega,
+                                podeEditar: podeEditar,
+                                df: df,
+                              ),
+                            ),
+                          )
+                        : _kanbanCelulaSoltar(
+                            demandId: demandId,
+                            colunaStatus: s,
+                            tasks: porStatus[s]!,
+                            df: df,
+                            podeEditar: podeEditar,
+                            alturaColuna: alturaColunasKanban,
+                          ),
+                  )
+                : SizedBox(
+                    width: 210,
+                    child: semTarefas && s == TaskStatusProjeto.aberta
+                        ? _kanbanCelulaSoltar(
+                            demandId: demandId,
+                            colunaStatus: s,
+                            tasks: const [],
+                            df: df,
+                            podeEditar: podeEditar,
+                            alturaColuna: alturaColunasKanban,
+                            slotExtra: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: _kanbanCartaoEntregaSemTarefas(
+                                at,
+                                dt,
+                                ordemEtapa: ordemEtapa,
+                                ordemEntrega: ordemEntrega,
+                                podeEditar: podeEditar,
+                                df: df,
+                              ),
+                            ),
+                          )
+                        : _kanbanCelulaSoltar(
+                            demandId: demandId,
+                            colunaStatus: s,
+                            tasks: porStatus[s]!,
+                            df: df,
+                            podeEditar: podeEditar,
+                            alturaColuna: alturaColunasKanban,
+                          ),
+                  ),
+        ];
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: SesProjetosTheme.sidebarActive.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: SesProjetosTheme.sidebarActive.withValues(alpha: 0.38),
+          width: 1.2,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: labelW, child: labelCell),
+          if (wide)
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: celulas(),
+              ),
+            )
+          else
+            Expanded(
+              child: SingleChildScrollView(
+                controller: scrollColunasMobil,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: celulas(),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kanbanBarraControles() {
+    final tree = _tree;
+    if (tree == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: DropdownButtonFormField<String?>(
+        // ignore: deprecated_member_use
+        value: _kanbanFiltroEtapaId,
+        decoration: const InputDecoration(
+          labelText: 'Etapa',
+          hintText: 'Filtrar por etapa',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        isExpanded: true,
+        items: [
+          const DropdownMenuItem<String?>(
+            value: null,
+            child: Text('Todas as etapas ativas'),
+          ),
+          for (final at in tree.areas)
+            if (at.area.arquivadoAt == null)
+              DropdownMenuItem<String?>(
+                value: at.area.id,
+                child: Text(at.area.nome),
+              ),
+        ],
+        onChanged: (v) => setState(() => _kanbanFiltroEtapaId = v),
+      ),
+    );
+  }
+
+  /// Entregas expandidas primeiro, para o quadro “tomar” o foco na swimlane aberta.
+  List<
+      ({
+        ProjectAreaTree at,
+        ProjectDemandTree dt,
+        int ordemEtapa,
+        int ordemEntrega,
+      })> _kanbanDemandasExpandidasPrimeiro(
+    List<
+            ({
+              ProjectAreaTree at,
+              ProjectDemandTree dt,
+              int ordemEtapa,
+              int ordemEntrega,
+            })>
+        demands,
+  ) {
+    bool expandida(String id) =>
+        id.isNotEmpty && _kanbanSwimlanesExpandidas.contains(id);
+    final out = List<
+        ({
+          ProjectAreaTree at,
+          ProjectDemandTree dt,
+          int ordemEtapa,
+          int ordemEntrega,
+        })>.from(demands);
+    out.sort((a, b) {
+      final ae = expandida(a.dt.demand.id);
+      final be = expandida(b.dt.demand.id);
+      if (ae == be) return 0;
+      return ae ? -1 : 1;
+    });
+    return out;
+  }
+
   Widget _tabKanban() {
     final proj = _project!;
     final podePlano = _podeEditarPlanoEstrutura(proj);
     final list = _tasksFlat;
-    final ativas =
-        list.where((e) => !e.foraDoFluxoAtivoKanban).toList();
+    final ativas = _tasksKanbanAtivasFiltradas();
     final arquivadas =
         list.where((e) => e.foraDoFluxoAtivoKanban).toList();
-    final aFazer = ativas
-        .where((e) => e.task.status == TaskStatusProjeto.aberta)
-        .toList();
-    final and = ativas
-        .where((e) => e.task.status == TaskStatusProjeto.emAndamento)
-        .toList();
-    final rev = ativas
-        .where((e) => e.task.status == TaskStatusProjeto.revisao)
-        .toList();
-    final done = ativas
-        .where((e) => e.task.status == TaskStatusProjeto.concluida)
-        .toList();
+    final demands = _kanbanDemandasOrdenadasFiltradas();
+    final demandsVis = _kanbanDemandasExpandidasPrimeiro(demands);
+    final df = DateFormat('dd MMM', 'pt_BR');
 
     return LayoutBuilder(
       builder: (context, c) {
         final horizontal = c.maxWidth > 900;
-        final children = <Widget>[
-          _kanbanCol(
-            'A fazer',
-            aFazer,
-            colunaStatus: TaskStatusProjeto.aberta,
-            internalScroll: horizontal,
-            washBg: _KanbanColores.todoBg,
-            washBorder: _KanbanColores.todoBorder,
-            podeEditar: podePlano,
-          ),
-          _kanbanCol(
-            'Em andamento',
-            and,
-            colunaStatus: TaskStatusProjeto.emAndamento,
-            internalScroll: horizontal,
-            washBg: _KanbanColores.doingBg,
-            washBorder: _KanbanColores.doingBorder,
-            podeEditar: podePlano,
-          ),
-          _kanbanCol(
-            'Revisão',
-            rev,
-            colunaStatus: TaskStatusProjeto.revisao,
-            internalScroll: horizontal,
-            washBg: _KanbanColores.revBg,
-            washBorder: _KanbanColores.revBorder,
-            podeEditar: podePlano,
-          ),
-          _kanbanCol(
-            'Concluído',
-            done,
-            colunaStatus: TaskStatusProjeto.concluida,
-            internalScroll: horizontal,
-            washBg: _KanbanColores.doneBg,
-            washBorder: _KanbanColores.doneBorder,
-            podeEditar: podePlano,
-          ),
-        ];
-        if (_mostrarArquivadosKanban && arquivadas.isNotEmpty) {
-          children.add(
-            _kanbanColArquivados(
-              arquivadas,
-              internalScroll: horizontal,
-              podeEditar: podePlano,
-            ),
-          );
-        }
+        final focoKanbanEntregaUnica =
+            _kanbanSwimlanesExpandidas.length == 1 &&
+                _kanbanSwimlanesExpandidas.first.isNotEmpty;
         final hint = Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 podePlano
-                    ? 'Arraste o cartão para outra coluna (exceto controles do checklist, botão 5W2H e menu ⋮). '
-                        'Toque no cartão ou use ⋮ para editar a tarefa; no cabeçalho da entrega, ⋮ inclui «Editar entrega». '
-                        'Em cada entrega e em cada tarefa há expansão para itens arquivados (tarefas / checklist). '
-                        'Ao mover de coluna, você pode registrar observação; o histórico fica na aba Histórico.'
-                    : 'Visualização do Kanban. Quem faz parte do projeto pode alterar status quando o plano estiver editável.',
+                    ? 'Kanban de tarefas: cada linha é uma entrega (swimlane), recolhida por padrão. Ao abrir uma entrega, ela sobe e ganha destaque no quadro (use «Expandir tudo» para ver várias). '
+                        'Status da tarefa: menu ⋮ no cartão ou arrastar pelo ícone de arraste. Colunas = A fazer … Concluído.'
+                    : 'Visualização do Kanban: swimlanes recolhidas; ao expandir uma entrega ela aparece primeiro e destacada. Status da tarefa pelo menu ⋮ no cartão.',
                 style: TextStyle(
                     fontSize: 12, color: Colors.grey.shade700, height: 1.35),
               ),
@@ -2520,9 +3486,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: const Text('Mostrar tarefas arquivadas'),
+                  title: const Text('Mostrar painel de arquivadas'),
                   subtitle: Text(
-                    '${arquivadas.length} arquivada(s)',
+                    '${arquivadas.length} fora do fluxo ativo',
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
                   value: _mostrarArquivadosKanban,
@@ -2534,72 +3500,223 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             ],
           ),
         );
-        final board = horizontal
-            ? LayoutBuilder(
-                builder: (context, lc) {
-                  final h = lc.maxHeight.isFinite
-                      ? lc.maxHeight
-                      : MediaQuery.sizeOf(context).height * 0.55;
-                  final boardH = (h - 8).clamp(280.0, 900.0);
-                  final n = children.length;
-                  const spacing = 12.0;
-                  const padH = 12.0;
-                  final innerW =
-                      (lc.maxWidth - padH * 2).clamp(0.0, double.infinity);
-                  const minCol = 260.0;
-                  final idealCol =
-                      n > 0 ? (innerW - (n - 1) * spacing) / n : minCol;
-                  final preencherLargura = idealCol >= minCol;
-                  final colFixa = idealCol.clamp(260.0, 340.0);
+        final scrollMobilFocoCabecalho = !horizontal && focoKanbanEntregaUnica
+            ? _kanbanScrollControllerMobilParaDemanda(
+                _kanbanSwimlanesExpandidas.first,
+              )
+            : null;
+        final boardTarefas = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _kanbanCabecalhoColunasSwimlane(
+              ativas: ativas,
+              demands: demandsVis,
+              wide: horizontal,
+              compacto: focoKanbanEntregaUnica,
+              scrollColunasMobil: scrollMobilFocoCabecalho,
+            ),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final oneId = _kanbanSwimlanesExpandidas.length == 1
+                      ? _kanbanSwimlanesExpandidas.first
+                      : null;
+                  final oneOk = oneId != null && oneId.isNotEmpty;
+                  final expandida = oneOk
+                      ? demandsVis
+                          .where((r) => r.dt.demand.id == oneId)
+                          .toList()
+                      : const <
+                          ({
+                            ProjectAreaTree at,
+                            ProjectDemandTree dt,
+                            int ordemEtapa,
+                            int ordemEntrega,
+                          })>[];
 
-                  Widget linhaColunas(List<Widget> cols) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                  if (demands.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        _kanbanFiltroEtapaId == null
+                            ? 'Não há entregas ativas no plano.'
+                            : 'Nenhuma entrega nesta etapa.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey.shade700),
+                      ),
+                    );
+                  }
+
+                  if (!oneOk || expandida.isEmpty) {
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 12, 8),
                       children: [
-                        for (var i = 0; i < cols.length; i++) ...[
-                          if (i > 0) const SizedBox(width: spacing),
-                          if (preencherLargura)
-                            Expanded(child: cols[i])
-                          else
-                            SizedBox(width: colFixa, child: cols[i]),
-                        ],
+                        for (final row in demandsVis)
+                          _kanbanSwimlaneRow(
+                            at: row.at,
+                            dt: row.dt,
+                            ordemEtapa: row.ordemEtapa,
+                            ordemEntrega: row.ordemEntrega,
+                            ativas: ativas,
+                            df: df,
+                            podeEditar: podePlano,
+                            wide: horizontal,
+                            scrollColunasMobil: horizontal
+                                ? null
+                                : _kanbanScrollControllerMobilParaDemanda(
+                                    row.dt.demand.id,
+                                  ),
+                          ),
                       ],
                     );
                   }
 
-                  final cols = children;
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(padH, 0, padH, 12),
-                    child: SizedBox(
-                      height: boardH,
-                      child: preencherLargura
-                          ? linhaColunas(cols)
-                          : SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: SizedBox(
-                                height: boardH,
-                                child: linhaColunas(cols),
+                  final foco = expandida.first;
+                  final outras = demandsVis
+                      .where((r) => r.dt.demand.id != oneId)
+                      .toList();
+                  final faixaOutrasLista = outras.isEmpty
+                      ? 0.0
+                      : math.min(
+                          _kKanbanOutrasEntregasMaxH,
+                          20 + 52.0 * outras.length,
+                        );
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 12, 2),
+                          child: LayoutBuilder(
+                            builder: (context, quadroC) {
+                              final ch = (quadroC.maxHeight - 6)
+                                  .clamp(340.0, 12000.0);
+                              return _kanbanSwimlaneRow(
+                                at: foco.at,
+                                dt: foco.dt,
+                                ordemEtapa: foco.ordemEtapa,
+                                ordemEntrega: foco.ordemEntrega,
+                                ativas: ativas,
+                                df: df,
+                                podeEditar: podePlano,
+                                wide: horizontal,
+                                alturaColunasKanban: ch,
+                                scrollColunasMobil: horizontal
+                                    ? null
+                                    : _kanbanScrollControllerMobilParaDemanda(
+                                        foco.dt.demand.id,
+                                      ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      if (outras.isNotEmpty) ...[
+                        Material(
+                          color: Colors.grey.shade200,
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _kanbanOutrasEntregasListaAberta =
+                                  !_kanbanOutrasEntregasListaAberta;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _kanbanOutrasEntregasListaAberta
+                                        ? Icons.expand_more
+                                        : Icons.chevron_right,
+                                    size: 22,
+                                    color: Colors.grey.shade800,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      _kanbanOutrasEntregasListaAberta
+                                          ? 'Outras entregas (${outras.length}) — toque para ocultar'
+                                          : 'Outras entregas (${outras.length}) — toque para listar',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                        color: Colors.grey.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                    ),
+                          ),
+                        ),
+                        if (_kanbanOutrasEntregasListaAberta)
+                          SizedBox(
+                            height: faixaOutrasLista,
+                            child: ListView(
+                              padding:
+                                  const EdgeInsets.fromLTRB(4, 4, 12, 6),
+                              children: [
+                                for (final row in outras)
+                                  _kanbanSwimlaneRow(
+                                    at: row.at,
+                                    dt: row.dt,
+                                    ordemEtapa: row.ordemEtapa,
+                                    ordemEntrega: row.ordemEntrega,
+                                    ativas: ativas,
+                                    df: df,
+                                    podeEditar: podePlano,
+                                    wide: horizontal,
+                                    scrollColunasMobil: horizontal
+                                        ? null
+                                        : _kanbanScrollControllerMobilParaDemanda(
+                                            row.dt.demand.id,
+                                          ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ],
                   );
                 },
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                children: [
-                  for (final w in children)
-                    Padding(
-                        padding: const EdgeInsets.only(bottom: 16), child: w),
-                ],
-              );
+              ),
+            ),
+          ],
+        );
+
+        final board = boardTarefas;
+
         return ScrollConfiguration(
           behavior: _KanbanScrollBehavior(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              hint,
-              Expanded(child: board),
+              if (!focoKanbanEntregaUnica) hint,
+              _kanbanBarraControles(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: board),
+                    if (_mostrarArquivadosKanban &&
+                        arquivadas.isNotEmpty) ...[
+                      const Divider(height: 20),
+                      SizedBox(
+                        height: horizontal ? 260 : 220,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          child: _kanbanColArquivados(
+                            arquivadas,
+                            internalScroll: true,
+                            podeEditar: podePlano,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -2712,7 +3829,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         default:
           return;
       }
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Plano atualizado.')),
@@ -2959,39 +4076,6 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     ];
   }
 
-  /// Entregas ativas sem tarefas: visíveis em «A fazer» para não «sumirem» do quadro.
-  List<Widget> _widgetsEntregasSemTarefasColunaAfazer({
-    required bool podeEditar,
-    required DateFormat df,
-  }) {
-    final tree = _tree;
-    if (tree == null) return [];
-    final out = <Widget>[];
-    for (var ai = 0; ai < tree.areas.length; ai++) {
-      final at = tree.areas[ai];
-      if (at.area.arquivadoAt != null) continue;
-      for (var di = 0; di < at.demands.length; di++) {
-        final dt = at.demands[di];
-        if (dt.demand.arquivadoAt != null) continue;
-        if (dt.tasks.isNotEmpty) continue;
-        out.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _kanbanCartaoEntregaSemTarefas(
-              at,
-              dt,
-              ordemEtapa: ai + 1,
-              ordemEntrega: di + 1,
-              podeEditar: podeEditar,
-              df: df,
-            ),
-          ),
-        );
-      }
-    }
-    return out;
-  }
-
   Widget _kanbanCartaoEntregaSemTarefas(
     ProjectAreaTree at,
     ProjectDemandTree dt, {
@@ -3144,7 +4228,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         titulo: titulo,
         ordem: ativos,
       );
-      await _load();
+      await _load(blockUi: false);
     } catch (e) {
       await _snackErro(e);
     }
@@ -3154,7 +4238,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       TaskProjetoModel task, TaskChecklistItemModel item, bool v) async {
     try {
       await _repo.atualizarChecklistItem(item.copyWith(concluido: v));
-      await _load();
+      await _load(blockUi: false);
     } catch (e) {
       await _snackErro(e);
     }
@@ -3197,7 +4281,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         default:
           return;
       }
-      await _load();
+      await _load(blockUi: false);
     } catch (e) {
       await _snackErro(e);
     }
@@ -3243,7 +4327,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         default:
           return;
       }
-      await _load();
+      await _load(blockUi: false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Plano atualizado.')),
@@ -3258,68 +4342,112 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     _TaskFlat tf,
     DateFormat df, {
     required bool podeEditar,
+    bool cartoesAmpliados = false,
   }) {
-    final card = _kanbanTaskCardBody(tf, df, podeEditar: podeEditar);
+    final card = _kanbanTaskCardBody(
+      tf,
+      df,
+      podeEditar: podeEditar,
+      cartoesAmpliados: cartoesAmpliados,
+    );
     if (!podeEditar || tf.foraDoFluxoAtivoKanban) return card;
-    return Draggable<_KanbanDragPayload>(
-      data: _KanbanDragPayload(tf),
-      maxSimultaneousDrags: 1,
-      feedback: Material(
-        elevation: 12,
-        borderRadius: BorderRadius.circular(10),
-        color: Colors.white,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.drag_indicator,
-                        size: 18, color: Colors.grey.shade700),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        tf.task.titulo,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
+
+    final feedback = Material(
+      elevation: 12,
+      borderRadius: BorderRadius.circular(8),
+      color: Colors.white,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.drag_indicator,
+                      size: 16, color: Colors.grey.shade700),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      tf.task.titulo,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 12),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  tf.codigoResumoKanban,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                tf.codigoResumoKanban,
+                style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+              ),
+            ],
           ),
         ),
       ),
-      childWhenDragging: Opacity(
-        opacity: 0.38,
-        child: IgnorePointer(child: card),
-      ),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.grab,
-        child: card,
-      ),
+    );
+    final ghost = Opacity(
+      opacity: 0.38,
+      child: IgnorePointer(child: card),
+    );
+    final alvo = MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: card,
+    );
+
+    void onArrasteInicio() => _kanbanArrasteKanbanIniciado(tf.task.demandId);
+    void onArrasteFim() => _kanbanArrasteKanbanEncerrado();
+
+    final layoutEstreito = MediaQuery.sizeOf(context).width < 900;
+    if (layoutEstreito) {
+      return LongPressDraggable<_KanbanDragPayload>(
+        data: _KanbanDragPayload(tf),
+        maxSimultaneousDrags: 1,
+        hapticFeedbackOnStart: true,
+        feedback: feedback,
+        childWhenDragging: ghost,
+        onDragStarted: onArrasteInicio,
+        onDragEnd: (_) => onArrasteFim(),
+        onDraggableCanceled: (_, __) => onArrasteFim(),
+        child: alvo,
+      );
+    }
+    return Draggable<_KanbanDragPayload>(
+      data: _KanbanDragPayload(tf),
+      maxSimultaneousDrags: 1,
+      feedback: feedback,
+      childWhenDragging: ghost,
+      onDragStarted: onArrasteInicio,
+      onDragEnd: (_) => onArrasteFim(),
+      onDraggableCanceled: (_, __) => onArrasteFim(),
+      child: alvo,
     );
   }
 
-  /// Corpo visual do cartão; o [Draggable] envolve tudo — toques rápidos no checkbox/menu competem com o reconhecedor de arraste.
+  /// Corpo visual do cartão; o [Draggable] envolve tudo — menu ⋮ e arraste competem com o reconhecedor de arraste.
   Widget _kanbanTaskCardBody(
     _TaskFlat tf,
     DateFormat df, {
     required bool podeEditar,
+    bool cartoesAmpliados = false,
   }) {
     final t = tf.task;
+    final amp = cartoesAmpliados;
+    final fsChip = amp ? 9.75 : 8.5;
+    final fsTitulo = amp ? 14.5 : 12.0;
+    final chipMaxW = amp ? 228.0 : 132.0;
+    final fsMeta = amp ? 10.5 : 9.5;
+    final fsData = amp ? 10.0 : 9.0;
+    final fsDataLim = amp ? 10.5 : 9.5;
+    final padInk = amp
+        ? const EdgeInsets.symmetric(vertical: 6, horizontal: 5)
+        : const EdgeInsets.symmetric(vertical: 2, horizontal: 3);
+    final progH = amp ? 6.0 : 4.0;
+    final avatarR = amp ? 13.0 : 11.0;
     final feito = t.status == TaskStatusProjeto.concluida;
     final fluxoOk = !tf.foraDoFluxoAtivoKanban;
     final pct = (progressoUnitarioTarefa(t) * 100).round().clamp(0, 100);
@@ -3329,6 +4457,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final itensCkArq =
         t.checklistItems.where((c) => c.arquivadoAt != null).toList();
     final nCkOk = itensCk.where((c) => c.concluido).length;
+    final limite = tf.demandDataLimite ?? t.dataFim;
+    final hoje = DateTime.now();
+    final limiteDia = DateTime(limite.year, limite.month, limite.day);
+    final hojeDia = DateTime(hoje.year, hoje.month, hoje.day);
+    final atrasada = !feito && limiteDia.isBefore(hojeDia);
 
     return Material(
       color: tf.foraDoFluxoAtivoKanban
@@ -3336,14 +4469,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           : Colors.white,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         side: BorderSide(
             color: tf.foraDoFluxoAtivoKanban
                 ? Colors.brown.shade200
                 : Colors.grey.shade200),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -3351,60 +4484,64 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               Tooltip(
                 message: 'Arrastar cartão',
                 child: Padding(
-                  padding: const EdgeInsets.only(left: 2, top: 6, right: 2),
+                  padding: const EdgeInsets.only(left: 1, top: 4, right: 1),
                   child: Icon(Icons.drag_indicator,
-                      size: 20, color: Colors.grey.shade600),
+                      size: 18, color: Colors.grey.shade600),
                 ),
               )
             else
-              const SizedBox(width: 6),
-            SizedBox(
-              width: 36,
-              height: 40,
-              child: Checkbox(
-                value: feito,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (podeEditar && fluxoOk)
-                    ? (v) {
-                        if (v == true) {
-                          _atualizarTarefaStatus(
-                            t,
-                            TaskStatusProjeto.concluida,
-                            registrarMovimentacaoKanban: true,
-                            contextoPlano: tf,
-                          );
-                        } else if (v == false) {
-                          _atualizarTarefaStatus(
-                            t,
-                            TaskStatusProjeto.aberta,
-                            registrarMovimentacaoKanban: true,
-                            contextoPlano: tf,
-                          );
-                        }
-                      }
-                    : null,
-              ),
-            ),
+              const SizedBox(width: 4),
             Expanded(
               child: InkWell(
                 onTap: podeEditar ? () => _editarTarefaDialog(tf) : null,
                 borderRadius: BorderRadius.circular(6),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                  padding: padInk,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
+                        spacing: 4,
+                        runSpacing: 3,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: chipMaxW),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF37474F)
+                                    .withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: const Color(0xFF37474F)
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                tf.demandNome,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: fsChip,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF37474F),
+                                ),
+                              ),
+                            ),
+                          ),
                           _kanbanCodigoChip(
-                              tf.codigoEntrega, const Color(0xFF1565C0)),
+                            tf.codigoEntrega,
+                            const Color(0xFF1565C0),
+                            fontSize: fsChip,
+                          ),
                           _kanbanCodigoChip(
-                              tf.codigoTarefa, const Color(0xFF2E7D32)),
+                            tf.codigoTarefa,
+                            const Color(0xFF2E7D32),
+                            fontSize: fsChip,
+                          ),
                           Tooltip(
                             message: '5W2H (expandir)',
                             child: InkWell(
@@ -3417,25 +4554,25 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                   }
                                 });
                               },
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(5),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
+                                    horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF4527A0)
                                       .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(5),
                                   border: Border.all(
                                     color: const Color(0xFF4527A0)
                                         .withValues(alpha: 0.4),
                                   ),
                                 ),
-                                child: const Text(
+                                child: Text(
                                   '5W2H',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: fsChip,
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFF4527A0),
+                                    color: const Color(0xFF4527A0),
                                   ),
                                 ),
                               ),
@@ -3445,7 +4582,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       ),
                       if (tf.etapaArquivada || tf.demandaArquivada)
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 4),
                           child: Text(
                             [
                               if (tf.etapaArquivada) 'Etapa arquivada',
@@ -3453,23 +4590,78 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                               if (t.arquivadoAt != null) 'Tarefa arquivada',
                             ].join(' · '),
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 9.5,
                               color: Colors.brown.shade900,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                      const SizedBox(height: 6),
-                      Text(
-                        t.titulo,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          decoration: feito ? TextDecoration.lineThrough : null,
-                          color: feito ? Colors.grey.shade700 : null,
-                        ),
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              t.titulo,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: fsTitulo,
+                                decoration:
+                                    feito ? TextDecoration.lineThrough : null,
+                                color: feito ? Colors.grey.shade700 : null,
+                              ),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (t.temImpedimento)
+                            Tooltip(
+                              message: [
+                                if (tf.riscoVinculadoTitulo != null &&
+                                    tf.riscoVinculadoTitulo!.trim().isNotEmpty)
+                                  'Risco vinculado: ${tf.riscoVinculadoTitulo!.trim()}',
+                                if (t.impedimentoTexto != null &&
+                                    t.impedimentoTexto!.trim().isNotEmpty)
+                                  t.impedimentoTexto!.trim(),
+                              ].where((s) => s.isNotEmpty).join('\n\n'),
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 3, top: 1),
+                                child: Icon(
+                                  Icons.report_problem_rounded,
+                                  size: 18,
+                                  color: Colors.red.shade700,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
+                      if (itensCk.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Checklist: $nCkOk/${itensCk.length} concluídos',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            color: Colors.teal.shade800,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      if (t.temImpedimento &&
+                          t.impedimentoTexto != null &&
+                          t.impedimentoTexto!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          t.impedimentoTexto!.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.25,
+                            color: Colors.red.shade900,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       if (t.descricao != null &&
                           t.descricao!.trim().isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -3484,46 +4676,106 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           ),
                         ),
                       ],
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(3),
                         child: LinearProgressIndicator(
                           value: progressoUnitarioTarefa(t),
-                          minHeight: 6,
+                          minHeight: progH,
                           backgroundColor: Colors.grey.shade200,
                           color: SesProjetosTheme.sidebarActive,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         'Progresso (status / tarefa): $pct%',
                         style: TextStyle(
-                            fontSize: 11,
+                            fontSize: fsMeta,
                             color: Colors.grey.shade800,
                             fontWeight: FontWeight.w600),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _prioBadge(t.titulo),
                           const Spacer(),
-                          Text(
-                            '${df.format(t.dataInicio)} → ${df.format(t.dataFim)}',
-                            style: TextStyle(
-                                fontSize: 11, color: Colors.grey.shade700),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                'Início ${df.format(t.dataInicio)}',
+                                style: TextStyle(
+                                    fontSize: fsData,
+                                    color: Colors.grey.shade600),
+                              ),
+                              Text(
+                                'Limite ${df.format(limite)}',
+                                style: TextStyle(
+                                    fontSize: fsDataLim,
+                                    fontWeight: FontWeight.w700,
+                                    color: atrasada
+                                        ? Colors.red.shade800
+                                        : Colors.grey.shade800,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      if (t.responsavelNome != null &&
-                          t.responsavelNome!.trim().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Resp.: ${t.responsavelNome}',
-                            style: TextStyle(
-                                fontSize: 11, color: Colors.grey.shade800),
-                          ),
-                        ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (t.responsavelNome != null &&
+                              t.responsavelNome!.trim().isNotEmpty) ...[
+                            CircleAvatar(
+                              radius: avatarR,
+                              backgroundColor: SesProjetosTheme.sidebarBg
+                                  .withValues(alpha: 0.2),
+                              child: Text(
+                                _iniciaisAutorComentario(t.responsavelNome!),
+                                style: TextStyle(
+                                  fontSize: amp ? 10.5 : 9,
+                                  fontWeight: FontWeight.w800,
+                                  color: SesProjetosTheme.sidebarBg,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                t.responsavelNome!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: fsMeta,
+                                  color: Colors.grey.shade800,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ] else
+                            Expanded(
+                              child: Text(
+                                'Sem responsável',
+                                style: TextStyle(
+                                  fontSize: fsMeta,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          if (t.estimativaEsforco != null &&
+                              t.estimativaEsforco!.trim().isNotEmpty)
+                            Text(
+                              t.estimativaEsforco!.trim(),
+                              style: TextStyle(
+                                fontSize: fsMeta,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.blueGrey.shade800,
+                              ),
+                            ),
+                        ],
+                      ),
                       if (_tree != null)
                         preRequisitoEntregaCompacto(
                           _tree!,
@@ -3775,7 +5027,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             if (podeEditar)
               PopupMenuButton<String>(
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.more_vert, size: 20),
+                icon: const Icon(Icons.more_vert, size: 18),
                 onSelected: (v) {
                   if (v == 'done') {
                     _atualizarTarefaStatus(
@@ -3801,6 +5053,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       contextoPlano: tf,
                     );
                   }
+                  if (v == 'blocked') {
+                    _atualizarTarefaStatus(
+                      t,
+                      TaskStatusProjeto.impedida,
+                      registrarMovimentacaoKanban: fluxoOk,
+                      contextoPlano: tf,
+                    );
+                  }
                   if (v == 'todo') {
                     _atualizarTarefaStatus(
                       t,
@@ -3822,6 +5082,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         value: 'done', child: Text('Marcar concluída')),
                     PopupMenuItem(
                         value: 'doing', child: Text('Em andamento')),
+                    PopupMenuItem(
+                        value: 'blocked', child: Text('Impedido')),
                     PopupMenuItem(
                         value: 'review', child: Text('Em revisão')),
                     PopupMenuItem(
@@ -3873,142 +5135,19 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
-  Widget _kanbanCodigoChip(String label, Color fg) {
+  Widget _kanbanCodigoChip(String label, Color fg, {double fontSize = 8.5}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
         color: fg.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(5),
         border: Border.all(color: fg.withValues(alpha: 0.35)),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+        style: TextStyle(
+            fontSize: fontSize, fontWeight: FontWeight.w700, color: fg),
       ),
-    );
-  }
-
-  Widget _kanbanCol(
-    String title,
-    List<_TaskFlat> tasks, {
-    required TaskStatusProjeto colunaStatus,
-    required bool internalScroll,
-    required Color washBg,
-    required Color washBorder,
-    required bool podeEditar,
-  }) {
-    final df = DateFormat('dd MMM', 'pt_BR');
-    final empty = Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          podeEditar
-              ? 'Nenhuma tarefa nesta coluna.\nArraste uma tarefa até aqui.'
-              : 'Nenhuma tarefa nesta coluna.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              color: Colors.grey.shade600, fontSize: 13, height: 1.35),
-        ),
-      ),
-    );
-    final extrasAfazer = colunaStatus == TaskStatusProjeto.aberta
-        ? _widgetsEntregasSemTarefasColunaAfazer(
-            podeEditar: podeEditar, df: df)
-        : <Widget>[];
-
-    final grupos = tasks.isEmpty
-        ? <Widget>[]
-        : _kanbanGrupoPorEntrega(tasks, df, podeEditar: podeEditar);
-
-    final children = [...grupos, ...extrasAfazer];
-
-    final list = children.isEmpty
-        ? empty
-        : ListView(
-            shrinkWrap: !internalScroll,
-            physics:
-                internalScroll ? null : const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            children: children,
-          );
-
-    final badgeCount = colunaStatus == TaskStatusProjeto.aberta
-        ? tasks.length + extrasAfazer.length
-        : tasks.length;
-
-    return DragTarget<_KanbanDragPayload>(
-      onWillAcceptWithDetails: (details) =>
-          podeEditar &&
-          !details.data.flat.foraDoFluxoAtivoKanban &&
-          details.data.flat.task.status != colunaStatus,
-      onAcceptWithDetails: (details) {
-        if (!podeEditar) return;
-        final tf = details.data.flat;
-        if (tf.foraDoFluxoAtivoKanban) return;
-        if (tf.task.status == colunaStatus) return;
-        _atualizarTarefaStatus(
-          tf.task,
-          colunaStatus,
-          registrarMovimentacaoKanban: true,
-          contextoPlano: tf,
-        );
-      },
-      builder: (context, candidate, rejected) {
-        final hover = candidate.isNotEmpty;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          decoration: BoxDecoration(
-            color: hover
-                ? Color.lerp(washBg, SesProjetosTheme.sidebarActive, 0.08)!
-                : washBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border(
-              left: BorderSide(color: washBorder, width: 4),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: hover ? 0.1 : 0.05),
-                blurRadius: hover ? 12 : 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                        child: Text(title,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 14))),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '$badgeCount',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          color: SesProjetosTheme.sidebarBg,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (internalScroll) Expanded(child: list) else list,
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -4109,96 +5248,73 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       _ => ('Média', SesProjetosTheme.sidebarActive),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Text(label,
           style: TextStyle(
-              color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+              color: color, fontSize: 9.5, fontWeight: FontWeight.w700)),
     );
   }
 
-  (int, int) _probImpactoMatriz(ProjetoRiscoInicial r) {
-    final p = r.probabilidade;
-    final im = r.impacto;
-    if (p != null && im != null) return (p, im);
-    return (
-      1 + r.descricao.hashCode.abs() % 5,
-      1 + (r.descricao.hashCode ~/ 7).abs() % 5,
-    );
-  }
-
-  List<int> _indicesRiscosNaCelula(
-    List<ProjetoRiscoInicial> risks,
+  List<int> _indicesRiscosMatrizNaCelula(
+    List<ProjectRiscoMatrizModel> risks,
     int probabilidade,
     int impacto,
   ) {
     final out = <int>[];
     for (var i = 0; i < risks.length; i++) {
-      final (p, im) = _probImpactoMatriz(risks[i]);
-      if (p == probabilidade && im == impacto) out.add(i);
+      final r = risks[i];
+      if (r.probabilidade == probabilidade && r.impacto == impacto) {
+        out.add(i);
+      }
     }
     return out;
   }
 
-  String _riscoStatusLabelPt(String canonico) {
-    switch (canonico) {
-      case 'em_tratamento':
-        return 'Risco em tratamento';
-      case 'resolvido':
-        return 'Risco resolvido';
-      default:
-        return 'Risco não ocorreu';
+  String _riscoMatrizStatusLabelPt(RiscoMatrizStatus s) {
+    switch (s) {
+      case RiscoMatrizStatus.ocorrido:
+        return 'Ocorrido';
+      case RiscoMatrizStatus.mitigado:
+        return 'Mitigado';
+      case RiscoMatrizStatus.monitorado:
+        return 'Monitorado';
     }
   }
 
-  bool _riskIndiceVisivelNaLista(int i, List<ProjetoRiscoInicial> risks) {
+  bool _riskIndiceVisivelNaListaMatriz(
+    int i,
+    List<ProjectRiscoMatrizModel> risks,
+  ) {
     if (_riskFiltroProb == null || _riskFiltroImpacto == null) return true;
-    final (p, im) = _probImpactoMatriz(risks[i]);
-    return p == _riskFiltroProb && im == _riskFiltroImpacto;
+    final r = risks[i];
+    return r.probabilidade == _riskFiltroProb &&
+        r.impacto == _riskFiltroImpacto;
   }
 
-  Color _riscoStatusCor(String canonico) {
-    switch (canonico) {
-      case 'resolvido':
+  Color _riscoMatrizStatusCor(RiscoMatrizStatus s) {
+    switch (s) {
+      case RiscoMatrizStatus.mitigado:
         return SesProjetosTheme.success;
-      case 'em_tratamento':
-        return const Color(0xFFE65100);
-      default:
+      case RiscoMatrizStatus.ocorrido:
         return SesProjetosTheme.danger;
-    }
-  }
-
-  Future<void> _persistirRiscos(
-    ProjectModel proj,
-    List<ProjetoRiscoInicial> riscos,
-  ) async {
-    try {
-      final atualizado = proj.copyWith(riscosIniciais: riscos);
-      await _repo.atualizarProjeto(atualizado);
-      if (!mounted) return;
-      await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Riscos atualizados.')),
-        );
-      }
-    } catch (e) {
-      if (mounted) await _snackErro(e);
+      case RiscoMatrizStatus.monitorado:
+        return const Color(0xFFE65100);
     }
   }
 
   Future<void> _dialogRisco(ProjectModel proj, {int? index}) async {
+    final risks = _tree?.riscosMatriz ?? const <ProjectRiscoMatrizModel>[];
     final existente =
-        index != null && index >= 0 && index < proj.riscosIniciais.length
-            ? proj.riscosIniciais[index]
-            : null;
-    final nome = TextEditingController(text: existente?.descricao ?? '');
+        index != null && index >= 0 && index < risks.length ? risks[index] : null;
+    final nome = TextEditingController(text: existente?.descricaoDoRisco ?? '');
+    final plano = TextEditingController(text: existente?.planoDeMitigacao ?? '');
     var prob = existente?.probabilidade ?? 3;
     var impacto = existente?.impacto ?? 3;
-    var status = existente?.statusCanonico ?? 'aberto';
+    var status = existente?.status ?? RiscoMatrizStatus.monitorado;
 
     int scoreAtual() => prob * impacto;
 
@@ -4284,8 +5400,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     TextField(
                       controller: nome,
                       decoration: const InputDecoration(
-                        labelText: 'Nome do risco',
-                        hintText: 'Ex.: Atraso no desenvolvimento do app',
+                        labelText: 'Descrição do risco',
+                        hintText: 'Ex.: Atraso na liberação de API',
                         border: OutlineInputBorder(),
                       ),
                       maxLines: 2,
@@ -4294,8 +5410,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     const SizedBox(height: 16),
                     seletor1a5(
                       titulo: 'Probabilidade (1–5)',
-                      descricao:
-                          'Qual a probabilidade do risco acontecer?',
+                      descricao: 'Qual a probabilidade do risco acontecer?',
                       valor: prob,
                       onPick: (n) => setS(() => prob = n),
                       legenda: ProjetoRiscoInicial.legendaProbabilidade,
@@ -4311,9 +5426,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                     const SizedBox(height: 16),
                     InputDecorator(
                       decoration: const InputDecoration(
-                        labelText: 'Score (automático)',
+                        labelText: 'Pontuação (P×I)',
                         border: OutlineInputBorder(),
-                        helperText: 'Probabilidade × impacto',
+                        helperText: 'Calculada automaticamente no banco',
                       ),
                       child: Row(
                         children: [
@@ -4345,30 +5460,32 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       ),
                     ),
                     const SizedBox(height: 16),
+                    TextField(
+                      controller: plano,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Plano de mitigação',
+                        border: OutlineInputBorder(),
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Status',
+                          'Status do risco',
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Situação atual do risco no projeto.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade700,
-                            height: 1.35,
                           ),
                         ),
                         const SizedBox(height: 10),
                         LayoutBuilder(
                           builder: (ctx, bc) {
                             final narrow = bc.maxWidth < 380;
-                            Widget btn(String value, String label) {
+                            Widget btn(RiscoMatrizStatus value, String label) {
                               final sel = status == value;
                               return Expanded(
                                 child: Padding(
@@ -4381,8 +5498,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                         : Colors.grey.shade100,
                                     borderRadius: BorderRadius.circular(10),
                                     child: InkWell(
-                                      onTap: () =>
-                                          setS(() => status = value),
+                                      onTap: () => setS(() => status = value),
                                       borderRadius: BorderRadius.circular(10),
                                       child: Padding(
                                         padding: EdgeInsets.symmetric(
@@ -4412,9 +5528,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                btn('aberto', 'Risco não ocorreu'),
-                                btn('em_tratamento', 'Risco em tratamento'),
-                                btn('resolvido', 'Risco resolvido'),
+                                btn(RiscoMatrizStatus.monitorado, 'Monitorado'),
+                                btn(RiscoMatrizStatus.ocorrido, 'Ocorrido'),
+                                btn(RiscoMatrizStatus.mitigado, 'Mitigado'),
                               ],
                             );
                           },
@@ -4435,7 +5551,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   if (nome.text.trim().isEmpty) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       const SnackBar(
-                          content: Text('Informe o nome do risco.')),
+                          content: Text('Informe a descrição do risco.')),
                     );
                     return;
                   }
@@ -4450,31 +5566,57 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
 
     final descricaoFinal = nome.text.trim();
+    final planoTxt = plano.text.trim();
     nome.dispose();
+    plano.dispose();
     if (ok != true || !mounted) return;
 
-    final list = List<ProjetoRiscoInicial>.from(proj.riscosIniciais);
-    final novo = ProjetoRiscoInicial(
-      descricao: descricaoFinal,
-      tipo: existente?.tipo,
-      probabilidade: prob,
-      impacto: impacto,
-      status: status,
-    );
-    if (index != null && index >= 0 && index < list.length) {
-      list[index] = novo;
-    } else {
-      list.add(novo);
+    try {
+      if (existente != null) {
+        await _repo.atualizarRiscoMatriz(
+          ProjectRiscoMatrizModel(
+            id: existente.id,
+            projectId: existente.projectId,
+            descricaoDoRisco: descricaoFinal,
+            probabilidade: prob,
+            impacto: impacto,
+            pontuacaoRisco: prob * impacto,
+            planoDeMitigacao: planoTxt.isEmpty ? null : planoTxt,
+            status: status,
+          ),
+        );
+      } else {
+        await _repo.criarRiscoMatriz(
+          ProjectRiscoMatrizModel(
+            id: '',
+            projectId: proj.id,
+            descricaoDoRisco: descricaoFinal,
+            probabilidade: prob,
+            impacto: impacto,
+            pontuacaoRisco: prob * impacto,
+            planoDeMitigacao: planoTxt.isEmpty ? null : planoTxt,
+            status: status,
+          ),
+        );
+      }
+      await _load(blockUi: false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Riscos atualizados.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) await _snackErro(e);
     }
-    await _persistirRiscos(proj, list);
   }
 
   Future<void> _confirmarExcluirRisco(ProjectModel proj, int index) async {
-    final list = proj.riscosIniciais;
+    final list = _tree?.riscosMatriz ?? const <ProjectRiscoMatrizModel>[];
     if (index < 0 || index >= list.length) return;
-    final nome = list[index].descricao.trim().isEmpty
+    final alvo = list[index];
+    final nome = alvo.descricaoDoRisco.trim().isEmpty
         ? 'Risco ${index + 1}'
-        : list[index].descricao.trim();
+        : alvo.descricaoDoRisco.trim();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -4497,9 +5639,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       ),
     );
     if (ok != true || !mounted) return;
-    final nova = List<ProjetoRiscoInicial>.from(list)..removeAt(index);
     setState(() => _riskSelected = null);
-    await _persistirRiscos(proj, nova);
+    try {
+      await _repo.excluirRiscoMatriz(alvo.id);
+      await _load(blockUi: false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Risco removido.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) await _snackErro(e);
+    }
   }
 
   String _riskFaixaLabel(int score) {
@@ -4512,7 +5663,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Widget _tabRiscos(ProjectModel proj) {
     final bloqueado = proj.status == StatusProjetoPublico.encerrado ||
         proj.status == StatusProjetoPublico.cancelado;
-    final risks = proj.riscosIniciais;
+    final risks = _tree?.riscosMatriz ?? const <ProjectRiscoMatrizModel>[];
 
     if (risks.isEmpty) {
       return Center(
@@ -4535,7 +5686,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
               ),
               const SizedBox(height: 8),
               Text(
-                'Defina probabilidade e impacto; o score e as cores da matriz são calculados automaticamente.',
+                'Os riscos ficam na tabela do projeto (matriz P×I). '
+                'Riscos iniciais do TAP continuam no cadastro do termo.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 14, height: 1.35),
               ),
@@ -4628,7 +5780,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
-  Widget _riskMatrix(List<ProjetoRiscoInicial> risks) {
+  Widget _riskMatrix(List<ProjectRiscoMatrizModel> risks) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4690,11 +5842,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   Widget _riskMatrixCell({
     required int probabilidade,
     required int impacto,
-    required List<ProjetoRiscoInicial> risks,
+    required List<ProjectRiscoMatrizModel> risks,
   }) {
     final score = probabilidade * impacto;
     final color = _riskColor(score);
-    final indices = _indicesRiscosNaCelula(risks, probabilidade, impacto);
+    final indices = _indicesRiscosMatrizNaCelula(risks, probabilidade, impacto);
     final escuro = score > 12;
     final filtroCelulaAtivo =
         _riskFiltroProb != null && _riskFiltroImpacto != null;
@@ -4835,12 +5987,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   Widget _riskList(
     ProjectModel proj,
-    List<ProjetoRiscoInicial> risks,
+    List<ProjectRiscoMatrizModel> risks,
     bool bloqueado,
   ) {
     final indicesVisiveis = [
       for (var i = 0; i < risks.length; i++)
-        if (_riskIndiceVisivelNaLista(i, risks)) i,
+        if (_riskIndiceVisivelNaListaMatriz(i, risks)) i,
     ];
     final filtroCelula =
         _riskFiltroProb != null && _riskFiltroImpacto != null;
@@ -4904,11 +6056,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         else
           ...indicesVisiveis.map((i) {
           final r = risks[i];
-          final (p, im) = _probImpactoMatriz(r);
-          final sc = p * im;
-          final st = r.statusCanonico;
-          final stLabel = _riscoStatusLabelPt(st);
-          final stColor = _riscoStatusCor(st);
+          final p = r.probabilidade;
+          final im = r.impacto;
+          final sc = r.pontuacaoRisco;
+          final stLabel = _riscoMatrizStatusLabelPt(r.status);
+          final stColor = _riscoMatrizStatusCor(r.status);
           final band = _riskColor(sc);
           final sel = _riskSelected == i;
 
@@ -5019,13 +6171,27 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                r.descricao.isEmpty ? '(Sem nome)' : r.descricao,
+                                r.descricaoDoRisco.isEmpty
+                                    ? '(Sem descrição)'
+                                    : r.descricaoDoRisco,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 15,
                                   height: 1.25,
                                 ),
                               ),
+                              if (r.planoDeMitigacao != null &&
+                                  r.planoDeMitigacao!.trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Mitigação: ${r.planoDeMitigacao!.trim()}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Colors.grey.shade800,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               Text(
                                 'P: chance de ocorrer · I: impacto se ocorrer',
@@ -6730,6 +7896,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         return 'A fazer';
       case TaskStatusProjeto.emAndamento:
         return 'Em andamento';
+      case TaskStatusProjeto.impedida:
+        return 'Impedida';
       case TaskStatusProjeto.revisao:
         return 'Em revisão';
       case TaskStatusProjeto.concluida:
@@ -6745,25 +7913,31 @@ class _KanbanDragPayload {
 
 class _TaskFlat {
   _TaskFlat({
+    required this.areaId,
     required this.areaNome,
     required this.demandNome,
+    this.demandDataLimite,
     required this.task,
     required this.etapaOrdem,
     required this.demandOrdem,
     required this.tarefaOrdem,
     this.etapaArquivada = false,
     this.demandaArquivada = false,
+    this.riscoVinculadoTitulo,
   });
+  final String areaId;
   final String areaNome;
   final String demandNome;
+  final DateTime? demandDataLimite;
   final TaskProjetoModel task;
   final int etapaOrdem;
   final int demandOrdem;
   final int tarefaOrdem;
   final bool etapaArquivada;
   final bool demandaArquivada;
+  final String? riscoVinculadoTitulo;
 
-  /// Fora das quatro colunas ativas (tarefa, entrega ou etapa arquivada).
+  /// Fora das colunas ativas do Kanban (tarefa, entrega ou etapa arquivada).
   bool get foraDoFluxoAtivoKanban =>
       task.arquivadoAt != null || demandaArquivada || etapaArquivada;
 

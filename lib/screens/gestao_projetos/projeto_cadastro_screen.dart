@@ -94,6 +94,9 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
   ProjectTree? _planoArvore;
   bool _planoCarregando = false;
 
+  /// Mantém etapas/entregas expandidas após salvar ou recarregar o plano (`_carregarPlano`).
+  final PageStorageBucket _planoListaPageStorageBucket = PageStorageBucket();
+
   /// Cadastro de usuários para responsáveis do plano (cargo, matrícula).
   Map<String, UsuarioModel> _usuariosResponsaveisPlano = {};
   bool _carregandoDadosRespPlano = false;
@@ -250,7 +253,12 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       }
       return;
     }
-    setState(() => _planoCarregando = true);
+    // Não trocar a aba Plano por um spinner só para atualizar a árvore: isso
+    // removia os [ExpansionTile] e fechava todas as etapas/entregas ao salvar.
+    final refreshSilencioso = _planoArvore != null;
+    if (!refreshSilencioso) {
+      setState(() => _planoCarregando = true);
+    }
     try {
       var equipe = <ProjectTeamMemberModel>[];
       try {
@@ -2138,6 +2146,288 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
   }
 
+  Future<bool> _confirmarExclusaoNoPlano({
+    required String titulo,
+    required String mensagem,
+  }) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titulo),
+        content: Text(mensagem, style: const TextStyle(height: 1.35)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade800),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  String? _actorIdPlanoOuSnack() {
+    final id = widget.usuarioLogado?.id;
+    if (id == null || id.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'É necessário estar logado para excluir itens do plano.',
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    return id;
+  }
+
+  Future<void> _excluirEtapaNoPlano(ProjectModel projeto, ProjectAreaModel area) async {
+    final uid = _actorIdPlanoOuSnack();
+    if (uid == null) return;
+    if (projeto.id.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve o projeto antes de excluir etapas.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (area.id.isEmpty) return;
+    if (!await _confirmarExclusaoNoPlano(
+      titulo: 'Excluir etapa?',
+      mensagem:
+          'A etapa “${area.nome}” e todas as entregas e tarefas vinculadas serão removidas permanentemente. Não é possível desfazer.',
+    )) {
+      return;
+    }
+    try {
+      await _repo.excluirArea(
+        projectId: projeto.id,
+        actorId: uid,
+        areaId: area.id,
+        nome: area.nome,
+      );
+      await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Etapa excluída.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _excluirEntregaNoPlano(
+    ProjectAreaModel area,
+    ProjectDemandModel demanda,
+  ) async {
+    final uid = _actorIdPlanoOuSnack();
+    if (uid == null) return;
+    if (area.projectId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve o projeto antes de excluir entregas.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (demanda.id.isEmpty) return;
+    if (!await _confirmarExclusaoNoPlano(
+      titulo: 'Excluir entrega?',
+      mensagem:
+          'A entrega “${demanda.nome}” e todas as tarefas vinculadas serão removidas permanentemente. Não é possível desfazer.',
+    )) {
+      return;
+    }
+    try {
+      await _repo.excluirDemanda(
+        projectId: area.projectId,
+        actorId: uid,
+        demandId: demanda.id,
+        nome: demanda.nome,
+      );
+      await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrega excluída.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _excluirTarefaNoPlano(TaskProjetoModel tarefa) async {
+    final uid = _actorIdPlanoOuSnack();
+    if (uid == null) return;
+    if (_projetoId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve o projeto antes de excluir tarefas.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (tarefa.id.isEmpty) return;
+    if (!await _confirmarExclusaoNoPlano(
+      titulo: 'Excluir tarefa?',
+      mensagem:
+          'A tarefa “${tarefa.titulo}” e o checklist vinculado serão removidos permanentemente. Não é possível desfazer.',
+    )) {
+      return;
+    }
+    try {
+      await _repo.excluirTarefa(
+        projectId: _projetoId,
+        actorId: uid,
+        taskId: tarefa.id,
+        titulo: tarefa.titulo,
+      );
+      await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tarefa excluída.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _adicionarChecklistItemNoPlano(TaskProjetoModel tarefa) async {
+    final uid = _actorIdPlanoOuSnack();
+    if (uid == null) return;
+    if (_projetoId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve o projeto antes de adicionar itens ao checklist.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (tarefa.id.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve a tarefa antes de adicionar itens ao checklist.'),
+          ),
+        );
+      }
+      return;
+    }
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Novo item do checklist'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Descrição do item',
+            border: OutlineInputBorder(),
+          ),
+          maxLines: 2,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Adicionar'),
+          ),
+        ],
+      ),
+    );
+    final titulo = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok != true || titulo.isEmpty) return;
+    final ativos =
+        tarefa.checklistItems.where((c) => c.arquivadoAt == null).length;
+    try {
+      await _repo.inserirChecklistItem(
+        projectId: _projetoId,
+        taskId: tarefa.id,
+        actorId: uid,
+        titulo: titulo,
+        ordem: ativos,
+      );
+      await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Item do checklist adicionado.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
+  Future<void> _excluirChecklistItemNoPlano(
+    TaskProjetoModel tarefa,
+    TaskChecklistItemModel item,
+  ) async {
+    final uid = _actorIdPlanoOuSnack();
+    if (uid == null) return;
+    if (_projetoId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Salve o projeto antes de excluir itens do checklist.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (!await _confirmarExclusaoNoPlano(
+      titulo: 'Excluir item do checklist?',
+      mensagem:
+          'O item “${item.titulo}” será removido permanentemente. Não é possível desfazer.',
+    )) {
+      return;
+    }
+    try {
+      await _repo.excluirChecklistItem(
+        projectId: _projetoId,
+        actorId: uid,
+        itemId: item.id,
+        taskId: tarefa.id,
+        titulo: item.titulo,
+      );
+      await _carregarPlano();
+      await _atualizarProjetoComFormularioQuiet();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Item do checklist excluído.')),
+        );
+      }
+    } catch (e) {
+      await _snack(e);
+    }
+  }
+
   void _snackMigracaoPrioridadePortfolio() {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2231,9 +2521,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _kPlanoListaLarguraMax),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            children: [
+          child: PageStorage(
+            bucket: _planoListaPageStorageBucket,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
           if (!podeEditar)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -2306,6 +2598,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                   ),
                 ),
             ],
+            ),
           ),
         ),
       );
@@ -2314,9 +2607,11 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _kPlanoListaLarguraMax),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
+        child: PageStorage(
+          bucket: _planoListaPageStorageBucket,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
         if (!podeEditar)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -2395,7 +2690,8 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
           ...tree.areas.asMap().entries.map(
                 (e) => _tilePlanoEtapa(projeto, e.value, podeEditar, e.key + 1),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2510,9 +2806,10 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Theme(
+        child: Theme(
         data: theme.copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+        key: PageStorageKey<String>('cad_plano_area_${a.id}'),
         leading: Icon(Icons.view_timeline_outlined, color: cs.primary),
         tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         collapsedBackgroundColor: cs.surface,
@@ -2539,23 +2836,38 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 padding: const EdgeInsets.only(left: 6, top: 2),
                 child: _chipInclusaoAltaGestao(),
               ),
-            if (podeEditar)
-              PopupMenuButton<String>(
-                tooltip: 'Ações da etapa',
+            if (podeEditar) ...[
+              IconButton(
+                tooltip: 'Nova entrega',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                onSelected: (v) async {
-                  if (v == 'edit') {
-                    await _editarAreaNoPlano(projeto, a);
-                  } else if (v == 'demand') {
-                    await _novaEntregaNaEtapa(a);
-                  }
+                icon: Icon(Icons.add_circle_outline, color: cs.primary, size: 22),
+                onPressed: () async {
+                  await _novaEntregaNaEtapa(a);
                 },
-                itemBuilder: (ctx) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Editar etapa')),
-                  PopupMenuItem(value: 'demand', child: Text('Nova entrega')),
-                ],
               ),
+              IconButton(
+                tooltip: 'Editar etapa',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.edit_outlined, color: cs.onSurfaceVariant, size: 21),
+                onPressed: () async {
+                  await _editarAreaNoPlano(projeto, a);
+                },
+              ),
+              IconButton(
+                tooltip: 'Excluir etapa',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.delete_outline, color: Colors.red.shade700, size: 22),
+                onPressed: () async {
+                  await _excluirEtapaNoPlano(projeto, a);
+                },
+              ),
+            ],
           ],
         ),
         subtitle: Padding(
@@ -2713,6 +3025,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
         child: Theme(
           data: theme.copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
+            key: PageStorageKey<String>('cad_plano_demanda_${d.id}'),
             leading: Icon(iconeRito, size: 24, color: cs.tertiary),
             tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             collapsedBackgroundColor: cs.surface,
@@ -2739,24 +3052,38 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                     padding: const EdgeInsets.only(left: 6, top: 2),
                     child: _chipInclusaoAltaGestao(),
                   ),
-                if (podeEditar)
-                  PopupMenuButton<String>(
-                    tooltip: 'Ações da entrega',
+                if (podeEditar) ...[
+                  IconButton(
+                    tooltip: 'Nova tarefa',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 40, minHeight: 40),
-                    onSelected: (v) async {
-                      if (v == 'edit') {
-                        await _editarDemandaNoPlano(area, d);
-                      } else if (v == 'task') {
-                        await _novaTarefaNaDemandaPlano(d);
-                      }
+                    icon: Icon(Icons.add_circle_outline, color: cs.primary, size: 22),
+                    onPressed: () async {
+                      await _novaTarefaNaDemandaPlano(d);
                     },
-                    itemBuilder: (ctx) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Editar entrega')),
-                      PopupMenuItem(value: 'task', child: Text('Nova tarefa')),
-                    ],
                   ),
+                  IconButton(
+                    tooltip: 'Editar entrega',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.edit_outlined, color: cs.onSurfaceVariant, size: 21),
+                    onPressed: () async {
+                      await _editarDemandaNoPlano(area, d);
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Excluir entrega',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.delete_outline, color: Colors.red.shade700, size: 22),
+                    onPressed: () async {
+                      await _excluirEntregaNoPlano(area, d);
+                    },
+                  ),
+                ],
               ],
             ),
             subtitle: Padding(
@@ -2789,7 +3116,7 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
                   child: Text(
-                    'Nenhuma tarefa — use o menu da entrega para incluir.',
+                    'Nenhuma tarefa — use o botão + ao lado do título da entrega para incluir.',
                     style: TextStyle(
                       fontSize: 13,
                       color: cs.onSurfaceVariant,
@@ -2846,73 +3173,196 @@ class _ProjetoCadastroScreenState extends State<ProjetoCadastroScreen>
       }
     }
 
+    final itensCkAtivos = tk.checklistItems
+        .where((c) => c.arquivadoAt == null)
+        .toList()
+      ..sort((a, b) => a.ordem.compareTo(b.ordem));
+
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Material(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: podeEditar ? abrirEdicao : null,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(
-                  color: PedidoCertoTheme.brandGreen.withValues(alpha: 0.9),
-                  width: 4,
-                ),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: PedidoCertoTheme.brandGreen.withValues(alpha: 0.9),
+                width: 4,
               ),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.task_alt_outlined, size: 22, color: cs.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$cod · ${tk.titulo}',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
-                                height: 1.25,
+          ),
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.task_alt_outlined, size: 22, color: cs.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: podeEditar ? abrirEdicao : null,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '$cod · ${tk.titulo}',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13.5,
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ),
+                                if (tk.incluidoAltaGestao) ...[
+                                  const SizedBox(width: 6),
+                                  _chipInclusaoAltaGestao(),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitulo,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                                height: 1.35,
+                                fontSize: 12.5,
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (podeEditar || itensCkAtivos.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Checklist',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: cs.onSurfaceVariant,
+                              letterSpacing: 0.2,
+                            ),
                           ),
-                          if (tk.incluidoAltaGestao) ...[
-                            const SizedBox(width: 6),
-                            _chipInclusaoAltaGestao(),
+                          if (podeEditar) ...[
+                            const Spacer(),
+                            TextButton.icon(
+                              onPressed: () async {
+                                await _adicionarChecklistItemNoPlano(tk);
+                              },
+                              icon: Icon(Icons.add, size: 18, color: cs.primary),
+                              label: Text(
+                                'Item',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.primary,
+                                ),
+                              ),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
                           ],
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitulo,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                          height: 1.35,
-                          fontSize: 12.5,
+                      if (itensCkAtivos.isEmpty && podeEditar)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, bottom: 2),
+                          child: Text(
+                            'Nenhum item ainda. Use "Item" acima para incluir.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              fontStyle: FontStyle.italic,
+                              fontSize: 11.5,
+                            ),
+                          ),
                         ),
-                      ),
+                      for (final item in itensCkAtivos)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                item.concluido
+                                    ? Icons.check_box
+                                    : Icons.check_box_outline_blank,
+                                size: 18,
+                                color: cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Text(
+                                    item.titulo,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.3,
+                                      decoration: item.concluido
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (podeEditar)
+                                IconButton(
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 20, color: Colors.red.shade700),
+                                  tooltip: 'Excluir item do checklist',
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 32, minHeight: 32),
+                                  onPressed: () async {
+                                    await _excluirChecklistItemNoPlano(tk, item);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
                     ],
-                  ),
+                  ],
                 ),
-                if (podeEditar)
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 22),
-                    tooltip: 'Editar tarefa',
-                    onPressed: abrirEdicao,
-                    visualDensity: VisualDensity.compact,
-                  ),
+              ),
+              if (podeEditar) ...[
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 22),
+                  tooltip: 'Editar tarefa',
+                  onPressed: abrirEdicao,
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  icon: Icon(Icons.delete_outline,
+                      size: 22, color: Colors.red.shade700),
+                  tooltip: 'Excluir tarefa',
+                  onPressed: () async {
+                    await _excluirTarefaNoPlano(tk);
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),

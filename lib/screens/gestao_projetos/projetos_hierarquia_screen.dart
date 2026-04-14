@@ -369,6 +369,47 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
     final d = dt.demand;
     final rito = d.tipoRito == DemandaTipoRito.agile ? 'Agile' : 'Obra';
     final tree = _arvoreDoProjeto(area.projectId);
+    final cs = Theme.of(context).colorScheme;
+
+    Future<void> editarDemanda() async {
+      final m = await showDemandaFormDialog(
+        context,
+        area: area,
+        usuarioIdsMembrosDeTimes: _membrosTimesIds,
+        existente: d,
+        usuarioRepo: _usuarioRepo,
+        arvorePlano: _arvoreDoProjeto(area.projectId),
+      );
+      if (m == null) return;
+      try {
+        await _repo.atualizarDemanda(m);
+        await _carregar();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Demanda atualizada.')),
+          );
+        }
+      } catch (e) {
+        await _snack(e);
+      }
+    }
+
+    Future<void> novaTarefa() async {
+      await fluxoNovaTarefaComOpcaoRepetir(
+        context: context,
+        demanda: d,
+        usuarioIdsMembrosDeTimes: _membrosTimesIds,
+        usuarioRepo: _usuarioRepo,
+        persistir: (tk) async {
+          await _repo.criarTarefa(tk);
+          await _carregar();
+        },
+        onErro: _snack,
+        responsaveisRapidosResolver: () => _responsaveisRapidosParaDemanda(d),
+        arvorePlano: _arvoreDoProjeto(area.projectId),
+      );
+    }
+
     return ExpansionTile(
       leading: demandaOuTarefasComDependencia(dt)
           ? Badge(
@@ -390,49 +431,21 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
       title: Row(
         children: [
           Expanded(child: Text(d.nome, overflow: TextOverflow.ellipsis)),
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              if (v == 'edit') {
-                final m = await showDemandaFormDialog(
-                  context,
-                  area: area,
-                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                  existente: d,
-                  usuarioRepo: _usuarioRepo,
-                  arvorePlano: _arvoreDoProjeto(area.projectId),
-                );
-                if (m == null) return;
-                try {
-                  await _repo.atualizarDemanda(m);
-                  await _carregar();
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Demanda atualizada.')),
-                    );
-                  }
-                } catch (e) {
-                  await _snack(e);
-                }
-              } else if (v == 'task') {
-                await fluxoNovaTarefaComOpcaoRepetir(
-                  context: context,
-                  demanda: d,
-                  usuarioIdsMembrosDeTimes: _membrosTimesIds,
-                  usuarioRepo: _usuarioRepo,
-                  persistir: (tk) async {
-                    await _repo.criarTarefa(tk);
-                    await _carregar();
-                  },
-                  onErro: _snack,
-                  responsaveisRapidosResolver: () => _responsaveisRapidosParaDemanda(d),
-                  arvorePlano: _arvoreDoProjeto(area.projectId),
-                );
-              }
-            },
-            itemBuilder: (ctx) => const [
-              PopupMenuItem(value: 'edit', child: Text('Editar demanda')),
-              PopupMenuItem(value: 'task', child: Text('Nova tarefa')),
-            ],
+          IconButton(
+            tooltip: 'Nova tarefa',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
+            icon: Icon(Icons.add_circle_outline, color: cs.primary, size: 22),
+            onPressed: novaTarefa,
+          ),
+          IconButton(
+            tooltip: 'Editar demanda',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
+            icon: Icon(Icons.edit_outlined, color: cs.onSurfaceVariant, size: 21),
+            onPressed: editarDemanda,
           ),
         ],
       ),
@@ -450,9 +463,12 @@ class _ProjetosHierarquiaScreenState extends State<ProjetosHierarquiaScreen> {
       children: [
         ...dt.tasks.map((tk) => _linhaTarefa(d, tk)),
         if (dt.tasks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('Nenhuma tarefa.', style: TextStyle(color: Colors.grey)),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              'Nenhuma tarefa — use o + ao lado do título da demanda.',
+              style: TextStyle(color: Colors.grey.shade700),
+            ),
           ),
       ],
     );

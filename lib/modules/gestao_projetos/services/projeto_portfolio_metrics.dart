@@ -76,7 +76,9 @@ String labelColunaKanbanPt(TaskStatusProjeto s) {
     case TaskStatusProjeto.aberta:
       return 'A fazer';
     case TaskStatusProjeto.emAndamento:
-      return 'Em andamento';
+      return 'Em progresso';
+    case TaskStatusProjeto.impedida:
+      return 'Impedido';
     case TaskStatusProjeto.revisao:
       return 'Revisão';
     case TaskStatusProjeto.concluida:

@@ -30,10 +30,12 @@ class SisLiminarDetalheScreen extends StatefulWidget {
   final String? meuSetorCompetenteId;
 
   @override
-  State<SisLiminarDetalheScreen> createState() => _SisLiminarDetalheScreenState();
+  State<SisLiminarDetalheScreen> createState() =>
+      _SisLiminarDetalheScreenState();
 }
 
-class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with SingleTickerProviderStateMixin {
+class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tab;
   late final Future<LiminarPaciente?> _cargaPaciente;
 
@@ -80,7 +82,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
 
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final agora = DateTime.now();
-    final vencido = l.prazoFinal != null && agora.isAfter(DateTime(l.prazoFinal!.year, l.prazoFinal!.month, l.prazoFinal!.day, 23, 59, 59));
+    final vencido = l.prazoFinal != null &&
+        agora.isAfter(DateTime(l.prazoFinal!.year, l.prazoFinal!.month,
+            l.prazoFinal!.day, 23, 59, 59));
     final dur = duracaoAtePrazo(l.prazoFinal, agora);
 
     return Scaffold(
@@ -96,7 +100,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
           FutureBuilder<LiminarPaciente?>(
             future: _cargaPaciente,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) return const SizedBox.shrink();
+              if (snap.connectionState != ConnectionState.done)
+                return const SizedBox.shrink();
               final p = snap.data;
               if (p?.dataNascimento == null) return const SizedBox.shrink();
               final des = liminarFaixaDesalinhadaComDataNascimento(
@@ -108,18 +113,23 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
               return Material(
                 color: Colors.amber.shade50,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900),
+                      Icon(Icons.warning_amber_rounded,
+                          color: Colors.amber.shade900),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
                           'do paciente, o esperado na data de recebimento seria outra classificação. '
                           'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
-                          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade900),
+                          style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: Colors.grey.shade900),
                         ),
                       ),
                     ],
@@ -148,7 +158,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                           Expanded(
                             child: SelectableText(
                               l.processoSigadoc,
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w800),
                             ),
                           ),
                           if (!narrow) ..._acoesTopo(context, l),
@@ -156,14 +167,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                       ),
                       if (narrow) ...[
                         const SizedBox(height: 8),
-                        Wrap(spacing: 8, runSpacing: 8, children: _acoesTopo(context, l)),
+                        Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: _acoesTopo(context, l)),
                       ],
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         children: [
-                          _badge(l.status.labelPt, l.status == StatusLiminar.atrasada ? Colors.red : Colors.blue),
-                          if (l.urgencia || l.prioridade == PrioridadeLiminar.emergencia)
+                          _badge(
+                              l.status.labelPt,
+                              l.status == StatusLiminar.atrasada
+                                  ? Colors.red
+                                  : Colors.blue),
+                          if (l.urgencia ||
+                              l.prioridade == PrioridadeLiminar.emergencia)
                             _badge('Urgência', Colors.orange),
                         ],
                       ),
@@ -182,18 +201,24 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                           if (l.sexoPaciente == 'M' || l.sexoPaciente == 'F')
                             Chip(
                               avatar: Icon(
-                                l.sexoPaciente == 'M' ? Icons.male : Icons.female,
+                                l.sexoPaciente == 'M'
+                                    ? Icons.male
+                                    : Icons.female,
                                 size: 18,
                                 color: l.sexoPaciente == 'M'
                                     ? Colors.blue.shade800
                                     : Colors.pink.shade700,
                               ),
                               label: Text(
-                                l.sexoPaciente == 'M' ? 'Masculino' : 'Feminino',
+                                l.sexoPaciente == 'M'
+                                    ? 'Masculino'
+                                    : 'Feminino',
                               ),
                               visualDensity: VisualDensity.compact,
-                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
                             ),
                         ],
                       ),
@@ -209,12 +234,15 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.warning_amber_rounded, color: Colors.red.shade800),
+                              Icon(Icons.warning_amber_rounded,
+                                  color: Colors.red.shade800),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   'PRAZO VENCIDO — Esta liminar está em atraso e pode gerar sanções judiciais. Providências imediatas necessárias!',
-                                  style: TextStyle(color: Colors.red.shade900, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                      color: Colors.red.shade900,
+                                      fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],
@@ -225,7 +253,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
                             '${dur.inDays.abs()}d ${dur.inHours.remainder(24)}h VENCIDO',
-                            style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                                color: Colors.red, fontWeight: FontWeight.w800),
                           ),
                         ),
                     ],
@@ -276,9 +305,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
           'Esta ação não pode ser desfeita.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Excluir'),
           ),
@@ -319,8 +351,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
         icon: const Icon(Icons.check_circle_outline),
         label: const Text('Registrar cumprimento'),
       ),
-      OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.edit), label: const Text('Editar')),
-      OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.print), label: const Text('Imprimir')),
+      OutlinedButton.icon(
+          onPressed: () {},
+          icon: const Icon(Icons.edit),
+          label: const Text('Editar')),
+      OutlinedButton.icon(
+          onPressed: () {},
+          icon: const Icon(Icons.print),
+          label: const Text('Imprimir')),
       OutlinedButton.icon(
         style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade800),
         onPressed: () => _confirmarExcluirLiminar(context, l),
@@ -333,7 +371,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
   Widget _badge(String t, Color c) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: c.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(20)),
       child: Text(t, style: TextStyle(color: c, fontWeight: FontWeight.w700)),
     );
   }
@@ -349,8 +389,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(k, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                    Text(v, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(k,
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600)),
+                    Text(v,
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
                 ),
               );
@@ -360,14 +403,20 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             cell('Vara', l.vara),
             cell('Comarca', l.comarca),
             cell('Natureza', NaturezaLiminar.fromDb(l.natureza).labelPt),
-            cell('Valor da causa', NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ').format(l.valorCausa ?? 0)),
+            cell(
+                'Valor da causa',
+                NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ')
+                    .format(l.valorCausa ?? 0)),
             cell('Patrono', l.patrono ?? '—'),
             cell('Data recebimento', df.format(l.dataRecebimento)),
-            if (l.registradoEm != null) cell('Data/hora do registro', dtf.format(l.registradoEm!)),
-            if (l.registranteNome != null && l.registranteNome!.trim().isNotEmpty)
+            if (l.registradoEm != null)
+              cell('Data/hora do registro', dtf.format(l.registradoEm!)),
+            if (l.registranteNome != null &&
+                l.registranteNome!.trim().isNotEmpty)
               cell(
                 'Cadastrado por',
-                l.registranteMatricula != null && l.registranteMatricula!.trim().isNotEmpty
+                l.registranteMatricula != null &&
+                        l.registranteMatricula!.trim().isNotEmpty
                     ? '${l.registranteNome!.trim()} · mat. ${l.registranteMatricula!.trim()}'
                     : l.registranteNome!.trim(),
               ),
@@ -378,11 +427,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             cell('Técnico responsável', l.tecnicoResponsavelNome ?? '—'),
             cell('Setor competente', l.setorCompetente ?? '—'),
             if (l.enviadaAssessorEm != null)
-              cell('Envio ao assessor (fluxo)', dtf.format(l.enviadaAssessorEm!)),
+              cell('Envio ao assessor (fluxo)',
+                  dtf.format(l.enviadaAssessorEm!)),
             if (l.dataRecebimentoAssessor != null)
-              cell('Recebimento assessor', dtf.format(l.dataRecebimentoAssessor!)),
+              cell('Recebimento assessor',
+                  dtf.format(l.dataRecebimentoAssessor!)),
             if (l.setorRecebeuEncaminhamentoEm != null)
-              cell('Recebimento pelo setor', dtf.format(l.setorRecebeuEncaminhamentoEm!)),
+              cell('Recebimento pelo setor',
+                  dtf.format(l.setorRecebeuEncaminhamentoEm!)),
             if (l.prazoFinal != null)
               cell(
                 'Prazo final',
@@ -437,7 +489,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
               _kv('Componente', l.componente ?? '—'),
               _kv(
                 'Faixa etária',
-                FaixaEtariaLiminar.labelParaExibicao(l.faixaEtaria) ?? l.faixaEtaria ?? '—',
+                FaixaEtariaLiminar.labelParaExibicao(l.faixaEtaria) ??
+                    l.faixaEtaria ??
+                    '—',
               ),
               _kv('Representante', l.representante ?? '—'),
             ],
@@ -456,7 +510,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
               children: [
                 Row(
                   children: [
-                    Icon(Icons.flag_outlined, size: 18, color: Colors.teal.shade800),
+                    Icon(Icons.flag_outlined,
+                        size: 18, color: Colors.teal.shade800),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -473,7 +528,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                 const SizedBox(height: 6),
                 Text(
                   l.prioridadeDpEstadual.descricaoDetalhada,
-                  style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade900),
+                  style: TextStyle(
+                      fontSize: 12, height: 1.4, color: Colors.grey.shade900),
                 ),
               ],
             ),
@@ -482,7 +538,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             const SizedBox(height: 16),
             Text(
               'Itens solicitados',
-              style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+              style: TextStyle(
+                  fontWeight: FontWeight.w700, color: Colors.grey.shade800),
             ),
             const SizedBox(height: 8),
             ...l.atendimentoItens.map(
@@ -491,8 +548,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade600),
-                    Expanded(child: Text(i.displayLabel, style: const TextStyle(fontWeight: FontWeight.w500))),
+                    Icon(Icons.chevron_right,
+                        size: 18, color: Colors.grey.shade600),
+                    Expanded(
+                        child: Text(i.displayLabel,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w500))),
                   ],
                 ),
               ),
@@ -512,7 +573,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(k, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            Text(k,
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             Text(v, style: const TextStyle(fontWeight: FontWeight.w600)),
           ],
         ),
@@ -522,11 +584,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(
+          color: Colors.grey.shade100, borderRadius: BorderRadius.circular(8)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t, style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey.shade800)),
+          Text(t,
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, color: Colors.grey.shade800)),
           const SizedBox(height: 4),
           Text(v),
         ],
@@ -548,7 +613,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
         const SizedBox(height: 8),
         Text(
           'Fluxograma do processo',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
         ...etapas.map((e) {
@@ -571,14 +639,18 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             child: Card(
               color: bg,
               child: ListTile(
-                leading: CircleAvatar(backgroundColor: Colors.white, child: Text('${e.ordem}')),
-                title: Text(e.titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+                leading: CircleAvatar(
+                    backgroundColor: Colors.white, child: Text('${e.ordem}')),
+                title: Text(e.titulo,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(e.subtitulo ?? '—'),
                 trailing: Text(
                   e.situacao.replaceAll('_', ' '),
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: e.situacao == 'concluida' ? Colors.green.shade800 : Colors.grey.shade800,
+                    color: e.situacao == 'concluida'
+                        ? Colors.green.shade800
+                        : Colors.grey.shade800,
                   ),
                 ),
                 isThreeLine: true,
@@ -630,7 +702,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                     style: TextStyle(fontWeight: FontWeight.w800, color: cor),
                   ),
                   const SizedBox(height: 4),
-                  Text(msg, style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade900)),
+                  Text(msg,
+                      style: TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: Colors.grey.shade900)),
                 ],
               ),
             ),
@@ -655,7 +731,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
       children: [
         Text(
           'Ações do fluxo (registram data, hora, minuto e segundo)',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
         if (souAssessor &&
@@ -668,21 +747,25 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
           ),
         if (souSetor && l.dataEncaminhamentoSetor != null)
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.sidebarBg),
+            style: FilledButton.styleFrom(
+                backgroundColor: SisLiminarTheme.sidebarBg),
             onPressed: () => _dialogAtualizacaoSetor(context, l),
             icon: const Icon(Icons.edit_note_outlined),
-            label: const Text('Atualizar situação / situação geral / protocolo'),
+            label:
+                const Text('Atualizar situação / situação geral / protocolo'),
           ),
         if (!souAssessor && !souSetor)
           Text(
             'Logue-se como assessor designado ou selecione seu setor (ícone da pasta) para ver ações aqui.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+            style: TextStyle(
+                fontSize: 12, color: Colors.grey.shade700, height: 1.35),
           ),
       ],
     );
   }
 
-  Future<void> _dialogEncaminharAssessor(BuildContext context, Liminar l) async {
+  Future<void> _dialogEncaminharAssessor(
+      BuildContext context, Liminar l) async {
     final doc = TextEditingController();
     final prazo = TextEditingController(text: '5');
     final ok = await showDialog<bool>(
@@ -715,7 +798,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
           FilledButton(
             onPressed: () {
               if (doc.text.trim().isEmpty) return;
@@ -749,14 +834,16 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
         widget.onChanged();
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Encaminhamento registrado com data/hora.')),
+          const SnackBar(
+              content: Text('Encaminhamento registrado com data/hora.')),
         );
       }
     } catch (e) {
       doc.dispose();
       prazo.dispose();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro: $e')));
       }
     }
   }
@@ -764,7 +851,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
   Future<void> _dialogAtualizacaoSetor(BuildContext context, Liminar l) async {
     MarcadorUnificadoFluxo marcador = MarcadorUnificadoFluxo.analisado;
     SituacaoGeralLiminar sitGeral = l.situacaoGeral;
-    final compl = TextEditingController(text: l.classificacaoSituacaoComplemento ?? '');
+    final compl =
+        TextEditingController(text: l.classificacaoSituacaoComplemento ?? '');
     final proto = TextEditingController(text: l.numeroProtocolo ?? '');
     var registrarProtoAgora = false;
 
@@ -779,7 +867,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<MarcadorUnificadoFluxo>(
-                  value: marcador,
+                  initialValue: marcador,
                   decoration: const InputDecoration(
                     labelText: 'Situação / status no processo',
                     border: OutlineInputBorder(),
@@ -788,7 +876,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                       .map(
                         (m) => DropdownMenuItem(
                           value: m,
-                          child: Text(m.labelPt, overflow: TextOverflow.ellipsis),
+                          child:
+                              Text(m.labelPt, overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),
@@ -797,7 +886,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                   },
                 ),
                 const SizedBox(height: 12),
-                Text('Situação geral', style: Theme.of(ctx).textTheme.labelLarge),
+                Text('Situação geral',
+                    style: Theme.of(ctx).textTheme.labelLarge),
                 Wrap(
                   spacing: 8,
                   children: SituacaoGeralLiminar.values.map((e) {
@@ -813,7 +903,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                 TextField(
                   controller: compl,
                   decoration: const InputDecoration(
-                    labelText: 'Complemento (obrigatório se marcador for natureza: convênio, SUS, etc.)',
+                    labelText:
+                        'Complemento (obrigatório se marcador for natureza: convênio, SUS, etc.)',
                     border: OutlineInputBorder(),
                   ),
                   maxLines: 2,
@@ -828,7 +919,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
                 ),
                 CheckboxListTile(
                   value: registrarProtoAgora,
-                  onChanged: (v) => setL(() => registrarProtoAgora = v ?? false),
+                  onChanged: (v) =>
+                      setL(() => registrarProtoAgora = v ?? false),
                   title: const Text('Registrar data/hora do protocolo agora'),
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
@@ -836,14 +928,17 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
                 if (marcador.alvo == MarcadorAlvo.situacao &&
                     compl.text.trim().isEmpty) {
                   ScaffoldMessenger.of(ctx).showSnackBar(
                     const SnackBar(
-                      content: Text('Informe o complemento para este tipo de marcador.'),
+                      content: Text(
+                          'Informe o complemento para este tipo de marcador.'),
                     ),
                   );
                   return;
@@ -889,7 +984,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
       compl.dispose();
       proto.dispose();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro: $e')));
       }
     }
   }
@@ -901,17 +997,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen> with 
         child: Container(
           padding: const EdgeInsets.all(32),
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade400, style: BorderStyle.solid),
+            border: Border.all(
+                color: Colors.grey.shade400, style: BorderStyle.solid),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.cloud_upload_outlined, size: 48, color: Colors.grey.shade500),
+              Icon(Icons.cloud_upload_outlined,
+                  size: 48, color: Colors.grey.shade500),
               const SizedBox(height: 12),
               const Text('Clique ou arraste para adicionar documentos'),
-              Text('PDF, PNG, JPG, DOCX até 20MB', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-              if (l.anexos.isEmpty) Text('Nenhum documento anexado', style: TextStyle(color: Colors.grey.shade500)),
+              Text('PDF, PNG, JPG, DOCX até 20MB',
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+              if (l.anexos.isEmpty)
+                Text('Nenhum documento anexado',
+                    style: TextStyle(color: Colors.grey.shade500)),
             ],
           ),
         ),

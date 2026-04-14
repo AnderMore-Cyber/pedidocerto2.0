@@ -15,6 +15,8 @@ double progressoUnitarioTarefa(TaskProjetoModel task) {
       return 0;
     case TaskStatusProjeto.emAndamento:
       return 1 / 3;
+    case TaskStatusProjeto.impedida:
+      return 1 / 6;
     case TaskStatusProjeto.revisao:
       return 2 / 3;
     case TaskStatusProjeto.concluida:
@@ -47,3 +49,18 @@ double? percentualPlanoProjeto(ProjectTree? tree) {
   final m = nivelEtapas.reduce((a, b) => a + b) / nivelEtapas.length;
   return (100.0 * m).clamp(0.0, 100.0);
 }
+
+/// Progresso médio 0–1 das tarefas **ativas** da entrega (mesma base do cartão do Kanban).
+double progressoAgregadoEntregaSwimlane(ProjectDemandTree dt) {
+  final active = dt.tasks.where((t) => t.arquivadoAt == null).toList();
+  if (active.isEmpty) return 0;
+  var sum = 0.0;
+  for (final t in active) {
+    sum += progressoUnitarioTarefa(t);
+  }
+  return sum / active.length;
+}
+
+/// Percentual 0–100 para exibir na swimlane (entrega).
+int percentualEntregaSwimlaneArredondado(ProjectDemandTree dt) =>
+    (100 * progressoAgregadoEntregaSwimlane(dt)).round().clamp(0, 100);

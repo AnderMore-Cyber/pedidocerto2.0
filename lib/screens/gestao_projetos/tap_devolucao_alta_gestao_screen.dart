@@ -333,7 +333,14 @@ class _TapDevolucaoAltaGestaoScreenState extends State<TapDevolucaoAltaGestaoScr
           responsavelId: m.responsavelId,
           responsavelNome: m.responsavelNome,
           dependsOnDemandId: m.dependsOnDemandId,
+          marcoDeConclusao: m.marcoDeConclusao,
           incluidoAltaGestao: true,
+          arquivadoAt: m.arquivadoAt,
+          justificativa: m.justificativa,
+          objetivos: m.objetivos,
+          escopoInclui: m.escopoInclui,
+          escopoExclui: m.escopoExclui,
+          alinhamentoEstrategico: m.alinhamentoEstrategico,
         ),
       );
       await _repo.marcarInclusaoAltaGestaoArea(id, true);
