@@ -4,7 +4,7 @@ ALTER TABLE public.usuarios
   ADD COLUMN IF NOT EXISTS foto_perfil text;
 
 COMMENT ON COLUMN public.usuarios.foto_perfil IS
-  'Caminho no bucket fotos-perfil (ex.: {auth.uid}/foto.jpg).';
+  'Caminho no bucket fotos-perfil (ex.: {usuarios.id}/foto.jpg).';
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
@@ -24,54 +24,22 @@ CREATE POLICY "fotos_perfil_select"
   ON storage.objects FOR SELECT
   USING (bucket_id = 'fotos-perfil');
 
+-- Mesmo padrão de «logos-unidades»: autenticados gravam no bucket (path = {usuarios.id}/foto.jpg no app).
 DROP POLICY IF EXISTS "fotos_perfil_insert_own" ON storage.objects;
-CREATE POLICY "fotos_perfil_insert_own"
+DROP POLICY IF EXISTS "fotos_perfil_insert_authenticated" ON storage.objects;
+CREATE POLICY "fotos_perfil_insert_authenticated"
   ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (
-    bucket_id = 'fotos-perfil'
-    AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (
-        SELECT 1 FROM public.usuarios u
-        WHERE u.id = auth.uid() AND u.perfil_sistema = 'administrador'
-      )
-    )
-  );
+  WITH CHECK (bucket_id = 'fotos-perfil');
 
 DROP POLICY IF EXISTS "fotos_perfil_update_own" ON storage.objects;
-CREATE POLICY "fotos_perfil_update_own"
+DROP POLICY IF EXISTS "fotos_perfil_update_authenticated" ON storage.objects;
+CREATE POLICY "fotos_perfil_update_authenticated"
   ON storage.objects FOR UPDATE TO authenticated
-  USING (
-    bucket_id = 'fotos-perfil'
-    AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (
-        SELECT 1 FROM public.usuarios u
-        WHERE u.id = auth.uid() AND u.perfil_sistema = 'administrador'
-      )
-    )
-  )
-  WITH CHECK (
-    bucket_id = 'fotos-perfil'
-    AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (
-        SELECT 1 FROM public.usuarios u
-        WHERE u.id = auth.uid() AND u.perfil_sistema = 'administrador'
-      )
-    )
-  );
+  USING (bucket_id = 'fotos-perfil')
+  WITH CHECK (bucket_id = 'fotos-perfil');
 
 DROP POLICY IF EXISTS "fotos_perfil_delete_own" ON storage.objects;
-CREATE POLICY "fotos_perfil_delete_own"
+DROP POLICY IF EXISTS "fotos_perfil_delete_authenticated" ON storage.objects;
+CREATE POLICY "fotos_perfil_delete_authenticated"
   ON storage.objects FOR DELETE TO authenticated
-  USING (
-    bucket_id = 'fotos-perfil'
-    AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (
-        SELECT 1 FROM public.usuarios u
-        WHERE u.id = auth.uid() AND u.perfil_sistema = 'administrador'
-      )
-    )
-  );
+  USING (bucket_id = 'fotos-perfil');
