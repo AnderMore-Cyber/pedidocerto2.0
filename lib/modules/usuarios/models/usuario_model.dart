@@ -1,5 +1,7 @@
 import '../../sistema/modulo_sistema.dart';
 
+const _usuarioModelFotoPerfilUnset = Object();
+
 class UsuarioModel {
   final String? id;
   final String nome;
@@ -19,6 +21,9 @@ class UsuarioModel {
   final String? setorLotacao;
   final String? situacao;
   final String? cargo;
+
+  /// Caminho no bucket `fotos-perfil` (ex.: `{userId}/foto.jpg`). Exibição via URL pública.
+  final String? fotoPerfilPath;
 
   /// Perfil no sistema: 'pendente_aprovacao' | 'usuario' | 'administrador'
   final String? perfilSistema;
@@ -52,6 +57,7 @@ class UsuarioModel {
     this.setorLotacao,
     this.situacao,
     this.cargo,
+    this.fotoPerfilPath,
     this.perfilSistema,
     this.modulosLiberados = const [],
     this.modulosSolicitados = const [],
@@ -105,6 +111,7 @@ class UsuarioModel {
       setorLotacao: json['setor_lotacao'] as String?,
       situacao: json['situacao'] as String?,
       cargo: json['cargo'] as String?,
+      fotoPerfilPath: json['foto_perfil'] as String?,
       perfilSistema: json['perfil_sistema'] as String?,
       modulosLiberados: _modulosLiberadosFromJson(json),
       modulosSolicitados: _listaDeJson(json['modulos_solicitados']),
@@ -135,6 +142,7 @@ class UsuarioModel {
       'setor_lotacao': setorLotacao,
       'situacao': situacao ?? 'Ativo',
       'cargo': cargo,
+      'foto_perfil': fotoPerfilPath,
       if (perfilSistema != null) 'perfil_sistema': perfilSistema,
       'modulos_liberados': modulosLiberados,
       'modulos_solicitados': modulosSolicitados,
@@ -163,6 +171,7 @@ class UsuarioModel {
     String? setorLotacao,
     String? situacao,
     String? cargo,
+    Object? fotoPerfilPath = _usuarioModelFotoPerfilUnset,
     String? perfilSistema,
     List<String>? modulosLiberados,
     List<String>? modulosSolicitados,
@@ -190,6 +199,9 @@ class UsuarioModel {
       setorLotacao: setorLotacao ?? this.setorLotacao,
       situacao: situacao ?? this.situacao,
       cargo: cargo ?? this.cargo,
+      fotoPerfilPath: identical(fotoPerfilPath, _usuarioModelFotoPerfilUnset)
+          ? this.fotoPerfilPath
+          : fotoPerfilPath as String?,
       perfilSistema: perfilSistema ?? this.perfilSistema,
       modulosLiberados: modulosLiberados ?? this.modulosLiberados,
       modulosSolicitados: modulosSolicitados ?? this.modulosSolicitados,

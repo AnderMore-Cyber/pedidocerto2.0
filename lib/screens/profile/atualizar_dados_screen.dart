@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,12 +16,15 @@ import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repositor
 import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../modules/usuarios/services/perfil_foto_storage_service.dart';
 import '../../utils/input_formatters.dart';
+import '../../utils/perfil_foto_compress.dart';
 import '../../utils/opcoes_cargo.dart';
 import '../../utils/opcoes_escolaridade_formacao.dart';
 import '../../services/web_push_logout_cleanup.dart';
 import '../../widgets/constrained_content.dart';
 import '../../widgets/seletor_busca_dialog.dart';
+import '../../widgets/usuario_perfil_avatar.dart';
 
 class AtualizarDadosScreen extends StatefulWidget {
   const AtualizarDadosScreen({
@@ -132,6 +136,10 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   bool _solicitarProjetos = false;
   bool _solicitarJuridica = false;
   bool _solicitarPessoas = false;
+
+  final _fotoStorage = PerfilFotoStorageService();
+  Uint8List? _fotoPendenteJpeg;
+  bool _removerFotoMarcado = false;
 
   @override
   void initState() {
@@ -260,6 +268,145 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     _setorLotacaoSelecionada = u.setorLotacao;
     _situacao.text = u.situacao ?? 'Ativo';
     _carregarCargo(u.cargo);
+    _fotoPendenteJpeg = null;
+    _removerFotoMarcado = false;
+  }
+
+  Future<void> _escolherFotoPerfil() async {
+    final r = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+      withData: true,
+    );
+    if (r == null || r.files.isEmpty) return;
+    final bytes = r.files.first.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível ler o arquivo.')),
+        );
+      }
+      return;
+    }
+    try {
+      final jpeg = comprimirFotoPerfil(bytes);
+      setState(() {
+        _fotoPendenteJpeg = jpeg;
+        _removerFotoMarcado = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    }
+  }
+
+  void _marcarRemoverFoto() {
+    setState(() {
+      _removerFotoMarcado = true;
+      _fotoPendenteJpeg = null;
+    });
+  }
+
+  Widget _previewFotoNoFormulario() {
+    final nome = _nome.text.trim().isNotEmpty
+        ? _nome.text.trim()
+        : (_usuario?.nome ?? 'Usuário');
+    if (_fotoPendenteJpeg != null) {
+      return ClipOval(
+        child: Image.memory(
+          _fotoPendenteJpeg!,
+          width: 96,
+          height: 96,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        ),
+      );
+    }
+    if (!_removerFotoMarcado &&
+        (_usuario?.fotoPerfilPath != null &&
+            _usuario!.fotoPerfilPath!.trim().isNotEmpty)) {
+      final url = _fotoStorage.getPublicUrl(_usuario!.fotoPerfilPath);
+      return UsuarioPerfilAvatar(
+        nome: nome,
+        fotoPublicUrl: url.isEmpty ? null : url,
+        radius: 48,
+      );
+    }
+    return UsuarioPerfilAvatar(nome: nome, radius: 48);
+  }
+
+  Widget _secaoFotoPerfil() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Foto de perfil',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Opcional. A imagem é reduzida automaticamente (até 512 px) e salva em JPEG para economizar espaço. '
+                'A exibição no portal é circular.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Colors.grey.shade700,
+                    ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _previewFotoNoFormulario(),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: _saving ? null : _escolherFotoPerfil,
+                          icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                          label: const Text('Escolher imagem'),
+                        ),
+                        if (_fotoPendenteJpeg != null ||
+                            (!_removerFotoMarcado &&
+                                (_usuario?.fotoPerfilPath?.isNotEmpty ??
+                                    false)))
+                          TextButton.icon(
+                            onPressed: _saving ? null : _marcarRemoverFoto,
+                            icon: const Icon(Icons.delete_outline, size: 20),
+                            label: const Text('Remover'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _processarFotoNoStorage(String usuarioId) async {
+    if (_removerFotoMarcado) {
+      await _fotoStorage.deleteByPath(_usuario?.fotoPerfilPath);
+      return null;
+    }
+    if (_fotoPendenteJpeg != null) {
+      return _fotoStorage.uploadJpeg(_fotoPendenteJpeg!, usuarioId);
+    }
+    return _usuario?.fotoPerfilPath;
   }
 
   /// Carrega setores vinculados à unidade de lotação atual (Secretaria Adjunta ou Unidade). Limpa setor se não pertencer à nova lista.
@@ -414,6 +561,13 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     setState(() => _saving = true);
     // Salvamento parcial: só nome e e-mail são obrigatórios; demais campos podem ficar em branco
     try {
+      String? pathFoto = _usuario?.fotoPerfilPath;
+      final idExistente = _usuario?.id;
+
+      if (idExistente != null) {
+        pathFoto = await _processarFotoNoStorage(idExistente);
+      }
+
       final usuario = UsuarioModel(
         id: _usuario?.id,
         nome: _nome.text.trim(),
@@ -441,6 +595,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         situacao:
             _situacao.text.trim().isEmpty ? 'Ativo' : _situacao.text.trim(),
         cargo: _cargoParaSalvar.isEmpty ? null : _cargoParaSalvar,
+        fotoPerfilPath: pathFoto,
         perfilSistema: _editandoOutroUsuario
             ? (_perfilSistemaSelecionado ??
                 _usuario?.perfilSistema ??
@@ -469,9 +624,24 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         final atualizado = await _repository.updateUsuario(paraSalvar);
         _usuario = atualizado;
       } else {
-        final criado = await _repository.createUsuario(usuario);
-        _usuario = criado;
+        final criadoBase = await _repository.createUsuario(
+          usuario.copyWith(fotoPerfilPath: null),
+        );
+        final novoId = criadoBase.id;
+        if (novoId == null) {
+          throw Exception('Falha ao obter ID do usuário criado.');
+        }
+        final pathNovo = await _processarFotoNoStorage(novoId);
+        final comFoto = pathNovo != null
+            ? await _repository.updateUsuario(
+                criadoBase.copyWith(fotoPerfilPath: pathNovo),
+              )
+            : criadoBase;
+        _usuario = comFoto;
       }
+
+      _fotoPendenteJpeg = null;
+      _removerFotoMarcado = false;
       // Atualiza o nome no Auth (user_metadata) para refletir no app (drawer, barra do usuário).
       if (!_editandoOutroUsuario) {
         try {
@@ -497,11 +667,13 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         final msg = e.toString();
         if (msg.contains('PGRST204') ||
             msg.contains('data_vencimento_contrato') ||
+            msg.contains('foto_perfil') ||
             msg.contains('schema cache')) {
           setState(() => _erro =
-              'Falta adicionar colunas na tabela "usuarios" no Supabase.\n\n'
+              'Falta adicionar colunas na tabela "usuarios" no Supabase (ou a coluna foto_perfil / bucket de fotos).\n\n'
                   'No painel do Supabase: SQL Editor > New query > cole e execute o conteúdo do arquivo:\n'
-                  'supabase/ADICIONAR_COLUNAS_USUARIOS.sql\n\n'
+                  'supabase/migrations/20260414120000_usuario_foto_perfil.sql\n\n'
+                  '(Ou, para colunas antigas de contrato: supabase/ADICIONAR_COLUNAS_USUARIOS.sql)\n\n'
                   'Depois tente salvar novamente.');
         } else {
           setState(() => _erro = msg);
@@ -609,6 +781,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  _secaoFotoPerfil(),
                   _campo(
                       'Nome completo *',
                       _nome,

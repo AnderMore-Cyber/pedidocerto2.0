@@ -19,6 +19,9 @@ import '../../config/web_push_config.dart';
 import '../../modules/notificacoes/repositories/web_push_subscription_repository.dart';
 import '../../services/pwa_portal/pwa_portal_support.dart';
 import '../../services/web_push/web_push_browser.dart';
+import '../../modules/usuarios/services/perfil_foto_storage_service.dart';
+import '../../widgets/aniversariantes_mes_calendar_card.dart';
+import '../../widgets/usuario_perfil_avatar.dart';
 
 bool _podeAdministrarModuloSes(UsuarioModel? u, String moduloId) {
   if (u == null) return false;
@@ -46,8 +49,8 @@ class PortalModulosScreen extends StatefulWidget {
 class _PortalModulosScreenState extends State<PortalModulosScreen> {
   final _repo = UsuarioRepository();
   ({int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
-  List<UsuarioModel> _aniversariantesMes = [];
-  bool _carregandoAniv = true;
+  final GlobalKey<AniversariantesMesCalendarCardState> _anivCalKey =
+      GlobalKey<AniversariantesMesCalendarCardState>();
 
   @override
   void initState() {
@@ -59,20 +62,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _carregarResumoNotificacoesAdmin();
-      _carregarAniversariantes();
     });
-  }
-
-  Future<void> _carregarAniversariantes() async {
-    setState(() => _carregandoAniv = true);
-    try {
-      final list = await _repo.getAniversariantesDoMes();
-      if (mounted) setState(() => _aniversariantesMes = list);
-    } catch (_) {
-      if (mounted) setState(() => _aniversariantesMes = []);
-    } finally {
-      if (mounted) setState(() => _carregandoAniv = false);
-    }
   }
 
   @override
@@ -88,7 +78,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _carregarResumoNotificacoesAdmin();
-      _carregarAniversariantes();
+      _anivCalKey.currentState?.irParaMesCorrente();
     }
   }
 
@@ -603,9 +593,10 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
   }
 
   Future<void> _onRefreshPortal() async {
+    final cal = _anivCalKey.currentState;
     await Future.wait<void>([
       _carregarResumoNotificacoesAdmin(),
-      _carregarAniversariantes(),
+      if (cal != null) cal.recarregar(),
     ]);
   }
 
@@ -616,6 +607,11 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     final theme = Theme.of(context);
     final hoje = DateTime.now();
     final dataHoje = DateFormat("EEEE, d 'de' MMMM 'de' y", 'pt_BR').format(hoje);
+    final fotoPublicLogado = () {
+      final p = u?.fotoPerfilPath?.trim();
+      if (p == null || p.isEmpty) return null;
+      return PerfilFotoStorageService().getPublicUrl(p);
+    }();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
@@ -668,17 +664,12 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         surfaceTintColor: Colors.transparent,
         shadowColor: const Color(0x12000000),
         actions: [
-          CircleAvatar(
+          UsuarioPerfilAvatar(
+            nome: nome,
+            fotoPublicUrl: fotoPublicLogado,
             radius: 18,
             backgroundColor: PedidoCertoTheme.brandNavy.withValues(alpha: 0.12),
-            child: Text(
-              _iniciaisParaAvatar(nome),
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: PedidoCertoTheme.brandNavy,
-              ),
-            ),
+            initialsColor: PedidoCertoTheme.brandNavy,
           ),
           const SizedBox(width: 6),
           TextButton.icon(
@@ -729,10 +720,11 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 960;
-                  final aniv = _PortalAniversariantesCard(
-                    carregando: _carregandoAniv,
-                    aniversariantes: _aniversariantesMes,
-                    mesReferencia: hoje,
+                  final aniv = AniversariantesMesCalendarCard(
+                    key: _anivCalKey,
+                    carregarAniversariantes: (ref) =>
+                        _repo.getAniversariantesDoMes(referencia: ref),
+                    usuarioLogado: u,
                   );
                   final colunaPrincipal = <Widget>[
                     DecoratedBox(
@@ -757,14 +749,31 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Bem-vindo(a), $nome',
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: const Color(0xFF0F172A),
-                                letterSpacing: -0.5,
-                                height: 1.2,
-                              ),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                UsuarioPerfilAvatar(
+                                  nome: nome,
+                                  fotoPublicUrl: fotoPublicLogado,
+                                  radius: 28,
+                                  backgroundColor: PedidoCertoTheme.brandNavy
+                                      .withValues(alpha: 0.12),
+                                  initialsColor: PedidoCertoTheme.brandNavy,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    'Bem-vindo(a), $nome',
+                                    style: theme.textTheme.headlineSmall
+                                        ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF0F172A),
+                                      letterSpacing: -0.5,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -938,222 +947,6 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
       ),
     );
     await _carregarResumoNotificacoesAdmin();
-  }
-}
-
-String _iniciaisParaAvatar(String nome) {
-  final partes = nome
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((s) => s.isNotEmpty)
-      .take(2)
-      .toList();
-  if (partes.isEmpty) return '?';
-  if (partes.length == 1) {
-    final s = partes[0];
-    return s.isNotEmpty ? s[0].toUpperCase() : '?';
-  }
-  final a = partes[0].isNotEmpty ? partes[0][0] : '';
-  final b = partes[1].isNotEmpty ? partes[1][0] : '';
-  return ('$a$b').toUpperCase();
-}
-
-/// Colaboradores com [UsuarioModel.nascimento] no mês corrente (cadastro aprovado).
-class _PortalAniversariantesCard extends StatelessWidget {
-  const _PortalAniversariantesCard({
-    required this.carregando,
-    required this.aniversariantes,
-    required this.mesReferencia,
-  });
-
-  final bool carregando;
-  final List<UsuarioModel> aniversariantes;
-  final DateTime mesReferencia;
-
-  static const int _maxLista = 14;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final nomeMes = DateFormat.MMMM('pt_BR').format(
-      DateTime(mesReferencia.year, mesReferencia.month, 1),
-    );
-    final tituloMes = nomeMes.isNotEmpty
-        ? '${nomeMes[0].toUpperCase()}${nomeMes.substring(1)}'
-        : nomeMes;
-    final exibir = aniversariantes.length > _maxLista
-        ? aniversariantes.sublist(0, _maxLista)
-        : aniversariantes;
-    final restantes = aniversariantes.length - exibir.length;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: PedidoCertoTheme.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF8B5CF6).withValues(alpha: 0.07),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 14, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-                        const Color(0xFF8B5CF6).withValues(alpha: 0.07),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.cake_outlined,
-                    color: Color(0xFF6D28D9),
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Aniversariantes do mês',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      Text(
-                        tituloMes,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: const Color(0xFF64748B),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (carregando)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(strokeWidth: 2.4),
-                  ),
-                ),
-              )
-            else if (aniversariantes.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4, top: 4),
-                child: Text(
-                  'Nenhum colaborador com data de nascimento neste mês. '
-                  'Datas são preenchidas em «Meus dados» / cadastro de usuários.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF64748B),
-                    height: 1.45,
-                  ),
-                ),
-              )
-            else ...[
-              for (final p in exibir)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor:
-                            const Color(0xFF8B5CF6).withValues(alpha: 0.14),
-                        child: Text(
-                          _iniciaisParaAvatar(p.nome),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF5B21B6),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.nome,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF0F172A),
-                                height: 1.25,
-                              ),
-                            ),
-                            if (p.cargo != null &&
-                                p.cargo!.trim().isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                p.cargo!.trim(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: const Color(0xFF64748B),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        DateFormat('d MMM', 'pt_BR').format(p.nascimento!),
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF6D28D9),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (restantes > 0)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'E mais $restantes colaborador(es) neste mês.',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: const Color(0xFF64748B),
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
   }
 }
 
