@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../theme/pedido_certo_theme.dart';
 import '../../modules/permissoes/services/permissao_service.dart';
+import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/ultimos_acessos_repository.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
@@ -152,6 +153,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   List<UsuarioModel> _usuarios = [];
   String? _erro;
   bool _carregando = true;
+  bool _primeiraCargaConcluida = false;
   /// Tela inicial: 'dashboard'. Gestão de usuários: hub admin ou KPI (admin).
   String? _selectedMenuId = 'dashboard';
   /// true = função admin (exceto o hub) aberta pelo hub; Voltar retorna ao hub.
@@ -218,6 +220,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   String? _filtroUnidadeLotacao;
   String? _filtroSetorLotacao;
   bool _mostrarApenasPendentesAtivacao = false;
+  final Set<String> _usuariosLiberandoModulos = <String>{};
   final _controllerMatricula = TextEditingController();
   final _controllerNome = TextEditingController();
   final _controllerCargo = TextEditingController();
@@ -252,7 +255,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         nav.pushReplacementNamed(path);
       });
     }
-    _carregar();
+    _carregar(exibirLoading: true);
     _loadBackground();
     _iniciarAtualizacaoDashboardTempoReal();
   }
@@ -373,11 +376,15 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     return m;
   }
 
-  Future<void> _carregar() async {
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
+  Future<void> _carregar({bool exibirLoading = false}) async {
+    if (mounted) {
+      setState(() {
+        if (exibirLoading || !_primeiraCargaConcluida) {
+          _carregando = true;
+        }
+        _erro = null;
+      });
+    }
     try {
       final futures = <Future>[
         _repository.getUsuarios(),
@@ -464,13 +471,17 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _usuariosOnlineIds = onlineIds;
           _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
           _carregando = false;
+          _primeiraCargaConcluida = true;
         });
       }
     } catch (e, st) {
-      setState(() {
-        _erro = '$e\n$st';
-        _carregando = false;
-      });
+      if (mounted) {
+        setState(() {
+          _erro = '$e\n$st';
+          _carregando = false;
+          _primeiraCargaConcluida = true;
+        });
+      }
     }
   }
 
@@ -635,6 +646,94 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             backgroundColor: Colors.red,
           ),
         );
+      }
+    }
+  }
+
+  Future<void> _liberarAcessoModuloDireto(UsuarioModel u) async {
+    final id = u.id;
+    if (id == null || id.isEmpty || !_ehAdmin) return;
+    final modulosSemAcesso = ModuloSistema.todosModulosPortal
+        .where((moduloId) => !u.temAcessoModulo(moduloId))
+        .toList();
+    if (modulosSemAcesso.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${u.nome} já tem acesso a todos os módulos.')),
+      );
+      return;
+    }
+
+    final moduloIdSelecionado = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Liberar acesso para ${u.nome}'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Selecione o módulo para liberação imediata (sem solicitação prévia do usuário).',
+              ),
+              const SizedBox(height: 12),
+              ...modulosSemAcesso.map(
+                (moduloId) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(ModuloSistema.icone(moduloId)),
+                  title: Text(ModuloSistema.titulo(moduloId)),
+                  subtitle: Text(
+                    u.modulosSolicitados.contains(moduloId)
+                        ? 'Solicitação pendente'
+                        : 'Sem solicitação pendente',
+                  ),
+                  onTap: () => Navigator.of(ctx).pop(moduloId),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (moduloIdSelecionado == null || !mounted) return;
+    setState(() => _usuariosLiberandoModulos.add(id));
+    try {
+      await _repository.aprovarAcessoModulo(
+        usuario: u,
+        moduloId: moduloIdSelecionado,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Acesso liberado para ${u.nome} em ${ModuloSistema.titulo(moduloIdSelecionado)}.',
+            ),
+          ),
+        );
+        widget.onPerfilAtualizado?.call();
+        await _carregar();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao liberar acesso: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _usuariosLiberandoModulos.remove(id));
       }
     }
   }
@@ -1425,14 +1524,15 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final crossAxisCount = width > 900 ? 5 : width > 640 ? 4 : width > 400 ? 3 : 2;
+        final childAspectRatio =
+            width > 1200 ? 2.35 : width > 1000 ? 2.15 : width > 800 ? 1.95 : width > 640 ? 1.75 : 1.35;
         return GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: crossAxisCount,
           mainAxisSpacing: 8,
           crossAxisSpacing: 8,
-          childAspectRatio:
-              width > 1200 ? 2.95 : width > 1000 ? 2.7 : width > 800 ? 2.35 : width > 640 ? 2.05 : 1.6,
+          childAspectRatio: childAspectRatio,
           padding: EdgeInsets.zero,
           children: lista.map((u) => _buildCardUsuarioGrid(context, u)).toList(),
         );
@@ -1462,7 +1562,62 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     return DateFormat('dd/MM HH:mm').format(local);
   }
 
+  Widget _buildChipsModulosUsuario(BuildContext context, UsuarioModel u) {
+    const modulos = <String>[
+      ModuloSistema.sigmaH,
+      ModuloSistema.projetosSes,
+      ModuloSistema.juridicaSes,
+      ModuloSistema.pessoasSes,
+    ];
+    const labels = <String, String>{
+      ModuloSistema.sigmaH: 'Sigma-H',
+      ModuloSistema.projetosSes: 'Projetos',
+      ModuloSistema.juridicaSes: 'Jurídica',
+      ModuloSistema.pessoasSes: 'Pessoas',
+    };
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: modulos.map((moduloId) {
+          final liberado = u.temAcessoModulo(moduloId);
+          final bgColor = liberado
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+              : Colors.grey.withValues(alpha: 0.18);
+          final textColor =
+              liberado ? Theme.of(context).colorScheme.primary : Colors.grey.shade700;
+          final borderColor = liberado
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.4)
+              : Colors.grey.withValues(alpha: 0.35);
+          return Padding(
+            padding: const EdgeInsets.only(right: 3),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(color: borderColor),
+              ),
+              child: Text(
+                labels[moduloId] ?? ModuloSistema.titulo(moduloId),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: textColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 8.2,
+                    ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildCardUsuarioGrid(BuildContext context, UsuarioModel u) {
+    final liberandoModulo =
+        u.id != null && _usuariosLiberandoModulos.contains(u.id!);
     final online = _usuarioEstaOnline(u);
     final corStatus = online ? Colors.green.shade700 : Colors.red.shade700;
     final fundoStatus = online
@@ -1629,37 +1784,52 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       u.id!.isNotEmpty &&
                       u.id != widget.usuarioLogado?.id) ...[
                     const Spacer(),
-                    PopupMenuButton<String>(
-                      tooltip: 'Ações de acesso',
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Icons.more_vert,
-                        size: 16,
-                        color: Colors.blueGrey.shade700,
+                    if (liberandoModulo)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      PopupMenuButton<String>(
+                        tooltip: 'Ações de acesso',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Icons.more_vert,
+                          size: 16,
+                          color: Colors.blueGrey.shade700,
+                        ),
+                        onSelected: (v) {
+                          if (v == 'desativar') {
+                            unawaited(_confirmarDesativarAcesso(u));
+                          } else if (v == 'reativar') {
+                            unawaited(_confirmarReativarAcesso(u));
+                          } else if (v == 'liberar-modulo') {
+                            unawaited(_liberarAcessoModuloDireto(u));
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'liberar-modulo',
+                            child: Text('Liberar acesso a módulo'),
+                          ),
+                          if (!u.isAcessoDesativado)
+                            const PopupMenuItem(
+                              value: 'desativar',
+                              child: Text('Desativar acesso'),
+                            ),
+                          if (u.isAcessoDesativado)
+                            const PopupMenuItem(
+                              value: 'reativar',
+                              child: Text('Reativar acesso'),
+                            ),
+                        ],
                       ),
-                      onSelected: (v) {
-                        if (v == 'desativar') {
-                          unawaited(_confirmarDesativarAcesso(u));
-                        } else if (v == 'reativar') {
-                          unawaited(_confirmarReativarAcesso(u));
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        if (!u.isAcessoDesativado)
-                          const PopupMenuItem(
-                            value: 'desativar',
-                            child: Text('Desativar acesso'),
-                          ),
-                        if (u.isAcessoDesativado)
-                          const PopupMenuItem(
-                            value: 'reativar',
-                            child: Text('Reativar acesso'),
-                          ),
-                      ],
-                    ),
                   ],
                 ],
               ),
+              const SizedBox(height: 2),
+              _buildChipsModulosUsuario(context, u),
             ],
           ),
         ),
