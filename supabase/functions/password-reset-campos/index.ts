@@ -24,6 +24,11 @@ function onlyDigits(s: string) {
   return s.replace(/\D/g, "");
 }
 
+function situacaoAcessoBloqueada(situacao: string | null | undefined): boolean {
+  const s = String(situacao ?? "Ativo").trim().toLowerCase();
+  return s === "inativo" || s === "desativado";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: CORS_HEADERS, status: 204 });
@@ -57,7 +62,7 @@ Deno.serve(async (req) => {
 
   const { data: row, error: qErr } = await supabase
     .from("usuarios")
-    .select("matricula,documento,contato,nascimento,perfil_sistema")
+    .select("matricula,documento,contato,nascimento,perfil_sistema,situacao")
     .ilike("email", email)
     .maybeSingle();
 
@@ -74,6 +79,13 @@ Deno.serve(async (req) => {
     return json(200, {
       encontrado: true,
       pendente_aprovacao: true,
+    });
+  }
+
+  if (situacaoAcessoBloqueada(row.situacao as string | null)) {
+    return json(200, {
+      encontrado: true,
+      acesso_desativado: true,
     });
   }
 

@@ -551,6 +551,94 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     }
   }
 
+  Future<void> _confirmarDesativarAcesso(UsuarioModel u) async {
+    final id = u.id;
+    if (id == null || id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Desativar acesso'),
+        content: Text(
+          '«${u.nome}» não poderá mais entrar no sistema até que um administrador reative o acesso.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Desativar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repository.definirSituacaoAcesso(id: id, ativo: false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Acesso desativado: ${u.nome}')),
+        );
+        widget.onPerfilAtualizado?.call();
+        _carregar();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao desativar: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmarReativarAcesso(UsuarioModel u) async {
+    final id = u.id;
+    if (id == null || id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reativar acesso'),
+        content: Text(
+          '«${u.nome}» voltará a poder entrar no sistema com a senha atual.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reativar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repository.definirSituacaoAcesso(id: id, ativo: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Acesso reativado: ${u.nome}')),
+        );
+        widget.onPerfilAtualizado?.call();
+        _carregar();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao reativar: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   /// Navegador da área de conteúdo (mantém o menu visível). Se null, usa o root.
   NavigatorState? get _contentNavigator => _contentNavKey.currentState;
 
@@ -1446,6 +1534,17 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+              if (u.isAcessoDesativado) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Acesso desativado',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Colors.deepOrange.shade800,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 9,
+                      ),
+                ),
+              ],
               const SizedBox(height: 1),
               Row(
                 children: [
@@ -1524,6 +1623,39 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
+                    ),
+                  ] else if (_ehAdmin &&
+                      u.id != null &&
+                      u.id!.isNotEmpty &&
+                      u.id != widget.usuarioLogado?.id) ...[
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: 'Ações de acesso',
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.more_vert,
+                        size: 16,
+                        color: Colors.blueGrey.shade700,
+                      ),
+                      onSelected: (v) {
+                        if (v == 'desativar') {
+                          unawaited(_confirmarDesativarAcesso(u));
+                        } else if (v == 'reativar') {
+                          unawaited(_confirmarReativarAcesso(u));
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        if (!u.isAcessoDesativado)
+                          const PopupMenuItem(
+                            value: 'desativar',
+                            child: Text('Desativar acesso'),
+                          ),
+                        if (u.isAcessoDesativado)
+                          const PopupMenuItem(
+                            value: 'reativar',
+                            child: Text('Reativar acesso'),
+                          ),
+                      ],
                     ),
                   ],
                 ],

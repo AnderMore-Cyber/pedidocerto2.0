@@ -190,6 +190,17 @@ class _RecuperarSenhaIdentidadeScreenState
         return;
       }
 
+      if (data['acesso_desativado'] == true) {
+        if (mounted) {
+          setState(() {
+            _cadastroEncontrado = false;
+            _emailChave = null;
+            _msgBusca = mensagemAcessoDesativado;
+          });
+        }
+        return;
+      }
+
       if (mounted) {
         setState(() {
           _cadastroEncontrado = true;

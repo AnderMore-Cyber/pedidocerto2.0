@@ -100,8 +100,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           FutureBuilder<LiminarPaciente?>(
             future: _cargaPaciente,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done)
+              if (snap.connectionState != ConnectionState.done) {
                 return const SizedBox.shrink();
+              }
               final p = snap.data;
               if (p?.dataNascimento == null) return const SizedBox.shrink();
               final des = liminarFaixaDesalinhadaComDataNascimento(

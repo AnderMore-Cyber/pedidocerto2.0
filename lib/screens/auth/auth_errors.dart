@@ -2,6 +2,10 @@
 const mensagemCadastroAguardaAdministrador =
     'Solicitação de cadastro foi enviada ao Administrador';
 
+/// Login bloqueado quando o administrador desativou o cadastro em `usuarios.situacao`.
+const mensagemAcessoDesativado =
+    'Seu acesso ao sistema foi desativado. Entre em contato com o administrador.';
+
 /// Converte mensagens de erro do Supabase para texto amigável em português.
 String mensagemErroAuthAmigavel(String mensagem) {
   var raw = mensagem.trim();

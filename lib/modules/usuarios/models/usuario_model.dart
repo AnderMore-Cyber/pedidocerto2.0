@@ -208,6 +208,12 @@ class UsuarioModel {
   bool get isPendenteAprovacao => perfilSistema == 'pendente_aprovacao';
   bool get isAdministrador => perfilSistema == 'administrador';
 
+  /// Acesso ao portal bloqueado (ex.: administrador desativou o cadastro).
+  bool get isAcessoDesativado {
+    final s = (situacao ?? 'Ativo').trim().toLowerCase();
+    return s == 'inativo' || s == 'desativado';
+  }
+
   /// Cadastro analisado no Macro Sigma-H (não está em `pendente_aprovacao`).
   bool get cadastroAprovadoNoSistema => !isPendenteAprovacao;
 

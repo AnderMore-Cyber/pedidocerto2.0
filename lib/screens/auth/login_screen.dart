@@ -76,11 +76,22 @@ class _LoginScreenState extends State<LoginScreen> {
         email: email,
         password: _passwordController.text,
       );
-      final uid = Supabase.instance.client.auth.currentUser?.id;
-      if (uid != null) {
-        try {
-          final usuario = await UsuarioRepository().getUsuarioById(uid);
-          if (usuario != null && usuario.isPendenteAprovacao) {
+      try {
+        final usuario = await UsuarioRepository().getUsuarioByEmail(email);
+        if (usuario != null) {
+          if (usuario.isAcessoDesativado) {
+            await Supabase.instance.client.auth.signOut();
+            if (mounted) {
+              setState(() {
+                _erro = null;
+                _avisoTopoLocal = mensagemAcessoDesativado;
+                _tipoAvisoTopoLocal = LoginAvisoTopoTipo.erro;
+                _loading = false;
+              });
+            }
+            return;
+          }
+          if (usuario.isPendenteAprovacao) {
             await Supabase.instance.client.auth.signOut();
             if (mounted) {
               setState(() {
@@ -92,9 +103,9 @@ class _LoginScreenState extends State<LoginScreen> {
             }
             return;
           }
-        } catch (_) {
-          // Falha ao ler perfil: não bloqueia o login (RLS / rede).
         }
+      } catch (_) {
+        // Falha ao ler perfil: não bloqueia o login (RLS / rede).
       }
       if (mounted) widget.onLoginSuccess?.call();
     } on AuthException catch (e) {

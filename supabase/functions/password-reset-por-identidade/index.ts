@@ -40,6 +40,11 @@ function onlyDigits(s: string) {
   return s.replace(/\D/g, "");
 }
 
+function situacaoAcessoBloqueada(situacao: string | null | undefined): boolean {
+  const s = String(situacao ?? "Ativo").trim().toLowerCase();
+  return s === "inativo" || s === "desativado";
+}
+
 /**
  * auth.users.id pelo e-mail. Em muitos projetos public.usuarios.id ≠ auth.users.id;
  * atualizar senha deve usar sempre o id do Auth.
@@ -154,7 +159,7 @@ Deno.serve(async (req) => {
 
   const { data: row, error: qErr } = await supabase
     .from("usuarios")
-    .select("id,nome,email,matricula,documento,contato,nascimento,perfil_sistema")
+    .select("id,nome,email,matricula,documento,contato,nascimento,perfil_sistema,situacao")
     .ilike("email", email)
     .maybeSingle();
 
@@ -173,6 +178,12 @@ Deno.serve(async (req) => {
   if (row.perfil_sistema === "pendente_aprovacao") {
     return json(403, {
       error: "Sua conta ainda aguarda aprovação. Não é possível redefinir a senha por aqui; entre em contato com o administrador.",
+    });
+  }
+
+  if (situacaoAcessoBloqueada(row.situacao as string | null)) {
+    return json(403, {
+      error: "Este cadastro teve o acesso desativado. Entre em contato com o administrador.",
     });
   }
 

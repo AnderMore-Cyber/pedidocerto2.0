@@ -327,6 +327,18 @@ class _LoggedInWrapperState extends State<LoggedInWrapper> {
     }
     try {
       final u = await UsuarioRepository().getUsuarioByEmail(email);
+      if (u != null && u.isAcessoDesativado) {
+        if (mounted) {
+          setState(() {
+            _carregandoPerfil = false;
+          });
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(content: Text(mensagemAcessoDesativado)),
+          );
+        }
+        await Supabase.instance.client.auth.signOut();
+        return;
+      }
       if (u != null && u.isPendenteAprovacao) {
         widget.onContaPendenteDeAprovacao?.call();
         await Supabase.instance.client.auth.signOut();

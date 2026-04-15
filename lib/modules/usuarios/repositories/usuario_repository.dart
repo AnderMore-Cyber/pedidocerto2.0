@@ -301,6 +301,20 @@ class UsuarioRepository {
     return UsuarioModel.fromJson(response);
   }
 
+  /// Define [situacao] como `Ativo` ou `Inativo` (gestão de acessos pelo administrador).
+  Future<UsuarioModel> definirSituacaoAcesso({
+    required String id,
+    required bool ativo,
+  }) async {
+    final atual = await getUsuarioById(id);
+    if (atual == null) {
+      throw Exception('Usuário não encontrado.');
+    }
+    return updateUsuario(
+      atual.copyWith(situacao: ativo ? 'Ativo' : 'Inativo'),
+    );
+  }
+
   Future<UsuarioModel> updateUsuario(UsuarioModel usuario) async {
     if (usuario.id == null) {
       throw Exception('ID do usuário não pode ser nulo para atualização');
