@@ -14,6 +14,7 @@ import 'screens/auth/auth_errors.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'screens/auth/nova_senha_screen.dart';
+import 'screens/auth/recuperar_senha_identidade_screen.dart';
 import 'screens/configuracoes/configuracoes_screen.dart';
 import 'screens/profile/atualizar_dados_screen.dart';
 import 'screens/organograma/organograma_screen.dart';
@@ -145,6 +146,7 @@ class AuthWrapper extends StatefulWidget {
 
 class _AuthWrapperState extends State<AuthWrapper> {
   bool _showRegister = false;
+  bool _showRecuperarSenhaIdentidade = false;
 
   /// Enquanto `true`, não monta o painel logado (evita flash de «Meu perfil» no pós-cadastro).
   bool _suprimePerfilDurantePosCadastro = false;
@@ -216,10 +218,26 @@ class _AuthWrapperState extends State<AuthWrapper> {
         },
       );
     }
+    if (_showRecuperarSenhaIdentidade) {
+      return RecuperarSenhaIdentidadeScreen(
+        onVoltar: () => setState(() {
+          _showRecuperarSenhaIdentidade = false;
+        }),
+        onLoginSuccess: () {
+          setState(() {
+            _showRecuperarSenhaIdentidade = false;
+            _showRegister = false;
+            _mensagemAvisoLogin = null;
+            _loginAvisoTipo = null;
+          });
+        },
+      );
+    }
     if (_showRegister) {
       return RegisterScreen(
         onNavigateToLogin: () => setState(() {
           _showRegister = false;
+          _showRecuperarSenhaIdentidade = false;
           _suprimePerfilDurantePosCadastro = false;
           _mensagemAvisoLogin = null;
           _loginAvisoTipo = null;
@@ -246,6 +264,13 @@ class _AuthWrapperState extends State<AuthWrapper> {
     return LoginScreen(
       onNavigateToRegister: () => setState(() {
         _showRegister = true;
+        _showRecuperarSenhaIdentidade = false;
+        _mensagemAvisoLogin = null;
+        _loginAvisoTipo = null;
+      }),
+      onAbrirRecuperarSenhaIdentidade: () => setState(() {
+        _showRecuperarSenhaIdentidade = true;
+        _showRegister = false;
         _mensagemAvisoLogin = null;
         _loginAvisoTipo = null;
       }),

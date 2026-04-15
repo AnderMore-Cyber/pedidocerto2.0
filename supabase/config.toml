@@ -370,6 +370,13 @@ deno_version = 2
 [functions.web-push-notify]
 verify_jwt = true
 
+# Recuperação de senha por dados do cadastro (sem e-mail); chamada sem sessão.
+[functions.password-reset-por-identidade]
+verify_jwt = false
+
+[functions.password-reset-campos]
+verify_jwt = false
+
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 

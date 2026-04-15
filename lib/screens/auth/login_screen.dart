@@ -20,6 +20,7 @@ class LoginScreen extends StatefulWidget {
     super.key,
     this.onNavigateToRegister,
     this.onLoginSuccess,
+    this.onAbrirRecuperarSenhaIdentidade,
     this.avisoTopo,
     this.avisoTopoTipo,
     this.onFecharAvisoTopo,
@@ -27,6 +28,9 @@ class LoginScreen extends StatefulWidget {
 
   final VoidCallback? onNavigateToRegister;
   final VoidCallback? onLoginSuccess;
+
+  /// Fluxo de redefinição por dados do cadastro (sem e-mail).
+  final VoidCallback? onAbrirRecuperarSenhaIdentidade;
 
   /// Mensagem destacada (ex.: cadastro enviado, aguardando aprovação).
   final String? avisoTopo;
@@ -144,94 +148,11 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _esqueciMinhaSenha() async {
-    final email = _emailController.text.trim().toLowerCase();
-    String? emailParaEnvio = email.isNotEmpty ? email : null;
-
-    if (emailParaEnvio == null && mounted) {
-      final controller = TextEditingController();
-      final result = await showDialog<String>(
-        context: context,
-        builder: (context) {
-          return AlertDialog(
-            title: const Text('Redefinir senha'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Informe o e-mail da sua conta. Enviaremos um link para redefinir a senha.',
-                  style: TextStyle(fontSize: 14),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: controller,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'E-mail',
-                    hintText: 'seu@email.com',
-                    border: OutlineInputBorder(),
-                  ),
-                  onSubmitted: (v) {
-                    final t = v.trim().toLowerCase();
-                    if (t.isNotEmpty) Navigator.of(context).pop(t);
-                  },
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final e = controller.text.trim().toLowerCase();
-                  if (e.isEmpty) return;
-                  Navigator.of(context).pop(e);
-                },
-                child: const Text('Enviar'),
-              ),
-            ],
-          );
-        },
-      );
-      emailParaEnvio = result;
-    }
-
-    if (emailParaEnvio == null || emailParaEnvio.isEmpty) return;
-
-    setState(() {
-      _erro = null;
-      _loading = true;
-    });
-    try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(emailParaEnvio);
-      if (mounted) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Se este e-mail estiver cadastrado, você receberá um link para redefinir a senha. Verifique a caixa de entrada e o spam.',
-            ),
-            duration: Duration(seconds: 6),
-          ),
-        );
-      }
-    } on AuthException catch (e) {
-      if (mounted) {
-        setState(() {
-          _erro = mensagemErroAuthAmigavel(e.message);
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erro = e.toString();
-          _loading = false;
-        });
-      }
+  void _esqueciMinhaSenha() {
+    final abrir = widget.onAbrirRecuperarSenhaIdentidade;
+    if (abrir != null) {
+      abrir();
+      return;
     }
   }
 
