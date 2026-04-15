@@ -6,7 +6,7 @@ import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 
-/// Aprovação de pedidos de adesão a um módulo SES-MT (administradores do módulo).
+/// Aprovação de pedidos de adesão a um módulo do portal (SES-MT ou Macro Sigma-H — este último só para administrador global).
 class AprovacaoModulosAdminScreen extends StatefulWidget {
   const AprovacaoModulosAdminScreen({
     super.key,

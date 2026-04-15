@@ -31,7 +31,7 @@ class UsuarioModel {
   /// Módulos liberados após aprovação (ex.: sigma_h, projetos_ses).
   final List<String> modulosLiberados;
 
-  /// Pedidos de adesão a módulos SES-MT ainda não analisados.
+  /// Pedidos de adesão a módulos do portal (Macro Sigma-H, SES-MT) ainda não liberados.
   final List<String> modulosSolicitados;
 
   final bool adminModuloProjetos;
@@ -74,15 +74,9 @@ class UsuarioModel {
     return [];
   }
 
-  /// Sem colunas no banco: usuários já aprovados tratam-se como tendo o Macro Sigma-H.
+  /// Só o que está em `modulos_liberados` no banco; cada módulo é liberado após solicitação e aprovação.
   static List<String> _modulosLiberadosFromJson(Map<String, dynamic> json) {
-    final parsed = _listaDeJson(json['modulos_liberados']);
-    if (parsed.isNotEmpty) return parsed;
-    final perfil = json['perfil_sistema'] as String?;
-    if (perfil == 'usuario' || perfil == 'administrador') {
-      return [ModuloSistema.sigmaH];
-    }
-    return [];
+    return _listaDeJson(json['modulos_liberados']);
   }
 
   factory UsuarioModel.fromJson(Map<String, dynamic> json) {
@@ -252,13 +246,9 @@ class UsuarioModel {
     }
   }
 
-  /// Ao aprovar cadastro no Macro Sigma-H: perfil usuário + acesso ao painel hospitalar.
-  UsuarioModel comAcessoSigmaHAprovado() {
-    final libs = List<String>.from(modulosLiberados);
-    if (!libs.contains(ModuloSistema.sigmaH)) {
-      libs.add(ModuloSistema.sigmaH);
-    }
-    return copyWith(perfilSistema: 'usuario', modulosLiberados: libs);
+  /// Aprova o cadastro como usuário ativo. Não altera [modulosLiberados]; cada módulo é solicitado e aprovado à parte.
+  UsuarioModel comCadastroUsuarioAprovado() {
+    return copyWith(perfilSistema: 'usuario');
   }
 
   /// Verdadeiro se o usuário pertence ao Gabinete do Secretário Adjunto de Gestão Hospitalar

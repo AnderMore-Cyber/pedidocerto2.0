@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,9 +24,9 @@ import '../../utils/perfil_foto_compress.dart';
 import '../../utils/opcoes_cargo.dart';
 import '../../utils/opcoes_escolaridade_formacao.dart';
 import '../../services/web_push_logout_cleanup.dart';
-import '../../widgets/constrained_content.dart';
 import '../../widgets/seletor_busca_dialog.dart';
 import '../../widgets/usuario_perfil_avatar.dart';
+import '../../theme/pedido_certo_theme.dart';
 
 class AtualizarDadosScreen extends StatefulWidget {
   const AtualizarDadosScreen({
@@ -36,6 +38,9 @@ class AtualizarDadosScreen extends StatefulWidget {
 
     /// Quando preenchido, administrador está editando outro usuário (carrega por id e permite alterar perfil).
     this.editingUserId,
+
+    /// Perfil próprio: inicia em modo visualização com «Editar minhas informações».
+    this.iniciarEmModoVisualizacaoPerfil = true,
   });
 
   final VoidCallback onIrParaPainel;
@@ -45,6 +50,9 @@ class AtualizarDadosScreen extends StatefulWidget {
   final bool podeAcessarPainel;
   final VoidCallback? onPerfilAtualizado;
   final String? editingUserId;
+
+  /// Ignorado quando [editingUserId] não é nulo (sempre formulário completo).
+  final bool iniciarEmModoVisualizacaoPerfil;
 
   @override
   State<AtualizarDadosScreen> createState() => _AtualizarDadosScreenState();
@@ -133,6 +141,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
 
   static const _opcoesCargo = opcoesCargo;
 
+  bool _solicitarSigmaH = false;
   bool _solicitarProjetos = false;
   bool _solicitarJuridica = false;
   bool _solicitarPessoas = false;
@@ -140,6 +149,16 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   final _fotoStorage = PerfilFotoStorageService();
   Uint8List? _fotoPendenteJpeg;
   bool _removerFotoMarcado = false;
+  bool _sincronizandoPerfil = false;
+
+  /// Módulos do portal com envio de solicitação em andamento.
+  final Set<String> _enviandoSolicitacaoModulo = {};
+
+  /// Modo «Meu perfil» (resumo) vs formulário de edição (próprio usuário).
+  bool _modoVisualizacaoPerfil = false;
+
+  /// Matrícula definida no cadastro / banco: não pode ser alterada pelo próprio usuário.
+  String? _matriculaCongelada;
 
   @override
   void initState() {
@@ -169,6 +188,298 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   String _formatDate(DateTime? d) => d == null
       ? ''
       : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  /// Nome e matrícula vindos do cadastro ficam em `user_metadata` do Auth; se não houver linha em `usuarios` ou campos vierem vazios, usa o metadata.
+  void _preencherCamposFaltantesComAuthMetadata(User user) {
+    final meta = user.userMetadata;
+    if (meta == null) return;
+    void fill(TextEditingController c, String key) {
+      if (c.text.trim().isNotEmpty) return;
+      final v = meta[key];
+      if (v == null) return;
+      final s = v.toString().trim();
+      if (s.isNotEmpty) c.text = s;
+    }
+
+    fill(_nome, 'nome');
+    fill(_matricula, 'matricula');
+  }
+
+  void _congelarMatricula() {
+    if (_editandoOutroUsuario) {
+      _matriculaCongelada = null;
+      return;
+    }
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    final db = _usuario?.matricula?.trim();
+    if (db != null && db.isNotEmpty) {
+      _matriculaCongelada = db;
+      return;
+    }
+    final meta = user.userMetadata?['matricula']?.toString().trim();
+    if (meta != null && meta.isNotEmpty) {
+      _matriculaCongelada = meta;
+      return;
+    }
+    final t = _matricula.text.trim();
+    _matriculaCongelada = t.isNotEmpty ? t : null;
+  }
+
+  void _definirModoInicialVisualizacao() {
+    _modoVisualizacaoPerfil =
+        !_editandoOutroUsuario && widget.iniciarEmModoVisualizacaoPerfil;
+  }
+
+  String? _matriculaParaSalvar() {
+    if (_editandoOutroUsuario) {
+      return _matricula.text.trim().isEmpty ? null : _matricula.text.trim();
+    }
+    if (_matriculaCongelada != null && _matriculaCongelada!.isNotEmpty) {
+      return _matriculaCongelada;
+    }
+    final t = _matricula.text.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  List<String> _resumoCamposPendentes() {
+    final f = <String>[];
+    if (_nascimento.text.trim().isEmpty) f.add('Data de nascimento');
+    if (_documento.text.trim().isEmpty) f.add('Documento (CPF)');
+    if (_contato.text.trim().isEmpty) f.add('Contato');
+    if ((_matricula.text.trim().isEmpty) && (_matriculaCongelada == null)) {
+      f.add('Matrícula');
+    }
+    if (_dataPosse.text.trim().isEmpty) f.add('Data de posse');
+    if (_regimeContratoSelecionado == null) f.add('Regime/Contrato');
+    if (_cargaHorariaSelecionada == null) f.add('Carga horária');
+    if (_escolaridadeSelecionada == null) f.add('Escolaridade');
+    if (_unidadeLotacaoSelecionada == null ||
+        _unidadeLotacaoSelecionada!.trim().isEmpty) {
+      f.add('Unidade de lotação');
+    }
+    return f;
+  }
+
+  String? _urlFotoPerfilPublica() {
+    if (!_removerFotoMarcado &&
+        _usuario?.fotoPerfilPath != null &&
+        _usuario!.fotoPerfilPath!.trim().isNotEmpty) {
+      final u = _fotoStorage.getPublicUrl(_usuario!.fotoPerfilPath);
+      return u.isEmpty ? null : u;
+    }
+    return null;
+  }
+
+  Widget _tituloSecaoFormulario(String titulo, {String? subtitulo}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            titulo,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+          ),
+          if (subtitulo != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitulo,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Colors.grey.shade700,
+                    height: 1.35,
+                  ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _cardModuloSesMt(String moduloId) {
+    final u = _usuario;
+    final theme = Theme.of(context);
+    final liberado = u?.temAcessoModulo(moduloId) ?? false;
+    final aguardando =
+        !liberado && (u?.modulosSolicitados.contains(moduloId) ?? false);
+    final enviando = _enviandoSolicitacaoModulo.contains(moduloId);
+
+    late final IconData icon;
+    late final Color iconColor;
+    late final String statusText;
+    late final Color? statusColor;
+    late final FontWeight? statusWeight;
+    if (liberado) {
+      icon = Icons.check_circle_rounded;
+      iconColor = Colors.green.shade700;
+      statusText = 'Acesso liberado';
+      statusColor = Colors.green.shade800;
+      statusWeight = FontWeight.w600;
+    } else if (aguardando) {
+      icon = Icons.hourglass_top_rounded;
+      iconColor = Colors.orange.shade800;
+      statusText = 'Solicitação enviada — aguardando análise';
+      statusColor = Colors.orange.shade900;
+      statusWeight = FontWeight.w600;
+    } else {
+      icon = Icons.lock_open_rounded;
+      iconColor = theme.colorScheme.primary;
+      statusText = 'Sem solicitação ativa';
+      statusColor = theme.colorScheme.onSurfaceVariant;
+      statusWeight = null;
+    }
+
+    final tituloModulo = ModuloSistema.titulo(moduloId);
+    final podeEnviar = u?.id != null && !liberado && !aguardando;
+
+    Widget blocoTitulo() {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: iconColor, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tituloModulo,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  statusText,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: statusColor,
+                    fontWeight: statusWeight,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final botaoSolicitar = FilledButton.tonalIcon(
+      onPressed: !podeEnviar || enviando
+          ? null
+          : () => _enviarSolicitacaoModulo(moduloId),
+      icon: enviando
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              ),
+            )
+          : const Icon(Icons.send_outlined, size: 20),
+      label: Text(enviando ? 'Enviando…' : 'Enviar solicitação'),
+    );
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final wide = c.maxWidth >= 520 && podeEnviar;
+            if (wide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: blocoTitulo()),
+                  const SizedBox(width: 16),
+                  botaoSolicitar,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                blocoTitulo(),
+                if (podeEnviar) ...[
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: botaoSolicitar,
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _secaoModulosAcessoSesMt() {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Acesso aos módulos do portal',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Macro Sigma-H e módulos SES-MT: use «Enviar solicitação» — o pedido é registrado na hora. '
+              '«Salvar dados» grava apenas as informações do formulário acima.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            const Divider(height: 24),
+            _cardModuloSesMt(ModuloSistema.sigmaH),
+            _cardModuloSesMt(ModuloSistema.projetosSes),
+            _cardModuloSesMt(ModuloSistema.juridicaSes),
+            _cardModuloSesMt(ModuloSistema.pessoasSes),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sincronizarSistemaComFeedback() async {
+    setState(() => _sincronizandoPerfil = true);
+    widget.onPerfilAtualizado?.call();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    setState(() => _sincronizandoPerfil = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Sincronização feita. Se o administrador já tiver aprovado, o painel será liberado.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   /// Inclui o valor já salvo nas opções se não estiver na lista (ex.: unidade/setor antigo).
   List<String> _opcoesComValorAtual(List<String> opcoes, String? valorAtual) {
@@ -206,6 +517,8 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
       } catch (e) {
         setState(() => _erro = e.toString());
       }
+      _congelarMatricula();
+      _definirModoInicialVisualizacao();
       setState(() => _loading = false);
       return;
     }
@@ -217,7 +530,6 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     }
     final email = user.email ?? '';
     _email.text = email;
-    _nome.text = user.userMetadata?['nome'] as String? ?? '';
 
     try {
       final results = await Future.wait([
@@ -237,6 +549,9 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         _preencherFormulario(u);
         _email.text = u.email ?? email;
       }
+      _preencherCamposFaltantesComAuthMetadata(user);
+      _congelarMatricula();
+      _definirModoInicialVisualizacao();
       await _carregarSetoresVinculados();
     } catch (e) {
       setState(() => _erro = e.toString());
@@ -245,6 +560,8 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   }
 
   void _preencherFormulario(UsuarioModel u) {
+    _solicitarSigmaH =
+        u.modulosSolicitados.contains(ModuloSistema.sigmaH);
     _solicitarProjetos =
         u.modulosSolicitados.contains(ModuloSistema.projetosSes);
     _solicitarJuridica =
@@ -525,34 +842,98 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     return null;
   }
 
-  List<String> _mergeModulosSolicitadosParaSalvar() {
+  /// Lista persistida em «Salvar dados»: reflete o que já está em [_usuario] (incl. solicitações enviadas pelo botão).
+  List<String> _modulosSolicitadosAtuaisParaPersistir() {
     final u = _usuario;
     if (u == null) {
       return [
+        if (_solicitarSigmaH) ModuloSistema.sigmaH,
         if (_solicitarProjetos) ModuloSistema.projetosSes,
         if (_solicitarJuridica) ModuloSistema.juridicaSes,
         if (_solicitarPessoas) ModuloSistema.pessoasSes,
       ];
     }
     final libs = u.modulosLiberados;
-    final next = <String>{};
-    for (final s in u.modulosSolicitados) {
-      if (!libs.contains(s)) next.add(s);
-    }
-    void apply(bool want, String id) {
-      if (libs.contains(id)) return;
-      if (want) {
-        next.add(id);
-      } else {
-        next.remove(id);
+    return u.modulosSolicitados
+        .where((s) => !libs.contains(s))
+        .toList()
+      ..sort();
+  }
+
+  void _sincronizarFlagsSolicitacaoDeUsuario(UsuarioModel u) {
+    _solicitarSigmaH = u.modulosSolicitados.contains(ModuloSistema.sigmaH);
+    _solicitarProjetos = u.modulosSolicitados.contains(ModuloSistema.projetosSes);
+    _solicitarJuridica = u.modulosSolicitados.contains(ModuloSistema.juridicaSes);
+    _solicitarPessoas = u.modulosSolicitados.contains(ModuloSistema.pessoasSes);
+  }
+
+  Future<void> _enviarSolicitacaoModulo(String moduloId) async {
+    final u = _usuario;
+    if (u?.id == null || _enviandoSolicitacaoModulo.contains(moduloId)) return;
+    setState(() => _enviandoSolicitacaoModulo.add(moduloId));
+    try {
+      final atualizado = await _repository.solicitarAcessoModuloSes(
+        usuario: u!,
+        moduloId: moduloId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _usuario = atualizado;
+        _sincronizarFlagsSolicitacaoDeUsuario(atualizado);
+        _enviandoSolicitacaoModulo.remove(moduloId);
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Solicitação enviada: ${ModuloSistema.titulo(moduloId)}.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      widget.onPerfilAtualizado?.call();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _enviandoSolicitacaoModulo.remove(moduloId));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: Colors.red.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     }
+  }
 
-    apply(_solicitarProjetos, ModuloSistema.projetosSes);
-    apply(_solicitarJuridica, ModuloSistema.juridicaSes);
-    apply(_solicitarPessoas, ModuloSistema.pessoasSes);
-    final list = next.toList()..sort();
-    return list;
+  double _paddingHorizontalPerfil(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    return w < 600 ? 16.0 : 24.0;
+  }
+
+  static const double _kMaxLarguraPerfil = 680;
+
+  /// Conteúdo centralizado com largura máxima em telas largas.
+  Widget _envolverScrollPerfilResponsivo({
+    required BuildContext context,
+    required Widget child,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hPad = _paddingHorizontalPerfil(context);
+        final maxW = math.min(_kMaxLarguraPerfil, constraints.maxWidth);
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxW),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 32),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _salvar() async {
@@ -575,8 +956,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         documento:
             _documento.text.trim().isEmpty ? null : _documento.text.trim(),
         contato: _contato.text.trim().isEmpty ? null : _contato.text.trim(),
-        matricula:
-            _matricula.text.trim().isEmpty ? null : _matricula.text.trim(),
+        matricula: _matriculaParaSalvar(),
         dataPosse: _parseDate(_dataPosse.text),
         regimeContrato: _regimeContratoSelecionado,
         dga: _dgaSelecionado,
@@ -604,7 +984,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         modulosLiberados: _usuario?.modulosLiberados ?? const [],
         modulosSolicitados: _editandoOutroUsuario
             ? (_usuario?.modulosSolicitados ?? const [])
-            : _mergeModulosSolicitadosParaSalvar(),
+            : _modulosSolicitadosAtuaisParaPersistir(),
         adminModuloProjetos: _usuario?.adminModuloProjetos ?? false,
         adminModuloJuridica: _usuario?.adminModuloJuridica ?? false,
         adminModuloPessoas: _usuario?.adminModuloPessoas ?? false,
@@ -642,11 +1022,21 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
 
       _fotoPendenteJpeg = null;
       _removerFotoMarcado = false;
+      if (!_editandoOutroUsuario) {
+        _congelarMatricula();
+        if (widget.iniciarEmModoVisualizacaoPerfil) {
+          _modoVisualizacaoPerfil = true;
+        }
+      }
       // Atualiza o nome no Auth (user_metadata) para refletir no app (drawer, barra do usuário).
       if (!_editandoOutroUsuario) {
         try {
+          final mat = _matriculaParaSalvar();
           await Supabase.instance.client.auth.updateUser(
-            UserAttributes(data: {'nome': _nome.text.trim()}),
+            UserAttributes(data: {
+              'nome': _nome.text.trim(),
+              if (mat != null && mat.isNotEmpty) 'matricula': mat,
+            }),
           );
         } catch (_) {}
       }
@@ -683,6 +1073,288 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     if (mounted) setState(() => _saving = false);
   }
 
+  void _voltarAoPerfilSemSalvar() {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (_usuario != null) {
+      _preencherFormulario(_usuario!);
+    }
+    if (user != null) {
+      _preencherCamposFaltantesComAuthMetadata(user);
+    }
+    _congelarMatricula();
+    setState(() => _modoVisualizacaoPerfil = true);
+  }
+
+  Widget _linhaResumoPerfil(String rotulo, String valor) {
+    final labelStyle = TextStyle(
+      fontWeight: FontWeight.w600,
+      color: Colors.grey.shade700,
+      fontSize: 13,
+    );
+    const valueStyle = TextStyle(fontSize: 15, height: 1.35);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          if (c.maxWidth < 420) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(rotulo, style: labelStyle),
+                const SizedBox(height: 6),
+                Text(valor, style: valueStyle),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: math.min(140.0, c.maxWidth * 0.38),
+                child: Text(rotulo, style: labelStyle),
+              ),
+              Expanded(child: Text(valor, style: valueStyle)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _corpoModoVisualizacao() {
+    final theme = Theme.of(context);
+    final nome =
+        _nome.text.trim().isNotEmpty ? _nome.text.trim() : (_usuario?.nome ?? '—');
+    final email = _email.text.trim().isNotEmpty
+        ? _email.text.trim()
+        : (_usuario?.email ?? '—');
+    final mat = (_matriculaCongelada != null && _matriculaCongelada!.isNotEmpty)
+        ? _matriculaCongelada!
+        : (_matricula.text.trim().isNotEmpty
+            ? _matricula.text.trim()
+            : '—');
+    final pendentes = _resumoCamposPendentes();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_erro != null) ...[
+          Card(
+            color: Colors.red.shade50,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_erro!,
+                  style: const TextStyle(color: Colors.red, fontSize: 13)),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (!widget.podeAcessarPainel) ...[
+          Card(
+            color: Colors.amber.shade50,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Icon(Icons.schedule, color: Colors.amber.shade800, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Sua conta está pendente de aprovação. Complete seus dados abaixo e aguarde a liberação por um administrador.',
+                      style: TextStyle(
+                          color: Colors.amber.shade900, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        Card(
+          elevation: 2,
+          shadowColor: Colors.black26,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: Colors.grey.shade200),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                UsuarioPerfilAvatar(
+                  nome: nome,
+                  fotoPublicUrl: _urlFotoPerfilPublica(),
+                  radius: 52,
+                  backgroundColor: PedidoCertoTheme.brandNavy.withValues(alpha: 0.12),
+                  initialsColor: PedidoCertoTheme.brandNavy,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  nome,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  email,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Identificação',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Divider(height: 24),
+                _linhaResumoPerfil('Matrícula', mat),
+                _linhaResumoPerfil(
+                  'Perfil',
+                  _usuario?.perfilSistema == 'pendente_aprovacao'
+                      ? 'Pendente de aprovação'
+                      : (_usuario?.perfilSistema ?? '—'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Dados complementares',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  pendentes.isEmpty
+                      ? 'Seu cadastro está completo nos campos principais. Você ainda pode revisar tudo em «Editar minhas informações».'
+                      : 'Itens que você ainda pode preencher ou revisar:',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.grey.shade700,
+                    height: 1.4,
+                  ),
+                ),
+                if (pendentes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ...pendentes.map(
+                    (t) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Icon(Icons.fiber_manual_record,
+                              size: 8, color: theme.colorScheme.outline),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(t)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (!widget.podeAcessarPainel) ...[
+          const SizedBox(height: 16),
+          Card(
+            elevation: 1,
+            color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.sync, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Sincronizar o sistema',
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Atualize o status da sua conta para verificar se o administrador já aprovou '
+                    'seu cadastro e liberou o acesso ao painel.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          height: 1.4,
+                        ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed:
+                        _sincronizandoPerfil ? null : _sincronizarSistemaComFeedback,
+                    icon: _sincronizandoPerfil
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync),
+                    label: Text(
+                      _sincronizandoPerfil
+                          ? 'Sincronizando...'
+                          : 'Sincronizar agora',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        _secaoModulosAcessoSesMt(),
+        const SizedBox(height: 28),
+        FilledButton.icon(
+          onPressed: () => setState(() => _modoVisualizacaoPerfil = false),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Editar minhas informações'),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+        ),
+        if (widget.podeAcessarPainel) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => widget.onIrParaPainel(),
+            icon: const Icon(Icons.dashboard_outlined),
+            label: const Text('Ir para o painel'),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -695,10 +1367,33 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
       );
     }
 
+    if (!_editandoOutroUsuario && _modoVisualizacaoPerfil) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Meu perfil'),
+          actions: [
+            if (widget.podeAcessarPainel)
+              TextButton.icon(
+                onPressed: () => widget.onIrParaPainel(),
+                icon: const Icon(Icons.dashboard, size: 20),
+                label: const Text('Painel'),
+              ),
+            _buildSairButton(),
+          ],
+        ),
+        body: SingleChildScrollView(
+          child: _envolverScrollPerfilResponsivo(
+            context: context,
+            child: _corpoModoVisualizacao(),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
-            _editandoOutroUsuario ? 'Editar usuário' : 'Atualizar informações'),
+            _editandoOutroUsuario ? 'Editar usuário' : 'Editar informações'),
         actions: [
           if (widget.podeAcessarPainel && !_editandoOutroUsuario)
             TextButton.icon(
@@ -710,14 +1405,13 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        child: ConstrainedContent(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+        child: _envolverScrollPerfilResponsivo(
+          context: context,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                   if (_erro != null) ...[
                     Card(
                       color: Colors.red.shade50,
@@ -771,8 +1465,8 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                             child: Text(
                               widget.podeAcessarPainel
                                   ? 'Você pode salvar a qualquer momento e voltar depois para completar. '
-                                      'Nascimento, documento, matrícula e data de posse não podem ser alterados após o primeiro salvamento. Seu nome pode ser editado quando quiser.'
-                                  : 'Você pode editar e salvar todos os seus dados a qualquer momento enquanto aguarda aprovação.',
+                                      'A matrícula não pode ser alterada. Nascimento, documento e data de posse não podem ser alterados após o primeiro salvamento. Seu nome pode ser editado quando quiser.'
+                                  : 'Você pode editar e salvar seus dados enquanto aguarda aprovação. A matrícula definida no cadastro não pode ser alterada.',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
@@ -780,7 +1474,12 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  _tituloSecaoFormulario(
+                    'Informações do usuário',
+                    subtitulo:
+                        'Dados pessoais e funcionais. A matrícula definida no cadastro não pode ser alterada.',
+                  ),
                   _secaoFotoPerfil(),
                   _campo(
                       'Nome completo *',
@@ -800,7 +1499,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                       _matricula,
                       null,
                       [FilteringTextInputFormatter.digitsOnly],
-                      _camposBloqueados),
+                      !_editandoOutroUsuario),
                   _campoData('Data de posse (DD/MM/AAAA)', _dataPosse,
                       _camposBloqueados),
                   _dropdown('Regime/Contrato', _regimeContratoSelecionado,
@@ -919,51 +1618,27 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                       }),
                     ),
                   if (!_editandoOutroUsuario) ...[
-                    const SizedBox(height: 8),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Módulos da Secretaria de Saúde (MT)',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Marque os módulos aos quais deseja solicitar adesão. '
-                              'Administradores de cada frente analisarão o pedido.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: Colors.grey.shade700),
-                            ),
-                            const SizedBox(height: 8),
-                            _checkboxModulo(ModuloSistema.projetosSes,
-                                _solicitarProjetos, (v) {
-                              setState(
-                                  () => _solicitarProjetos = v ?? false);
-                            }),
-                            _checkboxModulo(ModuloSistema.juridicaSes,
-                                _solicitarJuridica, (v) {
-                              setState(
-                                  () => _solicitarJuridica = v ?? false);
-                            }),
-                            _checkboxModulo(ModuloSistema.pessoasSes,
-                                _solicitarPessoas, (v) {
-                              setState(
-                                  () => _solicitarPessoas = v ?? false);
-                            }),
-                          ],
-                        ),
-                      ),
+                    const SizedBox(height: 20),
+                    _tituloSecaoFormulario(
+                      'Acesso aos módulos do portal',
+                      subtitulo:
+                          'Macro Sigma-H e SES-MT — separado das informações do usuário acima.',
                     ),
+                    _secaoModulosAcessoSesMt(),
                   ],
                   const SizedBox(height: 24),
+                  if (!_editandoOutroUsuario &&
+                      widget.iniciarEmModoVisualizacaoPerfil) ...[
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _voltarAoPerfilSemSalvar,
+                      icon: const Icon(Icons.person_outline),
+                      label: const Text('Voltar ao perfil'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   FilledButton.icon(
                     onPressed: _saving ? null : _salvar,
                     icon: _saving
@@ -989,7 +1664,6 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -1001,53 +1675,6 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         await Supabase.instance.client.auth.signOut();
         widget.onSair();
       },
-    );
-  }
-
-  Widget _checkboxModulo(
-    String moduloId,
-    bool valorSolicitacao,
-    ValueChanged<bool?> onChanged,
-  ) {
-    final u = _usuario;
-    final liberado = u?.temAcessoModulo(moduloId) ?? false;
-    final aguardando =
-        !liberado && (u?.modulosSolicitados.contains(moduloId) ?? false);
-
-    if (liberado) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.check_circle, color: Colors.green.shade700, size: 28),
-        title: Text(ModuloSistema.titulo(moduloId)),
-        subtitle: Text(
-          'Acesso liberado',
-          style: TextStyle(fontSize: 12, color: Colors.green.shade800, fontWeight: FontWeight.w600),
-        ),
-      );
-    }
-
-    if (aguardando) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.hourglass_top_rounded, color: Colors.orange.shade800, size: 28),
-        title: Text(ModuloSistema.titulo(moduloId)),
-        subtitle: Text(
-          'Pedido enviado — aguardando análise do administrador',
-          style: TextStyle(fontSize: 12, color: Colors.orange.shade900, fontWeight: FontWeight.w600),
-        ),
-      );
-    }
-
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(ModuloSistema.titulo(moduloId)),
-      subtitle: Text(
-        'Marque para solicitar acesso',
-        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-      ),
-      value: valorSolicitacao,
-      onChanged: onChanged,
-      controlAffinity: ListTileControlAffinity.leading,
     );
   }
 

@@ -43,12 +43,13 @@ Widget authPrimaryButton({
   required VoidCallback onPressed,
   required String label,
   bool loading = false,
+  bool enabled = true,
 }) {
   return SizedBox(
     width: double.infinity,
     height: 48,
     child: FilledButton(
-      onPressed: loading ? null : onPressed,
+      onPressed: (loading || !enabled) ? null : onPressed,
       style: FilledButton.styleFrom(
         backgroundColor: PedidoCertoTheme.primaryBlue,
         foregroundColor: Colors.white,

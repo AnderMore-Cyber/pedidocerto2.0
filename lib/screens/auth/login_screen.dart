@@ -2,20 +2,38 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../theme/pedido_certo_theme.dart';
 import 'auth_errors.dart';
 import 'auth_layout.dart';
 import 'auth_styles.dart';
+
+/// Estilo do aviso no topo do cartão de login.
+enum LoginAvisoTopoTipo {
+  sucesso,
+  informacao,
+  erro,
+}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
     this.onNavigateToRegister,
     this.onLoginSuccess,
+    this.avisoTopo,
+    this.avisoTopoTipo,
+    this.onFecharAvisoTopo,
   });
 
   final VoidCallback? onNavigateToRegister;
   final VoidCallback? onLoginSuccess;
+
+  /// Mensagem destacada (ex.: cadastro enviado, aguardando aprovação).
+  final String? avisoTopo;
+
+  /// Se omitido com [avisoTopo] preenchido, usa [LoginAvisoTopoTipo.informacao].
+  final LoginAvisoTopoTipo? avisoTopoTipo;
+  final VoidCallback? onFecharAvisoTopo;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -29,6 +47,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _loading = false;
   String? _erro;
+  String? _avisoTopoLocal;
+  LoginAvisoTopoTipo? _tipoAvisoTopoLocal;
 
   @override
   void dispose() {
@@ -39,17 +59,60 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _entrar() async {
     if (!mounted) return;
-    setState(() => _erro = null);
+    setState(() {
+      _erro = null;
+      _avisoTopoLocal = null;
+      _tipoAvisoTopoLocal = null;
+    });
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
+    final email = _emailController.text.trim().toLowerCase();
     try {
-      final email = _emailController.text.trim().toLowerCase();
       await Supabase.instance.client.auth.signInWithPassword(
         email: email,
         password: _passwordController.text,
       );
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid != null) {
+        try {
+          final usuario = await UsuarioRepository().getUsuarioById(uid);
+          if (usuario != null && usuario.isPendenteAprovacao) {
+            await Supabase.instance.client.auth.signOut();
+            if (mounted) {
+              setState(() {
+                _erro = null;
+                _avisoTopoLocal = mensagemCadastroAguardaAdministrador;
+                _tipoAvisoTopoLocal = LoginAvisoTopoTipo.sucesso;
+                _loading = false;
+              });
+            }
+            return;
+          }
+        } catch (_) {
+          // Falha ao ler perfil: não bloqueia o login (RLS / rede).
+        }
+      }
       if (mounted) widget.onLoginSuccess?.call();
     } on AuthException catch (e) {
+      final m = e.message.toLowerCase();
+      final credencialInvalidaPeloAuth = m.contains('invalid login') ||
+          m.contains('invalid email or password') ||
+          m.contains('invalid credentials');
+      if (credencialInvalidaPeloAuth && email.isNotEmpty) {
+        try {
+          final pendente =
+              await UsuarioRepository().emailTemCadastroPendenteAprovacao(email);
+          if (pendente && mounted) {
+            setState(() {
+              _erro = null;
+              _avisoTopoLocal = mensagemCadastroAguardaAdministrador;
+              _tipoAvisoTopoLocal = LoginAvisoTopoTipo.sucesso;
+              _loading = false;
+            });
+            return;
+          }
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           var msg = mensagemErroAuthAmigavel(e.message);
@@ -69,6 +132,16 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     }
     if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  void _fecharAvisosTopo() {
+    widget.onFecharAvisoTopo?.call();
+    if (mounted) {
+      setState(() {
+        _avisoTopoLocal = null;
+        _tipoAvisoTopoLocal = null;
+      });
+    }
   }
 
   Future<void> _esqueciMinhaSenha() async {
@@ -164,6 +237,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final textoAvisoTopo = widget.avisoTopo?.trim().isNotEmpty == true
+        ? widget.avisoTopo!.trim()
+        : _avisoTopoLocal?.trim().isNotEmpty == true
+            ? _avisoTopoLocal!.trim()
+            : null;
+    final tipoAvisoTopo = widget.avisoTopo?.trim().isNotEmpty == true
+        ? (widget.avisoTopoTipo ?? LoginAvisoTopoTipo.informacao)
+        : (_tipoAvisoTopoLocal ?? LoginAvisoTopoTipo.sucesso);
+
     return AuthLayout(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -176,6 +258,14 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (textoAvisoTopo != null) ...[
+                    _AvisoTopoLogin(
+                      texto: textoAvisoTopo,
+                      tipo: tipoAvisoTopo,
+                      onFechar: _fecharAvisosTopo,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   const Text(
                     'Login',
                     style: TextStyle(
@@ -294,6 +384,85 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AvisoTopoLogin extends StatelessWidget {
+  const _AvisoTopoLogin({
+    required this.texto,
+    required this.tipo,
+    this.onFechar,
+  });
+
+  final String texto;
+  final LoginAvisoTopoTipo tipo;
+  final VoidCallback? onFechar;
+
+  @override
+  Widget build(BuildContext context) {
+    late final Color fundo;
+    late final Color borda;
+    late final Color corTexto;
+    late final IconData icone;
+    switch (tipo) {
+      case LoginAvisoTopoTipo.sucesso:
+        fundo = const Color(0xFFE8F5E9);
+        borda = Colors.green.shade400;
+        corTexto = const Color(0xFF1B5E20);
+        icone = Icons.check_circle_outline;
+        break;
+      case LoginAvisoTopoTipo.erro:
+        fundo = Colors.red.shade50;
+        borda = Colors.red.shade200;
+        corTexto = Colors.red.shade900;
+        icone = Icons.error_outline;
+        break;
+      case LoginAvisoTopoTipo.informacao:
+        fundo = Colors.amber.shade50;
+        borda = Colors.amber.shade200;
+        corTexto = Colors.amber.shade900;
+        icone = Icons.info_outline;
+        break;
+    }
+    return Material(
+      color: fundo,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: borda),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icone, color: corTexto, size: 26),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                texto,
+                style: TextStyle(
+                  color: corTexto,
+                  fontSize: 14,
+                  height: 1.45,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            if (onFechar != null)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                icon: Icon(Icons.close, color: corTexto, size: 20),
+                onPressed: onFechar,
+              ),
+          ],
+        ),
       ),
     );
   }

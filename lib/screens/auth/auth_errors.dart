@@ -1,6 +1,20 @@
+/// Mensagem no topo do login após cadastro ou quando o perfil ainda está pendente.
+const mensagemCadastroAguardaAdministrador =
+    'Solicitação de cadastro foi enviada ao Administrador';
+
 /// Converte mensagens de erro do Supabase para texto amigável em português.
 String mensagemErroAuthAmigavel(String mensagem) {
-  final m = mensagem.toLowerCase();
+  var raw = mensagem.trim();
+  if (raw.startsWith('Exception:')) {
+    raw = raw.substring('Exception:'.length).trim();
+  }
+  if (raw.startsWith('PostgrestException')) {
+    final msgMatch = RegExp(r'message:\s*([^,)]+)').firstMatch(raw);
+    if (msgMatch != null) {
+      raw = msgMatch.group(1)?.trim().replaceAll('"', '') ?? raw;
+    }
+  }
+  final m = raw.toLowerCase();
   if (m.contains('email rate limit') ||
       m.contains('rate limit exceeded') ||
       m.contains('over_email_send_rate_limit') ||
@@ -32,5 +46,14 @@ String mensagemErroAuthAmigavel(String mensagem) {
   if (m.contains('password')) {
     return 'A senha deve ter no mínimo 6 caracteres.';
   }
-  return mensagem;
+  if (m.contains('já existe um usuário cadastrado') ||
+      m.contains('ja existe um usuario cadastrado')) {
+    if (m.contains('e-mail') ||
+        m.contains('email') ||
+        m.contains('este e-mail')) {
+      return 'Já existe uma conta com este e-mail. Faça login ou use «Esqueci minha senha».';
+    }
+    return 'Já existe um usuário cadastrado com estes dados. Verifique matrícula e e-mail ou fale com o suporte.';
+  }
+  return raw;
 }

@@ -48,7 +48,7 @@ class PortalModulosScreen extends StatefulWidget {
 
 class _PortalModulosScreenState extends State<PortalModulosScreen> {
   final _repo = UsuarioRepository();
-  ({int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
+  ({int sigmaH, int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
   final GlobalKey<AniversariantesMesCalendarCardState> _anivCalKey =
       GlobalKey<AniversariantesMesCalendarCardState>();
 
@@ -95,7 +95,9 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     final u = widget.usuarioLogado;
     final r = _resumoSolicitacoes;
     if (u == null || r == null) return 0;
-    if (u.isAdministrador) return r.projetos + r.juridica + r.pessoas;
+    if (u.isAdministrador) {
+      return r.sigmaH + r.projetos + r.juridica + r.pessoas;
+    }
     var n = 0;
     if (u.adminModuloProjetos) n += r.projetos;
     if (u.adminModuloJuridica) n += r.juridica;
@@ -114,7 +116,8 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _resumoSolicitacoes = (projetos: 0, juridica: 0, pessoas: 0),
+          () => _resumoSolicitacoes =
+              (sigmaH: 0, projetos: 0, juridica: 0, pessoas: 0),
         );
       }
     }
@@ -142,6 +145,13 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
 
     if (u.isAdministrador) {
       final filas = <({String id, String titulo, int n})>[];
+      if (r.sigmaH > 0) {
+        filas.add((
+          id: ModuloSistema.sigmaH,
+          titulo: ModuloSistema.titulo(ModuloSistema.sigmaH),
+          n: r.sigmaH,
+        ));
+      }
       if (r.projetos > 0) {
         filas.add((
           id: ModuloSistema.projetosSes,
@@ -341,40 +351,13 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
       return;
     }
 
-    if (id == ModuloSistema.sigmaH) {
-      if (!u.temAcessoModulo(ModuloSistema.sigmaH)) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Macro Sigma-H'),
-            content: const Text(
-              'Seu perfil ainda não tem permissão para o Macro Sigma-H. '
-              'O acesso é concedido por um administrador após análise do cadastro.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Ok'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _abrirMeusDados(context);
-                },
-                child: const Text('Meus dados'),
-              ),
-            ],
-          ),
-        );
-        return;
-      }
-      _abrirSigma(context);
-      return;
-    }
-
     if (!ModuloSistema.modulosSolicitaveisCadastro.contains(id)) return;
 
     if (u.temAcessoModulo(id)) {
+      if (id == ModuloSistema.sigmaH) {
+        _abrirSigma(context);
+        return;
+      }
       switch (id) {
         case ModuloSistema.projetosSes:
           _abrirProjetos(context);
@@ -399,14 +382,17 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
       return;
     }
 
+    final textoSolicitacao = id == ModuloSistema.sigmaH
+        ? 'Deseja solicitar acesso ao ${ModuloSistema.titulo(id)}? '
+            'Um administrador global verá o pedido na fila de aprovações.'
+        : 'Deseja solicitar acesso a ${ModuloSistema.titulo(id)}? '
+            'Os administradores do módulo verão o pedido na fila de aprovações.';
+
     final aceita = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(ModuloSistema.titulo(id)),
-        content: Text(
-          'Deseja solicitar acesso a ${ModuloSistema.titulo(id)}? '
-          'Os administradores do módulo verão o pedido na fila de aprovações.',
-        ),
+        content: Text(textoSolicitacao),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -786,7 +772,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                             const SizedBox(height: 14),
                             Text(
                               'Acesse os sistemas abaixo conforme o seu perfil. '
-                              'Módulos SES-MT podem exigir aprovação prévia; administradores '
+                              'Alguns módulos podem exigir solicitação e aprovação; administradores '
                               'globais têm acesso liberado.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: const Color(0xFF475569),
@@ -818,7 +804,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                                 ? 'Instale o portal na tela inicial e ative os alertas para '
                                     'receber avisos como em um aplicativo.'
                                 : 'Ative os alertas para ser notificado quando alguém solicitar '
-                                    'acesso a um módulo SES-MT ou quando o seu pedido for aprovado.',
+                                    'acesso a um módulo ou quando o seu pedido for aprovado.',
                             onInstall: () => _onPwaInstall(ctx),
                             onNotifications: () =>
                                 _onPwaNotifications(ctx),

@@ -81,25 +81,150 @@ class UsuarioRepository {
           final d = (u.documento ?? '').toLowerCase();
           final c = (u.cargo ?? '').toLowerCase();
           final e = (u.email ?? '').toLowerCase();
-          return n.contains(f) || d.contains(f) || c.contains(f) || e.contains(f);
+          return n.contains(f) ||
+              d.contains(f) ||
+              c.contains(f) ||
+              e.contains(f);
         })
         .take(limite)
         .toList()
       ..sort((a, b) => a.nome.compareTo(b.nome));
   }
 
-  Future<void> _verificarDuplicidade(UsuarioModel usuario) async {
-    // Verifica email
-    if (usuario.email != null && usuario.email!.trim().isNotEmpty) {
-      final query = _supabase
+  /// Antes do `signUp`: verifica matrícula sem exigir sessão (RPC `matricula_cadastro_disponivel`).
+  /// Lança se a resposta do servidor for inválida.
+  Future<bool> matriculaDisponivelParaCadastro(String matricula) async {
+    final m = matricula.trim();
+    if (m.isEmpty) return true;
+    final res = await _supabase.rpc(
+      'matricula_cadastro_disponivel',
+      params: {'p_matricula': m},
+    );
+    return _interpretarRpcBooleanoDisponivel(res);
+  }
+
+  /// Na tela de login: existe linha em `usuarios` com este e-mail e `pendente_aprovacao`.
+  Future<bool> emailTemCadastroPendenteAprovacao(String email) async {
+    final e = email.trim().toLowerCase();
+    if (e.isEmpty) return false;
+    final res = await _supabase.rpc(
+      'email_cadastro_pendente_aprovacao',
+      params: {'p_email': e},
+    );
+    return _interpretarRpcBooleanoOpcional(res);
+  }
+
+  /// Interpreta boolean vindo do PostgREST; valor inválido vira `false` (não bloqueia o login).
+  bool _interpretarRpcBooleanoOpcional(dynamic res) {
+    if (res is bool) return res;
+    if (res == null) return false;
+    if (res is String) {
+      final s = res.toLowerCase().trim();
+      if (s == 'true' || s == 't' || s == '1') return true;
+      if (s == 'false' || s == 'f' || s == '0') return false;
+    }
+    if (res is num) {
+      if (res == 1) return true;
+      if (res == 0) return false;
+    }
+    return false;
+  }
+
+  /// Resposta do PostgREST para função SQL que retorna boolean (formatos variam por plataforma).
+  bool _interpretarRpcBooleanoDisponivel(dynamic res) {
+    if (res is bool) return res;
+    if (res == null) {
+      throw Exception('Resposta vazia ao verificar matrícula.');
+    }
+    if (res is String) {
+      final s = res.toLowerCase().trim();
+      if (s == 'true' || s == 't' || s == '1') return true;
+      if (s == 'false' || s == 'f' || s == '0') return false;
+    }
+    if (res is num) {
+      if (res == 1) return true;
+      if (res == 0) return false;
+    }
+    throw Exception('Resposta inválida ao verificar matrícula.');
+  }
+
+  /// Apaga linhas `pendente_aprovacao` com o mesmo e-mail e matrícula mas outro [id],
+  /// até não restar conflito ou encontrar registro que não possa ser removido.
+  Future<void> _resolverConflitoEmailCadastro({
+    required String novoAuthId,
+    required String emailNorm,
+    required String? matricula,
+  }) async {
+    final mat = matricula?.trim();
+    if (mat == null || mat.isEmpty) {
+      await _falharSeEmailJaUsadoPorOutroId(novoAuthId, emailNorm);
+      return;
+    }
+
+    while (true) {
+      final response = await _supabase
           .from(_tableName)
-          .select('id')
-          .eq('email', usuario.email!.trim());
-      final result =
-          usuario.id != null ? await query.neq('id', usuario.id!) : await query;
-      if ((result as List).isNotEmpty) {
+          .select('id,perfil_sistema,matricula')
+          .eq('email', emailNorm)
+          .neq('id', novoAuthId);
+      final list = response as List<dynamic>;
+      if (list.isEmpty) {
+        return;
+      }
+
+      var removeuAlgum = false;
+      for (final raw in list) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        final pid = m['id'] as String?;
+        final perfil = m['perfil_sistema'] as String?;
+        final mrow = (m['matricula'] as String?)?.trim();
+        if (pid == null) continue;
+        final pendente = perfil == 'pendente_aprovacao';
+        if (pendente && mrow == mat) {
+          await _supabase.from(_tableName).delete().eq('id', pid);
+          removeuAlgum = true;
+        }
+      }
+
+      if (!removeuAlgum) {
         throw Exception('Já existe um usuário cadastrado com este e-mail.');
       }
+    }
+  }
+
+  Future<void> _falharSeEmailJaUsadoPorOutroId(
+    String novoAuthId,
+    String emailNorm,
+  ) async {
+    final response = await _supabase
+        .from(_tableName)
+        .select('id')
+        .eq('email', emailNorm)
+        .neq('id', novoAuthId);
+    if ((response as List).isNotEmpty) {
+      throw Exception('Já existe um usuário cadastrado com este e-mail.');
+    }
+  }
+
+  Future<void> _verificarDuplicidade(UsuarioModel usuario) async {
+    final idStr = usuario.id?.trim();
+    // Sem o UUID do Auth não dá para excluir «o próprio» registro na checagem —
+    // qualquer linha com o mesmo e-mail virava falso «duplicado» (ex.: sessão ainda não disponível após signUp).
+    if (idStr == null || idStr.isEmpty) {
+      throw Exception(
+        'CADASTRO_SEM_UID: não foi possível obter o identificador do usuário após o cadastro. '
+        'Confirme o e-mail, se solicitado, e entre pelo login — o perfil poderá ser concluído em seguida.',
+      );
+    }
+
+    // E-mail: remove cadastro pendente obsoleto (mesmo e-mail + mesma matrícula, outro id),
+    // típico após novo auth.users para o mesmo colaborador; depois confere se sobrou conflito real.
+    if (usuario.email != null && usuario.email!.trim().isNotEmpty) {
+      await _resolverConflitoEmailCadastro(
+        novoAuthId: idStr,
+        emailNorm: usuario.email!.trim(),
+        matricula: usuario.matricula?.trim(),
+      );
     }
 
     // Verifica matricula
@@ -108,8 +233,7 @@ class UsuarioRepository {
           .from(_tableName)
           .select('id')
           .eq('matricula', usuario.matricula!.trim());
-      final result =
-          usuario.id != null ? await query.neq('id', usuario.id!) : await query;
+      final result = await query.neq('id', idStr);
       if ((result as List).isNotEmpty) {
         throw Exception('Já existe um usuário cadastrado com esta matrícula.');
       }
@@ -121,8 +245,7 @@ class UsuarioRepository {
           .from(_tableName)
           .select('id')
           .eq('documento', usuario.documento!.trim());
-      final result =
-          usuario.id != null ? await query.neq('id', usuario.id!) : await query;
+      final result = await query.neq('id', idStr);
       if ((result as List).isNotEmpty) {
         throw Exception('Já existe um usuário cadastrado com este documento.');
       }
@@ -148,11 +271,31 @@ class UsuarioRepository {
 
   Future<UsuarioModel> createUsuario(UsuarioModel usuario) async {
     final usuarioFormatado = _formatarDados(usuario);
-    await _verificarDuplicidade(usuarioFormatado);
+    final uidJwtRaw = _supabase.auth.currentUser?.id;
+    final uidJwt = uidJwtRaw != null && uidJwtRaw.trim().isNotEmpty
+        ? uidJwtRaw.trim()
+        : null;
+    final uidModel = usuarioFormatado.id?.trim();
+    final resolvedId = (uidModel != null && uidModel.isNotEmpty)
+        ? uidModel
+        : (uidJwt != null && uidJwt.isNotEmpty ? uidJwt : null);
+
+    final paraGravar = resolvedId != null
+        ? usuarioFormatado.copyWith(id: resolvedId)
+        : usuarioFormatado;
+
+    if (resolvedId != null && resolvedId.isNotEmpty) {
+      final existente = await getUsuarioById(resolvedId);
+      if (existente != null) {
+        return existente;
+      }
+    }
+
+    await _verificarDuplicidade(paraGravar);
 
     final response = await _supabase
         .from(_tableName)
-        .insert(usuarioFormatado.toJson())
+        .insert(paraGravar.toJson())
         .select()
         .single();
     return UsuarioModel.fromJson(response);
@@ -207,7 +350,8 @@ class UsuarioRepository {
   Future<List<UsuarioModel>> listarUsuariosPorIds(Set<String> ids) async {
     if (ids.isEmpty) return [];
     final list = ids.toList();
-    final response = await _supabase.from(_tableName).select().inFilter('id', list);
+    final response =
+        await _supabase.from(_tableName).select().inFilter('id', list);
     final raw = response as List<dynamic>;
     return raw
         .map((e) => UsuarioModel.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -237,22 +381,21 @@ class UsuarioRepository {
         .toList();
   }
 
-  /// Usuários com pedido de adesão pendente a um módulo SES-MT (filtro no cliente).
+  /// Usuários com pedido de adesão pendente a um módulo do portal (filtro no cliente).
   Future<List<UsuarioModel>> getUsuariosPendentesModulo(String moduloId) async {
     final todos = await getUsuarios();
-    return todos
-        .where((u) => u.modulosSolicitados.contains(moduloId))
-        .toList()
+    return todos.where((u) => u.modulosSolicitados.contains(moduloId)).toList()
       ..sort((a, b) => a.nome.compareTo(b.nome));
   }
 
-  /// Pedido de adesão a um módulo SES-MT (portal / Meus dados). Idempotente.
+  /// Pedido de adesão a um módulo do portal (Macro Sigma-H ou SES-MT). Idempotente.
   Future<UsuarioModel> solicitarAcessoModuloSes({
     required UsuarioModel usuario,
     required String moduloId,
   }) async {
     if (!ModuloSistema.modulosSolicitaveisCadastro.contains(moduloId)) {
-      throw Exception('Solicitação não disponível para este módulo pelo portal.');
+      throw Exception(
+          'Solicitação não disponível para este módulo pelo portal.');
     }
     if (usuario.id == null) {
       throw Exception('Usuário inválido.');
@@ -270,14 +413,19 @@ class UsuarioRepository {
     return novo;
   }
 
-  /// Conta pares usuário×módulo SES com pedido pendente (solicitado e ainda não liberado).
-  Future<({int projetos, int juridica, int pessoas})>
+  /// Conta pares usuário×módulo com pedido pendente (solicitado e ainda não liberado).
+  Future<({int sigmaH, int projetos, int juridica, int pessoas})>
       getResumoSolicitacoesPendentesModulosSes() async {
     final todos = await getUsuarios();
+    var sigmaH = 0;
     var projetos = 0;
     var juridica = 0;
     var pessoas = 0;
     for (final u in todos) {
+      if (u.modulosSolicitados.contains(ModuloSistema.sigmaH) &&
+          !u.modulosLiberados.contains(ModuloSistema.sigmaH)) {
+        sigmaH++;
+      }
       if (u.modulosSolicitados.contains(ModuloSistema.projetosSes) &&
           !u.modulosLiberados.contains(ModuloSistema.projetosSes)) {
         projetos++;
@@ -291,10 +439,15 @@ class UsuarioRepository {
         pessoas++;
       }
     }
-    return (projetos: projetos, juridica: juridica, pessoas: pessoas);
+    return (
+      sigmaH: sigmaH,
+      projetos: projetos,
+      juridica: juridica,
+      pessoas: pessoas,
+    );
   }
 
-  /// Aprova acesso ao módulo SES-MT: retira de [modulos_solicitados] e inclui em [modulos_liberados].
+  /// Aprova acesso ao módulo: retira de [modulos_solicitados] e inclui em [modulos_liberados].
   Future<UsuarioModel> aprovarAcessoModulo({
     required UsuarioModel usuario,
     required String moduloId,
@@ -317,22 +470,20 @@ class UsuarioRepository {
   }
 
   /// Usuários aprovados com aniversário no mês de [referencia] (ordenados por dia).
-  Future<List<UsuarioModel>> getAniversariantesDoMes({DateTime? referencia}) async {
+  Future<List<UsuarioModel>> getAniversariantesDoMes(
+      {DateTime? referencia}) async {
     final ref = referencia ?? DateTime.now();
     final mes = ref.month;
-    final response = await _supabase
-        .from(_tableName)
-        .select()
-        .not('nascimento', 'is', null);
+    final response =
+        await _supabase.from(_tableName).select().not('nascimento', 'is', null);
     final list = (response as List<dynamic>)
         .map((e) => UsuarioModel.fromJson(Map<String, dynamic>.from(e as Map)))
         .where((u) {
-          final n = u.nascimento;
-          if (n == null || n.month != mes) return false;
-          if (u.isPendenteAprovacao) return false;
-          return true;
-        })
-        .toList();
+      final n = u.nascimento;
+      if (n == null || n.month != mes) return false;
+      if (u.isPendenteAprovacao) return false;
+      return true;
+    }).toList();
     list.sort((a, b) {
       final da = a.nascimento!.day.compareTo(b.nascimento!.day);
       if (da != 0) return da;

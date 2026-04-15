@@ -10,6 +10,7 @@ import 'url_strategy_stub.dart' if (dart.library.html) 'url_strategy_web.dart'
 import 'modules/permissoes/services/permissao_service.dart';
 import 'modules/usuarios/models/usuario_model.dart';
 import 'modules/usuarios/repositories/usuario_repository.dart';
+import 'screens/auth/auth_errors.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'screens/auth/nova_senha_screen.dart';
@@ -22,6 +23,7 @@ import 'services/background_preference_service.dart';
 import 'services/web_push_logout_cleanup.dart';
 import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
+import 'app_navigator.dart';
 
 /// True quando o usuário entrou pelo link "Redefinir senha" do e-mail (web).
 bool _pendingPasswordRecovery = false;
@@ -114,6 +116,7 @@ class PedidoCertoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: pedidoCertoNavigatorKey,
       title: 'Macro Sigma-H',
       debugShowCheckedModeBanner: false,
       theme: PedidoCertoTheme.theme,
@@ -142,6 +145,13 @@ class AuthWrapper extends StatefulWidget {
 
 class _AuthWrapperState extends State<AuthWrapper> {
   bool _showRegister = false;
+
+  /// Enquanto `true`, não monta o painel logado (evita flash de «Meu perfil» no pós-cadastro).
+  bool _suprimePerfilDurantePosCadastro = false;
+
+  /// Aviso na tela de login (ex.: cadastro enviado, aguardando aprovação).
+  String? _mensagemAvisoLogin;
+  LoginAvisoTopoTipo? _loginAvisoTipo;
   StreamSubscription<AuthState>? _authSubscription;
 
   @override
@@ -168,7 +178,13 @@ class _AuthWrapperState extends State<AuthWrapper> {
     PermissaoService.limparCache();
     limparInscricoesPushWebAntesDoLogout().whenComplete(() {
       Supabase.instance.client.auth.signOut().whenComplete(() {
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {
+            _suprimePerfilDurantePosCadastro = false;
+            _mensagemAvisoLogin = null;
+            _loginAvisoTipo = null;
+          });
+        }
       });
     });
   }
@@ -184,27 +200,85 @@ class _AuthWrapperState extends State<AuthWrapper> {
         },
       );
     }
+    if (session != null && _suprimePerfilDurantePosCadastro) {
+      return const ColoredBox(color: Colors.black);
+    }
     if (session != null) {
-      return LoggedInWrapper(onSair: _sair);
+      return LoggedInWrapper(
+        onSair: _sair,
+        onContaPendenteDeAprovacao: () {
+          if (!mounted) return;
+          setState(() {
+            _showRegister = false;
+            _mensagemAvisoLogin = mensagemCadastroAguardaAdministrador;
+            _loginAvisoTipo = LoginAvisoTopoTipo.sucesso;
+          });
+        },
+      );
     }
     if (_showRegister) {
       return RegisterScreen(
-        onNavigateToLogin: () => setState(() => _showRegister = false),
-        onRegisterSuccess: _goToLoggedIn,
+        onNavigateToLogin: () => setState(() {
+          _showRegister = false;
+          _suprimePerfilDurantePosCadastro = false;
+          _mensagemAvisoLogin = null;
+          _loginAvisoTipo = null;
+        }),
+        onCadastroEnviadoIrParaLogin: (cadastroGerouSessao) => setState(() {
+          _showRegister = false;
+          _suprimePerfilDurantePosCadastro = cadastroGerouSessao;
+          _mensagemAvisoLogin = mensagemCadastroAguardaAdministrador;
+          _loginAvisoTipo = LoginAvisoTopoTipo.sucesso;
+        }),
+        onPosCadastroEncerrouSessao: () {
+          if (_suprimePerfilDurantePosCadastro) {
+            setState(() => _suprimePerfilDurantePosCadastro = false);
+          }
+        },
+        onCadastroFalhouMostrarLogin: (mensagem) => setState(() {
+          _showRegister = false;
+          _suprimePerfilDurantePosCadastro = false;
+          _mensagemAvisoLogin = mensagem;
+          _loginAvisoTipo = LoginAvisoTopoTipo.erro;
+        }),
       );
     }
     return LoginScreen(
-      onNavigateToRegister: () => setState(() => _showRegister = true),
-      onLoginSuccess: _goToLoggedIn,
+      onNavigateToRegister: () => setState(() {
+        _showRegister = true;
+        _mensagemAvisoLogin = null;
+        _loginAvisoTipo = null;
+      }),
+      onLoginSuccess: () {
+        setState(() {
+          _showRegister = false;
+          _mensagemAvisoLogin = null;
+          _loginAvisoTipo = null;
+        });
+        _goToLoggedIn();
+      },
+      avisoTopo: _mensagemAvisoLogin,
+      avisoTopoTipo: _loginAvisoTipo,
+      onFecharAvisoTopo: () => setState(() {
+        _mensagemAvisoLogin = null;
+        _loginAvisoTipo = null;
+      }),
     );
   }
 }
 
 /// Após login: carrega perfil do usuário. Pendente de aprovação só vê "Meus dados"; aprovados acessam o painel.
 class LoggedInWrapper extends StatefulWidget {
-  const LoggedInWrapper({super.key, required this.onSair});
+  const LoggedInWrapper({
+    super.key,
+    required this.onSair,
+    this.onContaPendenteDeAprovacao,
+  });
 
   final VoidCallback onSair;
+
+  /// Chamado antes do signOut quando o perfil em `usuarios` está pendente de aprovação.
+  final VoidCallback? onContaPendenteDeAprovacao;
 
   @override
   State<LoggedInWrapper> createState() => _LoggedInWrapperState();
@@ -228,6 +302,11 @@ class _LoggedInWrapperState extends State<LoggedInWrapper> {
     }
     try {
       final u = await UsuarioRepository().getUsuarioByEmail(email);
+      if (u != null && u.isPendenteAprovacao) {
+        widget.onContaPendenteDeAprovacao?.call();
+        await Supabase.instance.client.auth.signOut();
+        return;
+      }
       await PermissaoService.carregarParaUsuario(u);
       if (mounted) {
         setState(() {
@@ -261,6 +340,7 @@ class _LoggedInWrapperState extends State<LoggedInWrapper> {
     }
     return AtualizarDadosScreen(
       podeAcessarPainel: false,
+      iniciarEmModoVisualizacaoPerfil: true,
       onIrParaPainel: () {},
       onSair: widget.onSair,
       onPerfilAtualizado: _carregarPerfil,
@@ -333,7 +413,7 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
 
   Future<void> _aprovar(UsuarioModel u) async {
     try {
-      await _repository.updateUsuario(u.comAcessoSigmaHAprovado());
+      await _repository.updateUsuario(u.comCadastroUsuarioAprovado());
       if (mounted) {
         widget.onPerfilAtualizado?.call();
         _carregar();

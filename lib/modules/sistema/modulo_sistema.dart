@@ -7,8 +7,9 @@ abstract final class ModuloSistema {
   static const String juridicaSes = 'juridica_ses';
   static const String pessoasSes = 'pessoas_ses';
 
-  /// Módulos que podem ser solicitados no cadastro (frentes SES-MT).
+  /// Módulos que o usuário pode solicitar no portal / «Meus dados» (Macro Sigma-H + SES-MT).
   static const List<String> modulosSolicitaveisCadastro = [
+    sigmaH,
     projetosSes,
     juridicaSes,
     pessoasSes,

@@ -535,7 +535,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   Future<void> _aprovar(UsuarioModel u) async {
     try {
-      await _repository.updateUsuario(u.comAcessoSigmaHAprovado());
+      await _repository.updateUsuario(u.comCadastroUsuarioAprovado());
       if (mounted) {
         widget.onPerfilAtualizado?.call();
         _carregar();
