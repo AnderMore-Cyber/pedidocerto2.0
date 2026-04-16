@@ -59,7 +59,9 @@ class AniversariantesMesCalendarCardState
   @override
   void initState() {
     super.initState();
-    final n = DateTime.now();
+    // Usar explicitamente a data local evita deslocamento de fuso (+1 dia)
+    // quando o ambiente devolve `DateTime` em UTC.
+    final n = DateTime.now().toLocal();
     _mesExibido = DateTime(n.year, n.month, 1);
     WidgetsBinding.instance.addPostFrameCallback((_) => _recarregar());
   }
@@ -77,7 +79,7 @@ class AniversariantesMesCalendarCardState
 
   /// Volta ao mês corrente e recarrega (ex.: troca de usuário logado).
   void irParaMesCorrente() {
-    final n = DateTime.now();
+    final n = DateTime.now().toLocal();
     setState(() {
       _mesExibido = DateTime(n.year, n.month, 1);
     });
@@ -184,7 +186,7 @@ class AniversariantesMesCalendarCardState
           : raw;
     }();
     final porDia = _porDiaNoMes(_aniversariantes, m);
-    final hoje = DateTime.now();
+    final hoje = DateTime.now().toLocal();
     final amanha = _amanhaDe(hoje);
     final logado = widget.usuarioLogado;
     final mesVisivelEhMesDeAmanha =
@@ -511,28 +513,20 @@ class _MonthCalendarGrid extends StatelessWidget {
     final ehHoje = cellDate.year == hoje.year &&
         cellDate.month == hoje.month &&
         cellDate.day == hoje.day;
-    final amanha = DateTime(hoje.year, hoje.month, hoje.day)
-        .add(const Duration(days: 1));
-    final ehAmanha = cellDate.year == amanha.year &&
-        cellDate.month == amanha.month &&
-        cellDate.day == amanha.day;
+    // No grid, queremos destacar apenas o dia atual. O destaque do "amanhã"
+    // pode confundir quando o usuário espera ver só o "hoje" real.
     final lista = porDia[dayNum];
     final n = lista?.length ?? 0;
 
-    final borderColor = ehHoje
-        ? PedidoCertoTheme.brandNavy
-        : ehAmanha
-            ? const Color(0xFFF59E0B)
-            : const Color(0xFFE2E8F0);
+    final borderColor =
+        ehHoje ? PedidoCertoTheme.brandNavy : const Color(0xFFE2E8F0);
 
     return Padding(
       padding: const EdgeInsets.all(2),
       child: Material(
         color: ehHoje
             ? PedidoCertoTheme.brandNavy.withValues(alpha: 0.06)
-            : ehAmanha
-                ? const Color(0xFFFEF3C7).withValues(alpha: 0.5)
-                : const Color(0xFFF8FAFC),
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -541,7 +535,7 @@ class _MonthCalendarGrid extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: borderColor.withValues(alpha: ehHoje || ehAmanha ? 0.55 : 0.9),
+                color: borderColor.withValues(alpha: ehHoje ? 0.55 : 0.9),
               ),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),

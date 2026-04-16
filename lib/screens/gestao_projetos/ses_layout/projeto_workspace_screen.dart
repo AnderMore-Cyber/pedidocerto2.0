@@ -4758,6 +4758,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             Expanded(
                               child: Text(
                                 'Sem responsável',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: fsMeta,
                                   color: Colors.grey.shade600,
@@ -4766,12 +4768,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             ),
                           if (t.estimativaEsforco != null &&
                               t.estimativaEsforco!.trim().isNotEmpty)
-                            Text(
-                              t.estimativaEsforco!.trim(),
-                              style: TextStyle(
-                                fontSize: fsMeta,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.blueGrey.shade800,
+                            Flexible(
+                              child: Text(
+                                t.estimativaEsforco!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                                style: TextStyle(
+                                  fontSize: fsMeta,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.blueGrey.shade800,
+                                ),
                               ),
                             ),
                         ],

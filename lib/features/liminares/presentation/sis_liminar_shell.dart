@@ -79,7 +79,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
+      // Permitir que o usuário entre mesmo sem definir setor.
+      barrierDismissible: true,
       builder: (ctx) {
         String? local;
         return StatefulBuilder(
@@ -93,6 +94,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   const Text(
                     'Obrigatório para registrar aberturas e ações do setor competente com data/hora.',
                     style: TextStyle(height: 1.35),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Você pode continuar sem selecionar agora e definir depois no ícone da pasta.',
+                    style: TextStyle(height: 1.35, color: Colors.black54),
                   ),
                   const SizedBox(height: 12),
                   if (setores.isEmpty)
@@ -122,16 +128,21 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
             ),
             actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Continuar'),
+              ),
               FilledButton(
-                onPressed: setores.isEmpty || local == null || local!.isEmpty
-                    ? null
-                    : () async {
-                        await SisLiminarOperadorSetorPrefs.setSetorId(local);
-                        if (context.mounted) {
-                          setState(() => _meuSetorCompetenteId = local);
-                          Navigator.pop(ctx);
-                        }
-                      },
+                // Permite confirmar mesmo sem seleção (apenas fecha o modal).
+                onPressed: () async {
+                  if (setores.isNotEmpty && local != null && local!.isNotEmpty) {
+                    await SisLiminarOperadorSetorPrefs.setSetorId(local);
+                    if (context.mounted) {
+                      setState(() => _meuSetorCompetenteId = local);
+                    }
+                  }
+                  if (context.mounted) Navigator.pop(ctx);
+                },
                 child: const Text('Confirmar'),
               ),
             ],

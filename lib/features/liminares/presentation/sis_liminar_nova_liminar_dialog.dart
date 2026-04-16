@@ -4,20 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../modules/catmed/models/catmed_model.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../../screens/catmed/catmed_screen.dart';
 import '../../../utils/input_formatters.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
+import '../domain/liminar_acolhimento_catalog.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
 import 'cadastro_paciente_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
+import 'widgets/liminar_acolhimento_picker_dialog.dart';
 import 'widgets/liminar_atendimento_itens_editor.dart';
 import 'widgets/liminar_patrono_picker_dialog.dart';
+import 'widgets/liminar_sigtap_busca_dialog.dart';
 import 'widgets/liminar_vara_tjmt_picker_dialog.dart';
 
 /// Formulário modal para cadastrar liminar em `public.liminares`.
@@ -105,6 +110,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   String? _erroUsers;
   final List<LiminarAtendimentoItem> _atendimentoItens = [];
   NaturezaLiminar _natureza = NaturezaLiminar.judicial;
+  final Set<String> _componentes = <String>{};
+  /// Área → subitens marcados (persistidos junto ao campo `componente`).
+  final Map<String, Set<String>> _acolhimentoPorCategoria = {};
+  static const _componenteExtrajudicial = 'Extrajudicial';
+  static const _componenteProcedimento = 'Procedimento';
+  static const _componenteMedicamento = 'Medicamento';
+  static const _componenteAcolhimento = 'Acolhimento';
+  static const _componentesOpcoes = <String>[
+    _componenteMedicamento,
+    _componenteProcedimento,
+    'Home Care',
+    _componenteAcolhimento,
+    'CERMAC',
+    'Indenizatórios',
+    _componenteExtrajudicial,
+    'NAJ - Núcleo de Apoio Judicial',
+  ];
 
   List<LiminarComarcaTjmt> _comarcasTj = [];
 
@@ -266,6 +288,261 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (!_prioridadeManual) {
       _prio = _inferenciaPrioridade.prioridade;
     }
+  }
+
+  String? _montarComponenteParaGravar() {
+    if (_componentes.isEmpty) return null;
+    final parts = <String>[];
+    for (final label in _componentesOpcoes) {
+      if (!_componentes.contains(label)) continue;
+      parts.add(label);
+    }
+    return parts.join(' · ');
+  }
+
+  /// Detalhe de Acolhimento fica em [LiminarAtendimentoTipo.acolhimento] na lista de itens.
+  void _syncAcolhimentoItensNaListaPorMap() {
+    _atendimentoItens
+        .removeWhere((i) => i.tipo == LiminarAtendimentoTipo.acolhimento);
+    for (final e in _acolhimentoPorCategoria.entries) {
+      for (final sub in e.value) {
+        _atendimentoItens.add(
+          LiminarAtendimentoItem.acolhimento(
+            areaTitulo: e.key,
+            subitem: sub,
+          ),
+        );
+      }
+    }
+  }
+
+  void _rebuildAcolhimentoMapFromItens() {
+    final map = <String, Set<String>>{};
+    for (final i in _atendimentoItens) {
+      if (i.tipo != LiminarAtendimentoTipo.acolhimento) continue;
+      final a = i.acolhimentoAreaTitulo?.trim() ?? '';
+      final s = i.acolhimentoSubitem?.trim() ?? '';
+      if (a.isEmpty || s.isEmpty) continue;
+      map.putIfAbsent(a, () => <String>{});
+      map[a]!.add(s);
+    }
+    _acolhimentoPorCategoria
+      ..clear()
+      ..addAll(map);
+  }
+
+  Future<void> _editarAcolhimento() async {
+    if (_salvando) return;
+    final r = await showLiminarAcolhimentoPickerDialog(
+      context,
+      initialSelecoes: {
+        for (final e in _acolhimentoPorCategoria.entries)
+          e.key: Set<String>.from(e.value),
+      },
+    );
+    if (!mounted || r == null) return;
+    final total = contarItensAcolhimento(r);
+    setState(() {
+      if (total == 0) {
+        _componentes.remove(_componenteAcolhimento);
+        _acolhimentoPorCategoria.clear();
+        _atendimentoItens.removeWhere(
+          (i) => i.tipo == LiminarAtendimentoTipo.acolhimento,
+        );
+      } else {
+        _acolhimentoPorCategoria
+          ..clear()
+          ..addAll(r);
+        _syncAcolhimentoItensNaListaPorMap();
+      }
+      _atualizarInferenciaPrioridade();
+    });
+  }
+
+  Future<void> _onChipComponente(String c, bool selected) async {
+    if (c.trim().isEmpty || _salvando) return;
+
+    if (c == _componenteMedicamento) {
+      if (!selected) {
+        setState(() {
+          _componentes.remove(_componenteMedicamento);
+          _atendimentoItens.removeWhere(
+            (i) =>
+                i.tipo == LiminarAtendimentoTipo.medicamentoCatmed ||
+                i.tipo == LiminarAtendimentoTipo.medicamentoSigtap,
+          );
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteMedicamento);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirFluxoMedicamentoPosSelecionarChip();
+      });
+      return;
+    }
+
+    if (c == _componenteAcolhimento) {
+      if (!selected) {
+        setState(() {
+          _componentes.remove(_componenteAcolhimento);
+          _acolhimentoPorCategoria.clear();
+          _atendimentoItens.removeWhere(
+            (i) => i.tipo == LiminarAtendimentoTipo.acolhimento,
+          );
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      final r = await showLiminarAcolhimentoPickerDialog(
+        context,
+        initialSelecoes: {
+          for (final e in _acolhimentoPorCategoria.entries)
+            e.key: Set<String>.from(e.value),
+        },
+      );
+      if (!mounted || r == null) return;
+      setState(() {
+        _componentes.add(_componenteAcolhimento);
+        _acolhimentoPorCategoria
+          ..clear()
+          ..addAll(r);
+        _syncAcolhimentoItensNaListaPorMap();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
+
+    var abrirSigtap = false;
+    setState(() {
+      if (selected) {
+        _componentes.add(c);
+        if (c == _componenteProcedimento) {
+          abrirSigtap = true;
+        }
+      } else {
+        _componentes.remove(c);
+      }
+      if (c == _componenteExtrajudicial) {
+        _natureza = _componentes.contains(_componenteExtrajudicial)
+            ? NaturezaLiminar.extrajudicial
+            : NaturezaLiminar.judicial;
+      }
+    });
+    if (abrirSigtap) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirSigtapParaIncluirProcedimento();
+      });
+    }
+  }
+
+  /// CATMED (SIAG) ou SIGTAP grupo 06 — após marcar o chip [Medicamento].
+  Future<void> _abrirFluxoMedicamentoPosSelecionarChip() async {
+    if (!mounted || _salvando) return;
+    final op = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.local_pharmacy_outlined, color: Colors.teal.shade700),
+              title: const Text('CATMED'),
+              subtitle: const Text('Catálogo institucional (código SIAG)'),
+              onTap: () => Navigator.pop(ctx, 'catmed'),
+            ),
+            ListTile(
+              leading: Icon(Icons.medication_outlined, color: Colors.blue.shade800),
+              title: const Text('SIGTAP — grupo 06 (Medicamentos)'),
+              subtitle: const Text('Tabela oficial de medicamentos do SUS'),
+              onTap: () => Navigator.pop(ctx, 'sigtap'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || op == null) return;
+
+    if (op == 'catmed') {
+      final m = await Navigator.of(context, rootNavigator: true).push<CatmedModel>(
+        MaterialPageRoute(
+          builder: (ctxCat) => CatmedScreen(
+            isSelecting: true,
+            onBack: () => Navigator.of(ctxCat).pop(),
+          ),
+        ),
+      );
+      if (!mounted || m == null) return;
+      setState(() {
+        final dup = _atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoCatmed &&
+              (i.catmedCodigoSiag ?? '') == m.codigoSiag,
+        );
+        if (!dup) {
+          final desc = (m.descritivoTecnico ?? '').trim();
+          _atendimentoItens.add(
+            LiminarAtendimentoItem.medicamentoCatmed(
+              codigoSiag: m.codigoSiag,
+              descricao: desc.isEmpty ? m.codigoSiag : desc,
+            ),
+          );
+        }
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
+    if (op == 'sigtap') {
+      final p = await showLiminarSigtapBuscaDialog(
+        context,
+        medicamentosApenas: true,
+      );
+      if (!mounted || p == null) return;
+      setState(() {
+        final dup = _atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoSigtap &&
+              (i.coProcedimento ?? '') == p.coProcedimento,
+        );
+        if (!dup) {
+          _atendimentoItens.add(
+            LiminarAtendimentoItem.medicamentoSigtap(
+              coProcedimento: p.coProcedimento,
+              noProcedimento: p.noProcedimento,
+            ),
+          );
+        }
+        _atualizarInferenciaPrioridade();
+      });
+    }
+  }
+
+  /// Abre a busca SIGTAP (mesma base do cadastro) e inclui o procedimento em [_atendimentoItens].
+  Future<void> _abrirSigtapParaIncluirProcedimento() async {
+    if (!mounted || _salvando) return;
+    final p = await showLiminarSigtapBuscaDialog(context);
+    if (!mounted || p == null) return;
+    setState(() {
+      final dup = _atendimentoItens.any(
+        (i) =>
+            i.tipo == LiminarAtendimentoTipo.procedimentoSigtap &&
+            (i.coProcedimento ?? '') == p.coProcedimento,
+      );
+      if (!dup) {
+        _atendimentoItens.add(
+          LiminarAtendimentoItem.procedimentoSigtap(
+            coProcedimento: p.coProcedimento,
+            noProcedimento: p.noProcedimento,
+          ),
+        );
+      }
+      _atualizarInferenciaPrioridade();
+    });
   }
 
   Future<void> _carregarUsuarios() async {
@@ -553,11 +830,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
       return;
     }
-    if (_atendimentoItens.isEmpty) {
+    if (_componentes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-              'Inclua ao menos um item solicitado (procedimento SIGTAP, consulta, cirurgia ou fora SIGTAP).'),
+            'Selecione ao menos um componente (Medicamento, Procedimento, Home Care, Acolhimento, CERMAC, Indenizatórios, Extrajudicial e/ou NAJ).',
+          ),
+        ),
+      );
+      return;
+    }
+    if (_componentes.contains(_componenteAcolhimento) &&
+        contarItensAcolhimento(_acolhimentoPorCategoria) == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Para Acolhimento, marque ao menos um subitem nas áreas (use o chip Acolhimento ou Editar itens).',
+          ),
         ),
       );
       return;
@@ -729,6 +1018,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         processoSigadoc: procNorm,
         pacienteId: _pacienteSelecionado!.id,
         representante: repGravar,
+        componente: _montarComponenteParaGravar(),
         atendimentoItens: List<LiminarAtendimentoItem>.from(_atendimentoItens),
         prioridade: _prio,
         prioridadeDpEstadual: _prioridadeDp,
@@ -1592,13 +1882,27 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    final maxW = w > 720 ? 560.0 : w - 32;
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final w = size.width;
+    final h = size.height;
+    // Largura maior em desktop; em telas estreitas mantém margem lateral.
+    final maxW = w >= 1200
+        ? 960.0
+        : w >= 900
+            ? 820.0
+            : w >= 640
+                ? 680.0
+                : w - 28;
+    // Até ~88% da altura útil (área segura + rodapé do teclado), mín. 600.
+    final maxH = (h - pad.vertical - MediaQuery.viewInsetsOf(context).bottom) *
+        0.88;
+    final maxHeight = maxH.clamp(600.0, 940.0);
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxW, maxHeight: 640),
+        constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxHeight),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1872,6 +2176,46 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                         ],
                       ],
+                      Text(
+                        'O que se pede na liminar *',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurface,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _componentesOpcoes.map((c) {
+                          final sel = _componentes.contains(c);
+                          return ChoiceChip(
+                            label: Text(c),
+                            selected: sel,
+                            onSelected: _salvando
+                                ? null
+                                : (v) {
+                                    _onChipComponente(c, v);
+                                  },
+                            selectedColor:
+                                SisLiminarTheme.sidebarActive.withValues(alpha: 0.16),
+                          );
+                        }).toList(),
+                      ),
+                      if (_componentes.contains(_componenteAcolhimento)) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _salvando ? null : _editarAcolhimento,
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: Text(
+                              'Editar itens de Acolhimento '
+                              '(${contarItensAcolhimento(_acolhimentoPorCategoria)} selecionado(s))',
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       LiminarAtendimentoItensEditor(
                         itens: _atendimentoItens,
@@ -1891,6 +2235,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           _atendimentoItens
                             ..clear()
                             ..addAll(v);
+                          if (_componentes.contains(_componenteAcolhimento)) {
+                            _rebuildAcolhimentoMapFromItens();
+                          }
                           _atualizarInferenciaPrioridade();
                         }),
                         operadorId: widget.usuarioLogado?.id,
@@ -2269,7 +2616,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                 ? null
                                 : (Set<NaturezaLiminar> s) {
                                     if (s.isEmpty) return;
-                                    setState(() => _natureza = s.first);
+                                    final nova = s.first;
+                                    setState(() {
+                                      _natureza = nova;
+                                      if (nova ==
+                                          NaturezaLiminar.extrajudicial) {
+                                        _componentes
+                                            .add(_componenteExtrajudicial);
+                                      } else {
+                                        _componentes
+                                            .remove(_componenteExtrajudicial);
+                                      }
+                                    });
                                   },
                             multiSelectionEnabled: false,
                             emptySelectionAllowed: false,

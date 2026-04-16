@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../modules/catmed/models/catmed_model.dart';
+import '../../../../screens/catmed/catmed_screen.dart';
 import '../../data/especialidade_medica_repository.dart';
 import '../../data/sigtap_procedimento_custom_repository.dart';
 import '../../domain/liminar_atendimento_item.dart';
@@ -48,6 +50,19 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
   bool _carregandoEsp = true;
   String? _erroEsp;
 
+  /// O pai pode mutar a mesma instância de lista (ex.: chip «Procedimento» + SIGTAP).
+  /// Comparar só a referência falha; alinhamos por ordem e [LiminarAtendimentoItem.id].
+  static bool _mesmaSequenciaItens(
+    List<LiminarAtendimentoItem> a,
+    List<LiminarAtendimentoItem> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -58,7 +73,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
   @override
   void didUpdateWidget(covariant LiminarAtendimentoItensEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.itens != widget.itens) {
+    if (!_mesmaSequenciaItens(_local, widget.itens)) {
       _local = List.from(widget.itens);
     }
   }
@@ -99,6 +114,18 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
               onTap: () => Navigator.pop(ctx, 'sigtap'),
             ),
             ListTile(
+              leading: Icon(Icons.local_pharmacy_outlined, color: Colors.teal.shade700),
+              title: const Text('Medicamento (CATMED)'),
+              subtitle: const Text('Busca no catálogo SIAG'),
+              onTap: () => Navigator.pop(ctx, 'medicamento_catmed'),
+            ),
+            ListTile(
+              leading: Icon(Icons.medication_outlined, color: Colors.blue.shade800),
+              title: const Text('Medicamento (SIGTAP — grupo 06)'),
+              subtitle: const Text('Tabela oficial de medicamentos'),
+              onTap: () => Navigator.pop(ctx, 'medicamento_sigtap'),
+            ),
+            ListTile(
               leading: const Icon(Icons.person_search_outlined),
               title: const Text('Consulta'),
               subtitle: const Text('Faixa etária e especialidade compatível'),
@@ -136,6 +163,12 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
           });
           _notify();
         }
+        break;
+      case 'medicamento_catmed':
+        await _adicionarMedicamentoCatmed();
+        break;
+      case 'medicamento_sigtap':
+        await _adicionarMedicamentoSigtap();
         break;
       case 'consulta':
         await _dialogConsulta();
@@ -403,6 +436,56 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
     _notify();
   }
 
+  Future<void> _adicionarMedicamentoCatmed() async {
+    final m = await Navigator.of(context, rootNavigator: true).push<CatmedModel>(
+      MaterialPageRoute(
+        builder: (ctxCat) => CatmedScreen(
+          isSelecting: true,
+          onBack: () => Navigator.of(ctxCat).pop(),
+        ),
+      ),
+    );
+    if (!mounted || m == null) return;
+    setState(() {
+      final dup = _local.any(
+        (i) =>
+            i.tipo == LiminarAtendimentoTipo.medicamentoCatmed &&
+            (i.catmedCodigoSiag ?? '') == m.codigoSiag,
+      );
+      if (!dup) {
+        final desc = (m.descritivoTecnico ?? '').trim();
+        _local.add(
+          LiminarAtendimentoItem.medicamentoCatmed(
+            codigoSiag: m.codigoSiag,
+            descricao: desc.isEmpty ? m.codigoSiag : desc,
+          ),
+        );
+      }
+    });
+    _notify();
+  }
+
+  Future<void> _adicionarMedicamentoSigtap() async {
+    final p = await showLiminarSigtapBuscaDialog(context, medicamentosApenas: true);
+    if (!mounted || p == null) return;
+    setState(() {
+      final dup = _local.any(
+        (i) =>
+            i.tipo == LiminarAtendimentoTipo.medicamentoSigtap &&
+            (i.coProcedimento ?? '') == p.coProcedimento,
+      );
+      if (!dup) {
+        _local.add(
+          LiminarAtendimentoItem.medicamentoSigtap(
+            coProcedimento: p.coProcedimento,
+            noProcedimento: p.noProcedimento,
+          ),
+        );
+      }
+    });
+    _notify();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -423,47 +506,144 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
           ],
         ),
         Text(
-          'Inclua quantos forem necessários: procedimentos SIGTAP, consultas por especialidade, '
-          'cirurgias ou procedimentos que não existem na tabela oficial.',
+          'Inclua quantos forem necessários (SIGTAP, CATMED, consultas, cirurgias, acolhimento…). '
+          'A tabela abaixo lista tudo em ordem de categoria (Medicamento, Procedimento, Acolhimento, etc.).',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 8),
-        if (_local.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade400),
-              borderRadius: BorderRadius.circular(8),
-              color: Colors.grey.shade100,
-            ),
-            child: Text(
-              'Nenhum item. Toque em Adicionar.',
-              style: TextStyle(color: Colors.grey.shade700),
-            ),
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final i in _local)
-                InputChip(
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 280),
-                    child: Text(
-                      i.displayLabel,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+        Container(
+          constraints: _local.isEmpty
+              ? null
+              : const BoxConstraints(minHeight: 56, maxHeight: 400),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.grey.shade400),
+            borderRadius: BorderRadius.circular(8),
+            color: Colors.grey.shade100,
+          ),
+          alignment: _local.isEmpty ? Alignment.centerLeft : Alignment.topLeft,
+          child: _local.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                  child: Text(
+                    'Nenhum item. Toque em Adicionar.',
+                    style: TextStyle(color: Colors.grey.shade700),
                   ),
-                  onDeleted: () {
-                    setState(() => _local.remove(i));
-                    _notify();
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final sorted = List<LiminarAtendimentoItem>.from(_local)
+                      ..sort((a, b) {
+                        final oa = ordemCategoriaLiminarItem(a);
+                        final ob = ordemCategoriaLiminarItem(b);
+                        if (oa != ob) return oa.compareTo(ob);
+                        return detalheDescricaoLiminarItem(a)
+                            .compareTo(detalheDescricaoLiminarItem(b));
+                      });
+                    final minW = constraints.maxWidth >= 480
+                        ? constraints.maxWidth
+                        : 480.0;
+                    return Scrollbar(
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.vertical,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minWidth: minW),
+                            child: Table(
+                              border: TableBorder.all(
+                                color: Colors.grey.shade400,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              columnWidths: const {
+                                0: FlexColumnWidth(1.05),
+                                1: FlexColumnWidth(3.2),
+                                2: FixedColumnWidth(48),
+                              },
+                              defaultVerticalAlignment:
+                                  TableCellVerticalAlignment.middle,
+                              children: [
+                                TableRow(
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade300,
+                                  ),
+                                  children: [
+                                    _tabelaCabecalhoCelula('Categoria'),
+                                    _tabelaCabecalhoCelula('Descrição'),
+                                    _tabelaCabecalhoCelula(''),
+                                  ],
+                                ),
+                                for (final i in sorted)
+                                  TableRow(
+                                    children: [
+                                      _tabelaCorpoCelula(
+                                        Text(
+                                          categoriaExibicaoLiminarItem(i),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
+                                      _tabelaCorpoCelula(
+                                        Text(
+                                          detalheDescricaoLiminarItem(i),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            height: 1.4,
+                                            color: Colors.grey.shade900,
+                                          ),
+                                        ),
+                                      ),
+                                      TableCell(
+                                        child: IconButton(
+                                          tooltip: 'Remover',
+                                          icon: const Icon(Icons.close, size: 20),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () {
+                                            setState(() => _local.remove(i));
+                                            _notify();
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
                   },
                 ),
-            ],
-          ),
+        ),
       ],
+    );
+  }
+
+  static Widget _tabelaCabecalhoCelula(String texto) {
+    return TableCell(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Text(
+          texto,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 12.5,
+            color: Colors.grey.shade900,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _tabelaCorpoCelula(Widget child) {
+    return TableCell(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: child,
+      ),
     );
   }
 }

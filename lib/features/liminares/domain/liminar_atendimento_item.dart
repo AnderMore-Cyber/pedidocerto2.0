@@ -8,6 +8,9 @@ enum LiminarAtendimentoTipo {
   procedimentoCustom,
   consulta,
   cirurgia,
+  acolhimento,
+  medicamentoCatmed,
+  medicamentoSigtap,
 }
 
 /// Faixa etária informada em consultas (independente do foco da especialidade no catálogo).
@@ -103,6 +106,12 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return 'consulta';
       case LiminarAtendimentoTipo.cirurgia:
         return 'cirurgia';
+      case LiminarAtendimentoTipo.acolhimento:
+        return 'acolhimento';
+      case LiminarAtendimentoTipo.medicamentoCatmed:
+        return 'medicamento_catmed';
+      case LiminarAtendimentoTipo.medicamentoSigtap:
+        return 'medicamento_sigtap';
     }
   }
 
@@ -117,6 +126,12 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return LiminarAtendimentoTipo.consulta;
       case 'cirurgia':
         return LiminarAtendimentoTipo.cirurgia;
+      case 'acolhimento':
+        return LiminarAtendimentoTipo.acolhimento;
+      case 'medicamento_catmed':
+        return LiminarAtendimentoTipo.medicamentoCatmed;
+      case 'medicamento_sigtap':
+        return LiminarAtendimentoTipo.medicamentoSigtap;
       default:
         return null;
     }
@@ -136,6 +151,10 @@ class LiminarAtendimentoItem {
     this.especialidadeNome,
     this.faixaConsulta,
     this.cirurgiaDescricao,
+    this.acolhimentoAreaTitulo,
+    this.acolhimentoSubitem,
+    this.catmedCodigoSiag,
+    this.catmedDescritivo,
   });
 
   final String id;
@@ -148,6 +167,12 @@ class LiminarAtendimentoItem {
   final String? especialidadeNome;
   final FaixaEtariaConsulta? faixaConsulta;
   final String? cirurgiaDescricao;
+  /// Quando [tipo] é [LiminarAtendimentoTipo.acolhimento].
+  final String? acolhimentoAreaTitulo;
+  final String? acolhimentoSubitem;
+  /// Quando [tipo] é [LiminarAtendimentoTipo.medicamentoCatmed].
+  final String? catmedCodigoSiag;
+  final String? catmedDescritivo;
 
   String get displayLabel {
     switch (tipo) {
@@ -164,6 +189,21 @@ class LiminarAtendimentoItem {
         return faixa.isEmpty ? 'Consulta: $esp' : 'Consulta: $esp · $faixa';
       case LiminarAtendimentoTipo.cirurgia:
         return 'Cirurgia: ${cirurgiaDescricao ?? '—'}';
+      case LiminarAtendimentoTipo.acolhimento:
+        final a = acolhimentoAreaTitulo ?? '';
+        final s = acolhimentoSubitem ?? '';
+        if (a.isEmpty) return 'Acolhimento: $s';
+        return 'Acolhimento: $a — $s';
+      case LiminarAtendimentoTipo.medicamentoCatmed:
+        final c = catmedCodigoSiag ?? '';
+        final d = catmedDescritivo ?? '';
+        if (c.isEmpty) return 'Medicamento (CATMED): $d';
+        return 'Medicamento (CATMED) SIAG $c — $d';
+      case LiminarAtendimentoTipo.medicamentoSigtap:
+        final co = coProcedimento ?? '';
+        final no = noProcedimento ?? '';
+        if (co.isEmpty) return 'Medicamento (SIGTAP): $no';
+        return 'Medicamento (SIGTAP) $co — $no';
     }
   }
 
@@ -179,6 +219,10 @@ class LiminarAtendimentoItem {
       if (especialidadeNome != null) 'especialidade_nome': especialidadeNome,
       if (faixaConsulta != null) 'faixa_consulta': faixaConsulta!.dbValue,
       if (cirurgiaDescricao != null) 'cirurgia_descricao': cirurgiaDescricao,
+      if (acolhimentoAreaTitulo != null) 'acolhimento_area': acolhimentoAreaTitulo,
+      if (acolhimentoSubitem != null) 'acolhimento_subitem': acolhimentoSubitem,
+      if (catmedCodigoSiag != null) 'catmed_codigo_siag': catmedCodigoSiag,
+      if (catmedDescritivo != null) 'catmed_descritivo': catmedDescritivo,
     };
   }
 
@@ -198,6 +242,10 @@ class LiminarAtendimentoItem {
       especialidadeNome: m['especialidade_nome']?.toString(),
       faixaConsulta: FaixaEtariaConsultaX.fromDb(m['faixa_consulta']?.toString()),
       cirurgiaDescricao: m['cirurgia_descricao']?.toString(),
+      acolhimentoAreaTitulo: m['acolhimento_area']?.toString(),
+      acolhimentoSubitem: m['acolhimento_subitem']?.toString(),
+      catmedCodigoSiag: m['catmed_codigo_siag']?.toString(),
+      catmedDescritivo: m['catmed_descritivo']?.toString(),
     );
   }
 
@@ -245,6 +293,110 @@ class LiminarAtendimentoItem {
       tipo: LiminarAtendimentoTipo.cirurgia,
       cirurgiaDescricao: descricao,
     );
+  }
+
+  factory LiminarAtendimentoItem.acolhimento({
+    required String areaTitulo,
+    required String subitem,
+  }) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.acolhimento,
+      acolhimentoAreaTitulo: areaTitulo,
+      acolhimentoSubitem: subitem,
+    );
+  }
+
+  factory LiminarAtendimentoItem.medicamentoCatmed({
+    required String codigoSiag,
+    required String descricao,
+  }) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.medicamentoCatmed,
+      catmedCodigoSiag: codigoSiag,
+      catmedDescritivo: descricao,
+    );
+  }
+
+  factory LiminarAtendimentoItem.medicamentoSigtap({
+    required String coProcedimento,
+    required String noProcedimento,
+  }) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.medicamentoSigtap,
+      coProcedimento: coProcedimento,
+      noProcedimento: noProcedimento,
+    );
+  }
+}
+
+/// Rótulo da coluna **Categoria** (alinhado ao que se pede na liminar / natureza do item).
+String categoriaExibicaoLiminarItem(LiminarAtendimentoItem item) {
+  switch (item.tipo) {
+    case LiminarAtendimentoTipo.medicamentoCatmed:
+    case LiminarAtendimentoTipo.medicamentoSigtap:
+      return 'Medicamento';
+    case LiminarAtendimentoTipo.procedimentoSigtap:
+    case LiminarAtendimentoTipo.procedimentoCustom:
+      return 'Procedimento';
+    case LiminarAtendimentoTipo.acolhimento:
+      return 'Acolhimento';
+    case LiminarAtendimentoTipo.consulta:
+      return 'Consulta';
+    case LiminarAtendimentoTipo.cirurgia:
+      return 'Cirurgia';
+  }
+}
+
+/// Ordenação na tabela única: mesma ordem dos chips principais + tipos complementares.
+int ordemCategoriaLiminarItem(LiminarAtendimentoItem item) {
+  switch (item.tipo) {
+    case LiminarAtendimentoTipo.medicamentoCatmed:
+    case LiminarAtendimentoTipo.medicamentoSigtap:
+      return 0;
+    case LiminarAtendimentoTipo.procedimentoSigtap:
+    case LiminarAtendimentoTipo.procedimentoCustom:
+      return 1;
+    case LiminarAtendimentoTipo.acolhimento:
+      return 3;
+    case LiminarAtendimentoTipo.consulta:
+      return 20;
+    case LiminarAtendimentoTipo.cirurgia:
+      return 21;
+  }
+}
+
+/// Texto da coluna **Descrição** (sem repetir o nome da categoria).
+String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
+  switch (i.tipo) {
+    case LiminarAtendimentoTipo.medicamentoCatmed:
+      final c = i.catmedCodigoSiag ?? '';
+      final d = i.catmedDescritivo ?? '';
+      return 'CATMED · SIAG $c — $d';
+    case LiminarAtendimentoTipo.medicamentoSigtap:
+      final co = i.coProcedimento ?? '';
+      final no = i.noProcedimento ?? '';
+      return 'SIGTAP (medicamento) · $co — $no';
+    case LiminarAtendimentoTipo.procedimentoSigtap:
+      final co = i.coProcedimento ?? '';
+      final no = i.noProcedimento ?? '';
+      if (co.isEmpty) return no;
+      return '$co — $no';
+    case LiminarAtendimentoTipo.procedimentoCustom:
+      return i.customProcedimentoNome ?? '—';
+    case LiminarAtendimentoTipo.consulta:
+      final faixa = i.faixaConsulta?.labelPt ?? '';
+      final esp = i.especialidadeNome ?? '—';
+      return faixa.isEmpty ? esp : '$esp · $faixa';
+    case LiminarAtendimentoTipo.cirurgia:
+      return i.cirurgiaDescricao ?? '—';
+    case LiminarAtendimentoTipo.acolhimento:
+      final a = i.acolhimentoAreaTitulo ?? '';
+      final s = i.acolhimentoSubitem ?? '';
+      if (a.isEmpty) return s;
+      return '$a — $s';
   }
 }
 

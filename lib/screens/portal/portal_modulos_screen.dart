@@ -591,7 +591,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     final u = widget.usuarioLogado;
     final nome = u?.nome ?? 'Usuário';
     final theme = Theme.of(context);
-    final hoje = DateTime.now();
+    final hoje = DateTime.now().toLocal();
     final dataHoje = DateFormat("EEEE, d 'de' MMMM 'de' y", 'pt_BR').format(hoje);
     final fotoPublicLogado = () {
       final p = u?.fotoPerfilPath?.trim();

@@ -7,7 +7,11 @@ import '../../../../modules/sigtap/models/procedimento_model.dart';
 import '../../../../modules/sigtap/repositories/procedimento_repository.dart';
 
 /// Busca avançada SIGTAP (grupo → subgrupo → forma + código/nome), alinhada ao cadastro SIGTAP do app.
-Future<ProcedimentoSigtapModel?> showLiminarSigtapBuscaDialog(BuildContext context) {
+/// Com [medicamentosApenas], restringe ao **grupo 06 — Medicamentos** (tabela de medicamentos SIGTAP).
+Future<ProcedimentoSigtapModel?> showLiminarSigtapBuscaDialog(
+  BuildContext context, {
+  bool medicamentosApenas = false,
+}) {
   return showDialog<ProcedimentoSigtapModel>(
     context: context,
     barrierDismissible: false,
@@ -20,7 +24,7 @@ Future<ProcedimentoSigtapModel?> showLiminarSigtapBuscaDialog(BuildContext conte
           width: w,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: h),
-            child: const _LiminarSigtapBuscaBody(),
+            child: _LiminarSigtapBuscaBody(medicamentosApenas: medicamentosApenas),
           ),
         ),
       );
@@ -29,7 +33,9 @@ Future<ProcedimentoSigtapModel?> showLiminarSigtapBuscaDialog(BuildContext conte
 }
 
 class _LiminarSigtapBuscaBody extends StatefulWidget {
-  const _LiminarSigtapBuscaBody();
+  const _LiminarSigtapBuscaBody({this.medicamentosApenas = false});
+
+  final bool medicamentosApenas;
 
   @override
   State<_LiminarSigtapBuscaBody> createState() => _LiminarSigtapBuscaBodyState();
@@ -55,9 +61,30 @@ class _LiminarSigtapBuscaBodyState extends State<_LiminarSigtapBuscaBody> {
   @override
   void initState() {
     super.initState();
-    _carregarGrupos();
     _searchController.addListener(_onSearchChanged);
-    _carregar();
+    if (widget.medicamentosApenas) {
+      _grupo = '06';
+      _iniciarModoMedicamentos();
+    } else {
+      _carregarGrupos();
+      _carregar();
+    }
+  }
+
+  Future<void> _iniciarModoMedicamentos() async {
+    await _carregarGrupos();
+    if (!mounted) return;
+    await _carregarSubGrupos('06');
+    if (mounted) _carregar();
+  }
+
+  String _rotuloGrupo06() {
+    for (final g in _grupos) {
+      if ((g['co_grupo']?.toString() ?? '') == '06') {
+        return '06 · ${g['no_grupo'] ?? 'Medicamentos'}';
+      }
+    }
+    return '06 · Medicamentos (SIGTAP)';
   }
 
   @override
@@ -161,7 +188,9 @@ class _LiminarSigtapBuscaBodyState extends State<_LiminarSigtapBuscaBody> {
             children: [
               Expanded(
                 child: Text(
-                  'Pesquisar procedimento (SIGTAP)',
+                  widget.medicamentosApenas
+                      ? 'Medicamento (SIGTAP — grupo 06)'
+                      : 'Pesquisar procedimento (SIGTAP)',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
@@ -172,50 +201,64 @@ class _LiminarSigtapBuscaBodyState extends State<_LiminarSigtapBuscaBody> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            'Use a hierarquia (grupo, subgrupo, forma) e/ou código ou nome.',
+            widget.medicamentosApenas
+                ? 'Grupo fixo 06 (Medicamentos). Refine por subgrupo, forma e busca por código ou nome.'
+                : 'Use a hierarquia (grupo, subgrupo, forma) e/ou código ou nome.',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
           ),
         ),
         const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: DropdownButtonFormField<String>(
-            key: ValueKey<String?>(_grupo),
-            initialValue: _grupo,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Grupo',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            items: [
-              const DropdownMenuItem<String>(value: null, child: Text('Todos')),
-              ..._grupos.map(
-                (g) => DropdownMenuItem<String>(
-                  value: g['co_grupo']?.toString(),
-                  child: Text(
-                    '${g['co_grupo']} · ${g['no_grupo']}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          child: widget.medicamentosApenas
+              ? InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Grupo',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
+                  child: Text(
+                    _rotuloGrupo06(),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                )
+              : DropdownButtonFormField<String>(
+                  key: ValueKey<String?>(_grupo),
+                  initialValue: _grupo,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Grupo',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(value: null, child: Text('Todos')),
+                    ..._grupos.map(
+                      (g) => DropdownMenuItem<String>(
+                        value: g['co_grupo']?.toString(),
+                        child: Text(
+                          '${g['co_grupo']} · ${g['no_grupo']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    setState(() {
+                      _grupo = v;
+                      _subGrupo = null;
+                      _forma = null;
+                      _subGrupos = [];
+                      _formas = [];
+                    });
+                    if (v != null) {
+                      _carregarSubGrupos(v);
+                    } else {
+                      _carregar();
+                    }
+                  },
                 ),
-              ),
-            ],
-            onChanged: (v) {
-              setState(() {
-                _grupo = v;
-                _subGrupo = null;
-                _forma = null;
-                _subGrupos = [];
-                _formas = [];
-              });
-              if (v != null) {
-                _carregarSubGrupos(v);
-              } else {
-                _carregar();
-              }
-            },
-          ),
         ),
         const SizedBox(height: 8),
         Padding(
