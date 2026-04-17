@@ -26,7 +26,7 @@ enum PastaAssessoramento {
   pasta3(
     3,
     'Home Care',
-    'Home Care',
+    'HOME CARE',
   ),
   pasta4(
     4,
@@ -36,7 +36,7 @@ enum PastaAssessoramento {
   pasta5(
     5,
     'Especialidade Médica',
-    'A definir',
+    'NAJ',
   );
 
   const PastaAssessoramento(this.numero, this.tituloAmigavel, this.setorResponsavelEncaminhamento);
@@ -45,6 +45,9 @@ enum PastaAssessoramento {
   final String tituloAmigavel;
   /// Setor responsável por responder ao encaminhamento desta pasta (referência operacional).
   final String setorResponsavelEncaminhamento;
+
+  /// Marca d'água / sigla no dashboard (SAF, ATCRUE, HOME CARE, CRIDAC, NAJ).
+  String get marcaDaguaAssessoramento => setorResponsavelEncaminhamento;
 
   /// Badge em [AlertaLiminar.tipoBadge] (filtro na tela de alertas).
   String get tipoBadge => 'Pasta $numero';

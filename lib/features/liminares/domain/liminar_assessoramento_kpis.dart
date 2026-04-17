@@ -30,16 +30,26 @@ class PastaAssessoramentoKpi {
 }
 
 /// Calcula KPIs para todas as pastas com base nas liminares e alertas carregados no repositório.
+///
+/// [liminarIdsEscopoAlertas]: quando não nulo, conta alertas não lidos só se [AlertaLiminar.liminarId]
+/// estiver neste conjunto (útil com filtro de KPI no dashboard).
 List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
   required List<Liminar> liminares,
   required List<AlertaLiminar> alertas,
+  Set<String>? liminarIdsEscopoAlertas,
 }) {
   final agora = DateTime.now();
   final limite30 = agora.subtract(const Duration(days: 30));
 
   int naoLidosPasta(PastaAssessoramento p) {
     final badge = p.tipoBadge;
-    return alertas.where((a) => !a.lido && a.tipoBadge == badge).length;
+    return alertas.where((a) {
+      if (a.lido || a.tipoBadge != badge) return false;
+      if (liminarIdsEscopoAlertas == null) return true;
+      final id = a.liminarId?.trim();
+      if (id == null || id.isEmpty) return false;
+      return liminarIdsEscopoAlertas.contains(id);
+    }).length;
   }
 
   PastaAssessoramentoKpi uma(PastaAssessoramento pasta) {

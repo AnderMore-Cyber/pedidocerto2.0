@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
+import '../../domain/liminar_dashboard_kpi_filter.dart';
 import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_fluxo_inteligencia.dart';
 import '../../domain/liminar_models.dart';
@@ -25,6 +26,14 @@ class SisLiminarDashboardPage extends StatefulWidget {
 }
 
 class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
+  DashboardKpiFiltro _filtroKpi = DashboardKpiFiltro.nenhum;
+
+  void _definirOuAlternarFiltro(DashboardKpiFiltro f) {
+    setState(() {
+      _filtroKpi = _filtroKpi == f ? DashboardKpiFiltro.nenhum : f;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -35,14 +44,30 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final m = computeDashboardMetrics(todos, agora);
     final alertasRepo = widget.repo.alertas;
     final naoLidos = widget.repo.alertasNaoLidos;
+
+    final filtrados =
+        liminaresAposFiltroKpi(todos, _filtroKpi, agora, alertasRepo);
+    final escopoAlertas = _filtroKpi == DashboardKpiFiltro.nenhum
+        ? null
+        : filtrados.map((l) => l.id).toSet();
     final kpisPastas = computeKpisPastasAssessoramento(
-      liminares: todos,
+      liminares: filtrados,
       alertas: alertasRepo,
+      liminarIdsEscopoAlertas: escopoAlertas,
     );
 
-    final criticas = widget.repo.getCriticas(limit: 50).take(10).toList();
+    final idsFiltrados = filtrados.map((l) => l.id).toSet();
+    final criticasBase = widget.repo.getCriticas(limit: 50);
+    final criticas = (_filtroKpi == DashboardKpiFiltro.nenhum
+            ? criticasBase
+            : criticasBase.where((l) => idsFiltrados.contains(l.id)))
+        .take(10)
+        .toList();
 
-    final prox7 = widget.repo.getProximos7Dias().toList();
+    final prox7Base = widget.repo.getProximos7Dias();
+    final prox7 = _filtroKpi == DashboardKpiFiltro.nenhum
+        ? prox7Base
+        : prox7Base.where((l) => idsFiltrados.contains(l.id)).toList();
 
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
@@ -57,14 +82,23 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
               children: [
                 _dashboardCabecalho(context, agora, todos.length, naoLidos),
                 const SizedBox(height: 14),
-                _KpiGrid(metrics: m, alertasNaoLidos: naoLidos),
+                _KpiGrid(
+                  metrics: m,
+                  alertasNaoLidos: naoLidos,
+                  filtro: _filtroKpi,
+                  onFiltro: _definirOuAlternarFiltro,
+                ),
+                if (_filtroKpi != DashboardKpiFiltro.nenhum) ...[
+                  const SizedBox(height: 10),
+                  _faixaFiltroAtivo(context, theme, _filtroKpi),
+                ],
                 const SizedBox(height: 18),
-                _painelPastasAssessoramento(context, kpisPastas),
+                _painelPastasAssessoramento(context, kpisPastas, _filtroKpi),
                 const SizedBox(height: 18),
                 _painelEstrategicoFluxo(
                   context,
                   theme,
-                  todos,
+                  filtrados,
                   agora,
                   widget.onAbrirLiminar,
                   kpisPastas,
@@ -82,7 +116,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                           ),
                           const SizedBox(width: 16),
                           Expanded(
-                            child: _chartLinha(context, todos, agora),
+                            child: _chartLinha(context, filtrados, agora),
                           ),
                         ],
                       );
@@ -93,7 +127,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         children: [
                           Expanded(child: _chartStatus(context, m)),
                           const SizedBox(width: 14),
-                          Expanded(child: _chartLinha(context, todos, agora)),
+                          Expanded(child: _chartLinha(context, filtrados, agora)),
                         ],
                       );
                     }
@@ -102,7 +136,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                       children: [
                         _chartStatus(context, m),
                         const SizedBox(height: 14),
-                        _chartLinha(context, todos, agora),
+                        _chartLinha(context, filtrados, agora),
                       ],
                     );
                   },
@@ -195,10 +229,40 @@ Widget _dashboardCabecalho(
   );
 }
 
+Widget _faixaFiltroAtivo(
+  BuildContext context,
+  ThemeData theme,
+  DashboardKpiFiltro filtro,
+) {
+  if (filtro == DashboardKpiFiltro.nenhum) return const SizedBox.shrink();
+  return Material(
+    color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.12),
+    borderRadius: BorderRadius.circular(10),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.filter_alt_rounded, color: SisLiminarTheme.sidebarBg, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Filtro ativo: ${legendaFiltroKpi(filtro)} · pastas, gráficos e painéis abaixo mostram só este recorte. '
+              'Toque de novo no mesmo KPI para limpar.',
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Cartões por pasta (1–5): volume, abertos e alertas — alinhado a [computeKpisPastasAssessoramento].
 Widget _painelPastasAssessoramento(
   BuildContext context,
   List<PastaAssessoramentoKpi> kpis,
+  DashboardKpiFiltro filtroKpi,
 ) {
   final theme = Theme.of(context);
   const accents = <Color>[
@@ -212,7 +276,8 @@ Widget _painelPastasAssessoramento(
   return _DashboardCard(
     title: 'Assessoramento por pasta',
     subtitle:
-        'Competência por tipo de pedido: quantas liminares tocaram cada pasta, o que segue em aberto e alertas novos não lidos',
+        'Competência por tipo de pedido: quantas liminares tocaram cada pasta, o que segue em aberto e alertas novos não lidos.'
+        '${filtroKpi != DashboardKpiFiltro.nenhum ? ' Números filtrados pelo KPI selecionado acima.' : ''}',
     minHeight: 72,
     bodyFixedHeight: false,
     child: LayoutBuilder(
@@ -245,7 +310,31 @@ Widget _painelPastasAssessoramento(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: cor.withValues(alpha: 0.28)),
               ),
-              child: Padding(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Transform.rotate(
+                            angle: -0.22,
+                            child: Text(
+                              p.marcaDaguaAssessoramento,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.2,
+                                color: cor.withValues(alpha: 0.16),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,7 +398,7 @@ Widget _painelPastasAssessoramento(
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Ref. encaminhamento: ${p.setorResponsavelEncaminhamento}',
+                      'Ref. encaminhamento: ${p.marcaDaguaAssessoramento}',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -319,6 +408,9 @@ Widget _painelPastasAssessoramento(
                     _linhaMetricaPasta(theme, '${k.liminaresDistintas}', 'liminares com pedido nesta pasta'),
                     _linhaMetricaPasta(theme, '${k.emAberto}', 'em aberto (a cumprir, andamento, atraso ou manifestação)'),
                     _linhaMetricaPasta(theme, '${k.novasUltimos30Dias}', 'entraram nos últimos 30 dias'),
+                  ],
+                ),
+                    ),
                   ],
                 ),
               ),
@@ -957,10 +1049,14 @@ class _KpiGrid extends StatelessWidget {
   const _KpiGrid({
     required this.metrics,
     required this.alertasNaoLidos,
+    required this.filtro,
+    required this.onFiltro,
   });
 
   final DashboardMetrics metrics;
   final int alertasNaoLidos;
+  final DashboardKpiFiltro filtro;
+  final void Function(DashboardKpiFiltro) onFiltro;
 
   @override
   Widget build(BuildContext context) {
@@ -1016,56 +1112,72 @@ class _KpiGrid extends StatelessWidget {
           itemCount: items.length,
           itemBuilder: (context, i) {
             final it = items[i];
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-                ),
-                boxShadow: SisLiminarTheme.cardShadow,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: it.iconColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
+            final f = dashboardKpiFiltroPorIndiceCartao(i);
+            final sel = filtro == f;
+            return Tooltip(
+              message:
+                  'Toque para filtrar pastas, gráficos e painéis por «${it.titulo}». Toque de novo para limpar.',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+                  onTap: () => onFiltro(f),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+                      border: Border.all(
+                        color: sel
+                            ? SisLiminarTheme.sidebarActive
+                            : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                        width: sel ? 2.5 : 1,
                       ),
-                      child: Icon(it.icon, color: it.iconColor, size: 22),
+                      boxShadow: SisLiminarTheme.cardShadow,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            it.valor,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 20,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: it.iconColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          Text(
-                            it.titulo,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.2,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          child: Icon(it.icon, color: it.iconColor, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                it.valor,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 20,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                it.titulo,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  height: 1.2,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             );

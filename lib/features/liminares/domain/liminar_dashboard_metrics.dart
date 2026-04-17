@@ -42,9 +42,6 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
       final h = horasAteFimDoDiaPrazo(pf);
       if (h < 0) {
         atraso++;
-        if (l.status == StatusLiminar.atrasada) {
-          valorRisco += l.valorCausa ?? 0;
-        }
       } else if (h <= 24) {
         v24++;
       } else if (h <= 72) {
@@ -52,6 +49,8 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
       }
     }
     if (l.status == StatusLiminar.aguardandoManifestacao) aguard++;
+    // Soma dos valores da causa de todas as liminares ainda não cumpridas (carteira em litígio).
+    valorRisco += l.valorCausa ?? 0;
   }
 
   final entradas = <String, int>{};
