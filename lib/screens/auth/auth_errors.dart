@@ -8,6 +8,13 @@ const mensagemCadastroAguardaAdministrador =
 const mensagemAcessoDesativado =
     'Seu acesso ao sistema foi desativado. Entre em contato com o administrador.';
 
+/// Falha de rede/CORS ao chamar Auth/PostgREST no navegador (comum em 4G com DNS privado ou bloqueios).
+const mensagemErroRedeSupabaseLogin =
+    'Não foi possível conectar ao servidor de autenticação. '
+    'Tente Wi‑Fi, desative temporariamente «DNS privado» (Android: Rede e Internet → DNS privado → Desligado), '
+    'feche VPNs ou teste outro navegador. Em dados móveis, algumas operadoras bloqueiam domínios na nuvem — '
+    'se o problema for só no 4G/5G, avise o suporte de TI.';
+
 /// Converte [AuthException] (incl. senha fraca com motivos) em texto amigável em português.
 String mensagemErroAuthDeExcecao(AuthException e) {
   if (e is AuthWeakPasswordException) {
@@ -57,6 +64,22 @@ bool _mensagemIndicaEmailSenhaAusentes(String m) {
       m.contains('phone number and a password');
 }
 
+bool _mensagemIndicaFalhaDeRedeOuFetch(String m) {
+  return m.contains('failed to fetch') ||
+      m.contains('clientexception') ||
+      m.contains('authretryablefetchexception') ||
+      m.contains('xmlhttprequest error') ||
+      m.contains('networkerror') ||
+      m.contains('err_network') ||
+      m.contains('connection refused') ||
+      m.contains('connection reset') ||
+      m.contains('socketexception') ||
+      m.contains('handshakeexception') ||
+      m.contains('timed out') ||
+      m.contains('tempo esgotado') ||
+      (m.contains('os error') && m.contains('host lookup failed'));
+}
+
 /// Converte mensagens de erro do Supabase para texto amigável em português.
 ///
 /// [code] vem de [AuthException.code] (API Auth v2), quando disponível.
@@ -73,6 +96,10 @@ String mensagemErroAuthAmigavel(String mensagem, {String? code}) {
   }
   final m = raw.toLowerCase();
   final c = code?.toLowerCase();
+
+  if (_mensagemIndicaFalhaDeRedeOuFetch(m)) {
+    return mensagemErroRedeSupabaseLogin;
+  }
 
   if (c == 'weak_password' || c == 'same_password') {
     return 'A senha deve ter no mínimo 6 caracteres e atender às regras do sistema.';

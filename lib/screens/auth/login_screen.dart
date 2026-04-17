@@ -86,10 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _emailController.text.trim().toLowerCase();
     final senhaDigitada = _passwordController.text;
     try {
-      await Supabase.instance.client.auth.signInWithPassword(
-        email: email,
-        password: senhaDigitada,
-      );
+      await _signInComRetentativasRede(email: email, password: senhaDigitada);
       try {
         final usuario = await UsuarioRepository().getUsuarioByEmail(email);
         if (usuario != null) {
@@ -156,12 +153,49 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _erro = e.toString();
+          _erro = mensagemErroAuthAmigavel(e.toString());
           _loading = false;
         });
       }
     }
     if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  /// O GoTrue só retenta refresh token; login em 4G costuma falhar uma vez e passar na segunda.
+  Future<void> _signInComRetentativasRede({
+    required String email,
+    required String password,
+  }) async {
+    const maxTentativas = 3;
+    for (var i = 0; i < maxTentativas; i++) {
+      if (i > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 400 * i));
+        if (!mounted) return;
+      }
+      try {
+        await Supabase.instance.client.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+        return;
+      } catch (e) {
+        if (!_erroDeRedeRetentavel(e) || i == maxTentativas - 1) {
+          rethrow;
+        }
+      }
+    }
+  }
+
+  static bool _erroDeRedeRetentavel(Object e) {
+    final s = e.toString().toLowerCase();
+    return s.contains('failed to fetch') ||
+        s.contains('authretryablefetchexception') ||
+        s.contains('clientexception') ||
+        s.contains('socketexception') ||
+        s.contains('connection closed') ||
+        s.contains('connection reset') ||
+        s.contains('timed out') ||
+        s.contains('tempo esgotado');
   }
 
   void _fecharAvisosTopo() {
