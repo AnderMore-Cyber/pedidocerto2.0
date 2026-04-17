@@ -16,6 +16,8 @@ import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminar_supabase_mapper.dart';
 import 'liminar_tjmt_supabase_mapper.dart';
 import 'liminares_repository.dart';
+import 'sis_liminar_perfil_operador_prefs.dart';
+import '../domain/sis_liminar_perfil_operador.dart';
 import 'tjmt_comarcas_varas_seed.dart';
 
 /// Persistência em `public.liminares` e `public.liminar_alertas` (script em docs).
@@ -695,6 +697,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final agora = DateTime.now().toUtc();
     final patch = <String, dynamic>{};
     final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    var mudouFluxoPastas = false;
 
     final uid = usuarioId?.trim();
     final aid = l.assessorJuridicoId.trim();
@@ -736,7 +739,53 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       );
     }
 
-    if (patch.isEmpty) return;
+    final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    if (perfil == SisLiminarPerfilOperador.assessor) {
+      for (final t in l.fluxoPastas) {
+        if (t.assessorVisualizouEm != null) continue;
+        t.assessorVisualizouEm = agora;
+        mudouFluxoPastas = true;
+        novos.add(
+          HistoricoAlteracaoLiminar(
+            id: 'h-${DateTime.now().millisecondsSinceEpoch}-p${t.pasta.numero}',
+            quando: agora,
+            usuario: usuarioNome,
+            campo: 'fluxo_pasta.${t.pasta.numero}.assessor_leu',
+            valorAnterior: '—',
+            valorNovo: 'Leitura registrada nesta pasta (${t.pasta.tituloAmigavel})',
+          ),
+        );
+      }
+    }
+    if (perfil == SisLiminarPerfilOperador.responsavelSetor && sop != null && sop.isNotEmpty) {
+      final setoresLista = await listarSetoresLiminar(apenasAtivos: true);
+      for (final s in setoresLista) {
+        if (s.id != sop) continue;
+        final n = s.assessoramentoPasta;
+        if (n == null) continue;
+        for (final t in l.fluxoPastas) {
+          if (t.pasta.numero != n) continue;
+          if (t.setorRecebeuEm != null) continue;
+          t.setorRecebeuEm = agora;
+          mudouFluxoPastas = true;
+          novos.add(
+            HistoricoAlteracaoLiminar(
+              id: 'h-${DateTime.now().millisecondsSinceEpoch}-sr$n',
+              quando: agora,
+              usuario: usuarioNome,
+              campo: 'fluxo_pasta.$n.setor_recebeu',
+              valorAnterior: '—',
+              valorNovo: 'Setor ${s.sigla} registrou recebimento nesta pasta',
+            ),
+          );
+        }
+      }
+    }
+
+    if (mudouFluxoPastas) {
+      patch['fluxo_pastas_json'] = fluxoPastasToJsonList(l.fluxoPastas);
+    }
+    if (patch.isEmpty && novos.length == l.historico.length) return;
     patch['historico_json'] = historicoToJsonList(novos);
     await _c.from(_tLim).update(patch).eq('id', liminarId);
     await _reloadFromDb();

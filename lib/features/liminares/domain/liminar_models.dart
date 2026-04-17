@@ -1,5 +1,6 @@
 import 'liminar_atendimento_item.dart';
 import 'liminar_faixa_etaria.dart';
+import 'liminar_fluxo_pasta.dart';
 
 // Entidades do módulo SisLiminar — acompanhamento de liminares judiciais.
 
@@ -317,9 +318,11 @@ class Liminar {
     List<LiminarAtendimentoItem>? atendimentoItens,
     List<AnexoLiminar>? anexos,
     List<HistoricoAlteracaoLiminar>? historico,
+    List<LiminarTrilhaPasta>? fluxoPastas,
   })  : atendimentoItens = atendimentoItens ?? [],
         anexos = anexos ?? [],
-        historico = historico ?? [];
+        historico = historico ?? [],
+        fluxoPastas = fluxoPastas ?? [];
 
   final String id;
   final String processoSigadoc;
@@ -393,6 +396,9 @@ class Liminar {
 
   final List<AnexoLiminar> anexos;
   final List<HistoricoAlteracaoLiminar> historico;
+
+  /// Trilha por pasta de assessoramento (alerta → assessor → setor → manifestação → retorno).
+  final List<LiminarTrilhaPasta> fluxoPastas;
 
   bool get isCumprida => status == StatusLiminar.cumprida || dataProtocoloCumprimento != null;
 }

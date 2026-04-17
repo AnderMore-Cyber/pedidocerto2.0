@@ -265,6 +265,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ),
             ),
           ),
+          _kpiPastasCitadas(context, l),
           Material(
             color: Colors.white,
             child: TabBar(
@@ -645,6 +646,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   Widget _tabFluxo(Liminar l) {
     final agora = DateTime.now();
     final etapas = etapasFluxoDe(l, agora);
+    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -652,6 +654,69 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         const SizedBox(height: 12),
         _painelAcoesFluxo(context, l),
         const SizedBox(height: 16),
+        Text(
+          'Trilha por pasta de assessoramento',
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Cada pasta citada no cadastro gera alerta e esta trilha: leitura pelo assessor da competência, '
+          'encaminhamento ao setor de referência, recebimento, manifestação e retorno ao assessor. '
+          'O perfil no rodapé (Assessor / Responsável pelo setor) define o que se registra ao abrir a liminar.',
+          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+        ),
+        const SizedBox(height: 12),
+        if (l.fluxoPastas.isEmpty)
+          Text(
+            'Nenhuma pasta registrada nesta versão do cadastro.',
+            style: TextStyle(color: Colors.grey.shade700),
+          )
+        else
+          ...l.fluxoPastas.map(
+            (t) => Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ExpansionTile(
+                leading: CircleAvatar(
+                  backgroundColor: SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
+                  child: Text(
+                    '${t.pasta.numero}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                ),
+                title: Text(
+                  '${t.pasta.tipoBadge} · ${t.pasta.tituloAmigavel}',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: Text(
+                  'Ref. ${t.pasta.setorResponsavelEncaminhamento} · ${(t.progresso * 100).round()}% concluído',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+                children: [
+                  _linhaTrilha(df, 'Alerta / cadastro na pasta', t.alertaGeradoEm),
+                  _linhaTrilha(df, 'Assessor visualizou (recebimento)', t.assessorVisualizouEm),
+                  _linhaTrilha(df, 'Encaminhamento ao setor', t.encaminhouAoSetorEm),
+                  _linhaTrilha(df, 'Setor recebeu / abriu', t.setorRecebeuEm),
+                  _linhaTrilha(df, 'Manifestação do setor', t.setorManifestouEm),
+                  if (t.textoManifestacao != null && t.textoManifestacao!.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Texto: ${t.textoManifestacao}',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+                        ),
+                      ),
+                    ),
+                  _linhaTrilha(df, 'Retorno ao assessor da pasta', t.retornouAoAssessorEm),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 20),
         const Divider(),
         const SizedBox(height: 8),
         Text(
@@ -1031,6 +1096,111 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             .showSnackBar(SnackBar(content: Text('Erro: $e')));
       }
     }
+  }
+
+  Widget _kpiPastasCitadas(BuildContext context, Liminar l) {
+    if (l.fluxoPastas.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Material(
+      color: SisLiminarTheme.pageBg,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.folder_special_outlined, color: SisLiminarTheme.sidebarBg, size: 22),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Pastas citadas e andamento',
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Setores de referência por competência. Barras: quanto da trilha desta pasta já foi registrada.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final t in l.fluxoPastas)
+                      SizedBox(
+                        width: 200,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  t.pasta.tipoBadge,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '${(t.progresso * 100).round()}%',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.progresso >= 1 ? Colors.green.shade800 : Colors.grey.shade800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: t.progresso.clamp(0.0, 1.0),
+                                minHeight: 6,
+                                backgroundColor: Colors.grey.shade200,
+                                color: SisLiminarTheme.sidebarBg,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              t.rotuloEtapaAtual,
+                              style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _linhaTrilha(DateFormat df, String rotulo, DateTime? quando) {
+    return ListTile(
+      dense: true,
+      title: Text(rotulo, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      trailing: Text(
+        quando != null ? df.format(quando.toLocal()) : '—',
+        style: TextStyle(fontSize: 12, color: quando != null ? Colors.grey.shade900 : Colors.grey.shade500),
+      ),
+    );
   }
 
   Widget _tabDocs(Liminar l) {

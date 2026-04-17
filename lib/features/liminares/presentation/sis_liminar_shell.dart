@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
+import '../data/sis_liminar_perfil_operador_prefs.dart';
+import '../domain/sis_liminar_perfil_operador.dart';
 import 'pages/sis_liminar_alertas_page.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
@@ -35,6 +37,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   int _index = 0;
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
+  SisLiminarPerfilOperador? _perfilSisLiminar;
 
   static const _titles = [
     'Dashboard',
@@ -49,6 +52,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   void initState() {
     super.initState();
     _carregarPrefsSetor();
+    _carregarPerfilSisLiminar();
+  }
+
+  Future<void> _carregarPerfilSisLiminar() async {
+    final p = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    if (!mounted) return;
+    setState(() => _perfilSisLiminar = p);
   }
 
   Future<void> _carregarPrefsSetor() async {
@@ -373,13 +383,30 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                             fontWeight: FontWeight.w600,
                             fontSize: 13)),
                     Text(
-                      'Gestor(a)',
+                      _perfilSisLiminar == null
+                          ? 'Perfil SisLiminar: não definido'
+                          : 'Perfil: ${_perfilSisLiminar!.labelPt}',
                       style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.7),
                           fontSize: 11),
                     ),
                   ],
                 ),
+              ),
+              PopupMenuButton<SisLiminarPerfilOperador>(
+                tooltip: 'Perfil no SisLiminar',
+                icon: const Icon(Icons.badge_outlined, color: Colors.white70, size: 20),
+                onSelected: (v) async {
+                  await SisLiminarPerfilOperadorPrefs.setPerfil(v);
+                  if (mounted) setState(() => _perfilSisLiminar = v);
+                },
+                itemBuilder: (ctx) => [
+                  for (final p in SisLiminarPerfilOperador.values)
+                    PopupMenuItem(
+                      value: p,
+                      child: Text(p.labelPt),
+                    ),
+                ],
               ),
             ],
           ),

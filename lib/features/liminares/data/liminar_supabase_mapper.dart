@@ -1,6 +1,8 @@
 import '../../../utils/input_formatters.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_faixa_etaria.dart';
+import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_models.dart';
 
 DateTime? _parseTs(dynamic v) {
@@ -35,6 +37,56 @@ double? _parseNum(dynamic v) {
   if (v == null) return null;
   if (v is num) return v.toDouble();
   return double.tryParse(v.toString());
+}
+
+List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
+  if (v == null) return [];
+  if (v is! List) return [];
+  final out = <LiminarTrilhaPasta>[];
+  for (final e in v) {
+    if (e is! Map) continue;
+    final m = Map<String, dynamic>.from(e);
+    final pn = m['pasta'];
+    final n = pn is int ? pn : int.tryParse(pn?.toString() ?? '');
+    PastaAssessoramento? pasta;
+    if (n != null) {
+      for (final p in PastaAssessoramento.values) {
+        if (p.numero == n) {
+          pasta = p;
+          break;
+        }
+      }
+    }
+    if (pasta == null) continue;
+    final t = LiminarTrilhaPasta(
+      pasta: pasta,
+      alertaGeradoEm: _parseTs(m['alerta_gerado_em']),
+      assessorVisualizouEm: _parseTs(m['assessor_visualizou_em']),
+      encaminhouAoSetorEm: _parseTs(m['encaminhou_ao_setor_em']),
+      setorRecebeuEm: _parseTs(m['setor_recebeu_em']),
+      setorManifestouEm: _parseTs(m['setor_manifestou_em']),
+      textoManifestacao: m['texto_manifestacao']?.toString(),
+      retornouAoAssessorEm: _parseTs(m['retornou_ao_assessor_em']),
+    );
+    out.add(t);
+  }
+  return out;
+}
+
+List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) {
+  return [
+    for (final t in list)
+      <String, dynamic>{
+        'pasta': t.pasta.numero,
+        'alerta_gerado_em': t.alertaGeradoEm?.toUtc().toIso8601String(),
+        'assessor_visualizou_em': t.assessorVisualizouEm?.toUtc().toIso8601String(),
+        'encaminhou_ao_setor_em': t.encaminhouAoSetorEm?.toUtc().toIso8601String(),
+        'setor_recebeu_em': t.setorRecebeuEm?.toUtc().toIso8601String(),
+        'setor_manifestou_em': t.setorManifestouEm?.toUtc().toIso8601String(),
+        'texto_manifestacao': t.textoManifestacao,
+        'retornou_ao_assessor_em': t.retornouAoAssessorEm?.toUtc().toIso8601String(),
+      },
+  ];
 }
 
 List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
@@ -154,6 +206,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     anexos: _parseAnexos(row['anexos_json']),
     historico: _parseHistorico(row['historico_json']),
     atendimentoItens: parseAtendimentoItensJson(row['atendimento_itens_json']),
+    fluxoPastas: parseFluxoPastasJson(row['fluxo_pastas_json']),
   );
 }
 
@@ -255,6 +308,8 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   final cpfRow = _nullIfEmpty(cpfCns);
   final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
   final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
+  final pastasCad = pastasAssessoramentoParaCadastroDto(dto);
+  final trilhasIni = trilhasIniciaisParaPastas(pastasCad, dto.registradoEm);
   final row = <String, dynamic>{
     'processo_sigadoc': dto.processoSigadoc.trim(),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
@@ -301,6 +356,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'urgencia': dto.urgencia,
     'anexos_json': <dynamic>[],
     'historico_json': hist,
+    'fluxo_pastas_json': fluxoPastasToJsonList(trilhasIni),
   };
   final cb = _nullIfEmpty(createdByUuid);
   if (cb != null) row['created_by'] = cb;

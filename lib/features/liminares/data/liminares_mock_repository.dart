@@ -7,6 +7,9 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
+import '../domain/liminar_fluxo_pasta.dart';
+import 'sis_liminar_perfil_operador_prefs.dart';
+import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
@@ -410,6 +413,10 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataManifestacaoAutos: null,
       urgencia: dto.urgencia,
       historico: hist,
+      fluxoPastas: trilhasIniciaisParaPastas(
+        pastasAssessoramentoParaCadastroDto(dto),
+        dto.registradoEm,
+      ),
     );
     if (dto.notificarAssessorParaInicioFluxo) {
       _alertas.insert(
@@ -700,6 +707,50 @@ class LiminaresMockRepository implements LiminaresRepository {
         ),
       );
     }
+
+    final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    if (perfil == SisLiminarPerfilOperador.assessor) {
+      for (final t in l.fluxoPastas) {
+        if (t.assessorVisualizouEm != null) continue;
+        t.assessorVisualizouEm = agora;
+        l.historico.add(
+          HistoricoAlteracaoLiminar(
+            id: 'h-${agora.millisecondsSinceEpoch}-p${t.pasta.numero}',
+            quando: agora,
+            usuario: usuarioNome,
+            campo: 'fluxo_pasta.${t.pasta.numero}.assessor_leu',
+            valorAnterior: '—',
+            valorNovo: 'Leitura registrada nesta pasta (${t.pasta.tituloAmigavel})',
+          ),
+        );
+      }
+    }
+    if (perfil == SisLiminarPerfilOperador.responsavelSetor) {
+      final meu = sop;
+      if (meu != null && meu.isNotEmpty) {
+        for (final s in _setores) {
+          if (s.id != meu) continue;
+          final n = s.assessoramentoPasta;
+          if (n == null) continue;
+          for (final t in l.fluxoPastas) {
+            if (t.pasta.numero != n) continue;
+            if (t.setorRecebeuEm != null) continue;
+            t.setorRecebeuEm = agora;
+            l.historico.add(
+              HistoricoAlteracaoLiminar(
+                id: 'h-${agora.millisecondsSinceEpoch}-sr$n',
+                quando: agora,
+                usuario: usuarioNome,
+                campo: 'fluxo_pasta.$n.setor_recebeu',
+                valorAnterior: '—',
+                valorNovo: 'Setor ${s.sigla} registrou recebimento nesta pasta',
+              ),
+            );
+          }
+        }
+      }
+    }
+
     _syncStatuses();
     _notify();
   }
@@ -952,6 +1003,13 @@ List<Liminar> _seedLiminares() {
           campo: 'criação',
           valorAnterior: '-',
           valorNovo: 'Registro importado',
+        ),
+      ],
+      fluxoPastas: [
+        LiminarTrilhaPasta(
+          pasta: PastaAssessoramento.pasta1,
+          alertaGeradoEm: receb,
+          assessorVisualizouEm: receb.add(const Duration(hours: 1)),
         ),
       ],
     );

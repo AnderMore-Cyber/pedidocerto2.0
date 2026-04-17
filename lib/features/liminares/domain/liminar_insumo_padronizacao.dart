@@ -141,6 +141,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       atendimentoItens: novos,
       anexos: anexos,
       historico: historico,
+      fluxoPastas: fluxoPastas,
     );
   }
 }

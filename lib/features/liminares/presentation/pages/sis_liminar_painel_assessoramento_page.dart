@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_perfil_operador_prefs.dart';
+import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
@@ -60,6 +62,53 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                         color: Colors.grey.shade800,
                         height: 1.4,
                       ),
+                    ),
+                    FutureBuilder<SisLiminarPerfilOperador?>(
+                      future: SisLiminarPerfilOperadorPrefs.getPerfil(),
+                      builder: (context, snapPerfil) {
+                        final comPasta = setores.where((s) => s.assessoramentoPasta != null).length;
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Material(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            elevation: 1,
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(Icons.hub_outlined, color: SisLiminarTheme.sidebarBg, size: 26),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Papéis e setores competentes',
+                                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          snapPerfil.data == null
+                                              ? 'Use o menu no rodapé para escolher Gestor, Administrativo, Assessor ou Responsável pelo setor. '
+                                                  'Assessor e Responsável pelo setor habilitam o registro automático de leitura ao abrir uma liminar.'
+                                              : 'Seu perfil agora: ${snapPerfil.data!.labelPt}. '
+                                                  '$comPasta setor(es) com pasta (1–5) vinculada no cadastro de setores.',
+                                          style: theme.textTheme.bodySmall?.copyWith(
+                                            color: Colors.grey.shade800,
+                                            height: 1.4,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     if (snap.connectionState == ConnectionState.waiting) ...[
                       const SizedBox(height: 24),
