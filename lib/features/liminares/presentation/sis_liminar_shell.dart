@@ -67,8 +67,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     setState(() {
       _meuSetorCompetenteId = id;
       _prefsCarregadas = true;
+      if (!_podeAcessarConfiguracoes && _index == 5) {
+        _index = 0;
+      }
     });
   }
+
+  /// Somente administrador global do Macro Sigma-H (`perfil_sistema = administrador`).
+  bool get _podeAcessarConfiguracoes => widget.usuarioLogado?.isAdministrador == true;
 
   void _refresh() => setState(() {});
 
@@ -118,6 +124,18 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 4:
           return SisLiminarRelatoriosPage(repo: widget.repo);
         case 5:
+          if (!_podeAcessarConfiguracoes) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'As configurações do SisLiminar são restritas a administradores do sistema.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            );
+          }
           return SisLiminarConfiguracoesPage(repo: widget.repo);
         default:
           return const SizedBox.shrink();
@@ -152,6 +170,16 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     : null),
             selected: sel,
             onTap: () {
+              if (i == 5 && !_podeAcessarConfiguracoes) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Apenas administradores do sistema podem abrir Configurações.',
+                    ),
+                  ),
+                );
+                return;
+              }
               setState(() => _index = i);
               if (narrow) Navigator.of(context).pop();
             },
@@ -214,7 +242,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               navItem(Icons.notifications_outlined, 3, 'Alertas',
                   badge: naoLidos),
               navItem(Icons.bar_chart, 4, 'Relatórios'),
-              navItem(Icons.settings_outlined, 5, 'Configurações'),
+              if (_podeAcessarConfiguracoes)
+                navItem(Icons.settings_outlined, 5, 'Configurações'),
               const Spacer(),
               _userFooter(),
             ],
@@ -242,7 +271,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 onPressed: widget.onVoltarAoPortal,
                 tooltip: 'Portal',
               ),
-        title: Text(_titles[_index]),
+        title: Text(_tituloAppBar()),
         actions: [
           if (widget.onAbrirAdmin != null)
             TextButton.icon(
@@ -330,7 +359,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     navItem(Icons.notifications_outlined, 3, 'Alertas',
                         badge: naoLidos),
                     navItem(Icons.bar_chart, 4, 'Relatórios'),
-                    navItem(Icons.settings_outlined, 5, 'Configurações'),
+                    if (_podeAcessarConfiguracoes)
+                      navItem(Icons.settings_outlined, 5, 'Configurações'),
                     const Spacer(),
                     _userFooter(),
                   ],
@@ -413,6 +443,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         ),
       ),
     );
+  }
+
+  String _tituloAppBar() {
+    if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
+    return _titles[_index];
   }
 
   String _iniciais(String nome) {
