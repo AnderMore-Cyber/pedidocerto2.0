@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../modules/usuarios/repositories/usuario_repository.dart';
+import '../../services/auth/web_same_origin_password_login.dart';
 import '../../theme/pedido_certo_theme.dart';
 import 'auth_errors.dart';
 import 'auth_layout.dart';
@@ -86,7 +87,14 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _emailController.text.trim().toLowerCase();
     final senhaDigitada = _passwordController.text;
     try {
-      await _signInComRetentativasRede(email: email, password: senhaDigitada);
+      final viaProxy = await tryWebMobileLoginViaSameOriginProxy(
+        email: email,
+        password: senhaDigitada,
+      );
+      if (!viaProxy) {
+        await _signInComRetentativasRede(
+            email: email, password: senhaDigitada);
+      }
       try {
         final usuario = await UsuarioRepository().getUsuarioByEmail(email);
         if (usuario != null) {
