@@ -6,6 +6,7 @@ import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
 
 /// Painel tático: KPIs das pastas de assessoramento (1–5) e setores de referência.
@@ -128,7 +129,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                               crossAxisCount: cross,
                               mainAxisSpacing: 14,
                               crossAxisSpacing: 14,
-                              childAspectRatio: cross >= 3 ? 1.15 : (cross == 2 ? 1.05 : 1.0),
+                              childAspectRatio: cross >= 3 ? 0.88 : (cross == 2 ? 0.82 : 0.72),
                             ),
                             itemCount: kpis.length,
                             itemBuilder: (ctx, i) => _PastaKpiCard(
@@ -220,14 +221,32 @@ class _PastaKpiCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = kpi.pasta;
     final theme = Theme.of(context);
-    final lims = repo.all
-        .where((l) => pastasAssessoramentoParaLiminar(l).contains(p))
-        .take(4)
-        .toList();
+    final agora = DateTime.now();
+    final conj = repo.all.where((l) => pastasAssessoramentoParaLiminar(l).contains(p)).toList()
+      ..sort((a, b) => _compareLiminarPorUrgencia(a, b, agora));
+    final lims = conj.take(4).toList();
+    final naoC = conj.where((l) => !l.isCumprida).toList();
+    final nUrg = naoC
+        .where(
+          (l) =>
+              l.prioridade == PrioridadeLiminar.emergencia ||
+              l.prioridade == PrioridadeLiminar.urgencia ||
+              l.urgencia,
+        )
+        .length;
+    final nDpAlta = naoC
+        .where(
+          (l) =>
+              l.prioridadeDpEstadual == PrioridadeDpEstadual.p0 ||
+              l.prioridadeDpEstadual == PrioridadeDpEstadual.p1,
+        )
+        .length;
+    final nAtraso = naoC.where((l) => l.status == StatusLiminar.atrasada).length;
 
     return Material(
       elevation: 1,
       borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
       color: Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -235,6 +254,7 @@ class _PastaKpiCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CircleAvatar(
                   backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
@@ -280,11 +300,50 @@ class _PastaKpiCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (naoC.isNotEmpty && (nUrg > 0 || nDpAlta > 0 || nAtraso > 0)) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (nUrg > 0) _kpiPillResumo('Prioridade alta', nUrg, Colors.deepOrange.shade800),
+                  if (nDpAlta > 0) _kpiPillResumo('DP P0/P1', nDpAlta, Colors.red.shade800),
+                  if (nAtraso > 0) _kpiPillResumo('Em atraso', nAtraso, SisLiminarTheme.danger),
+                ],
+              ),
+            ],
             const Divider(height: 20),
-            _miniKpi('Liminares (esta pasta)', '${kpi.liminaresDistintas}', theme),
-            _miniKpi('Em aberto', '${kpi.emAberto}', theme),
-            _miniKpi('Novas (30 dias)', '${kpi.novasUltimos30Dias}', theme),
-            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: _statBox(
+                    theme,
+                    '${kpi.liminaresDistintas}',
+                    'Total',
+                    SisLiminarTheme.primaryBlue,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _statBox(
+                    theme,
+                    '${kpi.emAberto}',
+                    'Abertas',
+                    Colors.orange.shade800,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _statBox(
+                    theme,
+                    '${kpi.novasUltimos30Dias}',
+                    'Novas 30d',
+                    Colors.teal.shade800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -297,27 +356,38 @@ class _PastaKpiCard extends StatelessWidget {
               ],
             ),
             if (lims.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text('Exemplos recentes', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-              const SizedBox(height: 4),
-              ...lims.map(
-                (l) => ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    l.processoSigadoc,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(Icons.list_alt_rounded, size: 16, color: Colors.grey.shade700),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Processos (mais urgentes primeiro)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
                   ),
-                  subtitle: Text(
-                    l.nomePaciente,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                  ),
-                  trailing: const Icon(Icons.chevron_right, size: 20),
-                  onTap: () => onAbrirLiminar(l.id),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: lims.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
+                  itemBuilder: (context, i) {
+                    final l = lims[i];
+                    return _MiniProcessoRow(
+                      l: l,
+                      agora: agora,
+                      onTap: () => onAbrirLiminar(l.id),
+                    );
+                  },
                 ),
               ),
             ],
@@ -327,14 +397,21 @@ class _PastaKpiCard extends StatelessWidget {
     );
   }
 
-  Widget _miniKpi(String label, String value, ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade800))),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-        ],
+  Widget _statBox(ThemeData theme, String valor, String rotulo, Color accent) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        child: Column(
+          children: [
+            Text(valor, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900, color: accent)),
+            Text(rotulo, style: TextStyle(fontSize: 10, color: Colors.grey.shade800, fontWeight: FontWeight.w600)),
+          ],
+        ),
       ),
     );
   }
@@ -347,6 +424,210 @@ class _PastaKpiCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+/// Ordena por: não cumpridas primeiro; semáforo do prazo (vermelho → amarelo → verde); DP (P0…P3); prazo mais próximo.
+int _compareLiminarPorUrgencia(Liminar a, Liminar b, DateTime agora) {
+  final ac = a.isCumprida ? 1 : 0;
+  final bc = b.isCumprida ? 1 : 0;
+  if (ac != bc) return ac.compareTo(bc);
+  const order = <String, int>{'vermelho': 0, 'amarelo': 1, 'verde': 2};
+  final oa = order[semaforoPrazo(a.prazoFinal, agora)] ?? 2;
+  final ob = order[semaforoPrazo(b.prazoFinal, agora)] ?? 2;
+  if (oa != ob) return oa.compareTo(ob);
+  final da = _pesoDp(a.prioridadeDpEstadual);
+  final db = _pesoDp(b.prioridadeDpEstadual);
+  if (da != db) return da.compareTo(db);
+  if (a.prioridade.diasUteisPadrao != b.prioridade.diasUteisPadrao) {
+    return a.prioridade.diasUteisPadrao.compareTo(b.prioridade.diasUteisPadrao);
+  }
+  final pa = a.prazoFinal;
+  final pb = b.prazoFinal;
+  if (pa == null && pb == null) return 0;
+  if (pa == null) return 1;
+  if (pb == null) return -1;
+  return pa.compareTo(pb);
+}
+
+int _pesoDp(PrioridadeDpEstadual p) {
+  switch (p) {
+    case PrioridadeDpEstadual.p0:
+      return 0;
+    case PrioridadeDpEstadual.p1:
+      return 1;
+    case PrioridadeDpEstadual.p2:
+      return 2;
+    case PrioridadeDpEstadual.p3:
+      return 3;
+  }
+}
+
+String _textoPrazoLiminar(Liminar l, DateTime agora) {
+  if (l.isCumprida) return 'Situação: cumprida';
+  final d = duracaoAtePrazo(l.prazoFinal, agora);
+  if (d == null) return 'Prazo final não definido';
+  if (d.isNegative) {
+    final hAbs = d.inHours.abs();
+    if (hAbs < 48) return 'Prazo vencido · há ${hAbs}h';
+    return 'Prazo vencido · há ${d.inDays.abs()}d';
+  }
+  final dias = d.inDays;
+  final horas = d.inHours.remainder(24);
+  if (dias == 0) return 'Restam ${horas}h até o fim do prazo';
+  return 'Restam ${dias}d ${horas}h até o fim do prazo';
+}
+
+Widget _kpiPillResumo(String label, int n, Color c) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: c.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: c.withValues(alpha: 0.35)),
+    ),
+    child: Text(
+      '$label: $n',
+      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: c),
+    ),
+  );
+}
+
+Color _corBarraPrazo(Liminar l, DateTime agora) {
+  if (l.isCumprida) return Colors.grey.shade500;
+  if (l.prazoFinal == null) return Colors.blueGrey.shade300;
+  switch (semaforoPrazo(l.prazoFinal, agora)) {
+    case 'vermelho':
+      return Colors.red.shade600;
+    case 'amarelo':
+      return Colors.amber.shade800;
+    default:
+      return Colors.green.shade600;
+  }
+}
+
+Color _corPrioridadeCadastro(PrioridadeLiminar p) {
+  switch (p) {
+    case PrioridadeLiminar.emergencia:
+      return Colors.red.shade900;
+    case PrioridadeLiminar.urgencia:
+      return Colors.deepOrange.shade800;
+    case PrioridadeLiminar.eletivo:
+      return Colors.blueGrey.shade700;
+  }
+}
+
+Widget _chipEtiqueta(String texto, Color fg) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: fg.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: fg.withValues(alpha: 0.35)),
+    ),
+    child: Text(
+      texto,
+      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+    ),
+  );
+}
+
+class _MiniProcessoRow extends StatelessWidget {
+  const _MiniProcessoRow({
+    required this.l,
+    required this.agora,
+    required this.onTap,
+  });
+
+  final Liminar l;
+  final DateTime agora;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = _corBarraPrazo(l, agora);
+    final prazoTxt = _textoPrazoLiminar(l, agora);
+    final sem = l.isCumprida
+        ? 'cumprida'
+        : (l.prazoFinal == null ? 'indef' : semaforoPrazo(l.prazoFinal, agora));
+    final iconCor = l.isCumprida
+        ? Colors.grey.shade700
+        : l.prazoFinal == null
+            ? Colors.blueGrey.shade600
+            : sem == 'vermelho'
+                ? Colors.red.shade800
+                : sem == 'amarelo'
+                    ? Colors.amber.shade900
+                    : Colors.green.shade800;
+
+    return Material(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(width: 4, color: bar),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l.processoSigadoc,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            l.nomePaciente,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              _chipEtiqueta(l.prioridade.labelPt, _corPrioridadeCadastro(l.prioridade)),
+                              _chipEtiqueta('DP ${l.prioridadeDpEstadual.dbValue}', Colors.blueGrey.shade800),
+                              if (l.urgencia) _chipEtiqueta('Urgência', Colors.red.shade900),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Icon(Icons.schedule, size: 14, color: iconCor),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  prazoTxt,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade900,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade600),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
     );
   }
 }

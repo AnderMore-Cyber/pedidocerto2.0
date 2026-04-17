@@ -202,6 +202,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     numeroProtocolo: row['numero_protocolo']?.toString(),
     observacoesCumprimento: row['observacoes_cumprimento']?.toString(),
     dataManifestacaoAutos: _parseTs(row['data_manifestacao_autos']),
+    protocoloRegistro: row['protocolo_registro']?.toString(),
     urgencia: row['urgencia'] == true,
     anexos: _parseAnexos(row['anexos_json']),
     historico: _parseHistorico(row['historico_json']),
@@ -281,6 +282,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   required String nomePaciente,
   required String sexoPaciente,
   String? cpfCns,
+  required String protocoloRegistro,
 }) {
   final agoraHist = DateTime.now().toUtc().toIso8601String();
   final hist = <Map<String, dynamic>>[
@@ -349,6 +351,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'registrado_em': dto.registradoEm.toUtc().toIso8601String(),
     'registrante_nome': dto.registranteNome.trim(),
     'registrante_matricula': dto.registranteMatricula.trim(),
+    'protocolo_registro': protocoloRegistro.trim(),
     'prazo_final': prazoFinal.toUtc().toIso8601String(),
     'status': StatusLiminar.aCumprir.dbValue,
     'andamento': 'Cadastrada no sistema',

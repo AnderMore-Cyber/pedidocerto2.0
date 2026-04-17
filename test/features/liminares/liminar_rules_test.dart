@@ -3,19 +3,40 @@ import 'package:pedidocerto/features/liminares/domain/liminar_models.dart';
 import 'package:pedidocerto/features/liminares/domain/liminar_rules.dart';
 
 void main() {
-  group('Prazo por prioridade', () {
-    test('emergência +1 dia útil', () {
-      // Segunda 7/4/2025
+  group('Prazo por prioridade (dias corridos)', () {
+    test('emergência +1 dia corrido', () {
       final base = DateTime(2025, 4, 7);
       final fim = calcularPrazoFinalPorPrioridade(base, PrioridadeLiminar.emergencia);
-      expect(fim.weekday, lessThan(DateTime.saturday));
-      expect(fim.difference(base).inDays, greaterThanOrEqualTo(1));
+      expect(fim, DateTime(2025, 4, 8));
     });
 
-    test('eletivo +10 dias úteis após início', () {
+    test('eletivo +10 dias corridos', () {
       final base = DateTime(2025, 4, 1);
       final fim = calcularPrazoFinalPorPrioridade(base, PrioridadeLiminar.eletivo);
-      expect(fim.isAfter(base), true);
+      expect(fim, DateTime(2025, 4, 11));
+    });
+  });
+
+  group('Prazo por classificação (clínica + DP estadual)', () {
+    test('prevalece o menor prazo: eletivo + P0 → 1 dia corrido', () {
+      final base = DateTime(2025, 4, 7);
+      final fim = calcularPrazoFinalPorClassificacao(
+        base,
+        PrioridadeLiminar.eletivo,
+        PrioridadeDpEstadual.p0,
+      );
+      expect(fim, DateTime(2025, 4, 8));
+      expect(diasCorridosPrazoFinalEfetivos(PrioridadeLiminar.eletivo, PrioridadeDpEstadual.p0), 1);
+    });
+
+    test('sexta +1 dia corrido: limite no sábado seguinte', () {
+      final base = DateTime(2026, 4, 17);
+      final fim = calcularPrazoFinalPorClassificacao(
+        base,
+        PrioridadeLiminar.urgencia,
+        PrioridadeDpEstadual.p0,
+      );
+      expect(fim, DateTime(2026, 4, 18));
     });
   });
 

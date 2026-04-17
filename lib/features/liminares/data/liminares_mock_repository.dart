@@ -12,6 +12,7 @@ import 'sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
+import '../domain/liminar_protocolo_registro.dart';
 import '../domain/liminar_rules.dart';
 import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminares_repository.dart';
@@ -315,8 +316,11 @@ class LiminaresMockRepository implements LiminaresRepository {
       throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
     }
 
-    final prazo =
-        calcularPrazoFinalPorPrioridade(dto.dataRecebimento, dto.prioridade);
+    final prazo = calcularPrazoFinalPorClassificacao(
+      dto.dataRecebimento,
+      dto.prioridade,
+      dto.prioridadeDpEstadual,
+    );
     final id = 'lim-${DateTime.now().millisecondsSinceEpoch}';
     final assessorId = dto.assessorJuridicoId?.trim();
     String? opt(String? s) {
@@ -328,6 +332,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
     final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
     final agoraCad = DateTime.now();
+    final protocoloReg = gerarProtocoloRegistroLiminar();
     final hist = <HistoricoAlteracaoLiminar>[
       HistoricoAlteracaoLiminar(
         id: 'h-${agoraCad.millisecondsSinceEpoch}',
@@ -411,6 +416,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       numeroProtocolo: null,
       observacoesCumprimento: null,
       dataManifestacaoAutos: null,
+      protocoloRegistro: protocoloReg,
       urgencia: dto.urgencia,
       historico: hist,
       fluxoPastas: trilhasIniciaisParaPastas(
@@ -941,7 +947,7 @@ List<Liminar> _seedLiminares() {
     ClassificacaoSituacaoTipo? classificacaoSituacao,
     String? classificacaoSituacaoComplemento,
   }) {
-    final pf = prazo ?? calcularPrazoFinalPorPrioridade(receb, prio);
+    final pf = prazo ?? calcularPrazoFinalPorClassificacao(receb, prio, prioDp);
     final sexoPac = n % 2 == 0 ? 'F' : 'M';
     final docDigits = (10000000000 + n).toString();
     final cpfFmt = formatarDigitosCpfOuCns(docDigits);
@@ -993,6 +999,7 @@ List<Liminar> _seedLiminares() {
       status: status,
       andamento: status == StatusLiminar.atrasada ? 'Processo com atraso' : 'Em análise',
       situacaoAtual: status == StatusLiminar.atrasada ? 'Risco de sanção judicial' : 'Acompanhamento',
+      protocoloRegistro: 'REG-SES-SEED-${n.toString().padLeft(6, '0')}',
       urgencia: urg,
       atendimentoItens: const [],
       historico: [

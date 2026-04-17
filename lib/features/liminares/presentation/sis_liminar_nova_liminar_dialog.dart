@@ -12,6 +12,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_acolhimento_catalog.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
 import 'cadastro_paciente_liminar_dialog.dart';
@@ -1053,13 +1054,15 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       return;
     }
 
-    final judNorm = digitosNumeroProcessoJudicial(_procJud.text);
-    if (judNorm.length == 20) {
-      final jaJud =
-          await widget.repo.liminarPorProcessoJudicialNormalizado(judNorm);
-      if (jaJud != null) {
-        await _oferecerAbrirLiminarExistentePorJudicial(jaJud);
-        return;
+    if (_natureza == NaturezaLiminar.judicial) {
+      final judNorm = digitosNumeroProcessoJudicial(_procJud.text);
+      if (judNorm.length == 20) {
+        final jaJud =
+            await widget.repo.liminarPorProcessoJudicialNormalizado(judNorm);
+        if (jaJud != null) {
+          await _oferecerAbrirLiminarExistentePorJudicial(jaJud);
+          return;
+        }
       }
     }
 
@@ -1165,6 +1168,24 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         }
       }
 
+      String? processoApensoGravar;
+      if (_apenso.text.trim().isNotEmpty) {
+        processoApensoGravar = normalizarProcessoSesPro(_apenso.text);
+        if (processoApensoGravar == null) {
+          if (mounted) {
+            setState(() => _salvando = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Processo apenso: use o mesmo padrão do SES-PRO (ano com 4 dígitos e inscrição após a barra; digite só números).',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+      }
+
       final registradoEm = DateTime.now();
       final dto = LiminarCadastroDto(
         processoSigadoc: procNorm,
@@ -1175,11 +1196,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         prioridade: _prio,
         prioridadeDpEstadual: _prioridadeDp,
         faixaEtaria: _faixaEtariaLiminar!.dbValue,
-        processoJudicial: _procJud.text.trim(),
+        processoJudicial: _natureza == NaturezaLiminar.judicial
+            ? _procJud.text.trim()
+            : '',
         natureza: _natureza,
         patrono: _patrono == null || _patrono!.trim().isEmpty
             ? null
-            : _patrono!.trim(),
+            : formatarNomeTituloPreposicoesMinuscular(_patrono!.trim()),
         vara: varaFinal,
         comarca: comarcaFinal,
         assessorJuridicoId: null,
@@ -1191,8 +1214,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         registradoEm: registradoEm,
         registranteNome: nomeReg,
         registranteMatricula: matReg,
-        processoApenso:
-            _apenso.text.trim().isEmpty ? null : _apenso.text.trim(),
+        processoApenso: processoApensoGravar,
         valorCausa: _parseValor(),
         setorCompetente: null,
         setorCompetenteId: null,
@@ -1603,7 +1625,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     required Color faixaBase,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = _patrono == label;
+    final norm = formatarNomeTituloPreposicoesMinuscular(label);
+    final selected = _patrono == norm;
     final bg = selected
         ? Color.alphaBlend(
             scheme.primary.withValues(alpha: 0.18),
@@ -1626,16 +1649,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         child: Semantics(
           button: true,
           selected: selected,
-          label: label,
+          label: norm,
           child: InkWell(
-            onTap: _salvando ? null : () => setState(() => _patrono = label),
+            onTap: _salvando ? null : () => setState(() => _patrono = norm),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
-                      label,
+                      norm,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight:
                                 selected ? FontWeight.w800 : FontWeight.w600,
@@ -1735,7 +1758,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Estes dados são fixos pela sessão e pelo instante do envio; não integram o formulário abaixo.',
+                        'Estes dados são fixos pela sessão e pelo instante do envio; não integram o formulário abaixo. '
+                        'Ao salvar, será gerado automaticamente um protocolo de registro da liminar.',
                         style: TextStyle(
                             fontSize: 11,
                             height: 1.35,
@@ -1951,7 +1975,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         Builder(
           builder: (context) {
             final dr = DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
-            final prazoCalc = calcularPrazoFinalPorPrioridade(dr, _prio);
+            final prazoCalc = calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
+            final diasClin = _prio.diasUteisPadrao;
+            final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
+            final diasEf = diasCorridosPrazoFinalEfetivos(_prio, _prioridadeDp);
             return Card(
               margin: EdgeInsets.zero,
               elevation: 0,
@@ -1979,8 +2006,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Prioridade ${_prio.labelPt}: serão contados ${_prio.diasUteisPadrao} dia(s) úteis '
-                            '(segunda a sexta) a partir da data de recebimento.',
+                            'O prazo final considera a prioridade no cadastro (${_prio.labelPt}: $diasClin dia(s) corrido(s)) '
+                            'e a prioridade DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s) corrido(s)). '
+                            'Prevalece o prazo mais restritivo: neste caso, $diasEf dia(s) corrido(s) '
+                            'a partir da data de recebimento (calendário, incluindo fins de semana).',
                             style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
                           ),
                           const SizedBox(height: 8),
@@ -2317,8 +2346,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         'a classificação gravada seguirá os itens que você adicionar abaixo. '
                         'Com o chip já selecionado e itens compatíveis na tabela, toque de novo no mesmo chip '
                         'para incluir outro — sem precisar desmarcar (em Procedimento, apenas busca SIGTAP). '
-                        'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. Home Care abre o formulário dedicado; '
-                        'os demais tipos de item usam «Adicionar» ao marcar o chip e ao tocar de novo.',
+                        'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. Home Care abre o formulário dedicado. '
+                        'Para incluir outro item do mesmo tipo, toque de novo no mesmo chip.',
                         style: TextStyle(
                           fontSize: 12,
                           height: 1.35,
@@ -2377,8 +2406,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       LiminarAtendimentoItensEditor(
                         itens: _atendimentoItens,
                         setores: _setores,
-                        faixaConsultaTravada: _faixaConsultaTravadaLiminar,
-                        repo: widget.repo,
                         onChanged: (v) => setState(() {
                           _atendimentoItens
                             ..clear()
@@ -2389,7 +2416,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           }
                           _atualizarInferenciaPrioridade();
                         }),
-                        operadorId: widget.usuarioLogado?.id,
                       ),
                       const SizedBox(height: 12),
                       Container(
@@ -2656,25 +2682,102 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Natureza *',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
+                                ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Judicial: número CNJ obrigatório. Extrajudicial: CNJ opcional (pode ser informado depois). '
+                            'Em ambos os casos é gerado um protocolo de registro ao salvar.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.35,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<NaturezaLiminar>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment<NaturezaLiminar>(
+                                value: NaturezaLiminar.judicial,
+                                label: Text(NaturezaLiminar.judicial.labelPt),
+                                icon:
+                                    const Icon(Icons.gavel_outlined, size: 18),
+                              ),
+                              ButtonSegment<NaturezaLiminar>(
+                                value: NaturezaLiminar.extrajudicial,
+                                label:
+                                    Text(NaturezaLiminar.extrajudicial.labelPt),
+                                icon: const Icon(Icons.handshake_outlined,
+                                    size: 18),
+                              ),
+                            ],
+                            selected: {_natureza},
+                            onSelectionChanged: _salvando
+                                ? null
+                                : (Set<NaturezaLiminar> s) {
+                                    if (s.isEmpty) return;
+                                    final nova = s.first;
+                                    setState(() {
+                                      _natureza = nova;
+                                      _formKey.currentState?.validate();
+                                    });
+                                  },
+                            multiSelectionEnabled: false,
+                            emptySelectionAllowed: false,
+                            style: SegmentedButton.styleFrom(
+                              selectedBackgroundColor: SisLiminarTheme
+                                  .sidebarActive
+                                  .withValues(alpha: 0.2),
+                              selectedForegroundColor:
+                                  SisLiminarTheme.sidebarBg,
+                              side: BorderSide(color: Colors.grey.shade400),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       TextFormField(
                         controller: _procJud,
                         keyboardType: TextInputType.number,
                         inputFormatters: [ProcessoJudicialCnjInputFormatter()],
-                        decoration: const InputDecoration(
-                          labelText: 'Número do processo judicial (CNJ) *',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: _natureza == NaturezaLiminar.judicial
+                              ? 'Número do processo judicial (CNJ) *'
+                              : 'Número do processo judicial (CNJ)',
+                          border: const OutlineInputBorder(),
                           hintText:
                               'Ex.: 0001234-56.2025.8.11.0123 ou só os 20 dígitos',
-                          helperText:
-                              'Numeração Única CNJ: 20 dígitos (com ou sem pontuação). '
-                              'Não é permitido cadastro duplicado.',
+                          helperText: _natureza == NaturezaLiminar.judicial
+                              ? 'Numeração Única CNJ: 20 dígitos (com ou sem pontuação). '
+                                  'Não é permitido cadastro duplicado.'
+                              : 'Opcional para natureza extrajudicial. Se preencher, use os 20 dígitos.',
                           counterText: '',
                         ),
                         validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Obrigatório';
+                          final t = v?.trim() ?? '';
+                          if (_natureza == NaturezaLiminar.extrajudicial) {
+                            if (t.isEmpty) return null;
+                            if (!processoJudicialCnjVinteDigitos(t)) {
+                              return 'Informe os 20 dígitos ou deixe em branco.';
+                            }
+                            return null;
                           }
-                          if (!processoJudicialCnjVinteDigitos(v)) {
+                          if (t.isEmpty) {
+                            return 'Obrigatório quando a natureza é Judicial';
+                          }
+                          if (!processoJudicialCnjVinteDigitos(t)) {
                             return 'Informe os 20 dígitos da Numeração Única (Res. CNJ 65/2008).';
                           }
                           return null;
@@ -2714,61 +2817,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Natureza *',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
-                                ),
-                          ),
-                          const SizedBox(height: 8),
-                          SegmentedButton<NaturezaLiminar>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment<NaturezaLiminar>(
-                                value: NaturezaLiminar.judicial,
-                                label: Text(NaturezaLiminar.judicial.labelPt),
-                                icon:
-                                    const Icon(Icons.gavel_outlined, size: 18),
-                              ),
-                              ButtonSegment<NaturezaLiminar>(
-                                value: NaturezaLiminar.extrajudicial,
-                                label:
-                                    Text(NaturezaLiminar.extrajudicial.labelPt),
-                                icon: const Icon(Icons.handshake_outlined,
-                                    size: 18),
-                              ),
-                            ],
-                            selected: {_natureza},
-                            onSelectionChanged: _salvando
-                                ? null
-                                : (Set<NaturezaLiminar> s) {
-                                    if (s.isEmpty) return;
-                                    final nova = s.first;
-                                    setState(() {
-                                      _natureza = nova;
-                                    });
-                                  },
-                            multiSelectionEnabled: false,
-                            emptySelectionAllowed: false,
-                            style: SegmentedButton.styleFrom(
-                              selectedBackgroundColor: SisLiminarTheme
-                                  .sidebarActive
-                                  .withValues(alpha: 0.2),
-                              selectedForegroundColor:
-                                  SisLiminarTheme.sidebarBg,
-                              side: BorderSide(color: Colors.grey.shade400),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2805,10 +2853,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _apenso,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [SesProProcessoInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'Processo apenso',
                           border: OutlineInputBorder(),
+                          hintText:
+                              'Digite só números · ex.: 202616052 → SES-PRO-2026/16052',
+                          helperText:
+                              'Mesmo formato automático SES-PRO-AAAA/número do processo principal. Opcional.',
                         ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          if (normalizarProcessoSesPro(v) == null) {
+                            return 'Informe ano (4 dígitos) e a inscrição (após a /), só números.';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 12),
                       _buildCampoRepresentante(context),

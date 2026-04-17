@@ -11,6 +11,7 @@ import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
+import '../domain/liminar_protocolo_registro.dart';
 import '../domain/liminar_rules.dart';
 import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminar_supabase_mapper.dart';
@@ -381,8 +382,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     }
     final pac = liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(pacRow as Map));
 
-    final prazo =
-        calcularPrazoFinalPorPrioridade(dto.dataRecebimento, dto.prioridade);
+    final prazo = calcularPrazoFinalPorClassificacao(
+      dto.dataRecebimento,
+      dto.prioridade,
+      dto.prioridadeDpEstadual,
+    );
+    final protocoloReg = gerarProtocoloRegistroLiminar();
     final row = liminarCadastroToInsertRow(
       dto,
       prazoFinal: prazo,
@@ -396,6 +401,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         cnsDigitos: pac.cnsDigitos,
         legadoCpfCns: pac.cpfCns,
       ),
+      protocoloRegistro: protocoloReg,
     );
     final ins = await _c.from(_tLim).insert(row).select('id').single();
     final id = ins['id']?.toString();

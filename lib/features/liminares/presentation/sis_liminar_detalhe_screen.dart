@@ -401,8 +401,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 ),
               );
           final dtf = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
+          final judTxt = l.processoJudicial.trim().isEmpty
+              ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
+              : l.processoJudicial;
           final items = [
-            cell('Processo judicial', l.processoJudicial),
+            if (l.protocoloRegistro != null &&
+                l.protocoloRegistro!.trim().isNotEmpty)
+              cell('Protocolo de registro', l.protocoloRegistro!.trim()),
+            cell('Processo judicial (CNJ)', judTxt),
             cell('Vara', l.vara),
             cell('Comarca', l.comarca),
             cell('Natureza', NaturezaLiminar.fromDb(l.natureza).labelPt),
@@ -441,7 +447,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             if (l.prazoFinal != null)
               cell(
                 'Prazo final',
-                '${df.format(l.prazoFinal!)} · ${semaforoPrazo(l.prazoFinal, agora) == 'vermelho' ? 'Risco / vencido' : semaforoPrazo(l.prazoFinal, agora) == 'amarelo' ? 'Atenção (72h)' : 'Dentro do prazo'}',
+                '${df.format(l.prazoFinal!)} · ${rotuloPrazoSemaforoExibicao(l.prazoFinal, agora)}',
               ),
             cell(
               'Status de fase (classificação)',
@@ -783,7 +789,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           : 'Menos de 24h para o prazo final — risco alto de atraso na entrega.';
     } else if (sem == 'amarelo') {
       cor = Colors.amber.shade900;
-      msg = 'Janela curta (até 72h) — acompanhar para concluir no prazo.';
+      final h = dur?.inHours ?? 0;
+      msg =
+          'Prazo em janela de atenção (cerca de ${h}h até o fim do dia do prazo) — acompanhar para concluir a tempo.';
     } else {
       cor = Colors.green.shade800;
       msg = 'Prazo confortável — manter ritmo de tramitação.';

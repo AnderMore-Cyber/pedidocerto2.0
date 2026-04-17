@@ -34,6 +34,7 @@ enum PrioridadeLiminar {
   const PrioridadeLiminar(this.dbValue, this.labelPt, this.diasUteisPadrao);
   final String dbValue;
   final String labelPt;
+  /// Referência de prazo; no `prazoFinal` contam-se **dias corridos** (combinado com a DP estadual).
   final int diasUteisPadrao;
 
   static PrioridadeLiminar fromDb(String? v) {
@@ -82,6 +83,21 @@ enum PrioridadeDpEstadual {
     if (u.startsWith('P2')) return PrioridadeDpEstadual.p2;
     if (u.startsWith('P3')) return PrioridadeDpEstadual.p3;
     return PrioridadeDpEstadual.p3;
+  }
+
+  /// Referência de prazo estadual (P0 mais curto, P3 alinhado à tramitação regular).
+  /// No cálculo do [Liminar.prazoFinal], somam-se **dias corridos**; combina com a prioridade clínica — prevalece o **menor** prazo.
+  int get diasUteisPadraoOperacional {
+    switch (this) {
+      case PrioridadeDpEstadual.p0:
+        return 1;
+      case PrioridadeDpEstadual.p1:
+        return 3;
+      case PrioridadeDpEstadual.p2:
+        return 7;
+      case PrioridadeDpEstadual.p3:
+        return 10;
+    }
   }
 }
 
@@ -314,6 +330,7 @@ class Liminar {
     this.numeroProtocolo,
     this.observacoesCumprimento,
     this.dataManifestacaoAutos,
+    this.protocoloRegistro,
     this.urgencia = false,
     List<LiminarAtendimentoItem>? atendimentoItens,
     List<AnexoLiminar>? anexos,
@@ -387,6 +404,8 @@ class Liminar {
   String? numeroProtocolo;
   String? observacoesCumprimento;
   DateTime? dataManifestacaoAutos;
+  /// Protocolo gerado no cadastro (distinto do protocolo de cumprimento).
+  final String? protocoloRegistro;
 
   /// Destaque visual de urgência (além da prioridade).
   final bool urgencia;

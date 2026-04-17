@@ -137,6 +137,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       numeroProtocolo: numeroProtocolo,
       observacoesCumprimento: observacoesCumprimento,
       dataManifestacaoAutos: dataManifestacaoAutos,
+      protocoloRegistro: protocoloRegistro,
       urgencia: urgencia,
       atendimentoItens: novos,
       anexos: anexos,
