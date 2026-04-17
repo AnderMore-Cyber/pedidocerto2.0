@@ -37,20 +37,21 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
               final cardSetores = widget.repo == null
                   ? const SizedBox.shrink()
                   : _card(
-                      'Setores competentes',
+                      'Setores das pastas (SAF, ATCRUE, HOME CARE, CRIDAC, NAJ)',
                       Icons.apartment_outlined,
                       [
                         const Text(
-                          'Cadastro de siglas com descrição e competências usado no formulário de nova liminar.',
+                          'Setores responsáveis por cada pasta de assessoramento (1–5), '
+                          'com nome/e-mail/ID do assessor para andamento e exibição no painel.',
                           style: TextStyle(height: 1.35),
                         ),
                         const SizedBox(height: 12),
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.edit_note_outlined),
-                          title: const Text('Gerenciar setores'),
+                          title: const Text('Gerenciar setores e assessores'),
                           subtitle: const Text(
-                            'Incluir, editar descrição e competências',
+                            'Pastas, descrição, competências e assessor da pasta',
                           ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () {

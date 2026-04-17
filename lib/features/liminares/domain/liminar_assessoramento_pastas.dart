@@ -56,7 +56,7 @@ enum PastaAssessoramento {
       'Nova liminar · Pasta $numero ($tituloAmigavel)';
 
   /// Siglas usadas só como fallback para Pasta 5 quando nenhum setor está marcado com [LiminarSetor.assessoramentoPasta] == 5.
-  static const _siglasFallbackPasta5 = ['UNIJUR', 'DPE', 'DPMT', 'MPMT', 'CEJUSC'];
+  static const _siglasFallbackPasta5 = ['NAJ', 'UNIJUR', 'DPE', 'DPMT', 'MPMT', 'CEJUSC'];
 
   /// Resolve o setor de encaminhamento: cadastro dedicado (`assessoramento_pasta` == [numero]), depois fallback Pasta 5, senão texto padrão.
   String setorEncaminhamentoResolvido(List<LiminarSetor> setores) {

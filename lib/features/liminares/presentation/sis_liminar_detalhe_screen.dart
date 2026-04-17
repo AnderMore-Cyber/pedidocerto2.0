@@ -6,6 +6,7 @@ import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo.dart';
+import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
@@ -430,7 +431,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     : l.registranteNome!.trim(),
               ),
             cell('Meio', l.meioRecebimento),
-            cell('Situação geral', l.situacaoGeral.labelPt),
+            cell('Situação geral (agregada)', l.situacaoGeral.labelPt),
+            if (l.fluxoPastas.isNotEmpty)
+              cell(
+                'Cumprimento por pasta / setor de referência',
+                textoResumoCumprimentoPastas(l.fluxoPastas),
+              ),
             cell('Processo apenso', l.processoApenso ?? '—'),
             cell('Assessor jurídico', l.assessorJuridicoNome),
             cell('Técnico responsável', l.tecnicoResponsavelNome ?? '—'),
@@ -966,7 +972,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
 
   Future<void> _dialogAtualizacaoSetor(BuildContext context, Liminar l) async {
     MarcadorUnificadoFluxo marcador = MarcadorUnificadoFluxo.analisado;
-    SituacaoGeralLiminar sitGeral = l.situacaoGeral;
+    final sitPorPasta = <int, SituacaoGeralLiminar>{
+      for (final t in l.fluxoPastas) t.pasta.numero: t.situacaoCumprimento,
+    };
+    var sitSemPastas = l.situacaoGeral;
     final compl =
         TextEditingController(text: l.classificacaoSituacaoComplemento ?? '');
     final proto = TextEditingController(text: l.numeroProtocolo ?? '');
@@ -1002,19 +1011,58 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   },
                 ),
                 const SizedBox(height: 12),
-                Text('Situação geral',
-                    style: Theme.of(ctx).textTheme.labelLarge),
-                Wrap(
-                  spacing: 8,
-                  children: SituacaoGeralLiminar.values.map((e) {
-                    final sel = sitGeral == e;
-                    return ChoiceChip(
-                      label: Text(e.labelPt),
-                      selected: sel,
-                      onSelected: (_) => setL(() => sitGeral = e),
-                    );
-                  }).toList(),
+                Text(
+                  l.fluxoPastas.isEmpty
+                      ? 'Situação geral (sem pastas no cadastro)'
+                      : 'Situação de cumprimento por pasta (setor de referência)',
+                  style: Theme.of(ctx).textTheme.labelLarge,
                 ),
+                const SizedBox(height: 6),
+                if (l.fluxoPastas.isEmpty) ...[
+                  Wrap(
+                    spacing: 8,
+                    children: SituacaoGeralLiminar.values.map((e) {
+                      final sel = sitSemPastas == e;
+                      return ChoiceChip(
+                        label: Text(e.labelPt),
+                        selected: sel,
+                        onSelected: (_) => setL(() => sitSemPastas = e),
+                      );
+                    }).toList(),
+                  ),
+                ] else
+                  ...l.fluxoPastas.map(
+                    (t) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '${t.pasta.tipoBadge} · ${t.pasta.marcaDaguaAssessoramento}',
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            children: SituacaoGeralLiminar.values.map((e) {
+                              final sel =
+                                  sitPorPasta[t.pasta.numero] == e;
+                              return ChoiceChip(
+                                label: Text(e.labelPt),
+                                selected: sel,
+                                onSelected: (_) => setL(() {
+                                  sitPorPasta[t.pasta.numero] = e;
+                                }),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: compl,
@@ -1080,7 +1128,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ? widget.usuarioLogado!.nome.trim()
               : 'Setor',
           marcador: marcador,
-          situacaoGeral: sitGeral,
+          situacaoCumprimentoPorPasta:
+              l.fluxoPastas.isEmpty ? {} : Map<int, SituacaoGeralLiminar>.from(sitPorPasta),
+          situacaoGeralQuandoSemPastas: l.fluxoPastas.isEmpty ? sitSemPastas : null,
           classificacaoSituacaoComplemento:
               compl.text.trim().isEmpty ? null : compl.text.trim(),
           numeroProtocolo: proto.text.trim().isEmpty ? null : proto.text.trim(),

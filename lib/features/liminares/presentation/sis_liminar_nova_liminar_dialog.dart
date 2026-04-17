@@ -95,7 +95,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   List<LiminarPaciente> _resultadosPaciente = [];
   bool _buscandoPaciente = false;
   String _meio = 'SigaDoc';
-  SituacaoGeralLiminar _situacaoGeral = SituacaoGeralLiminar.naoCumprido;
   DateTime _dataReceb = DateTime.now();
   Timer? _relogioRegistro;
   bool _salvando = false;
@@ -1210,7 +1209,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         dataRecebimento:
             DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
         meioRecebimento: _meio,
-        situacaoGeral: _situacaoGeral,
+        situacaoGeral: SituacaoGeralLiminar.naoCumprido,
         registradoEm: registradoEm,
         registranteNome: nomeReg,
         registranteMatricula: matReg,
@@ -1914,7 +1913,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Forma de recebimento, situação geral, processos e demais campos editáveis.',
+          'Forma de recebimento, processos e demais campos. O cumprimento (Cumprido / Não cumprido / Em cumprimento) '
+          'é informado depois pelos setores competentes nas pastas da liminar.',
           style: TextStyle(
               fontSize: 12, height: 1.35, color: Colors.grey.shade700),
         ),
@@ -1931,45 +1931,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           opcoes: _meiosRecebimento,
           selecionado: _meio,
           onSelect: (m) => setState(() => _meio = m),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Situação geral *',
-          style: Theme.of(context)
-              .textTheme
-              .labelLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: SituacaoGeralLiminar.values.map((e) {
-            final sel = _situacaoGeral == e;
-            return sel
-                ? FilledButton(
-                    onPressed: _salvando
-                        ? null
-                        : () => setState(() => _situacaoGeral = e),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: SisLiminarTheme.sidebarBg,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                    ),
-                    child: Text(e.labelPt),
-                  )
-                : OutlinedButton(
-                    onPressed: _salvando
-                        ? null
-                        : () => setState(() => _situacaoGeral = e),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                    ),
-                    child: Text(e.labelPt),
-                  );
-          }).toList(),
         ),
         const SizedBox(height: 16),
         Builder(

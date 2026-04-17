@@ -354,6 +354,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         ),
     ];
 
+    final pastasCad = pastasAssessoramentoParaCadastroDto(dto);
+    final trilhasIni = trilhasIniciaisParaPastas(pastasCad, dto.registradoEm);
+
     final l = Liminar(
       id: id,
       processoSigadoc: dto.processoSigadoc.trim(),
@@ -397,7 +400,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       setorRecebeuEncaminhamentoEm: null,
       dataRecebimento: dto.dataRecebimento,
       meioRecebimento: dto.meioRecebimento.trim(),
-      situacaoGeral: dto.situacaoGeral,
+      situacaoGeral: situacaoGeralAgregadaDasPastas(trilhasIni),
       registradoEm: dto.registradoEm,
       registranteNome: dto.registranteNome.trim(),
       registranteMatricula: dto.registranteMatricula.trim(),
@@ -419,10 +422,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       protocoloRegistro: protocoloReg,
       urgencia: dto.urgencia,
       historico: hist,
-      fluxoPastas: trilhasIniciaisParaPastas(
-        pastasAssessoramentoParaCadastroDto(dto),
-        dto.registradoEm,
-      ),
+      fluxoPastas: trilhasIni,
     );
     if (dto.notificarAssessorParaInicioFluxo) {
       _alertas.insert(
@@ -438,10 +438,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         ),
       );
     }
-    final pastas = pastasAssessoramentoParaCadastroDto(dto);
     final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
     var seq = 0;
-    for (final p in pastas) {
+    for (final p in pastasCad) {
       _alertas.insert(
         0,
         AlertaLiminar(
@@ -483,7 +482,12 @@ class LiminaresMockRepository implements LiminaresRepository {
     l.status = StatusLiminar.cumprida;
     l.andamento = 'Cumprida registrada em ${dto.dataCumprimento.day}/${dto.dataCumprimento.month}/${dto.dataCumprimento.year}';
     l.situacaoAtual = 'Cumprimento protocolado';
-    l.situacaoGeral = SituacaoGeralLiminar.cumprido;
+    for (final t in l.fluxoPastas) {
+      t.situacaoCumprimento = SituacaoGeralLiminar.cumprido;
+    }
+    l.situacaoGeral = l.fluxoPastas.isEmpty
+        ? SituacaoGeralLiminar.cumprido
+        : situacaoGeralAgregadaDasPastas(l.fluxoPastas);
     l.historico.add(
       HistoricoAlteracaoLiminar(
         id: 'h-${DateTime.now().millisecondsSinceEpoch}',
@@ -637,11 +641,25 @@ class LiminaresMockRepository implements LiminaresRepository {
     bool ativo = true,
     int sortOrder = 0,
     int? assessoramentoPasta,
+    List<String>? assessoresPastaUsuarioIds,
+    List<String>? responsaveisSetorUsuarioIds,
+    String? assessorPastaContatoNome,
+    String? assessorPastaContatoEmail,
   }) async {
     _setorSeq += 1;
     final cat = categoria?.trim();
     final ap = assessoramentoPasta;
     final pastaOk = ap != null && ap >= 1 && ap <= 5 ? ap : null;
+    final ass = (assessoresPastaUsuarioIds ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final resp = (responsaveisSetorUsuarioIds ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final arn = assessorPastaContatoNome?.trim();
+    final are = assessorPastaContatoEmail?.trim();
     final s = LiminarSetor(
       id: 'setor-mock-$_setorSeq',
       sigla: sigla.trim(),
@@ -651,6 +669,10 @@ class LiminaresMockRepository implements LiminaresRepository {
       ativo: ativo,
       sortOrder: sortOrder,
       assessoramentoPasta: pastaOk,
+      assessoresPastaUsuarioIds: ass,
+      responsaveisSetorUsuarioIds: resp,
+      assessorPastaContatoNome: (arn == null || arn.isEmpty) ? null : arn,
+      assessorPastaContatoEmail: (are == null || are.isEmpty) ? null : are,
     );
     _setores.add(s);
     _notify();
@@ -715,46 +737,67 @@ class LiminaresMockRepository implements LiminaresRepository {
     }
 
     final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
-    if (perfil == SisLiminarPerfilOperador.assessor) {
-      for (final t in l.fluxoPastas) {
-        if (t.assessorVisualizouEm != null) continue;
-        t.assessorVisualizouEm = agora;
+    final setoresLista = List<LiminarSetor>.from(_setores);
+
+    if (uid != null && uid.isNotEmpty) {
+      final leituras = registrarLeituraAssessorDaPastaPorUsuario(
+        fluxoPastas: l.fluxoPastas,
+        setores: setoresLista,
+        usuarioId: uid,
+        agora: agora,
+      );
+      for (final n in leituras) {
+        var titulo = 'Pasta $n';
+        for (final p in PastaAssessoramento.values) {
+          if (p.numero == n) {
+            titulo = p.tituloAmigavel;
+            break;
+          }
+        }
         l.historico.add(
           HistoricoAlteracaoLiminar(
-            id: 'h-${agora.millisecondsSinceEpoch}-p${t.pasta.numero}',
+            id: 'h-${agora.millisecondsSinceEpoch}-assp$n',
             quando: agora,
             usuario: usuarioNome,
-            campo: 'fluxo_pasta.${t.pasta.numero}.assessor_leu',
+            campo: 'fluxo_pasta.$n.assessor_leu',
             valorAnterior: '—',
-            valorNovo: 'Leitura registrada nesta pasta (${t.pasta.tituloAmigavel})',
+            valorNovo: 'Assessor da pasta registrou leitura ($titulo)',
           ),
         );
       }
     }
-    if (perfil == SisLiminarPerfilOperador.responsavelSetor) {
-      final meu = sop;
-      if (meu != null && meu.isNotEmpty) {
-        for (final s in _setores) {
-          if (s.id != meu) continue;
-          final n = s.assessoramentoPasta;
-          if (n == null) continue;
-          for (final t in l.fluxoPastas) {
-            if (t.pasta.numero != n) continue;
-            if (t.setorRecebeuEm != null) continue;
-            t.setorRecebeuEm = agora;
-            l.historico.add(
-              HistoricoAlteracaoLiminar(
-                id: 'h-${agora.millisecondsSinceEpoch}-sr$n',
-                quando: agora,
-                usuario: usuarioNome,
-                campo: 'fluxo_pasta.$n.setor_recebeu',
-                valorAnterior: '—',
-                valorNovo: 'Setor ${s.sigla} registrou recebimento nesta pasta',
-              ),
-            );
-          }
-        }
+
+    if ((perfil == SisLiminarPerfilOperador.responsavelSetor &&
+            sop != null &&
+            sop.isNotEmpty) ||
+        (uid != null && uid.isNotEmpty)) {
+      final sopEff =
+          perfil == SisLiminarPerfilOperador.responsavelSetor ? sop : null;
+      final registros = registrarRecebimentoPastasPorResponsavelDoSetor(
+        fluxoPastas: l.fluxoPastas,
+        setores: setoresLista,
+        usuarioId: uid,
+        setorOperadorCompetenteId: sopEff,
+        agora: agora,
+      );
+      for (final r in registros) {
+        final n = r.pastaNumero;
+        l.historico.add(
+          HistoricoAlteracaoLiminar(
+            id: 'h-${agora.millisecondsSinceEpoch}-sr$n',
+            quando: agora,
+            usuario: usuarioNome,
+            campo: 'fluxo_pasta.$n.setor_recebeu',
+            valorAnterior: '—',
+            valorNovo:
+                'Setor ${r.siglaSetor} registrou recebimento nesta pasta',
+          ),
+        );
       }
+    }
+
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
     }
 
     _syncStatuses();
@@ -800,7 +843,19 @@ class LiminaresMockRepository implements LiminaresRepository {
               ? null
               : dto.classificacaoSituacaoComplemento!.trim();
     }
-    l.situacaoGeral = dto.situacaoGeral;
+    if (dto.situacaoCumprimentoPorPasta.isNotEmpty) {
+      for (final e in dto.situacaoCumprimentoPorPasta.entries) {
+        for (final t in l.fluxoPastas) {
+          if (t.pasta.numero == e.key) {
+            t.situacaoCumprimento = e.value;
+            break;
+          }
+        }
+      }
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    } else if (dto.situacaoGeralQuandoSemPastas != null) {
+      l.situacaoGeral = dto.situacaoGeralQuandoSemPastas!;
+    }
     l.historico.add(
       HistoricoAlteracaoLiminar(
         id: 'h-${agora.millisecondsSinceEpoch}-marc',
@@ -861,9 +916,13 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
     String desc,
     String comp,
     String cat,
-    int ord, [
-    int? assessoramentoPasta,
-  ]) =>
+    int ord,
+    int assessoramentoPasta, {
+    required List<String> assessoresPastaUsuarioIds,
+    required List<String> responsaveisSetorUsuarioIds,
+    String? assessorPastaContatoNome,
+    String? assessorPastaContatoEmail,
+  }) =>
       LiminarSetor(
         id: id,
         sigla: sigla,
@@ -873,44 +932,77 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
         ativo: true,
         sortOrder: ord,
         assessoramentoPasta: assessoramentoPasta,
+        assessoresPastaUsuarioIds: assessoresPastaUsuarioIds,
+        responsaveisSetorUsuarioIds: responsaveisSetorUsuarioIds,
+        assessorPastaContatoNome: assessorPastaContatoNome,
+        assessorPastaContatoEmail: assessorPastaContatoEmail,
       );
   return [
-    s('set-mock-cejusc', 'CEJUSC', 'Centro Judiciário de Solução de Conflitos e Cidadania',
-        'Mediação e conciliação de conflitos; audiências e tentativas de acordo.', 'juridico', 10),
-    s('set-mock-ct', 'CT', 'Conselho Tutelar',
-        'Zelar pelos direitos da criança e do adolescente.', 'juridico', 20),
-    s('set-mock-dpe', 'DPE', 'Defensoria Pública do Estado',
-        'Patrocínio da parte necessitada (referência estadual genérica).', 'juridico', 30),
-    s('set-mock-dpmt', 'DPMT', 'Defensoria Pública do Estado de Mato Grosso',
-        'Defesa e patrocínio em demandas estaduais em MT.', 'juridico', 40),
-    s('set-mock-dpu', 'DPU', 'Defensoria Pública da União',
-        'Atuação em matérias de competência federal.', 'juridico', 50),
-    s('set-mock-mpmt', 'MPMT', 'Ministério Público do Estado de Mato Grosso',
-        'Fiscalização ministerial e defesa de interesses sociais.', 'juridico', 60),
-    s('set-mock-pge', 'PGE', 'Procuradoria-Geral do Estado',
-        'Representação judicial e extrajudicial do Estado.', 'juridico', 70),
-    s('set-mock-unijur', 'UNIJUR', 'Unidade / núcleo de prática jurídica universitária',
-        'Estágio supervisionado e prática acadêmica.', 'juridico', 80, 5),
-    s('set-mock-cridac', 'CRIDAC', 'Centro de Reabilitação Integral Dom Aquino Corrêa',
-        'Referência em reabilitação em Mato Grosso.', 'saude_mt', 90),
-    s('set-mock-hctfd', 'HC-TFD', 'Hospital de Clínicas — Tratamento Fora de Domicílio',
-        'Organização de deslocamento e TFD quando indicado.', 'saude_mt', 100),
-    s('set-mock-lacen', 'LACEN', 'Laboratório Central de Saúde Pública',
-        'Análises de referência em saúde pública.', 'saude_mt', 110),
-    s('set-mock-saf', 'SAF', 'Secretaria Adjunta de Fazenda / apoio financeiro',
-        'Apoio orçamentário e financeiro.', 'administrativo', 120),
-    s('set-mock-contas', 'CONTAS', 'Prestação de contas / faturamento',
-        'Conferência documental e faturamento.', 'interno', 130),
-    s('set-mock-dpvg', 'DPVG', 'Defensoria Pública de Várzea Grande',
-        'Atendimento na comarca de Várzea Grande (MT).', 'juridico', 140),
-    s('set-mock-atcrue', 'ATCRUE', 'Sigla interna de controle (ATCRUE)',
-        'Ajuste competências conforme portaria local.', 'interno', 150),
-    s('set-mock-catcr', 'CATCR', 'Sigla interna de controle (CATCR)',
-        'Ajuste competências conforme portaria local.', 'interno', 160),
-    s('set-mock-dmpt', 'DMPT', 'Sigla interna de controle (DMPT)',
-        'Ajuste competências conforme portaria local.', 'interno', 170),
-    s('set-mock-gbsaof', 'GBSAOF', 'Gabinete / gerência de orçamento e finanças',
-        'Apoio a orçamento e finanças internas.', 'interno', 180),
+    s(
+      'set-mock-saf',
+      'SAF',
+      'Secretaria Adjunta de Fazenda / apoio financeiro',
+      'Pasta 1 — medicamentos e insumos: andamento financeiro e execução.',
+      'administrativo',
+      1,
+      1,
+      assessoresPastaUsuarioIds: const ['usr-1'],
+      responsaveisSetorUsuarioIds: const ['usr-2'],
+      assessorPastaContatoNome: 'Assessor pasta (demo)',
+      assessorPastaContatoEmail: 'saf.pasta1@exemplo.mt.gov.br',
+    ),
+    s(
+      'set-mock-atcrue',
+      'ATCRUE',
+      'Controle e regulação (ATCRUE)',
+      'Pasta 2 — procedimentos: tramitação e acompanhamento técnico.',
+      'interno',
+      2,
+      2,
+      assessoresPastaUsuarioIds: const ['usr-3'],
+      responsaveisSetorUsuarioIds: const ['usr-4'],
+      assessorPastaContatoNome: 'Assessor pasta (demo)',
+      assessorPastaContatoEmail: 'atcrue.pasta2@exemplo.mt.gov.br',
+    ),
+    s(
+      'set-mock-home-care',
+      'HOME CARE',
+      'Home Care — continuidade assistencial domiciliar',
+      'Pasta 3 — home care: acompanhamento da trilha e encaminhamentos.',
+      'saude_mt',
+      3,
+      3,
+      assessoresPastaUsuarioIds: const ['usr-5'],
+      responsaveisSetorUsuarioIds: const ['tec-1'],
+      assessorPastaContatoNome: 'Assessor pasta (demo)',
+      assessorPastaContatoEmail: 'homecare.pasta3@exemplo.mt.gov.br',
+    ),
+    s(
+      'set-mock-cridac',
+      'CRIDAC',
+      'Centro de Reabilitação Integral Dom Aquino Corrêa',
+      'Pasta 4 — acolhimento / CRIDAC: continuidade de cuidados.',
+      'saude_mt',
+      4,
+      4,
+      assessoresPastaUsuarioIds: const ['usr-2'],
+      responsaveisSetorUsuarioIds: const ['usr-1'],
+      assessorPastaContatoNome: 'Assessor pasta (demo)',
+      assessorPastaContatoEmail: 'cridac.pasta4@exemplo.mt.gov.br',
+    ),
+    s(
+      'set-mock-naj',
+      'NAJ',
+      'Núcleo de Assessoramento Jurídico',
+      'Pasta 5 — especialidade médica: assessoramento e andamento jurídico da pasta.',
+      'juridico',
+      5,
+      5,
+      assessoresPastaUsuarioIds: const ['usr-4'],
+      responsaveisSetorUsuarioIds: const ['usr-3'],
+      assessorPastaContatoNome: 'Assessor pasta (demo)',
+      assessorPastaContatoEmail: 'naj.pasta5@exemplo.mt.gov.br',
+    ),
   ];
 }
 
@@ -976,8 +1068,8 @@ List<Liminar> _seedLiminares() {
       assessorJuridicoNome: assessorNome,
       tecnicoResponsavelId: 'tec-1',
       tecnicoResponsavelNome: 'Farmacêutico João Alves',
-      setorCompetente: setor ?? 'DPMT',
-      setorCompetenteId: setorCompetenteId,
+      setorCompetente: setor ?? 'SAF',
+      setorCompetenteId: setorCompetenteId ?? 'set-mock-saf',
       classificacaoStatus: ClassificacaoStatusProcesso.atendimentoInicialPrestado,
       classificacaoSituacao: classificacaoSituacao,
       classificacaoSituacaoComplemento: classificacaoSituacaoComplemento,
@@ -1017,6 +1109,7 @@ List<Liminar> _seedLiminares() {
           pasta: PastaAssessoramento.pasta1,
           alertaGeradoEm: receb,
           assessorVisualizouEm: receb.add(const Duration(hours: 1)),
+          situacaoCumprimento: situacaoGeralDeStatus(status),
         ),
       ],
     );
@@ -1033,7 +1126,7 @@ List<Liminar> _seedLiminares() {
       status: StatusLiminar.atrasada,
       receb: agora.subtract(const Duration(days: 10)),
       urg: true,
-      setorCompetenteId: 'set-mock-dpmt',
+      setorCompetenteId: 'set-mock-saf',
       classificacaoSituacao: ClassificacaoSituacaoTipo.sus,
       classificacaoSituacaoComplemento: 'Medicamento de alto custo — componente especializado',
     ),

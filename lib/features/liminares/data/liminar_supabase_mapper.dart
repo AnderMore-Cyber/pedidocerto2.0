@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../utils/input_formatters.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_atendimento_item.dart';
@@ -17,10 +19,40 @@ String? _uuidOuNull(dynamic v) {
   return s;
 }
 
+List<String> _listaUuidJson(dynamic v) {
+  if (v == null) return [];
+  if (v is List) {
+    return v.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).toList();
+  }
+  if (v is String) {
+    final t = v.trim();
+    if (t.isEmpty || t == '[]') return [];
+    try {
+      final dec = jsonDecode(t);
+      if (dec is List) {
+        return dec.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).toList();
+      }
+    } catch (_) {}
+  }
+  return [];
+}
+
 LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
   final so = row['sort_order'];
   final ap = row['assessoramento_pasta'];
   final pasta = ap is int ? ap : int.tryParse(ap?.toString() ?? '');
+  var ass = _listaUuidJson(row['assessores_pasta_usuario_ids']);
+  if (ass.isEmpty) {
+    final one = _uuidOuNull(row['assessor_pasta_usuario_id'] ?? row['assessor_responsavel_usuario_id']);
+    if (one != null) ass = [one];
+  }
+  var resp = _listaUuidJson(row['responsaveis_setor_usuario_ids']);
+  if (resp.isEmpty) {
+    final one = _uuidOuNull(row['responsavel_setor_usuario_id']);
+    if (one != null) resp = [one];
+  }
+  final arn = row['assessor_responsavel_nome']?.toString().trim();
+  final are = row['assessor_responsavel_email']?.toString().trim();
   return LiminarSetor(
     id: row['id']?.toString() ?? '',
     sigla: row['sigla']?.toString() ?? '',
@@ -30,6 +62,10 @@ LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
     ativo: row['ativo'] == true,
     sortOrder: so is int ? so : int.tryParse(so?.toString() ?? '') ?? 0,
     assessoramentoPasta: (pasta != null && pasta >= 1 && pasta <= 5) ? pasta : null,
+    assessoresPastaUsuarioIds: ass,
+    responsaveisSetorUsuarioIds: resp,
+    assessorPastaContatoNome: (arn == null || arn.isEmpty) ? null : arn,
+    assessorPastaContatoEmail: (are == null || are.isEmpty) ? null : are,
   );
 }
 
@@ -67,6 +103,8 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       setorManifestouEm: _parseTs(m['setor_manifestou_em']),
       textoManifestacao: m['texto_manifestacao']?.toString(),
       retornouAoAssessorEm: _parseTs(m['retornou_ao_assessor_em']),
+      situacaoCumprimento:
+          SituacaoGeralLiminar.fromDb(m['situacao_cumprimento']?.toString()),
     );
     out.add(t);
   }
@@ -85,6 +123,7 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
         'setor_manifestou_em': t.setorManifestouEm?.toUtc().toIso8601String(),
         'texto_manifestacao': t.textoManifestacao,
         'retornou_ao_assessor_em': t.retornouAoAssessorEm?.toUtc().toIso8601String(),
+        'situacao_cumprimento': t.situacaoCumprimento.dbValue,
       },
   ];
 }
@@ -345,7 +384,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
         _nullIfEmpty(dto.classificacaoSituacaoComplemento),
     'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
     'meio_recebimento': dto.meioRecebimento.trim(),
-    'situacao_geral': dto.situacaoGeral.dbValue,
+    'situacao_geral': situacaoGeralAgregadaDasPastas(trilhasIni).dbValue,
     if (dto.notificarAssessorParaInicioFluxo)
       'enviada_assessor_em': DateTime.now().toUtc().toIso8601String(),
     'registrado_em': dto.registradoEm.toUtc().toIso8601String(),

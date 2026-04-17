@@ -120,6 +120,10 @@ abstract class LiminaresRepository {
     bool ativo = true,
     int sortOrder = 0,
     int? assessoramentoPasta,
+    List<String>? assessoresPastaUsuarioIds,
+    List<String>? responsaveisSetorUsuarioIds,
+    String? assessorPastaContatoNome,
+    String? assessorPastaContatoEmail,
   });
 
   Future<void> atualizarLiminarSetor(LiminarSetor setor);

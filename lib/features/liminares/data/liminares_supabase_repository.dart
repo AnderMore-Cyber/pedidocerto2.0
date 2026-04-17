@@ -9,6 +9,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_protocolo_registro.dart';
@@ -459,12 +460,20 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         ),
       );
 
+    for (final t in l.fluxoPastas) {
+      t.situacaoCumprimento = SituacaoGeralLiminar.cumprido;
+    }
+    final sitAg = l.fluxoPastas.isEmpty
+        ? SituacaoGeralLiminar.cumprido
+        : situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+
     await _c.from(_tLim).update({
       'data_protocolo_cumprimento': dto.dataCumprimento.toIso8601String(),
       'tipo_cumprimento': dto.tipoCumprimento,
       'numero_protocolo': dto.numeroProtocolo,
       'observacoes_cumprimento': dto.observacoes,
-      'situacao_geral': SituacaoGeralLiminar.cumprido.dbValue,
+      'situacao_geral': sitAg.dbValue,
+      if (l.fluxoPastas.isNotEmpty) 'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
       'status': StatusLiminar.cumprida.dbValue,
       'andamento':
           'Cumprida registrada em ${dto.dataCumprimento.day}/${dto.dataCumprimento.month}/${dto.dataCumprimento.year}',
@@ -657,6 +666,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     bool ativo = true,
     int sortOrder = 0,
     int? assessoramentoPasta,
+    List<String>? assessoresPastaUsuarioIds,
+    List<String>? responsaveisSetorUsuarioIds,
+    String? assessorPastaContatoNome,
+    String? assessorPastaContatoEmail,
   }) async {
     final row = <String, dynamic>{
       'sigla': sigla.trim(),
@@ -670,6 +683,24 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final ap = assessoramentoPasta;
     row['assessoramento_pasta'] =
         (ap != null && ap >= 1 && ap <= 5) ? ap : null;
+    final ass = (assessoresPastaUsuarioIds ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final resp = (responsaveisSetorUsuarioIds ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    row['assessores_pasta_usuario_ids'] = ass;
+    row['responsaveis_setor_usuario_ids'] = resp;
+    row['assessor_pasta_usuario_id'] = ass.isEmpty ? null : ass.first;
+    row['responsavel_setor_usuario_id'] = resp.isEmpty ? null : resp.first;
+    final arn = assessorPastaContatoNome?.trim();
+    row['assessor_responsavel_nome'] =
+        (arn == null || arn.isEmpty) ? null : arn;
+    final are = assessorPastaContatoEmail?.trim();
+    row['assessor_responsavel_email'] =
+        (are == null || are.isEmpty) ? null : are;
     final ins = await _c.from(_tSetor).insert(row).select().single();
     return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
   }
@@ -688,6 +719,24 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final ap = setor.assessoramentoPasta;
     row['assessoramento_pasta'] =
         (ap != null && ap >= 1 && ap <= 5) ? ap : null;
+    final ass = setor.assessoresPastaUsuarioIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final resp = setor.responsaveisSetorUsuarioIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    row['assessores_pasta_usuario_ids'] = ass;
+    row['responsaveis_setor_usuario_ids'] = resp;
+    row['assessor_pasta_usuario_id'] = ass.isEmpty ? null : ass.first;
+    row['responsavel_setor_usuario_id'] = resp.isEmpty ? null : resp.first;
+    final arn = setor.assessorPastaContatoNome?.trim();
+    row['assessor_responsavel_nome'] =
+        (arn == null || arn.isEmpty) ? null : arn;
+    final are = setor.assessorPastaContatoEmail?.trim();
+    row['assessor_responsavel_email'] =
+        (are == null || are.isEmpty) ? null : are;
     await _c.from(_tSetor).update(row).eq('id', setor.id);
   }
 
@@ -746,34 +795,60 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     }
 
     final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
-    if (perfil == SisLiminarPerfilOperador.assessor) {
-      for (final t in l.fluxoPastas) {
-        if (t.assessorVisualizouEm != null) continue;
-        t.assessorVisualizouEm = agora;
+    List<LiminarSetor>? setoresFluxoCache;
+    Future<List<LiminarSetor>> setoresParaFluxoPastas() async =>
+        setoresFluxoCache ??= await listarSetoresLiminar(apenasAtivos: true);
+
+    if (uid != null && uid.isNotEmpty) {
+      final setoresLista = await setoresParaFluxoPastas();
+      final leituras = registrarLeituraAssessorDaPastaPorUsuario(
+        fluxoPastas: l.fluxoPastas,
+        setores: setoresLista,
+        usuarioId: uid,
+        agora: agora,
+      );
+      if (leituras.isNotEmpty) {
         mudouFluxoPastas = true;
-        novos.add(
-          HistoricoAlteracaoLiminar(
-            id: 'h-${DateTime.now().millisecondsSinceEpoch}-p${t.pasta.numero}',
-            quando: agora,
-            usuario: usuarioNome,
-            campo: 'fluxo_pasta.${t.pasta.numero}.assessor_leu',
-            valorAnterior: '—',
-            valorNovo: 'Leitura registrada nesta pasta (${t.pasta.tituloAmigavel})',
-          ),
-        );
+        for (final n in leituras) {
+          var titulo = 'Pasta $n';
+          for (final p in PastaAssessoramento.values) {
+            if (p.numero == n) {
+              titulo = p.tituloAmigavel;
+              break;
+            }
+          }
+          novos.add(
+            HistoricoAlteracaoLiminar(
+              id: 'h-${DateTime.now().millisecondsSinceEpoch}-assp$n',
+              quando: agora,
+              usuario: usuarioNome,
+              campo: 'fluxo_pasta.$n.assessor_leu',
+              valorAnterior: '—',
+              valorNovo: 'Assessor da pasta registrou leitura ($titulo)',
+            ),
+          );
+        }
       }
     }
-    if (perfil == SisLiminarPerfilOperador.responsavelSetor && sop != null && sop.isNotEmpty) {
-      final setoresLista = await listarSetoresLiminar(apenasAtivos: true);
-      for (final s in setoresLista) {
-        if (s.id != sop) continue;
-        final n = s.assessoramentoPasta;
-        if (n == null) continue;
-        for (final t in l.fluxoPastas) {
-          if (t.pasta.numero != n) continue;
-          if (t.setorRecebeuEm != null) continue;
-          t.setorRecebeuEm = agora;
-          mudouFluxoPastas = true;
+
+    if ((perfil == SisLiminarPerfilOperador.responsavelSetor &&
+            sop != null &&
+            sop.isNotEmpty) ||
+        (uid != null && uid.isNotEmpty)) {
+      final setoresLista = await setoresParaFluxoPastas();
+      final sopEff =
+          perfil == SisLiminarPerfilOperador.responsavelSetor ? sop : null;
+      final registros = registrarRecebimentoPastasPorResponsavelDoSetor(
+        fluxoPastas: l.fluxoPastas,
+        setores: setoresLista,
+        usuarioId: uid,
+        setorOperadorCompetenteId: sopEff,
+        agora: agora,
+      );
+      if (registros.isNotEmpty) {
+        mudouFluxoPastas = true;
+        for (final r in registros) {
+          final n = r.pastaNumero;
           novos.add(
             HistoricoAlteracaoLiminar(
               id: 'h-${DateTime.now().millisecondsSinceEpoch}-sr$n',
@@ -781,7 +856,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
               usuario: usuarioNome,
               campo: 'fluxo_pasta.$n.setor_recebeu',
               valorAnterior: '—',
-              valorNovo: 'Setor ${s.sigla} registrou recebimento nesta pasta',
+              valorNovo:
+                  'Setor ${r.siglaSetor} registrou recebimento nesta pasta',
             ),
           );
         }
@@ -790,6 +866,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
     if (mudouFluxoPastas) {
       patch['fluxo_pastas_json'] = fluxoPastasToJsonList(l.fluxoPastas);
+      if (l.fluxoPastas.isNotEmpty) {
+        patch['situacao_geral'] =
+            situacaoGeralAgregadaDasPastas(l.fluxoPastas).dbValue;
+      }
     }
     if (patch.isEmpty && novos.length == l.historico.length) return;
     patch['historico_json'] = historicoToJsonList(novos);
@@ -845,13 +925,32 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         ),
       );
 
+    var mudouFluxoPastasMarc = false;
+    if (dto.situacaoCumprimentoPorPasta.isNotEmpty) {
+      for (final e in dto.situacaoCumprimentoPorPasta.entries) {
+        for (final t in l.fluxoPastas) {
+          if (t.pasta.numero == e.key) {
+            t.situacaoCumprimento = e.value;
+            mudouFluxoPastasMarc = true;
+            break;
+          }
+        }
+      }
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    } else if (dto.situacaoGeralQuandoSemPastas != null) {
+      l.situacaoGeral = dto.situacaoGeralQuandoSemPastas!;
+    }
+
     final patch = <String, dynamic>{
       if (par.$1 != null) 'classificacao_status': par.$1!.dbValue,
       if (par.$2 != null) 'classificacao_situacao': par.$2!.dbValue,
-      'situacao_geral': dto.situacaoGeral.dbValue,
+      'situacao_geral': l.situacaoGeral.dbValue,
       'historico_json': historicoToJsonList(novos),
       'situacao_atual': 'Atualizado pelo setor · ${dto.marcador.labelPt}',
     };
+    if (mudouFluxoPastasMarc) {
+      patch['fluxo_pastas_json'] = fluxoPastasToJsonList(l.fluxoPastas);
+    }
     if (dto.classificacaoSituacaoComplemento != null) {
       final t = dto.classificacaoSituacaoComplemento!.trim();
       patch['classificacao_situacao_complemento'] = t.isEmpty ? null : t;

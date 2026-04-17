@@ -380,7 +380,7 @@ class Liminar {
 
   final DateTime dataRecebimento;
   final String meioRecebimento;
-  /// Situação geral (`situacao_geral`); editável no cadastro e ao registrar cumprimento.
+  /// Situação geral agregada (`situacao_geral`), derivada das pastas ou informada pelos setores.
   SituacaoGeralLiminar situacaoGeral;
   /// Momento em que o cadastro foi confirmado (persistido em `registrado_em`).
   final DateTime? registradoEm;
@@ -461,8 +461,15 @@ class LiminarSetor {
     this.categoria,
     this.ativo = true,
     this.sortOrder = 0,
-    /// Pasta de assessoramento (1–5) quando este setor é o responsável oficial pela pasta.
+    /// Pasta de assessoramento (1–5): este registro é o setor de referência da pasta (SAF, ATCRUE, etc.).
     this.assessoramentoPasta,
+    /// Assessores da pasta (UUID `usuarios.id`); módulo jurídico na UI.
+    this.assessoresPastaUsuarioIds = const [],
+    /// Responsáveis do setor nesta pasta (UUID `usuarios.id`); módulo jurídico na UI.
+    this.responsaveisSetorUsuarioIds = const [],
+    /// Opcional: nota ou contato além do cadastro em `usuarios`.
+    this.assessorPastaContatoNome,
+    this.assessorPastaContatoEmail,
   });
 
   final String id;
@@ -473,6 +480,10 @@ class LiminarSetor {
   final bool ativo;
   final int sortOrder;
   final int? assessoramentoPasta;
+  final List<String> assessoresPastaUsuarioIds;
+  final List<String> responsaveisSetorUsuarioIds;
+  final String? assessorPastaContatoNome;
+  final String? assessorPastaContatoEmail;
 }
 
 /// Paciente cadastrado no SisLiminar (`public.liminar_pacientes`).

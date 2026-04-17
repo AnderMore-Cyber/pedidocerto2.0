@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
+import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_perfil_operador_prefs.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
@@ -8,6 +10,22 @@ import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
+
+Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})> _painelSetoresUsuarios(
+  LiminaresRepository repo,
+) async {
+  final setores = await repo.listarSetoresLiminar(apenasAtivos: true);
+  final usuarios = await UsuarioRepository().getUsuarios();
+  return (setores: setores, usuarios: usuarios);
+}
+
+String? _nomeUsuarioPainel(List<UsuarioModel> usuarios, String? id) {
+  if (id == null || id.trim().isEmpty) return null;
+  for (final u in usuarios) {
+    if (u.id != null && u.id == id) return u.nome;
+  }
+  return null;
+}
 
 /// Painel tático: KPIs das pastas de assessoramento (1–5) e setores de referência.
 class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
@@ -40,10 +58,12 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1400),
-          child: FutureBuilder<List<LiminarSetor>>(
-            future: repo.listarSetoresLiminar(apenasAtivos: true),
+          child: FutureBuilder(
+            future: _painelSetoresUsuarios(repo),
             builder: (context, snap) {
-              final setores = snap.data ?? const <LiminarSetor>[];
+              final data = snap.data;
+              final setores = data?.setores ?? const <LiminarSetor>[];
+              final usuarios = data?.usuarios ?? const <UsuarioModel>[];
               return SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(pad, 16, pad, 24),
                 child: Column(
@@ -93,7 +113,8 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                         Text(
                                           snapPerfil.data == null
                                               ? 'Use o menu no rodapé para escolher Gestor, Administrativo, Assessor ou Responsável pelo setor. '
-                                                  'Assessor e Responsável pelo setor habilitam o registro automático de leitura ao abrir uma liminar.'
+                                                  'Na abertura da liminar, o usuário cadastrado como assessor da pasta registra leitura; '
+                                                  'o responsável do setor (por pasta) registra o recebimento na pasta.'
                                               : 'Seu perfil agora: ${snapPerfil.data!.labelPt}. '
                                                   '$comPasta setor(es) com pasta (1–5) vinculada no cadastro de setores.',
                                           style: theme.textTheme.bodySmall?.copyWith(
@@ -142,7 +163,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                         },
                       ),
                       const SizedBox(height: 24),
-                      _legendaSetores(theme, setores),
+                      _legendaSetores(theme, setores, usuarios),
                     ],
                   ],
                 ),
@@ -154,7 +175,11 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
     );
   }
 
-  Widget _legendaSetores(ThemeData theme, List<LiminarSetor> setores) {
+  Widget _legendaSetores(
+    ThemeData theme,
+    List<LiminarSetor> setores,
+    List<UsuarioModel> usuarios,
+  ) {
     return Material(
       color: Colors.white,
       elevation: 1,
@@ -184,7 +209,41 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                     ),
                     Expanded(
                       child: Text(
-                        '${p.tituloAmigavel} → ${p.setorEncaminhamentoResolvido(setores)}',
+                        () {
+                          LiminarSetor? setorPasta() {
+                            for (final s in setores) {
+                              if (s.ativo && s.assessoramentoPasta == p.numero) {
+                                return s;
+                              }
+                            }
+                            return null;
+                          }
+
+                          final sp = setorPasta();
+                          String? nomesIds(List<String> ids) {
+                            if (ids.isEmpty) return null;
+                            final partes = <String>[];
+                            for (final id in ids) {
+                              final n = _nomeUsuarioPainel(usuarios, id);
+                              if (n != null && n.isNotEmpty) partes.add(n);
+                            }
+                            return partes.isEmpty ? null : partes.join(', ');
+                          }
+
+                          final na = sp == null ? null : nomesIds(sp.assessoresPastaUsuarioIds);
+                          final nr = sp == null ? null : nomesIds(sp.responsaveisSetorUsuarioIds);
+                          final base =
+                              '${p.tituloAmigavel} → ${p.setorEncaminhamentoResolvido(setores)}';
+                          final extra = <String>[];
+                          if (na != null && na.isNotEmpty) {
+                            extra.add('Assessor pasta: $na');
+                          }
+                          if (nr != null && nr.isNotEmpty) {
+                            extra.add('Resp. setor: $nr');
+                          }
+                          if (extra.isEmpty) return base;
+                          return '$base · ${extra.join(' · ')}';
+                        }(),
                         style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade800),
                       ),
                     ),
@@ -193,7 +252,8 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               ),
             const SizedBox(height: 8),
             Text(
-              'Configure qual setor responde por cada pasta em Configurações → Setores competentes. '
+              'Configure por pasta o setor (sigla), o usuário assessor da pasta e o responsável do setor '
+              'em Configurações → Setores das pastas. '
               'No Supabase, a view `vw_liminar_kpis_alertas_pasta` agrega alertas por pasta para BI.',
               style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade600),
             ),

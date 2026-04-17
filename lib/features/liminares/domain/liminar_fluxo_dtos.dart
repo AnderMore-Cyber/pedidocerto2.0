@@ -16,13 +16,14 @@ class AssessorEncaminharSetorDto {
   final String usuarioNome;
 }
 
-/// Setor atualiza marcador unificado, situação geral e opcionalmente protocolo de cumprimento.
+/// Setor atualiza marcador unificado, cumprimento **por pasta** (e agrega [situacao_geral]) e opcionalmente protocolo.
 class SetorAtualizacaoFluxoDto {
   const SetorAtualizacaoFluxoDto({
     required this.liminarId,
     required this.usuarioNome,
     required this.marcador,
-    required this.situacaoGeral,
+    required this.situacaoCumprimentoPorPasta,
+    this.situacaoGeralQuandoSemPastas,
     this.classificacaoSituacaoComplemento,
     this.numeroProtocolo,
     this.dataProtocoloCumprimento,
@@ -31,7 +32,13 @@ class SetorAtualizacaoFluxoDto {
   final String liminarId;
   final String usuarioNome;
   final MarcadorUnificadoFluxo marcador;
-  final SituacaoGeralLiminar situacaoGeral;
+
+  /// Número da pasta (1–5) → situação informada pelo setor competente daquela competência.
+  final Map<int, SituacaoGeralLiminar> situacaoCumprimentoPorPasta;
+
+  /// Quando a liminar não tem trilhas em [fluxo_pastas_json], aplica só em `situacao_geral`.
+  final SituacaoGeralLiminar? situacaoGeralQuandoSemPastas;
+
   final String? classificacaoSituacaoComplemento;
   final String? numeroProtocolo;
   final DateTime? dataProtocoloCumprimento;
