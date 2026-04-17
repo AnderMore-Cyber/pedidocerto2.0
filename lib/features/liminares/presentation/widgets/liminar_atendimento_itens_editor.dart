@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_atendimento_item.dart';
-import 'liminar_insumo_manual_dialog.dart';
+import '../../domain/liminar_models.dart';
 import 'liminar_home_care_form_dialog.dart';
 import 'liminar_inclusao_itens_aux.dart';
+import 'liminar_insumo_manual_dialog.dart';
 
-/// Seção do formulário de liminar: múltiplos itens (SIGTAP, consulta, cirurgia, fora SIGTAP).
+/// Seção do formulário de liminar: itens agrupados por pasta de assessoramento (1–5).
 class LiminarAtendimentoItensEditor extends StatefulWidget {
   const LiminarAtendimentoItensEditor({
     super.key,
     required this.itens,
     required this.onChanged,
+    required this.setores,
     this.operadorId,
     /// Quando não nula, o modal Consulta usa esta faixa e o dropdown fica bloqueado.
     this.faixaConsultaTravada,
@@ -21,6 +24,7 @@ class LiminarAtendimentoItensEditor extends StatefulWidget {
 
   final List<LiminarAtendimentoItem> itens;
   final ValueChanged<List<LiminarAtendimentoItem>> onChanged;
+  final List<LiminarSetor> setores;
   final String? operadorId;
   final FaixaEtariaConsulta? faixaConsultaTravada;
   final LiminaresRepository? repo;
@@ -105,10 +109,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
     }
   }
 
-  Future<void> _abrirMenuAdicionar() async {
-    final op = await showLiminarInclusaoTipoMenuBottomSheet(context);
-    if (!mounted || op == null) return;
-
+  Future<void> _processarOpcaoInclusao(String op) async {
     switch (op) {
       case 'sigtap':
         final item = await showLiminarProcedimentoSigtapInclusaoDialog(context);
@@ -177,163 +178,163 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
     }
   }
 
+  Future<void> _abrirInclusaoParaPasta(PastaAssessoramento pasta) async {
+    assert(pasta != PastaAssessoramento.pasta4);
+    final op = await showLiminarInclusaoTipoMenuBottomSheetForPasta(context, pasta);
+    if (!mounted || op == null) return;
+    await _processarOpcaoInclusao(op);
+  }
+
+  List<LiminarAtendimentoItem> _itensDaPasta(PastaAssessoramento pasta) {
+    final list = _local.where((i) => pastaAssessoramentoDoItem(i) == pasta).toList();
+    list.sort((a, b) {
+      final oa = ordemCategoriaLiminarItem(a);
+      final ob = ordemCategoriaLiminarItem(b);
+      if (oa != ob) return oa.compareTo(ob);
+      return detalheDescricaoLiminarItem(a).compareTo(detalheDescricaoLiminarItem(b));
+    });
+    return list;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text(
-              'Itens solicitados *',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: _abrirMenuAdicionar,
-              icon: const Icon(Icons.add_circle_outline, size: 20),
-              label: const Text('Adicionar'),
-            ),
-          ],
-        ),
         Text(
-          'Inclua quantos forem necessários (SIGTAP, CATMED, consultas, cirurgias, acolhimento…). '
-          'A tabela abaixo lista tudo em ordem de categoria (Medicamento, Procedimento, Acolhimento, etc.).',
+          'Pedidos por pasta de assessoramento *',
+          style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Cada pasta corresponde ao setor de referência no encaminhamento. '
+          'Use «Adicionar» nas pastas 1–3 e 5. Acolhimento (Pasta 4) só pelo chip «Acolhimento» acima.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
-        const SizedBox(height: 8),
-        Container(
-          constraints: _local.isEmpty
-              ? null
-              : const BoxConstraints(minHeight: 56, maxHeight: 400),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade400),
-            borderRadius: BorderRadius.circular(8),
-            color: Colors.grey.shade100,
+        const SizedBox(height: 12),
+        for (final pasta in PastaAssessoramento.values) ...[
+          _PastaAssessoramentoCard(
+            pasta: pasta,
+            setorResolvido: pasta.setorEncaminhamentoResolvido(widget.setores),
+            itens: _itensDaPasta(pasta),
+            onAdicionar: pasta == PastaAssessoramento.pasta4
+                ? null
+                : () => _abrirInclusaoParaPasta(pasta),
+            onRemover: (i) {
+              setState(() => _local.remove(i));
+              _notify();
+            },
           ),
-          alignment: _local.isEmpty ? Alignment.centerLeft : Alignment.topLeft,
-          child: _local.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                  child: Text(
-                    'Nenhum item. Toque em Adicionar.',
-                    style: TextStyle(color: Colors.grey.shade700),
-                  ),
-                )
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final sorted = List<LiminarAtendimentoItem>.from(_local)
-                      ..sort((a, b) {
-                        final oa = ordemCategoriaLiminarItem(a);
-                        final ob = ordemCategoriaLiminarItem(b);
-                        if (oa != ob) return oa.compareTo(ob);
-                        return detalheDescricaoLiminarItem(a)
-                            .compareTo(detalheDescricaoLiminarItem(b));
-                      });
-                    final minW = constraints.maxWidth >= 480
-                        ? constraints.maxWidth
-                        : 480.0;
-                    return Scrollbar(
-                      thumbVisibility: true,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.vertical,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minWidth: minW),
-                            child: Table(
-                              border: TableBorder.all(
-                                color: Colors.grey.shade400,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              columnWidths: const {
-                                0: FlexColumnWidth(1.05),
-                                1: FlexColumnWidth(3.2),
-                                2: FixedColumnWidth(48),
-                              },
-                              defaultVerticalAlignment:
-                                  TableCellVerticalAlignment.middle,
-                              children: [
-                                TableRow(
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.shade300,
-                                  ),
-                                  children: [
-                                    _tabelaCabecalhoCelula('Categoria'),
-                                    _tabelaCabecalhoCelula('Descrição'),
-                                    _tabelaCabecalhoCelula(''),
-                                  ],
-                                ),
-                                for (final i in sorted)
-                                  TableRow(
-                                    children: [
-                                      _tabelaCorpoCelula(
-                                        Text(
-                                          categoriaExibicaoLiminarItem(i),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 12.5,
-                                          ),
-                                        ),
-                                      ),
-                                      _tabelaCorpoCelula(
-                                        Text(
-                                          detalheDescricaoLiminarItem(i),
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.4,
-                                            color: Colors.grey.shade900,
-                                          ),
-                                        ),
-                                      ),
-                                      TableCell(
-                                        child: IconButton(
-                                          tooltip: 'Remover',
-                                          icon: const Icon(Icons.close, size: 20),
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed: () {
-                                            setState(() => _local.remove(i));
-                                            _notify();
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
+          const SizedBox(height: 10),
+        ],
       ],
     );
   }
+}
 
-  static Widget _tabelaCabecalhoCelula(String texto) {
-    return TableCell(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        child: Text(
-          texto,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 12.5,
-            color: Colors.grey.shade900,
-          ),
-        ),
+class _PastaAssessoramentoCard extends StatelessWidget {
+  const _PastaAssessoramentoCard({
+    required this.pasta,
+    required this.setorResolvido,
+    required this.itens,
+    this.onAdicionar,
+    required this.onRemover,
+  });
+
+  final PastaAssessoramento pasta;
+  final String setorResolvido;
+  final List<LiminarAtendimentoItem> itens;
+  /// Ausente na Pasta 4 (acolhimento só via chip no formulário).
+  final VoidCallback? onAdicionar;
+  final void Function(LiminarAtendimentoItem) onRemover;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final borda = Colors.grey.shade400;
+
+    return Material(
+      color: Colors.grey.shade50,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: borda),
       ),
-    );
-  }
-
-  static Widget _tabelaCorpoCelula(Widget child) {
-    return TableCell(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: child,
+        padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pasta ${pasta.numero} · ${pasta.tituloAmigavel}',
+                        style: tema.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ref. encaminhamento: $setorResolvido',
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade800),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onAdicionar != null)
+                  TextButton.icon(
+                    onPressed: onAdicionar,
+                    icon: const Icon(Icons.add_circle_outline, size: 18),
+                    label: const Text('Adicionar'),
+                  ),
+              ],
+            ),
+            if (itens.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, top: 4, bottom: 2),
+                child: Text(
+                  pasta == PastaAssessoramento.pasta4
+                      ? 'Nenhum item. Marque o chip «Acolhimento» acima e use «Editar itens de Acolhimento» para incluir subitens.'
+                      : 'Nenhum item nesta pasta.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+              )
+            else
+              ...itens.map(
+                (i) => ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  title: Text(
+                    detalheDescricaoLiminarItem(i),
+                    style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade900),
+                  ),
+                  subtitle: Text(
+                    categoriaExibicaoLiminarItem(i),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Remover',
+                    icon: const Icon(Icons.close, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onRemover(i),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/especialidade_medica_repository.dart';
 import '../../data/sigtap_procedimento_custom_repository.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_atendimento_item.dart';
 import 'liminar_medicamento_busca_unificada_dialog.dart';
 import 'liminar_sigtap_busca_dialog.dart';
@@ -75,6 +76,129 @@ Future<String?> showLiminarInclusaoTipoMenuBottomSheet(BuildContext context) {
         ],
       ),
     ),
+  );
+}
+
+/// Opções de inclusão restritas à pasta de assessoramento (Pasta 4 usa fluxo de acolhimento no formulário).
+Future<String?> showLiminarInclusaoTipoMenuBottomSheetForPasta(
+  BuildContext context,
+  PastaAssessoramento pasta,
+) {
+  assert(
+    pasta != PastaAssessoramento.pasta4,
+    'Pasta 4: use o fluxo de acolhimento (chip + editar itens).',
+  );
+
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) {
+      final children = <Widget>[];
+
+      void addSigtap() {
+        children.add(
+          ListTile(
+            leading: const Icon(Icons.medical_information_outlined),
+            title: const Text('Realização de procedimento (SIGTAP)'),
+            subtitle: const Text('Busca avançada com código oficial'),
+            onTap: () => Navigator.pop(ctx, 'sigtap'),
+          ),
+        );
+      }
+
+      void addMedicamento() {
+        children.add(
+          ListTile(
+            leading: Icon(Icons.vaccines_outlined, color: Colors.teal.shade700),
+            title: const Text('Medicamento (CATMED + SIGTAP)'),
+            subtitle: const Text('Busca unificada — SIAG e SIGTAP grupo 06'),
+            onTap: () => Navigator.pop(ctx, 'medicamento_unificado'),
+          ),
+        );
+      }
+
+      void addInsumo() {
+        children.add(
+          ListTile(
+            leading: Icon(Icons.inventory_2_outlined, color: Colors.brown.shade700),
+            title: const Text('Insumo (cadastro manual)'),
+            subtitle: const Text('Descrição livre; sugestões dos itens já usados neste aparelho'),
+            onTap: () => Navigator.pop(ctx, 'insumo_manual'),
+          ),
+        );
+      }
+
+      void addHomeCare() {
+        children.add(
+          ListTile(
+            leading: Icon(Icons.health_and_safety_outlined, color: Colors.indigo.shade700),
+            title: const Text('Home Care (formulário)'),
+            subtitle: const Text('Equipe, medicamentos, nutrição, materiais, equipamentos…'),
+            onTap: () => Navigator.pop(ctx, 'home_care'),
+          ),
+        );
+      }
+
+      void addConsulta() {
+        children.add(
+          ListTile(
+            leading: const Icon(Icons.person_search_outlined),
+            title: const Text('Consulta'),
+            subtitle: const Text('Faixa etária e especialidade compatível'),
+            onTap: () => Navigator.pop(ctx, 'consulta'),
+          ),
+        );
+      }
+
+      void addCirurgia() {
+        children.add(
+          ListTile(
+            leading: const Icon(Icons.content_cut_outlined),
+            title: const Text('Realização de cirurgia'),
+            subtitle: const Text('Ex.: bariátrica, ortopédica…'),
+            onTap: () => Navigator.pop(ctx, 'cirurgia'),
+          ),
+        );
+      }
+
+      void addCustom() {
+        children.add(
+          ListTile(
+            leading: const Icon(Icons.playlist_add_outlined),
+            title: const Text('Procedimento fora do SIGTAP'),
+            subtitle: const Text('Cadastro complementar quando não houver código'),
+            onTap: () => Navigator.pop(ctx, 'custom'),
+          ),
+        );
+      }
+
+      switch (pasta) {
+        case PastaAssessoramento.pasta1:
+          addMedicamento();
+          addInsumo();
+          break;
+        case PastaAssessoramento.pasta2:
+          addSigtap();
+          addCirurgia();
+          addCustom();
+          break;
+        case PastaAssessoramento.pasta3:
+          addHomeCare();
+          break;
+        case PastaAssessoramento.pasta4:
+          break;
+        case PastaAssessoramento.pasta5:
+          addConsulta();
+          break;
+      }
+
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      );
+    },
   );
 }
 

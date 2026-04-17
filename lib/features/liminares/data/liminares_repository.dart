@@ -119,6 +119,7 @@ abstract class LiminaresRepository {
     String? categoria,
     bool ativo = true,
     int sortOrder = 0,
+    int? assessoramentoPasta,
   });
 
   Future<void> atualizarLiminarSetor(LiminarSetor setor);

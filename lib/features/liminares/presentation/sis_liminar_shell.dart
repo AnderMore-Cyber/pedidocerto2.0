@@ -7,6 +7,7 @@ import 'pages/sis_liminar_alertas_page.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
+import 'pages/sis_liminar_painel_assessoramento_page.dart';
 import 'pages/sis_liminar_relatorios_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
@@ -34,11 +35,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   int _index = 0;
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
-  bool _dialogSetorEmCurso = false;
 
   static const _titles = [
     'Dashboard',
     'Liminares',
+    'Assessoramento',
     'Alertas',
     'Relatórios',
     'Configurações'
@@ -57,101 +58,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       _meuSetorCompetenteId = id;
       _prefsCarregadas = true;
     });
-    if (id == null || id.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _garantirDialogSetorOperador();
-      });
-    }
   }
 
   void _refresh() => setState(() {});
-
-  Future<void> _garantirDialogSetorOperador() async {
-    if (!_prefsCarregadas || _dialogSetorEmCurso) return;
-    final falta =
-        _meuSetorCompetenteId == null || _meuSetorCompetenteId!.isEmpty;
-    if (!falta) return;
-    _dialogSetorEmCurso = true;
-    final setores = await widget.repo.listarSetoresLiminar();
-    if (!mounted) {
-      _dialogSetorEmCurso = false;
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      // Permitir que o usuário entre mesmo sem definir setor.
-      barrierDismissible: true,
-      builder: (ctx) {
-        String? local;
-        return StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
-            title: const Text('Seu setor no SisLiminar'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Obrigatório para registrar aberturas e ações do setor competente com data/hora.',
-                    style: TextStyle(height: 1.35),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Você pode continuar sem selecionar agora e definir depois no ícone da pasta.',
-                    style: TextStyle(height: 1.35, color: Colors.black54),
-                  ),
-                  const SizedBox(height: 12),
-                  if (setores.isEmpty)
-                    Text(
-                      'Nenhum setor cadastrado. Use Configurações → Setores competentes.',
-                      style: TextStyle(color: Colors.orange.shade800),
-                    )
-                  else
-                    DropdownButtonFormField<String>(
-                      initialValue: local,
-                      decoration: const InputDecoration(
-                        labelText: 'Setor de lotação / atuação',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: setores
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
-                              child: Text('${s.sigla} — ${s.descricao}',
-                                  maxLines: 2),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) => setLocal(() => local = v),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Continuar'),
-              ),
-              FilledButton(
-                // Permite confirmar mesmo sem seleção (apenas fecha o modal).
-                onPressed: () async {
-                  if (setores.isNotEmpty && local != null && local!.isNotEmpty) {
-                    await SisLiminarOperadorSetorPrefs.setSetorId(local);
-                    if (context.mounted) {
-                      setState(() => _meuSetorCompetenteId = local);
-                    }
-                  }
-                  if (context.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Confirmar'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    _dialogSetorEmCurso = false;
-  }
 
   void _abrirDetalhe(String liminarId) {
     Navigator.of(context).push<void>(
@@ -190,10 +99,15 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             onAbrirLiminar: _abrirDetalhe,
           );
         case 2:
-          return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
+          return SisLiminarPainelAssessoramentoPage(
+            repo: widget.repo,
+            onAbrirLiminar: _abrirDetalhe,
+          );
         case 3:
-          return SisLiminarRelatoriosPage(repo: widget.repo);
+          return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
         case 4:
+          return SisLiminarRelatoriosPage(repo: widget.repo);
+        case 5:
           return SisLiminarConfiguracoesPage(repo: widget.repo);
         default:
           return const SizedBox.shrink();
@@ -286,10 +200,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
               navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
               navItem(Icons.list_alt, 1, 'Liminares'),
-              navItem(Icons.notifications_outlined, 2, 'Alertas',
+              navItem(Icons.folder_special_outlined, 2, 'Assessoramento'),
+              navItem(Icons.notifications_outlined, 3, 'Alertas',
                   badge: naoLidos),
-              navItem(Icons.bar_chart, 3, 'Relatórios'),
-              navItem(Icons.settings_outlined, 4, 'Configurações'),
+              navItem(Icons.bar_chart, 4, 'Relatórios'),
+              navItem(Icons.settings_outlined, 5, 'Configurações'),
               const Spacer(),
               _userFooter(),
             ],
@@ -319,16 +234,6 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
         title: Text(_titles[_index]),
         actions: [
-          IconButton(
-            tooltip: 'Definir meu setor (obrigatório para o fluxo)',
-            icon: const Icon(Icons.business_outlined),
-            onPressed: () async {
-              await SisLiminarOperadorSetorPrefs.setSetorId(null);
-              if (!mounted) return;
-              setState(() => _meuSetorCompetenteId = null);
-              await _garantirDialogSetorOperador();
-            },
-          ),
           if (widget.onAbrirAdmin != null)
             TextButton.icon(
               onPressed: widget.onAbrirAdmin,
@@ -340,7 +245,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             children: [
               IconButton(
                 icon: const Icon(Icons.notifications_outlined),
-                onPressed: () => setState(() => _index = 2),
+                onPressed: () => setState(() => _index = 3),
               ),
               if (naoLidos > 0)
                 Positioned(
@@ -411,10 +316,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     ),
                     navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
                     navItem(Icons.list_alt, 1, 'Liminares'),
-                    navItem(Icons.notifications_outlined, 2, 'Alertas',
+                    navItem(Icons.folder_special_outlined, 2, 'Assessoramento'),
+                    navItem(Icons.notifications_outlined, 3, 'Alertas',
                         badge: naoLidos),
-                    navItem(Icons.bar_chart, 3, 'Relatórios'),
-                    navItem(Icons.settings_outlined, 4, 'Configurações'),
+                    navItem(Icons.bar_chart, 4, 'Relatórios'),
+                    navItem(Icons.settings_outlined, 5, 'Configurações'),
                     const Spacer(),
                     _userFooter(),
                   ],

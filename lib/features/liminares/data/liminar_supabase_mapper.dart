@@ -17,6 +17,8 @@ String? _uuidOuNull(dynamic v) {
 
 LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
   final so = row['sort_order'];
+  final ap = row['assessoramento_pasta'];
+  final pasta = ap is int ? ap : int.tryParse(ap?.toString() ?? '');
   return LiminarSetor(
     id: row['id']?.toString() ?? '',
     sigla: row['sigla']?.toString() ?? '',
@@ -25,6 +27,7 @@ LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
     categoria: row['categoria']?.toString(),
     ativo: row['ativo'] == true,
     sortOrder: so is int ? so : int.tryParse(so?.toString() ?? '') ?? 0,
+    assessoramentoPasta: (pasta != null && pasta >= 1 && pasta <= 5) ? pasta : null,
   );
 }
 

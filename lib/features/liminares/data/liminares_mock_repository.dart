@@ -6,6 +6,7 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
@@ -424,6 +425,26 @@ class LiminaresMockRepository implements LiminaresRepository {
         ),
       );
     }
+    final pastas = pastasAssessoramentoParaCadastroDto(dto);
+    final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+    var seq = 0;
+    for (final p in pastas) {
+      _alertas.insert(
+        0,
+        AlertaLiminar(
+          id: 'al-${p.tipoBadge}-$id-${seq++}',
+          tipoBadge: p.tipoBadge,
+          titulo: p.tituloAlertaNovoCadastro(dto.processoSigadoc),
+          mensagem: p.mensagemAlertaNovoCadastro(
+            processoSigadoc: dto.processoSigadoc,
+            nomePaciente: pac.nomeCompleto,
+            setores: setoresAlerta,
+          ),
+          criadoEm: agoraCad,
+          liminarId: id,
+        ),
+      );
+    }
     _items.insert(0, l);
     _syncStatuses();
     _notify();
@@ -602,9 +623,12 @@ class LiminaresMockRepository implements LiminaresRepository {
     String? categoria,
     bool ativo = true,
     int sortOrder = 0,
+    int? assessoramentoPasta,
   }) async {
     _setorSeq += 1;
     final cat = categoria?.trim();
+    final ap = assessoramentoPasta;
+    final pastaOk = ap != null && ap >= 1 && ap <= 5 ? ap : null;
     final s = LiminarSetor(
       id: 'setor-mock-$_setorSeq',
       sigla: sigla.trim(),
@@ -613,6 +637,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       categoria: (cat == null || cat.isEmpty) ? null : cat,
       ativo: ativo,
       sortOrder: sortOrder,
+      assessoramentoPasta: pastaOk,
     );
     _setores.add(s);
     _notify();
@@ -779,8 +804,9 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
     String desc,
     String comp,
     String cat,
-    int ord,
-  ) =>
+    int ord, [
+    int? assessoramentoPasta,
+  ]) =>
       LiminarSetor(
         id: id,
         sigla: sigla,
@@ -789,6 +815,7 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
         categoria: cat,
         ativo: true,
         sortOrder: ord,
+        assessoramentoPasta: assessoramentoPasta,
       );
   return [
     s('set-mock-cejusc', 'CEJUSC', 'Centro Judiciário de Solução de Conflitos e Cidadania',
@@ -806,7 +833,7 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
     s('set-mock-pge', 'PGE', 'Procuradoria-Geral do Estado',
         'Representação judicial e extrajudicial do Estado.', 'juridico', 70),
     s('set-mock-unijur', 'UNIJUR', 'Unidade / núcleo de prática jurídica universitária',
-        'Estágio supervisionado e prática acadêmica.', 'juridico', 80),
+        'Estágio supervisionado e prática acadêmica.', 'juridico', 80, 5),
     s('set-mock-cridac', 'CRIDAC', 'Centro de Reabilitação Integral Dom Aquino Corrêa',
         'Referência em reabilitação em Mato Grosso.', 'saude_mt', 90),
     s('set-mock-hctfd', 'HC-TFD', 'Hospital de Clínicas — Tratamento Fora de Domicílio',

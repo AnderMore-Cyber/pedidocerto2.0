@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
-import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../../utils/input_formatters.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_atendimento_item.dart';
@@ -76,14 +75,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   /// Rótulo institucional (ver [kPatronoOpcoesLiminar]); `null` = não informado.
   String? _patrono;
-  final _situacaoCompl = TextEditingController();
   List<LiminarSetor> _setores = [];
-  String? _setorId;
-  ClassificacaoSituacaoTipo? _classificacaoSituacao;
-  bool _carregandoSetores = false;
-
-  /// CID, diagnóstico, fatos da petição — alimenta a classificação automática (Portaria 2048 / risco).
-  final _contextoPrioridade = TextEditingController();
 
   PrioridadeLiminar _prio = PrioridadeLiminar.eletivo;
   PrioridadeDpEstadual _prioridadeDp = PrioridadeDpEstadual.p3;
@@ -105,11 +97,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   SituacaoGeralLiminar _situacaoGeral = SituacaoGeralLiminar.naoCumprido;
   DateTime _dataReceb = DateTime.now();
   Timer? _relogioRegistro;
-  String? _assessorId;
-  List<UsuarioModel> _usuarios = [];
-  bool _carregandoUsers = true;
   bool _salvando = false;
-  String? _erroUsers;
   final List<LiminarAtendimentoItem> _atendimentoItens = [];
   NaturezaLiminar _natureza = NaturezaLiminar.judicial;
   final Set<String> _componentes = <String>{};
@@ -203,28 +191,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     });
     _atualizarInferenciaPrioridade();
     _rep.addListener(_onRepresentanteChanged);
-    _carregarUsuarios();
     _carregarComarcasTj();
     _carregarRepresentantes();
     _carregarSetores();
   }
 
   Future<void> _carregarSetores() async {
-    setState(() => _carregandoSetores = true);
     try {
       final list = await widget.repo.listarSetoresLiminar();
       if (!mounted) return;
-      setState(() {
-        _setores = list;
-        _carregandoSetores = false;
-      });
+      setState(() => _setores = list);
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _setores = [];
-          _carregandoSetores = false;
-        });
-      }
+      if (mounted) setState(() => _setores = []);
     }
   }
 
@@ -319,14 +297,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   void _atualizarInferenciaPrioridade() {
     _inferenciaPrioridade = inferirPrioridadePorItens(
       _atendimentoItens,
-      contextoClinicoAdicional: _contextoPrioridade.text,
     );
     if (!_prioridadeManual) {
       _prio = _inferenciaPrioridade.prioridade;
     }
   }
 
-  /// Categorias deduzidas dos itens em «Itens solicitados» (quando nenhum chip está marcado, estas prevalecem na gravação).
+  /// Categorias deduzidas dos itens nas pastas de assessoramento (quando nenhum chip está marcado, estas prevalecem na gravação).
   Set<String> _componentesInferidosDosItens() {
     final out = <String>{};
     for (final i in _atendimentoItens) {
@@ -759,26 +736,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     });
   }
 
-  Future<void> _carregarUsuarios() async {
-    try {
-      final list = await UsuarioRepository().getUsuarios();
-      list.sort((a, b) => a.nome.compareTo(b.nome));
-      if (mounted) {
-        setState(() {
-          _usuarios = list.where((u) => u.podeSerAssessorLiminares).toList();
-          _carregandoUsers = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _carregandoUsers = false;
-          _erroUsers = '$e';
-        });
-      }
-    }
-  }
-
   @override
   void dispose() {
     _sigadoc.dispose();
@@ -789,21 +746,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _valor.dispose();
     _rep.removeListener(_onRepresentanteChanged);
     _rep.dispose();
-    _situacaoCompl.dispose();
-    _contextoPrioridade.dispose();
     _relogioRegistro?.cancel();
     super.dispose();
   }
 
   double? _parseValor() => moedaBrParaDoubleOpcional(_valor.text.trim());
-
-  String? _rotuloSetorCompetenteParaGravar() {
-    if (_setorId == null) return null;
-    for (final s in _setores) {
-      if (s.id == _setorId) return '${s.sigla} — ${s.descricao}';
-    }
-    return null;
-  }
 
   Future<void> _buscarPacientes() async {
     final q = _buscaPac.text.trim();
@@ -1048,8 +995,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Indique o pedido: marque ao menos uma categoria acima ou inclua itens em «Itens solicitados» '
-            '(Medicamento, Insumos, Procedimento, Home Care, Acolhimento e/ou Especialidade Médica).',
+            'Indique o pedido: marque ao menos uma categoria acima ou inclua itens nas pastas de assessoramento abaixo '
+            '(Medicamento/Insumos, Procedimento, Home Care, Acolhimento e/ou Especialidade Médica).',
           ),
         ),
       );
@@ -1191,16 +1138,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           setState(() => _pacienteSelecionado = rec);
         }
       }
-      UsuarioModel? assessor;
-      if (_assessorId != null) {
-        for (final u in _usuarios) {
-          if (u.id == _assessorId) {
-            assessor = u;
-            break;
-          }
-        }
-      }
-
       String? repGravar;
       final repDig = _rep.text.trim();
       if (repDig.isNotEmpty) {
@@ -1245,8 +1182,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             : _patrono!.trim(),
         vara: varaFinal,
         comarca: comarcaFinal,
-        assessorJuridicoId: assessor?.id,
-        assessorJuridicoNome: assessor?.nome ?? '—',
+        assessorJuridicoId: null,
+        assessorJuridicoNome: '—',
         dataRecebimento:
             DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
         meioRecebimento: _meio,
@@ -1257,11 +1194,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         processoApenso:
             _apenso.text.trim().isEmpty ? null : _apenso.text.trim(),
         valorCausa: _parseValor(),
-        setorCompetente: _rotuloSetorCompetenteParaGravar(),
-        setorCompetenteId: _setorId,
-        classificacaoSituacao: _classificacaoSituacao,
-        classificacaoSituacaoComplemento:
-            _classificacaoSituacao == null ? null : _situacaoCompl.text.trim(),
+        setorCompetente: null,
+        setorCompetenteId: null,
+        classificacaoSituacao: null,
+        classificacaoSituacaoComplemento: null,
         urgencia: false,
         notificarAssessorParaInicioFluxo: notificarAssessorParaInicioFluxo,
       );
@@ -1760,19 +1696,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     );
   }
 
-  /// Texto do assessor no dropdown fechado: evita overflow horizontal (largura estreita / nome longo).
-  Widget _textoAssessorDropdown(String texto) {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Text(
-        texto,
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-
   /// Bloco isolado no topo: auditoria (não faz parte do formulário editável).
   Widget _blocoMetadadosRegistro(BuildContext context) {
     final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
@@ -2153,16 +2076,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (_erroUsers != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            'Aviso: não foi possível carregar a lista de usuários ($_erroUsers). '
-                            'Você ainda pode salvar sem assessor.',
-                            style: TextStyle(
-                                color: Colors.orange.shade900, fontSize: 12),
-                          ),
-                        ),
                       _blocoMetadadosRegistro(context),
                       const SizedBox(height: 20),
                       _blocoInicioFormularioLiminar(context),
@@ -2463,6 +2376,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       const SizedBox(height: 12),
                       LiminarAtendimentoItensEditor(
                         itens: _atendimentoItens,
+                        setores: _setores,
                         faixaConsultaTravada: _faixaConsultaTravadaLiminar,
                         repo: widget.repo,
                         onChanged: (v) => setState(() {
@@ -2476,21 +2390,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           _atualizarInferenciaPrioridade();
                         }),
                         operadorId: widget.usuarioLogado?.id,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _contextoPrioridade,
-                        maxLines: 4,
-                        decoration: const InputDecoration(
-                          labelText:
-                              'CID / clínica / fatos relevantes (opcional)',
-                          hintText:
-                              'Ex.: gestante com pré-eclâmpsia, CID I10, dor torácica típica de IAM…',
-                          alignLabelWithHint: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (_) =>
-                            setState(_atualizarInferenciaPrioridade),
                       ),
                       const SizedBox(height: 12),
                       Container(
@@ -2890,51 +2789,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      if (_carregandoUsers)
-                        const LinearProgressIndicator(minHeight: 2)
-                      else
-                        DropdownButtonFormField<String?>(
-                          key: ValueKey<String?>(_assessorId),
-                          initialValue: _assessorId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Assessor jurídico (usuário do sistema)',
-                            border: OutlineInputBorder(),
-                            helperText:
-                                'Opcional — só quem tem acesso liberado à Gestão Jurídica',
-                            isDense: true,
-                          ),
-                          selectedItemBuilder: (context) => [
-                            _textoAssessorDropdown('Nenhum'),
-                            ..._usuarios.map(
-                              (u) => _textoAssessorDropdown(
-                                u.email != null && u.email!.isNotEmpty
-                                    ? '${u.nome} · ${u.email}'
-                                    : u.nome,
-                              ),
-                            ),
-                          ],
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('Nenhum'),
-                            ),
-                            ..._usuarios.map(
-                              (u) => DropdownMenuItem<String?>(
-                                value: u.id,
-                                child: Text(
-                                  u.email != null && u.email!.isNotEmpty
-                                      ? '${u.nome} · ${u.email}'
-                                      : u.nome,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) => setState(() => _assessorId = v),
-                        ),
-                      const SizedBox(height: 12),
                       TextFormField(
                         controller: _valor,
                         decoration: const InputDecoration(
@@ -2979,147 +2833,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<ClassificacaoSituacaoTipo?>(
-                        initialValue: _classificacaoSituacao,
-                        decoration: const InputDecoration(
-                          labelText: 'Situação (natureza do caso)',
-                          border: OutlineInputBorder(),
-                          helperText:
-                              'Se escolher uma opção, o complemento abaixo é obrigatório.',
-                        ),
-                        isExpanded: true,
-                        items: [
-                          const DropdownMenuItem<ClassificacaoSituacaoTipo?>(
-                            value: null,
-                            child: Text('Nenhuma'),
-                          ),
-                          ...ClassificacaoSituacaoTipo.values.map(
-                            (e) => DropdownMenuItem<ClassificacaoSituacaoTipo?>(
-                              value: e,
-                              child: Text(e.labelPt),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _classificacaoSituacao = v;
-                          if (v == null) _situacaoCompl.clear();
-                        }),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _situacaoCompl,
-                        decoration: const InputDecoration(
-                          labelText: 'Complemento da situação',
-                          border: OutlineInputBorder(),
-                          hintText:
-                              'Ex.: nº do convênio, fundamento, órgão, observações',
-                        ),
-                        maxLines: 3,
-                        validator: (t) {
-                          if (_classificacaoSituacao == null) return null;
-                          if (t == null || t.trim().isEmpty) {
-                            return 'Preencha o complemento para a situação escolhida.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      if (_carregandoSetores)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: LinearProgressIndicator(),
-                        )
-                      else
-                        DropdownButtonFormField<String?>(
-                          initialValue: _setorId,
-                          decoration: const InputDecoration(
-                            labelText: 'Setor competente *',
-                            border: OutlineInputBorder(),
-                            helperText:
-                                'Obrigatório. Cadastro em Configurações → Setores competentes.',
-                          ),
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('Selecione o setor'),
-                            ),
-                            ..._setores.map(
-                              (s) => DropdownMenuItem<String?>(
-                                value: s.id,
-                                child: Text(
-                                  '${s.sigla} — ${s.descricao}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: (id) => setState(() => _setorId = id),
-                          validator: (v) {
-                            if (v == null || v.isEmpty) {
-                              return 'Selecione o setor competente.';
-                            }
-                            return null;
-                          },
-                        ),
-                      if (!_carregandoSetores && _setorId != null && _setorId!.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Builder(
-                          builder: (context) {
-                            LiminarSetor? sel;
-                            for (final s in _setores) {
-                              if (s.id == _setorId) {
-                                sel = s;
-                                break;
-                              }
-                            }
-                            if (sel == null) return const SizedBox.shrink();
-                            return Card(
-                              margin: EdgeInsets.zero,
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      sel.sigla,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      sel.descricao,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.grey.shade800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Competências',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.grey.shade700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      sel.competencias.isEmpty
-                                          ? '—'
-                                          : sel.competencias,
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -3132,8 +2845,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Salvar apenas grava o cadastro. “Salvar e enviar” notifica o assessor jurídico, '
-                    'registra o envio com data/hora e inicia o fluxo até o setor competente.',
+                    'Salvar apenas grava o cadastro. “Salvar e enviar” notifica o assessor jurídico '
+                    'e registra o envio com data e hora.',
                     style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),
@@ -3170,7 +2883,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         label: Text(
                           _salvando
                               ? 'Salvando...'
-                              : 'Salvar e enviar ao setor competente',
+                              : 'Salvar e enviar',
                         ),
                       ),
                     ],

@@ -436,6 +436,8 @@ class LiminarSetor {
     this.categoria,
     this.ativo = true,
     this.sortOrder = 0,
+    /// Pasta de assessoramento (1–5) quando este setor é o responsável oficial pela pasta.
+    this.assessoramentoPasta,
   });
 
   final String id;
@@ -445,6 +447,7 @@ class LiminarSetor {
   final String? categoria;
   final bool ativo;
   final int sortOrder;
+  final int? assessoramentoPasta;
 }
 
 /// Paciente cadastrado no SisLiminar (`public.liminar_pacientes`).

@@ -7,6 +7,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
@@ -409,6 +410,18 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         'lido': false,
       });
     }
+    final pastas = pastasAssessoramentoParaCadastroDto(dto);
+    final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+    final alertasPastas = liminarAlertasPastasAssessoramentoSupabaseRows(
+      liminarId: id,
+      processoSigadoc: dto.processoSigadoc,
+      nomePaciente: pac.nomeCompleto,
+      pastas: pastas,
+      setores: setoresAlerta,
+    );
+    if (alertasPastas.isNotEmpty) {
+      await _c.from(_tAlert).insert(alertasPastas);
+    }
     await _reloadFromDb();
     _notify();
     return id;
@@ -635,6 +648,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     String? categoria,
     bool ativo = true,
     int sortOrder = 0,
+    int? assessoramentoPasta,
   }) async {
     final row = <String, dynamic>{
       'sigla': sigla.trim(),
@@ -645,6 +659,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     };
     final c = categoria?.trim();
     if (c != null && c.isNotEmpty) row['categoria'] = c;
+    final ap = assessoramentoPasta;
+    row['assessoramento_pasta'] =
+        (ap != null && ap >= 1 && ap <= 5) ? ap : null;
     final ins = await _c.from(_tSetor).insert(row).select().single();
     return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
   }
@@ -660,6 +677,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     };
     final c = setor.categoria?.trim();
     row['categoria'] = (c == null || c.isEmpty) ? null : c;
+    final ap = setor.assessoramentoPasta;
+    row['assessoramento_pasta'] =
+        (ap != null && ap >= 1 && ap <= 5) ? ap : null;
     await _c.from(_tSetor).update(row).eq('id', setor.id);
   }
 

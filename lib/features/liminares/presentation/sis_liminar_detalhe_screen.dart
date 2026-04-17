@@ -8,6 +8,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_marcador_fluxo.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
 import 'registrar_cumprimento_sheet.dart';
@@ -472,6 +473,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   Widget _tabClass(Liminar l) {
+    final pastasTab = pastasAssessoramentoParaLiminar(l);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -497,6 +499,46 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               _kv('Representante', l.representante ?? '—'),
             ],
           ),
+          if (pastasTab.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Pastas de assessoramento (competência)',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                color: Colors.grey.shade900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            FutureBuilder<List<LiminarSetor>>(
+              future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
+              builder: (context, snap) {
+                final setores = snap.data ?? const <LiminarSetor>[];
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final p in pastasTab)
+                      Chip(
+                        avatar: CircleAvatar(
+                          backgroundColor: Colors.indigo.shade100,
+                          foregroundColor: Colors.indigo.shade900,
+                          maxRadius: 14,
+                          child: Text(
+                            '${p.numero}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        label: Text(
+                          '${p.tituloAmigavel} — ref. ${p.setorEncaminhamentoResolvido(setores)}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             width: double.infinity,

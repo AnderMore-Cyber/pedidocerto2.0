@@ -39,6 +39,7 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
       text: existente != null ? '${existente.sortOrder}' : '0',
     );
     var ativo = existente?.ativo ?? true;
+    int? pastaAssessor = existente?.assessoramentoPasta;
     final formKey = GlobalKey<FormState>();
     final ok = await showDialog<bool>(
       context: context,
@@ -126,6 +127,28 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                     },
                   ),
                   const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    initialValue: pastaAssessor,
+                    decoration: const InputDecoration(
+                      labelText: 'Pasta de assessoramento (opcional)',
+                      helperText:
+                          'Um setor por pasta (1–5). Usado nos alertas e no texto de encaminhamento.',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Nenhuma'),
+                      ),
+                      DropdownMenuItem(value: 1, child: Text('Pasta 1 — Medicamentos e Insumos')),
+                      DropdownMenuItem(value: 2, child: Text('Pasta 2 — Procedimento')),
+                      DropdownMenuItem(value: 3, child: Text('Pasta 3 — Home Care')),
+                      DropdownMenuItem(value: 4, child: Text('Pasta 4 — Acolhimento')),
+                      DropdownMenuItem(value: 5, child: Text('Pasta 5 — Especialidade Médica')),
+                    ],
+                    onChanged: (v) => setLocal(() => pastaAssessor = v),
+                  ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Ativo'),
@@ -173,6 +196,7 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
           categoria: cat.text.trim().isEmpty ? null : cat.text.trim(),
           ativo: ativo,
           sortOrder: sortOrder,
+          assessoramentoPasta: pastaAssessor,
         );
       } else {
         await widget.repo.atualizarLiminarSetor(
@@ -184,6 +208,7 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
             categoria: cat.text.trim().isEmpty ? null : cat.text.trim(),
             ativo: ativo,
             sortOrder: sortOrder,
+            assessoramentoPasta: pastaAssessor,
           ),
         );
       }
@@ -295,6 +320,19 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                                 s.categoria!,
                                 style: const TextStyle(fontSize: 11),
                               ),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                            ),
+                          ),
+                        if (s.assessoramentoPasta != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Chip(
+                              label: Text(
+                                'Pasta ${s.assessoramentoPasta}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                              backgroundColor: Colors.indigo.shade50,
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                             ),
