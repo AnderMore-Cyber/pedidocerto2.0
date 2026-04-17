@@ -4,6 +4,7 @@ import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../sis_liminar_theme.dart';
+import 'sis_liminar_insumo_padronizacao_page.dart';
 import 'sis_liminar_setores_page.dart';
 
 /// Preferências locais do módulo + referência aos usuários do sistema (Macro Sigma-H).
@@ -56,6 +57,24 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                             Navigator.of(context).push<void>(
                               MaterialPageRoute<void>(
                                 builder: (ctx) => SisLiminarSetoresPage(
+                                  repo: widget.repo!,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.inventory_2_outlined, color: Colors.brown.shade700),
+                          title: const Text('Padronizar insumos (manual)'),
+                          subtitle: const Text(
+                            'Corrigir texto em todas as liminares e unificar duplicatas (ex.: grafia)',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (ctx) => SisLiminarInsumoPadronizacaoPage(
                                   repo: widget.repo!,
                                 ),
                               ),

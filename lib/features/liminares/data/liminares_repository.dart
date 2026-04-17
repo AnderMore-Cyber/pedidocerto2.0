@@ -1,6 +1,7 @@
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_models.dart';
 
 /// Fonte de dados do SisLiminar (mock em memória ou Supabase).
@@ -133,4 +134,10 @@ abstract class LiminaresRepository {
   Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto);
 
   Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto);
+
+  /// Substitui descrição de insumo (cadastro manual) em todas as liminares e no histórico local de sugestões.
+  Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
+    required String descricaoAtual,
+    required String descricaoNova,
+  });
 }

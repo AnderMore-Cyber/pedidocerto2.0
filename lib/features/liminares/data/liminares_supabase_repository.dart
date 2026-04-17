@@ -8,8 +8,10 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
+import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminar_supabase_mapper.dart';
 import 'liminar_tjmt_supabase_mapper.dart';
 import 'liminares_repository.dart';
@@ -791,5 +793,40 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await _c.from(_tLim).update(patch).eq('id', dto.liminarId);
     await _reloadFromDb();
     _notify();
+  }
+
+  @override
+  Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
+    required String descricaoAtual,
+    required String descricaoNova,
+  }) async {
+    final a = descricaoAtual.trim();
+    final n = descricaoNova.trim();
+    if (a.isEmpty || n.isEmpty || a == n) {
+      return const InsumoPadronizacaoResultado(liminaresAtualizadas: 0, itensAlterados: 0);
+    }
+    var limAtualizadas = 0;
+    var itensAlterados = 0;
+    for (final l in _items) {
+      final preview = previewPadronizacaoDescricaoInsumo([l], a);
+      if (preview.ocorrenciasItens == 0) continue;
+      final novos = aplicarPadronizacaoDescricaoInsumo(l.atendimentoItens, a, n);
+      final resProc = resumoProcedimentosColuna(novos).trim();
+      final resEsp = resumoEspecialidadesColuna(novos).trim();
+      await _c.from(_tLim).update({
+        'atendimento_itens_json': atendimentoItensToJson(novos),
+        'procedimento': resProc.isEmpty ? '—' : resProc,
+        'especialidade': resEsp.isEmpty ? '—' : resEsp,
+      }).eq('id', l.id);
+      limAtualizadas++;
+      itensAlterados += preview.ocorrenciasItens;
+    }
+    await LiminarInsumoDescricoesPrefs.substituirTextoNaListaLocal(a, n);
+    await _reloadFromDb();
+    _notify();
+    return InsumoPadronizacaoResultado(
+      liminaresAtualizadas: limAtualizadas,
+      itensAlterados: itensAlterados,
+    );
   }
 }

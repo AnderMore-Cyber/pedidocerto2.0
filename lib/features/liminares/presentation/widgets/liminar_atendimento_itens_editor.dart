@@ -1,27 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../../modules/catmed/models/catmed_model.dart';
-import '../../../../screens/catmed/catmed_screen.dart';
-import '../../data/especialidade_medica_repository.dart';
-import '../../data/sigtap_procedimento_custom_repository.dart';
+import '../../data/liminares_repository.dart';
 import '../../domain/liminar_atendimento_item.dart';
-import 'liminar_sigtap_busca_dialog.dart';
-
-/// Especialidades cujo [EspecialidadeMedica.focoPrincipal] combina com a faixa escolhida
-/// (`adulto` / `pediatrica` / `neonatal`) ou é `todas`.
-List<EspecialidadeMedica> filtrarEspecialidadesPorFaixaEtaria(
-  List<EspecialidadeMedica> todas,
-  FaixaEtariaConsulta faixa,
-) {
-  final alvo = faixa.dbValue;
-  final out = todas.where((e) {
-    final f = e.focoPrincipal.toLowerCase().trim();
-    if (f == 'todas') return true;
-    return f == alvo;
-  }).toList();
-  out.sort((a, b) => a.nome.compareTo(b.nome));
-  return out;
-}
+import 'liminar_insumo_manual_dialog.dart';
+import 'liminar_home_care_form_dialog.dart';
+import 'liminar_inclusao_itens_aux.dart';
 
 /// Seção do formulário de liminar: múltiplos itens (SIGTAP, consulta, cirurgia, fora SIGTAP).
 class LiminarAtendimentoItensEditor extends StatefulWidget {
@@ -32,12 +15,15 @@ class LiminarAtendimentoItensEditor extends StatefulWidget {
     this.operadorId,
     /// Quando não nula, o modal Consulta usa esta faixa e o dropdown fica bloqueado.
     this.faixaConsultaTravada,
+    /// Repositório para padronização global de insumos (tela acessível pelo fluxo de insumo).
+    this.repo,
   });
 
   final List<LiminarAtendimentoItem> itens;
   final ValueChanged<List<LiminarAtendimentoItem>> onChanged;
   final String? operadorId;
   final FaixaEtariaConsulta? faixaConsultaTravada;
+  final LiminaresRepository? repo;
 
   @override
   State<LiminarAtendimentoItensEditor> createState() => _LiminarAtendimentoItensEditorState();
@@ -45,10 +31,6 @@ class LiminarAtendimentoItensEditor extends StatefulWidget {
 
 class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensEditor> {
   late List<LiminarAtendimentoItem> _local;
-  final _espRepo = EspecialidadeMedicaRepository();
-  List<EspecialidadeMedica> _especialidades = [];
-  bool _carregandoEsp = true;
-  String? _erroEsp;
 
   /// O pai pode mutar a mesma instância de lista (ex.: chip «Procedimento» + SIGTAP).
   /// Comparar só a referência falha; alinhamos por ordem e [LiminarAtendimentoItem.id].
@@ -67,7 +49,6 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
   void initState() {
     super.initState();
     _local = List.from(widget.itens);
-    _carregarEsp();
   }
 
   @override
@@ -78,412 +59,122 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
     }
   }
 
-  Future<void> _carregarEsp() async {
-    try {
-      final list = await _espRepo.listarOrdenadas();
-      if (mounted) {
-        setState(() {
-          _especialidades = list;
-          _carregandoEsp = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _carregandoEsp = false;
-          _erroEsp = '$e';
-        });
-      }
+  void _notify() => widget.onChanged(List.from(_local));
+
+  void _adicionarItemSeNaoDuplicado(LiminarAtendimentoItem item) {
+    switch (item.tipo) {
+      case LiminarAtendimentoTipo.medicamentoCatmed:
+        final dup = _local.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoCatmed &&
+              (i.catmedCodigoSiag ?? '') == item.catmedCodigoSiag,
+        );
+        if (!dup) _local.add(item);
+        break;
+      case LiminarAtendimentoTipo.medicamentoSigtap:
+        final dup = _local.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoSigtap &&
+              (i.coProcedimento ?? '') == item.coProcedimento,
+        );
+        if (!dup) _local.add(item);
+        break;
+      case LiminarAtendimentoTipo.medicamentoManualRevisao:
+        final desc = (item.catmedDescritivo ?? '').trim().toLowerCase();
+        final dup = _local.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao &&
+              (i.catmedDescritivo ?? '').trim().toLowerCase() == desc,
+        );
+        if (!dup) _local.add(item);
+        break;
+      case LiminarAtendimentoTipo.procedimentoSigtap:
+        final dup = _local.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.procedimentoSigtap &&
+              (i.coProcedimento ?? '') == item.coProcedimento,
+        );
+        if (!dup) _local.add(item);
+        break;
+      case LiminarAtendimentoTipo.insumoCatmat:
+        final dup = _local.any((i) => liminarItensInsumoMesmaChave(i, item));
+        if (!dup) _local.add(item);
+        break;
+      default:
+        _local.add(item);
     }
   }
 
-  void _notify() => widget.onChanged(List.from(_local));
-
   Future<void> _abrirMenuAdicionar() async {
-    final op = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.medical_information_outlined),
-              title: const Text('Realização de procedimento (SIGTAP)'),
-              subtitle: const Text('Busca avançada com código oficial'),
-              onTap: () => Navigator.pop(ctx, 'sigtap'),
-            ),
-            ListTile(
-              leading: Icon(Icons.local_pharmacy_outlined, color: Colors.teal.shade700),
-              title: const Text('Medicamento (CATMED)'),
-              subtitle: const Text('Busca no catálogo SIAG'),
-              onTap: () => Navigator.pop(ctx, 'medicamento_catmed'),
-            ),
-            ListTile(
-              leading: Icon(Icons.medication_outlined, color: Colors.blue.shade800),
-              title: const Text('Medicamento (SIGTAP — grupo 06)'),
-              subtitle: const Text('Tabela oficial de medicamentos'),
-              onTap: () => Navigator.pop(ctx, 'medicamento_sigtap'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_search_outlined),
-              title: const Text('Consulta'),
-              subtitle: const Text('Faixa etária e especialidade compatível'),
-              onTap: () => Navigator.pop(ctx, 'consulta'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.content_cut_outlined),
-              title: const Text('Realização de cirurgia'),
-              subtitle: const Text('Ex.: bariátrica, ortopédica…'),
-              onTap: () => Navigator.pop(ctx, 'cirurgia'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.playlist_add_outlined),
-              title: const Text('Procedimento fora do SIGTAP'),
-              subtitle: const Text('Cadastro complementar quando não houver código'),
-              onTap: () => Navigator.pop(ctx, 'custom'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final op = await showLiminarInclusaoTipoMenuBottomSheet(context);
     if (!mounted || op == null) return;
 
     switch (op) {
       case 'sigtap':
-        final p = await showLiminarSigtapBuscaDialog(context);
-        if (p != null && mounted) {
-          setState(() {
-            _local.add(
-              LiminarAtendimentoItem.procedimentoSigtap(
-                coProcedimento: p.coProcedimento,
-                noProcedimento: p.noProcedimento,
-              ),
-            );
-          });
+        final item = await showLiminarProcedimentoSigtapInclusaoDialog(context);
+        if (item != null && mounted) {
+          setState(() => _adicionarItemSeNaoDuplicado(item));
           _notify();
         }
         break;
-      case 'medicamento_catmed':
-        await _adicionarMedicamentoCatmed();
+      case 'medicamento_unificado':
+        final item = await showLiminarMedicamentoItemInclusaoUnificada(context);
+        if (item != null && mounted) {
+          setState(() => _adicionarItemSeNaoDuplicado(item));
+          _notify();
+        }
         break;
-      case 'medicamento_sigtap':
-        await _adicionarMedicamentoSigtap();
+      case 'insumo_manual':
+        final extras = _local
+            .where((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat)
+            .map((i) => i.catmatDescricaoItem ?? '')
+            .where((s) => s.trim().isNotEmpty)
+            .toList();
+        final item = await showLiminarInsumoManualDialog(
+          context,
+          descricoesNestaLiminar: extras,
+          repoParaPadronizacao: widget.repo,
+        );
+        if (item != null && mounted) {
+          setState(() => _adicionarItemSeNaoDuplicado(item));
+          _notify();
+        }
+        break;
+      case 'home_care':
+        final form = await showLiminarHomeCareFormDialog(context);
+        if (form != null && mounted) {
+          setState(() => _local.add(LiminarAtendimentoItem.homeCareForm(form)));
+          _notify();
+        }
         break;
       case 'consulta':
-        await _dialogConsulta();
+        final item = await showLiminarConsultaItemInclusaoDialog(
+          context,
+          faixaConsultaTravada: widget.faixaConsultaTravada,
+        );
+        if (item != null && mounted) {
+          setState(() => _local.add(item));
+          _notify();
+        }
         break;
       case 'cirurgia':
-        await _dialogCirurgia();
+        final item = await showLiminarCirurgiaItemInclusaoDialog(context);
+        if (item != null && mounted) {
+          setState(() => _local.add(item));
+          _notify();
+        }
         break;
       case 'custom':
-        await _dialogCustom();
+        final item = await showLiminarProcedimentoCustomItemInclusaoDialog(
+          context,
+          operadorId: widget.operadorId,
+        );
+        if (item != null && mounted) {
+          setState(() => _local.add(item));
+          _notify();
+        }
         break;
     }
-  }
-
-  Future<void> _dialogConsulta() async {
-    if (_especialidades.isEmpty && _erroEsp != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível carregar especialidades: $_erroEsp')),
-      );
-      return;
-    }
-    final travada = widget.faixaConsultaTravada;
-    FaixaEtariaConsulta faixa = travada ?? FaixaEtariaConsulta.adulto;
-    var filtradas = filtrarEspecialidadesPorFaixaEtaria(_especialidades, faixa);
-    EspecialidadeMedica? sel = filtradas.isNotEmpty ? filtradas.first : null;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          void aoMudarFaixa(FaixaEtariaConsulta nova) {
-            if (travada != null) return;
-            final lista = filtrarEspecialidadesPorFaixaEtaria(_especialidades, nova);
-            final atual = sel;
-            EspecialidadeMedica? proxima;
-            if (atual != null) {
-              try {
-                proxima = lista.firstWhere((e) => e.id == atual.id);
-              } catch (_) {
-                proxima = lista.isNotEmpty ? lista.first : null;
-              }
-            } else {
-              proxima = lista.isNotEmpty ? lista.first : null;
-            }
-            setS(() {
-              faixa = nova;
-              filtradas = lista;
-              sel = proxima;
-            });
-          }
-
-          return AlertDialog(
-            title: const Text('Consulta'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_carregandoEsp)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else ...[
-                    if (travada != null) ...[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.green.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.green.shade200),
-                        ),
-                        child: Text(
-                          'Faixa etária definida pelo paciente (data de nascimento ou classificação '
-                          'da liminar) — ${travada.labelPt}. Não é possível alterar aqui.',
-                          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade900),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ] else
-                      Text(
-                        'Primeiro escolha a faixa etária; a lista de especialidades mostra apenas as '
-                        'compatíveis (e as de atuação em todas as idades).',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                      ),
-                    if (travada == null) const SizedBox(height: 12),
-                    DropdownButtonFormField<FaixaEtariaConsulta>(
-                      key: ValueKey<FaixaEtariaConsulta>(faixa),
-                      initialValue: faixa,
-                      decoration: const InputDecoration(
-                        labelText: 'Faixa etária atendida *',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final f in FaixaEtariaConsulta.values)
-                          DropdownMenuItem(value: f, child: Text(f.labelPt)),
-                      ],
-                      onChanged: travada != null
-                          ? null
-                          : (v) {
-                              if (v != null) aoMudarFaixa(v);
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    if (filtradas.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Não há especialidades cadastradas para esta faixa etária.',
-                          style: TextStyle(color: Colors.orange.shade900, fontSize: 13),
-                        ),
-                      )
-                    else
-                      DropdownButtonFormField<EspecialidadeMedica>(
-                        key: ValueKey<String>('${faixa.dbValue}_${sel?.id ?? 'x'}'),
-                        initialValue: sel,
-                        decoration: const InputDecoration(
-                          labelText: 'Especialidade *',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final e in filtradas)
-                            DropdownMenuItem(
-                              value: e,
-                              child: Text(
-                                e.focoPrincipal == 'todas'
-                                    ? '${e.nome} · todas idades'
-                                    : e.nome,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) => setS(() => sel = v),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-              FilledButton(
-                onPressed: (sel == null || filtradas.isEmpty) ? null : () => Navigator.pop(ctx, true),
-                child: const Text('Adicionar'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (ok == true && mounted) {
-      final escolhida = sel;
-      if (escolhida == null) return;
-      setState(() {
-        _local.add(
-          LiminarAtendimentoItem.consulta(
-            especialidadeId: escolhida.id,
-            especialidadeNome: escolhida.nome,
-            faixa: faixa,
-          ),
-        );
-      });
-      _notify();
-    }
-  }
-
-  Future<void> _dialogCirurgia() async {
-    final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cirurgia'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Descrição *',
-            hintText: 'Ex.: Bariátrica',
-            border: OutlineInputBorder(),
-          ),
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              if (ctrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Adicionar'),
-          ),
-        ],
-      ),
-    );
-    final t = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok == true && t.isNotEmpty && mounted) {
-      setState(() => _local.add(LiminarAtendimentoItem.cirurgia(descricao: t)));
-      _notify();
-    }
-  }
-
-  Future<void> _dialogCustom() async {
-    final ctrl = TextEditingController();
-    var salvar = true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: const Text('Procedimento fora do SIGTAP'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nome do procedimento *',
-                  border: OutlineInputBorder(),
-                ),
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-              ),
-              const SizedBox(height: 12),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Salvar no cadastro para reutilizar'),
-                value: salvar,
-                onChanged: (v) => setS(() => salvar = v ?? true),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () {
-                if (ctrl.text.trim().isEmpty) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Adicionar'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final nome = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok != true || nome.isEmpty || !mounted) return;
-
-    String? cid;
-    if (salvar) {
-      try {
-        final repo = SigtapProcedimentoCustomRepository();
-        final r = await repo.criar(nome: nome, createdBy: widget.operadorId);
-        cid = r.id;
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Não foi possível salvar no cadastro: $e. Item adicionado só nesta liminar.')),
-          );
-        }
-      }
-    }
-    setState(() {
-      _local.add(LiminarAtendimentoItem.procedimentoCustom(nome: nome, customId: cid));
-    });
-    _notify();
-  }
-
-  Future<void> _adicionarMedicamentoCatmed() async {
-    final m = await Navigator.of(context, rootNavigator: true).push<CatmedModel>(
-      MaterialPageRoute(
-        builder: (ctxCat) => CatmedScreen(
-          isSelecting: true,
-          onBack: () => Navigator.of(ctxCat).pop(),
-        ),
-      ),
-    );
-    if (!mounted || m == null) return;
-    setState(() {
-      final dup = _local.any(
-        (i) =>
-            i.tipo == LiminarAtendimentoTipo.medicamentoCatmed &&
-            (i.catmedCodigoSiag ?? '') == m.codigoSiag,
-      );
-      if (!dup) {
-        final desc = (m.descritivoTecnico ?? '').trim();
-        _local.add(
-          LiminarAtendimentoItem.medicamentoCatmed(
-            codigoSiag: m.codigoSiag,
-            descricao: desc.isEmpty ? m.codigoSiag : desc,
-          ),
-        );
-      }
-    });
-    _notify();
-  }
-
-  Future<void> _adicionarMedicamentoSigtap() async {
-    final p = await showLiminarSigtapBuscaDialog(context, medicamentosApenas: true);
-    if (!mounted || p == null) return;
-    setState(() {
-      final dup = _local.any(
-        (i) =>
-            i.tipo == LiminarAtendimentoTipo.medicamentoSigtap &&
-            (i.coProcedimento ?? '') == p.coProcedimento,
-      );
-      if (!dup) {
-        _local.add(
-          LiminarAtendimentoItem.medicamentoSigtap(
-            coProcedimento: p.coProcedimento,
-            noProcedimento: p.noProcedimento,
-          ),
-        );
-      }
-    });
-    _notify();
   }
 
   @override

@@ -15,11 +15,8 @@ class ProcedimentoRepository {
     var query = _supabase.from('procedimentos_sigtap').select();
 
     if (termoBusca != null && termoBusca.isNotEmpty) {
-      if (int.tryParse(termoBusca) != null) {
-        query = query.or('co_procedimento.ilike.%$termoBusca%,no_procedimento.ilike.%$termoBusca%');
-      } else {
-        query = query.ilike('no_procedimento', '%$termoBusca%');
-      }
+      final t = termoBusca.trim();
+      query = query.or('co_procedimento.ilike.%$t%,no_procedimento.ilike.%$t%');
     }
 
     if (grupo != null && grupo.isNotEmpty) {

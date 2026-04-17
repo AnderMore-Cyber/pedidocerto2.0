@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../modules/catmed/models/catmed_model.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
-import '../../../screens/catmed/catmed_screen.dart';
 import '../../../utils/input_formatters.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_atendimento_item.dart';
@@ -21,6 +19,10 @@ import 'cadastro_paciente_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/liminar_acolhimento_picker_dialog.dart';
 import 'widgets/liminar_atendimento_itens_editor.dart';
+import 'widgets/liminar_insumo_manual_dialog.dart';
+import 'widgets/liminar_home_care_form_dialog.dart';
+import 'widgets/liminar_inclusao_itens_aux.dart';
+import 'widgets/liminar_medicamento_busca_unificada_dialog.dart';
 import 'widgets/liminar_patrono_picker_dialog.dart';
 import 'widgets/liminar_sigtap_busca_dialog.dart';
 import 'widgets/liminar_vara_tjmt_picker_dialog.dart';
@@ -113,19 +115,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final Set<String> _componentes = <String>{};
   /// Área → subitens marcados (persistidos junto ao campo `componente`).
   final Map<String, Set<String>> _acolhimentoPorCategoria = {};
-  static const _componenteExtrajudicial = 'Extrajudicial';
   static const _componenteProcedimento = 'Procedimento';
   static const _componenteMedicamento = 'Medicamento';
+  static const _componenteInsumos = 'Insumos';
   static const _componenteAcolhimento = 'Acolhimento';
+  static const _componenteEspecialidadeMedica = 'Especialidade Médica';
+  static const _componenteHomeCare = 'Home Care';
   static const _componentesOpcoes = <String>[
     _componenteMedicamento,
+    _componenteInsumos,
     _componenteProcedimento,
-    'Home Care',
+    _componenteHomeCare,
     _componenteAcolhimento,
-    'CERMAC',
-    'Indenizatórios',
-    _componenteExtrajudicial,
-    'NAJ - Núcleo de Apoio Judicial',
+    _componenteEspecialidadeMedica,
   ];
 
   List<LiminarComarcaTjmt> _comarcasTj = [];
@@ -157,6 +159,40 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   String get _registranteMatriculaImutavel =>
       widget.usuarioLogado?.matricula?.trim() ?? '';
+
+  FaixaEtariaConsulta? get _faixaConsultaTravadaLiminar =>
+      faixaConsultaTravadaParaPaciente(
+        referencia:
+            DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
+        pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
+        faixaCadastroOuLiminarSemDn: _pacienteSelecionado?.dataNascimento == null
+            ? (_faixaEtariaLiminar ??
+                _pacienteSelecionado?.faixaEtariaCadastroSemDn)
+            : null,
+      );
+
+  Future<void> _abrirHomeCareFormulario() async {
+    final form = await showLiminarHomeCareFormDialog(context);
+    if (!mounted || form == null) return;
+    setState(() {
+      _atendimentoItens.add(LiminarAtendimentoItem.homeCareForm(form));
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
+  }
+
+  Future<void> _incluirConsultaFluxoChip() async {
+    final item = await showLiminarConsultaItemInclusaoDialog(
+      context,
+      faixaConsultaTravada: _faixaConsultaTravadaLiminar,
+    );
+    if (!mounted || item == null) return;
+    setState(() {
+      _atendimentoItens.add(item);
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
+  }
 
   @override
   void initState() {
@@ -290,11 +326,59 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
+  /// Categorias deduzidas dos itens em «Itens solicitados» (quando nenhum chip está marcado, estas prevalecem na gravação).
+  Set<String> _componentesInferidosDosItens() {
+    final out = <String>{};
+    for (final i in _atendimentoItens) {
+      switch (i.tipo) {
+        case LiminarAtendimentoTipo.medicamentoCatmed:
+        case LiminarAtendimentoTipo.medicamentoSigtap:
+        case LiminarAtendimentoTipo.medicamentoManualRevisao:
+          out.add(_componenteMedicamento);
+          break;
+        case LiminarAtendimentoTipo.procedimentoSigtap:
+        case LiminarAtendimentoTipo.procedimentoCustom:
+        case LiminarAtendimentoTipo.cirurgia:
+          out.add(_componenteProcedimento);
+          break;
+        case LiminarAtendimentoTipo.consulta:
+          out.add(_componenteEspecialidadeMedica);
+          break;
+        case LiminarAtendimentoTipo.acolhimento:
+          out.add(_componenteAcolhimento);
+          break;
+        case LiminarAtendimentoTipo.homeCare:
+          out.add(_componenteHomeCare);
+          break;
+        case LiminarAtendimentoTipo.insumoCatmat:
+          out.add(_componenteInsumos);
+          break;
+      }
+    }
+    return out;
+  }
+
+  /// Chips explícitos ∪ inferidos pelos itens (várias categorias e várias linhas na lista).
+  Set<String> get _componentesEfetivos =>
+      {..._componentes, ..._componentesInferidosDosItens()};
+
+  /// Garante chips marcados para toda categoria que já tenha linha em [Itens solicitados]
+  /// (evita sumir «Medicamento» ao reabrir fluxos de inclusão).
+  void _sincronizarChipsComInferenciaDosItens() {
+    for (final l in _componentesInferidosDosItens()) {
+      _componentes.add(l);
+    }
+  }
+
+  int _quantidadeItensAcolhimentoNaLista() =>
+      _atendimentoItens.where((i) => i.tipo == LiminarAtendimentoTipo.acolhimento).length;
+
   String? _montarComponenteParaGravar() {
-    if (_componentes.isEmpty) return null;
+    final efetivos = _componentesEfetivos;
+    if (efetivos.isEmpty) return null;
     final parts = <String>[];
     for (final label in _componentesOpcoes) {
-      if (!_componentes.contains(label)) continue;
+      if (!efetivos.contains(label)) continue;
       parts.add(label);
     }
     return parts.join(' · ');
@@ -355,6 +439,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ..addAll(r);
         _syncAcolhimentoItensNaListaPorMap();
       }
+      _sincronizarChipsComInferenciaDosItens();
       _atualizarInferenciaPrioridade();
     });
   }
@@ -364,13 +449,20 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     if (c == _componenteMedicamento) {
       if (!selected) {
+        final temMedicamento = _atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoCatmed ||
+              i.tipo == LiminarAtendimentoTipo.medicamentoSigtap ||
+              i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao,
+        );
+        if (temMedicamento) {
+          await _abrirFluxoMedicamentoPosSelecionarChip();
+          if (mounted) setState(() {});
+          return;
+        }
         setState(() {
           _componentes.remove(_componenteMedicamento);
-          _atendimentoItens.removeWhere(
-            (i) =>
-                i.tipo == LiminarAtendimentoTipo.medicamentoCatmed ||
-                i.tipo == LiminarAtendimentoTipo.medicamentoSigtap,
-          );
+          _sincronizarChipsComInferenciaDosItens();
           _atualizarInferenciaPrioridade();
         });
         return;
@@ -385,8 +477,141 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       return;
     }
 
+    if (c == _componenteInsumos) {
+      if (!selected) {
+        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat);
+        if (tem) {
+          await _abrirFluxoInsumosManual();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteInsumos);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteInsumos);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirFluxoInsumosManual();
+      });
+      return;
+    }
+
+    if (c == _componenteProcedimento) {
+      if (!selected) {
+        final temProc = _atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.procedimentoSigtap ||
+              i.tipo == LiminarAtendimentoTipo.procedimentoCustom ||
+              i.tipo == LiminarAtendimentoTipo.cirurgia,
+        );
+        if (temProc) {
+          await _abrirSigtapParaIncluirProcedimento();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteProcedimento);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteProcedimento);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirSigtapParaIncluirProcedimento();
+      });
+      return;
+    }
+
+    if (c == _componenteEspecialidadeMedica) {
+      if (!selected) {
+        final temConsulta = _atendimentoItens.any(
+          (i) => i.tipo == LiminarAtendimentoTipo.consulta,
+        );
+        if (temConsulta) {
+          await _incluirConsultaFluxoChip();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteEspecialidadeMedica);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteEspecialidadeMedica);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _incluirConsultaFluxoChip();
+      });
+      return;
+    }
+
+    if (c == _componenteHomeCare) {
+      if (!selected) {
+        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.homeCare);
+        if (tem) {
+          await _abrirHomeCareFormulario();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteHomeCare);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteHomeCare);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirHomeCareFormulario();
+      });
+      return;
+    }
+
     if (c == _componenteAcolhimento) {
       if (!selected) {
+        final temAcolhimento = _atendimentoItens.any(
+          (i) => i.tipo == LiminarAtendimentoTipo.acolhimento,
+        );
+        if (temAcolhimento) {
+          final r = await showLiminarAcolhimentoPickerDialog(
+            context,
+            initialSelecoes: {
+              for (final e in _acolhimentoPorCategoria.entries)
+                e.key: Set<String>.from(e.value),
+            },
+          );
+          if (!mounted) return;
+          if (r != null) {
+            setState(() {
+              _acolhimentoPorCategoria
+                ..clear()
+                ..addAll(r);
+              _syncAcolhimentoItensNaListaPorMap();
+              _sincronizarChipsComInferenciaDosItens();
+              _atualizarInferenciaPrioridade();
+            });
+          } else {
+            setState(() {});
+          }
+          return;
+        }
         setState(() {
           _componentes.remove(_componenteAcolhimento);
           _acolhimentoPorCategoria.clear();
@@ -411,73 +636,42 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ..clear()
           ..addAll(r);
         _syncAcolhimentoItensNaListaPorMap();
+        _sincronizarChipsComInferenciaDosItens();
         _atualizarInferenciaPrioridade();
       });
       return;
     }
-
-    var abrirSigtap = false;
-    setState(() {
-      if (selected) {
-        _componentes.add(c);
-        if (c == _componenteProcedimento) {
-          abrirSigtap = true;
-        }
-      } else {
-        _componentes.remove(c);
-      }
-      if (c == _componenteExtrajudicial) {
-        _natureza = _componentes.contains(_componenteExtrajudicial)
-            ? NaturezaLiminar.extrajudicial
-            : NaturezaLiminar.judicial;
-      }
-    });
-    if (abrirSigtap) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
-        await _abrirSigtapParaIncluirProcedimento();
-      });
-    }
   }
 
-  /// CATMED (SIAG) ou SIGTAP grupo 06 — após marcar o chip [Medicamento].
+  Future<void> _abrirFluxoInsumosManual() async {
+    if (!mounted || _salvando) return;
+    final extras = _atendimentoItens
+        .where((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat)
+        .map((i) => i.catmatDescricaoItem ?? '')
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+    final item = await showLiminarInsumoManualDialog(
+      context,
+      descricoesNestaLiminar: extras,
+      repoParaPadronizacao: widget.repo,
+    );
+    if (!mounted || item == null) return;
+    setState(() {
+      final dup = _atendimentoItens.any((i) => liminarItensInsumoMesmaChave(i, item));
+      if (!dup) _atendimentoItens.add(item);
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
+  }
+
+  /// Busca unificada CATMED + SIGTAP grupo 06 — após marcar o chip [Medicamento].
   Future<void> _abrirFluxoMedicamentoPosSelecionarChip() async {
     if (!mounted || _salvando) return;
-    final op = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.local_pharmacy_outlined, color: Colors.teal.shade700),
-              title: const Text('CATMED'),
-              subtitle: const Text('Catálogo institucional (código SIAG)'),
-              onTap: () => Navigator.pop(ctx, 'catmed'),
-            ),
-            ListTile(
-              leading: Icon(Icons.medication_outlined, color: Colors.blue.shade800),
-              title: const Text('SIGTAP — grupo 06 (Medicamentos)'),
-              subtitle: const Text('Tabela oficial de medicamentos do SUS'),
-              onTap: () => Navigator.pop(ctx, 'sigtap'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || op == null) return;
+    final pick = await showLiminarMedicamentoBuscaUnificadaDialog(context);
+    if (!mounted || pick == null) return;
 
-    if (op == 'catmed') {
-      final m = await Navigator.of(context, rootNavigator: true).push<CatmedModel>(
-        MaterialPageRoute(
-          builder: (ctxCat) => CatmedScreen(
-            isSelecting: true,
-            onBack: () => Navigator.of(ctxCat).pop(),
-          ),
-        ),
-      );
-      if (!mounted || m == null) return;
+    final m = pick.catmed;
+    if (m != null) {
       setState(() {
         final dup = _atendimentoItens.any(
           (i) =>
@@ -493,16 +687,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             ),
           );
         }
+        _sincronizarChipsComInferenciaDosItens();
         _atualizarInferenciaPrioridade();
       });
       return;
     }
-    if (op == 'sigtap') {
-      final p = await showLiminarSigtapBuscaDialog(
-        context,
-        medicamentosApenas: true,
-      );
-      if (!mounted || p == null) return;
+
+    final p = pick.sigtap;
+    if (p != null) {
       setState(() {
         final dup = _atendimentoItens.any(
           (i) =>
@@ -517,6 +709,27 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             ),
           );
         }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
+
+    final manual = pick.nomeCadastroManualNaoPadronizado;
+    if (manual != null && manual.isNotEmpty) {
+      setState(() {
+        final desc = manual.trim();
+        final dup = _atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao &&
+              (i.catmedDescritivo ?? '').trim().toLowerCase() == desc.toLowerCase(),
+        );
+        if (!dup) {
+          _atendimentoItens.add(
+            LiminarAtendimentoItem.medicamentoManualNaoPadronizado(descricao: desc),
+          );
+        }
+        _sincronizarChipsComInferenciaDosItens();
         _atualizarInferenciaPrioridade();
       });
     }
@@ -541,6 +754,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
         );
       }
+      _sincronizarChipsComInferenciaDosItens();
       _atualizarInferenciaPrioridade();
     });
   }
@@ -830,18 +1044,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
       return;
     }
-    if (_componentes.isEmpty) {
+    if (_componentesEfetivos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Selecione ao menos um componente (Medicamento, Procedimento, Home Care, Acolhimento, CERMAC, Indenizatórios, Extrajudicial e/ou NAJ).',
+            'Indique o pedido: marque ao menos uma categoria acima ou inclua itens em «Itens solicitados» '
+            '(Medicamento, Insumos, Procedimento, Home Care, Acolhimento e/ou Especialidade Médica).',
           ),
         ),
       );
       return;
     }
-    if (_componentes.contains(_componenteAcolhimento) &&
-        contarItensAcolhimento(_acolhimentoPorCategoria) == 0) {
+    if (_componentesEfetivos.contains(_componenteAcolhimento) &&
+        _quantidadeItensAcolhimentoNaLista() == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -2183,15 +2398,43 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               fontWeight: FontWeight.w800,
                             ),
                       ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Você pode marcar várias categorias ao mesmo tempo. Se não marcar nenhuma, '
+                        'a classificação gravada seguirá os itens que você adicionar abaixo. '
+                        'Com o chip já selecionado e itens compatíveis na tabela, toque de novo no mesmo chip '
+                        'para incluir outro — sem precisar desmarcar (em Procedimento, apenas busca SIGTAP). '
+                        'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. Home Care abre o formulário dedicado; '
+                        'os demais tipos de item usam «Adicionar» ao marcar o chip e ao tocar de novo.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: Colors.grey.shade800,
+                        ),
+                      ),
+                      if (_componentes.isEmpty &&
+                          _componentesInferidosDosItens().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Nenhum chip marcado: ao salvar, vale a classificação sugerida pelos itens já incluídos.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: Colors.teal.shade900,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: _componentesOpcoes.map((c) {
                           final sel = _componentes.contains(c);
-                          return ChoiceChip(
+                          return FilterChip(
                             label: Text(c),
                             selected: sel,
+                            showCheckmark: true,
                             onSelected: _salvando
                                 ? null
                                 : (v) {
@@ -2199,6 +2442,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                   },
                             selectedColor:
                                 SisLiminarTheme.sidebarActive.withValues(alpha: 0.16),
+                            checkmarkColor: SisLiminarTheme.sidebarBg,
                           );
                         }).toList(),
                       ),
@@ -2219,22 +2463,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       const SizedBox(height: 12),
                       LiminarAtendimentoItensEditor(
                         itens: _atendimentoItens,
-                        faixaConsultaTravada: faixaConsultaTravadaParaPaciente(
-                          referencia: DateTime(_dataReceb.year,
-                              _dataReceb.month, _dataReceb.day),
-                          pacienteDataNascimento:
-                              _pacienteSelecionado?.dataNascimento,
-                          faixaCadastroOuLiminarSemDn:
-                              _pacienteSelecionado?.dataNascimento == null
-                                  ? (_faixaEtariaLiminar ??
-                                      _pacienteSelecionado
-                                          ?.faixaEtariaCadastroSemDn)
-                                  : null,
-                        ),
+                        faixaConsultaTravada: _faixaConsultaTravadaLiminar,
+                        repo: widget.repo,
                         onChanged: (v) => setState(() {
                           _atendimentoItens
                             ..clear()
                             ..addAll(v);
+                          _sincronizarChipsComInferenciaDosItens();
                           if (_componentes.contains(_componenteAcolhimento)) {
                             _rebuildAcolhimentoMapFromItens();
                           }
@@ -2619,14 +2854,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                     final nova = s.first;
                                     setState(() {
                                       _natureza = nova;
-                                      if (nova ==
-                                          NaturezaLiminar.extrajudicial) {
-                                        _componentes
-                                            .add(_componenteExtrajudicial);
-                                      } else {
-                                        _componentes
-                                            .remove(_componenteExtrajudicial);
-                                      }
                                     });
                                   },
                             multiSelectionEnabled: false,

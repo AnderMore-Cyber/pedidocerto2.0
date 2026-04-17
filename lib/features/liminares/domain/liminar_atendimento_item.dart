@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 
 import 'liminar_faixa_etaria.dart';
+import 'liminar_home_care_form.dart';
 
 /// Tipo de linha solicitada na liminar (evidência do que foi deferido).
 enum LiminarAtendimentoTipo {
@@ -11,6 +12,11 @@ enum LiminarAtendimentoTipo {
   acolhimento,
   medicamentoCatmed,
   medicamentoSigtap,
+  /// Medicamento cadastrado manualmente (fora CATMED/SIGTAP) — requer revisão técnica.
+  medicamentoManualRevisao,
+  /// Insumo / material (cadastro manual ou legado com código CATMAT).
+  insumoCatmat,
+  homeCare,
 }
 
 /// Faixa etária informada em consultas (independente do foco da especialidade no catálogo).
@@ -112,6 +118,12 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return 'medicamento_catmed';
       case LiminarAtendimentoTipo.medicamentoSigtap:
         return 'medicamento_sigtap';
+      case LiminarAtendimentoTipo.medicamentoManualRevisao:
+        return 'medicamento_manual_revisao';
+      case LiminarAtendimentoTipo.insumoCatmat:
+        return 'insumo_catmat';
+      case LiminarAtendimentoTipo.homeCare:
+        return 'home_care';
     }
   }
 
@@ -132,6 +144,12 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return LiminarAtendimentoTipo.medicamentoCatmed;
       case 'medicamento_sigtap':
         return LiminarAtendimentoTipo.medicamentoSigtap;
+      case 'medicamento_manual_revisao':
+        return LiminarAtendimentoTipo.medicamentoManualRevisao;
+      case 'insumo_catmat':
+        return LiminarAtendimentoTipo.insumoCatmat;
+      case 'home_care':
+        return LiminarAtendimentoTipo.homeCare;
       default:
         return null;
     }
@@ -155,6 +173,12 @@ class LiminarAtendimentoItem {
     this.acolhimentoSubitem,
     this.catmedCodigoSiag,
     this.catmedDescritivo,
+    this.catmatCodigoItem,
+    this.catmatDescricaoItem,
+    this.catmatCodigoPdm,
+    this.catmatNomePdm,
+    this.catmatCodigoNcm,
+    this.homeCareJson,
   });
 
   final String id;
@@ -170,9 +194,26 @@ class LiminarAtendimentoItem {
   /// Quando [tipo] é [LiminarAtendimentoTipo.acolhimento].
   final String? acolhimentoAreaTitulo;
   final String? acolhimentoSubitem;
-  /// Quando [tipo] é [LiminarAtendimentoTipo.medicamentoCatmed].
+  /// Quando [tipo] é [LiminarAtendimentoTipo.medicamentoCatmed] ou [LiminarAtendimentoTipo.medicamentoManualRevisao].
   final String? catmedCodigoSiag;
   final String? catmedDescritivo;
+  /// Quando [tipo] é [LiminarAtendimentoTipo.insumoCatmat] — código CATMAT (legado); vazio em cadastro só por texto.
+  final String? catmatCodigoItem;
+  final String? catmatDescricaoItem;
+  final String? catmatCodigoPdm;
+  final String? catmatNomePdm;
+  final String? catmatCodigoNcm;
+  /// Quando [tipo] é [LiminarAtendimentoTipo.homeCare] — payload [LiminarHomeCareForm].
+  final Map<String, dynamic>? homeCareJson;
+
+  LiminarHomeCareForm? get homeCareForm {
+    if (tipo != LiminarAtendimentoTipo.homeCare || homeCareJson == null) return null;
+    try {
+      return LiminarHomeCareForm.fromJson(Map<String, dynamic>.from(homeCareJson!));
+    } catch (_) {
+      return null;
+    }
+  }
 
   String get displayLabel {
     switch (tipo) {
@@ -204,6 +245,17 @@ class LiminarAtendimentoItem {
         final no = noProcedimento ?? '';
         if (co.isEmpty) return 'Medicamento (SIGTAP): $no';
         return 'Medicamento (SIGTAP) $co — $no';
+      case LiminarAtendimentoTipo.medicamentoManualRevisao:
+        return 'Medicamento (não padronizado — revisão): ${catmedDescritivo ?? '—'}';
+      case LiminarAtendimentoTipo.insumoCatmat:
+        final c = catmatCodigoItem ?? '';
+        final d = (catmatDescricaoItem ?? '').trim();
+        if (c.isEmpty) return 'Insumo: $d';
+        return 'Insumo $c — ${d.isEmpty ? '—' : d}';
+      case LiminarAtendimentoTipo.homeCare:
+        final f = homeCareForm;
+        if (f != null) return f.resumoParaLista();
+        return 'Home Care — formulário';
     }
   }
 
@@ -223,6 +275,14 @@ class LiminarAtendimentoItem {
       if (acolhimentoSubitem != null) 'acolhimento_subitem': acolhimentoSubitem,
       if (catmedCodigoSiag != null) 'catmed_codigo_siag': catmedCodigoSiag,
       if (catmedDescritivo != null) 'catmed_descritivo': catmedDescritivo,
+      if (catmatCodigoItem != null) 'catmat_codigo_item': catmatCodigoItem,
+      if (catmatDescricaoItem != null) 'catmat_descricao_item': catmatDescricaoItem,
+      if (catmatCodigoPdm != null) 'catmat_codigo_pdm': catmatCodigoPdm,
+      if (catmatNomePdm != null) 'catmat_nome_pdm': catmatNomePdm,
+      if (catmatCodigoNcm != null) 'catmat_codigo_ncm': catmatCodigoNcm,
+      if (tipo == LiminarAtendimentoTipo.medicamentoManualRevisao)
+        'medicamento_revisao_tecnica': true,
+      if (homeCareJson != null) 'home_care': homeCareJson,
     };
   }
 
@@ -246,6 +306,14 @@ class LiminarAtendimentoItem {
       acolhimentoSubitem: m['acolhimento_subitem']?.toString(),
       catmedCodigoSiag: m['catmed_codigo_siag']?.toString(),
       catmedDescritivo: m['catmed_descritivo']?.toString(),
+      catmatCodigoItem: m['catmat_codigo_item']?.toString(),
+      catmatDescricaoItem: m['catmat_descricao_item']?.toString(),
+      catmatCodigoPdm: m['catmat_codigo_pdm']?.toString(),
+      catmatNomePdm: m['catmat_nome_pdm']?.toString(),
+      catmatCodigoNcm: m['catmat_codigo_ncm']?.toString(),
+      homeCareJson: m['home_care'] is Map
+          ? Map<String, dynamic>.from(m['home_care'] as Map)
+          : null,
     );
   }
 
@@ -330,6 +398,55 @@ class LiminarAtendimentoItem {
       noProcedimento: noProcedimento,
     );
   }
+
+  factory LiminarAtendimentoItem.medicamentoManualNaoPadronizado({required String descricao}) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.medicamentoManualRevisao,
+      catmedDescritivo: descricao.trim(),
+    );
+  }
+
+  factory LiminarAtendimentoItem.homeCareForm(LiminarHomeCareForm form) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.homeCare,
+      homeCareJson: form.toJson(),
+    );
+  }
+
+  factory LiminarAtendimentoItem.insumoCatmat({
+    String codigoItem = '',
+    required String descricaoItem,
+    String? codigoPdm,
+    String? nomePdm,
+    String? codigoNcm,
+  }) {
+    final c = codigoItem.trim();
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.insumoCatmat,
+      catmatCodigoItem: c.isEmpty ? null : c,
+      catmatDescricaoItem: descricaoItem.trim(),
+      catmatCodigoPdm: codigoPdm?.trim().isEmpty ?? true ? null : codigoPdm!.trim(),
+      catmatNomePdm: nomePdm?.trim().isEmpty ?? true ? null : nomePdm!.trim(),
+      catmatCodigoNcm: codigoNcm?.trim().isEmpty ?? true ? null : codigoNcm!.trim(),
+    );
+  }
+}
+
+/// Duplicidade de insumo na mesma liminar: mesmo código (legado) ou mesma descrição (manual).
+bool liminarItensInsumoMesmaChave(LiminarAtendimentoItem a, LiminarAtendimentoItem b) {
+  if (a.tipo != LiminarAtendimentoTipo.insumoCatmat ||
+      b.tipo != LiminarAtendimentoTipo.insumoCatmat) {
+    return false;
+  }
+  final ca = (a.catmatCodigoItem ?? '').trim();
+  final cb = (b.catmatCodigoItem ?? '').trim();
+  if (ca.isNotEmpty && cb.isNotEmpty) return ca == cb;
+  if (ca.isNotEmpty || cb.isNotEmpty) return false;
+  return (a.catmatDescricaoItem ?? '').trim().toLowerCase() ==
+      (b.catmatDescricaoItem ?? '').trim().toLowerCase();
 }
 
 /// Rótulo da coluna **Categoria** (alinhado ao que se pede na liminar / natureza do item).
@@ -337,7 +454,10 @@ String categoriaExibicaoLiminarItem(LiminarAtendimentoItem item) {
   switch (item.tipo) {
     case LiminarAtendimentoTipo.medicamentoCatmed:
     case LiminarAtendimentoTipo.medicamentoSigtap:
+    case LiminarAtendimentoTipo.medicamentoManualRevisao:
       return 'Medicamento';
+    case LiminarAtendimentoTipo.insumoCatmat:
+      return 'Insumos';
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
       return 'Procedimento';
@@ -347,6 +467,8 @@ String categoriaExibicaoLiminarItem(LiminarAtendimentoItem item) {
       return 'Consulta';
     case LiminarAtendimentoTipo.cirurgia:
       return 'Cirurgia';
+    case LiminarAtendimentoTipo.homeCare:
+      return 'Home Care';
   }
 }
 
@@ -355,12 +477,17 @@ int ordemCategoriaLiminarItem(LiminarAtendimentoItem item) {
   switch (item.tipo) {
     case LiminarAtendimentoTipo.medicamentoCatmed:
     case LiminarAtendimentoTipo.medicamentoSigtap:
+    case LiminarAtendimentoTipo.medicamentoManualRevisao:
       return 0;
+    case LiminarAtendimentoTipo.insumoCatmat:
+      return 1;
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
-      return 1;
-    case LiminarAtendimentoTipo.acolhimento:
+      return 2;
+    case LiminarAtendimentoTipo.homeCare:
       return 3;
+    case LiminarAtendimentoTipo.acolhimento:
+      return 4;
     case LiminarAtendimentoTipo.consulta:
       return 20;
     case LiminarAtendimentoTipo.cirurgia:
@@ -379,6 +506,20 @@ String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
       final co = i.coProcedimento ?? '';
       final no = i.noProcedimento ?? '';
       return 'SIGTAP (medicamento) · $co — $no';
+    case LiminarAtendimentoTipo.medicamentoManualRevisao:
+      return 'Não padronizado (revisão técnica) · ${i.catmedDescritivo ?? '—'}';
+    case LiminarAtendimentoTipo.insumoCatmat:
+      final c = i.catmatCodigoItem ?? '';
+      final ncm = i.catmatCodigoNcm;
+      final tail = i.catmatDescricaoItem ?? '';
+      if (c.isEmpty) {
+        final parts = <String>[];
+        if (tail.isNotEmpty) parts.add(tail);
+        if (ncm != null && ncm.isNotEmpty) parts.add('NCM $ncm');
+        return parts.isEmpty ? '—' : parts.join(' · ');
+      }
+      final ncmTxt = (ncm != null && ncm.isNotEmpty) ? ' · NCM $ncm' : '';
+      return '$c$ncmTxt — $tail';
     case LiminarAtendimentoTipo.procedimentoSigtap:
       final co = i.coProcedimento ?? '';
       final no = i.noProcedimento ?? '';
@@ -397,6 +538,10 @@ String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
       final s = i.acolhimentoSubitem ?? '';
       if (a.isEmpty) return s;
       return '$a — $s';
+    case LiminarAtendimentoTipo.homeCare:
+      final f = i.homeCareForm;
+      if (f != null) return f.resumoParaLista();
+      return 'Home Care — (dados indisponíveis)';
   }
 }
 

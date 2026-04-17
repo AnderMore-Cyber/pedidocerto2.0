@@ -6,8 +6,10 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_rules.dart';
+import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminares_repository.dart';
 import 'tjmt_comarcas_varas_seed.dart';
 
@@ -738,6 +740,35 @@ class LiminaresMockRepository implements LiminaresRepository {
     }
     _syncStatuses();
     _notify();
+  }
+
+  @override
+  Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
+    required String descricaoAtual,
+    required String descricaoNova,
+  }) async {
+    final a = descricaoAtual.trim();
+    final n = descricaoNova.trim();
+    if (a.isEmpty || n.isEmpty || a == n) {
+      return const InsumoPadronizacaoResultado(liminaresAtualizadas: 0, itensAlterados: 0);
+    }
+    var limAtualizadas = 0;
+    var itensAlterados = 0;
+    for (var i = 0; i < _items.length; i++) {
+      final l = _items[i];
+      final pr = previewPadronizacaoDescricaoInsumo([l], a);
+      if (pr.ocorrenciasItens == 0) continue;
+      final novos = aplicarPadronizacaoDescricaoInsumo(l.atendimentoItens, a, n);
+      _items[i] = l.comListaAtendimentoRecalculada(novos);
+      limAtualizadas++;
+      itensAlterados += pr.ocorrenciasItens;
+    }
+    await LiminarInsumoDescricoesPrefs.substituirTextoNaListaLocal(a, n);
+    _notify();
+    return InsumoPadronizacaoResultado(
+      liminaresAtualizadas: limAtualizadas,
+      itensAlterados: itensAlterados,
+    );
   }
 }
 
