@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -63,18 +64,31 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _entrar() async {
     if (!mounted) return;
+    TextInput.finishAutofillContext(shouldSave: _manterConectado);
     setState(() {
       _erro = null;
       _avisoTopoLocal = null;
       _tipoAvisoTopoLocal = null;
     });
+    if (kIsWeb &&
+        _passwordController.text.isEmpty &&
+        _emailController.text.trim().isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          _erro =
+              'Senha não reconhecida pelo navegador. Toque no campo «Senha» (ou digite a senha) e tente ENTRAR de novo — em celulares com preenchimento automático isso é comum.';
+        });
+      }
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     final email = _emailController.text.trim().toLowerCase();
+    final senhaDigitada = _passwordController.text;
     try {
       await Supabase.instance.client.auth.signInWithPassword(
         email: email,
-        password: _passwordController.text,
+        password: senhaDigitada,
       );
       try {
         final usuario = await UsuarioRepository().getUsuarioByEmail(email);
@@ -130,9 +144,10 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       if (mounted) {
         setState(() {
-          var msg = mensagemErroAuthAmigavel(e.message);
+          var msg = mensagemErroAuthDeExcecao(e);
           if (kDebugMode) {
-            msg = '$msg\n\n(Detalhe técnico: ${e.message})';
+            msg =
+                '$msg\n\n(Detalhe técnico: ${e.message}; code: ${e.code})';
           }
           _erro = msg;
           _loading = false;
@@ -185,11 +200,12 @@ class _LoginScreenState extends State<LoginScreen> {
           const AuthCardHeader(),
           Padding(
             padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   if (textoAvisoTopo != null) ...[
                     _AvisoTopoLogin(
                       texto: textoAvisoTopo,
@@ -209,6 +225,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _emailController,
+                    autofillHints: const [AutofillHints.email],
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
                     decoration: authInputDecoration(
@@ -225,6 +242,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _passwordController,
+                    autofillHints: const [AutofillHints.password],
                     obscureText: _obscurePassword,
                     textInputAction: TextInputAction.done,
                     onFieldSubmitted: (_) => _entrar(),
@@ -311,7 +329,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                   ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

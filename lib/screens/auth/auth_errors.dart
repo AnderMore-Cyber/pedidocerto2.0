@@ -1,3 +1,5 @@
+import 'package:gotrue/gotrue.dart';
+
 /// Mensagem no topo do login após cadastro ou quando o perfil ainda está pendente.
 const mensagemCadastroAguardaAdministrador =
     'Solicitação de cadastro foi enviada ao Administrador';
@@ -6,8 +8,59 @@ const mensagemCadastroAguardaAdministrador =
 const mensagemAcessoDesativado =
     'Seu acesso ao sistema foi desativado. Entre em contato com o administrador.';
 
+/// Converte [AuthException] (incl. senha fraca com motivos) em texto amigável em português.
+String mensagemErroAuthDeExcecao(AuthException e) {
+  if (e is AuthWeakPasswordException) {
+    final r = e.reasons;
+    if (r.isNotEmpty) return r.join(' ');
+    return 'A senha deve ter no mínimo 6 caracteres e atender às regras do sistema.';
+  }
+  return mensagemErroAuthAmigavel(e.message, code: e.code);
+}
+
+/// Indica que a API reclamou especificamente de tamanho/regra de senha (cadastro/redefinição),
+/// e não apenas porque a mensagem contém a palavra "password".
+bool _mensagemERegraDeTamanhoOuForcaSenha(String m) {
+  return m.contains('weak_password') ||
+      m.contains('too short') ||
+      m.contains('too weak') ||
+      (m.contains('at least') && m.contains('6')) ||
+      (m.contains('minimum') && m.contains('6')) ||
+      (m.contains('mínimo') && m.contains('6')) ||
+      (m.contains('minimo') && m.contains('6')) ||
+      (m.contains('character') && m.contains('6')) ||
+      (m.contains('caracter') && m.contains('6')) ||
+      (m.contains('less than') && m.contains('6'));
+}
+
+/// Mensagens em que e-mail/senha estão incorretos ou a sessão não bate (não é regra de tamanho).
+bool _mensagemIndicaCredenciaisInvalidas(String m) {
+  return m.contains('invalid login') ||
+      m.contains('invalid email or password') ||
+      m.contains('invalid credentials') ||
+      m.contains('invalid credential') ||
+      m.contains('wrong password') ||
+      m.contains('incorrect password') ||
+      m.contains('invalid_grant') ||
+      (m.contains('invalid') && m.contains('password') && m.contains('email')) ||
+      m.contains('email ou senha') ||
+      m.contains('does not match') ||
+      m.contains('do not match') ||
+      m.contains('could not') && m.contains('authenticate');
+}
+
+/// Campos ausentes / cliente exige e-mail e senha (comum com autofill no navegador móvel).
+bool _mensagemIndicaEmailSenhaAusentes(String m) {
+  return (m.contains('must provide') && m.contains('password')) ||
+      (m.contains('email and password') && m.contains('required')) ||
+      (m.contains('provide either an email') && m.contains('password')) ||
+      m.contains('phone number and a password');
+}
+
 /// Converte mensagens de erro do Supabase para texto amigável em português.
-String mensagemErroAuthAmigavel(String mensagem) {
+///
+/// [code] vem de [AuthException.code] (API Auth v2), quando disponível.
+String mensagemErroAuthAmigavel(String mensagem, {String? code}) {
   var raw = mensagem.trim();
   if (raw.startsWith('Exception:')) {
     raw = raw.substring('Exception:'.length).trim();
@@ -19,6 +72,23 @@ String mensagemErroAuthAmigavel(String mensagem) {
     }
   }
   final m = raw.toLowerCase();
+  final c = code?.toLowerCase();
+
+  if (c == 'weak_password' || c == 'same_password') {
+    return 'A senha deve ter no mínimo 6 caracteres e atender às regras do sistema.';
+  }
+  if (c == 'invalid_credentials' ||
+      c == 'user_banned' ||
+      c == 'email_not_confirmed') {
+    if (c == 'email_not_confirmed') {
+      return 'Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada e o spam.';
+    }
+    if (c == 'user_banned') {
+      return 'Esta conta foi bloqueada. Entre em contato com o suporte.';
+    }
+    return 'E-mail ou senha inválidos. Verifique e tente novamente.';
+  }
+
   if (m.contains('email rate limit') ||
       m.contains('rate limit exceeded') ||
       m.contains('over_email_send_rate_limit') ||
@@ -29,14 +99,17 @@ String mensagemErroAuthAmigavel(String mensagem) {
         'Aguarde alguns minutos. No painel: Authentication → Rate Limits '
         '(em desenvolvimento dá para afrouxar).';
   }
-  // GoTrue costuma retornar "Invalid login credentials" (evite mapear só "invalid email",
-  // pois outras mensagens de validação de e-mail seriam confundidas com senha errada).
-  if (m.contains('invalid login') ||
-      m.contains('invalid email or password') ||
-      m.contains('invalid credentials') ||
-      m.contains('wrong password')) {
+
+  if (_mensagemIndicaCredenciaisInvalidas(m)) {
     return 'E-mail ou senha inválidos. Verifique e tente novamente.';
   }
+
+  if (_mensagemIndicaEmailSenhaAusentes(m)) {
+    return 'E-mail ou senha não foram enviados corretamente. '
+        'Se o navegador preencheu a senha sozinho, toque uma vez no campo «Senha» '
+        'para confirmar e tente ENTRAR de novo.';
+  }
+
   if (m.contains('auth session missing')) {
     return 'O link de recuperação não gerou uma sessão válida (expirou ou o app não leu o link). '
         'Solicite outro e-mail em "Esqueci minha senha" e abra o link logo em seguida neste navegador.';
@@ -47,9 +120,11 @@ String mensagemErroAuthAmigavel(String mensagem) {
   if (m.contains('already registered') || m.contains('already exists')) {
     return 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".';
   }
-  if (m.contains('password')) {
+
+  if (_mensagemERegraDeTamanhoOuForcaSenha(m)) {
     return 'A senha deve ter no mínimo 6 caracteres.';
   }
+
   if (m.contains('já existe um usuário cadastrado') ||
       m.contains('ja existe um usuario cadastrado')) {
     if (m.contains('e-mail') ||

@@ -24,9 +24,19 @@
       cursor: url('slime_text.cur'), text;
     }
   </style>
-  <!-- Renderer CanvasKit configurado em web/flutter_bootstrap.js (API nova, melhor desempenho). -->
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- Renderer: ver web/flutter_bootstrap.js (CanvasKit no desktop, HTML no mobile). -->
+  <script src="flutter_bootstrap.js" defer></script>
 </head>
 <body>
+  <!-- Evita tela totalmente branca enquanto o motor Flutter carrega (especialmente no celular). -->
+  <div id="flutter-loading" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;font-size:16px;color:#1e3a5f;background:#f0f4f8;">
+    Carregando Macro Sigma-H…
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('flutter-loading');
+      if (el) el.remove();
+    });
+  </script>
 </body>
 </html>

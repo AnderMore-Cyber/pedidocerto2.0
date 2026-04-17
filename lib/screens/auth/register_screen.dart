@@ -189,7 +189,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } on AuthException catch (e) {
       if (mounted) {
         setState(() {
-          _erro = mensagemErroAuthAmigavel(e.message);
+          _erro = mensagemErroAuthDeExcecao(e);
           _loading = false;
         });
       }

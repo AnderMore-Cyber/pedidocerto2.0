@@ -65,4 +65,4 @@ Siga as perguntas (linkar projeto existente ou criar novo). O deploy usará o `v
 
 - **Build falha no Install:** confira se o repositório tem permissão de rede para clonar `github.com/flutter/flutter`.
 - **Build falha no Flutter:** verifique os logs; às vezes é preciso garantir que o branch está em `stable` (já feito no script de install).
-- **Página em branco:** confira se a **Output Directory** é mesmo `build/web` e se o **Rewrite** para `index.html` está ativo (já no `vercel.json`).
+- **Página em branco:** confira se a **Output Directory** é mesmo `build/web` e se o **Rewrite** para `index.html` está ativo (já no `vercel.json`). No celular, tela branca costumava ocorrer ao carregar o **CanvasKit** do CDN (`gstatic.com`); o `vercel.json` já usa **`--no-web-resources-cdn`** para empacotar o CanvasKit no deploy. O `web/index.html` mostra «Carregando…» até o primeiro frame do Flutter.
