@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'config/supabase_public.dart';
 import 'url_strategy_stub.dart' if (dart.library.html) 'url_strategy_web.dart'
     as url_strategy;
 import 'modules/permissoes/services/permissao_service.dart';
@@ -50,7 +52,7 @@ Future<void> runPedidoCerto() async {
 
   try {
     await Supabase.initialize(
-      url: 'https://bwdyzdhguwknbcagdado.supabase.co',
+      url: kSupabaseUrl,
       anonKey:
           'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3ZHl6ZGhndXdrbmJjYWdkYWRvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMjc4MTIsImV4cCI6MjA4NzcwMzgxMn0.K8r2jN4b9AH6fev9zUfQ5yJa7hb42MvepC78dPAkXtw',
       authOptions: const FlutterAuthClientOptions(
@@ -63,6 +65,14 @@ Future<void> runPedidoCerto() async {
   } catch (e, stack) {
     runApp(_ErroInicializacaoApp(erro: e, stack: stack));
     return;
+  }
+
+  if (kIsWeb) {
+    unawaited((() async {
+      try {
+        await http.get(Uri.parse(kSupabaseAuthHealthUrl));
+      } catch (_) {}
+    })());
   }
 
   runApp(const PedidoCertoApp());

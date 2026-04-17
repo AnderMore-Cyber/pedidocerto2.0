@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../config/supabase_public.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 
-/// URL e chave anônima do projeto (mesma do main.dart) para chamar a Edge Function.
-const _apiBaseUrl = 'https://bwdyzdhguwknbcagdado.supabase.co';
+/// Chave anônima do projeto (mesma do main.dart) para chamar a Edge Function.
 const _anonKey =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3ZHl6ZGhndXdrbmJjYWdkYWRvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMjc4MTIsImV4cCI6MjA4NzcwMzgxMn0.K8r2jN4b9AH6fev9zUfQ5yJa7hb42MvepC78dPAkXtw';
 
@@ -58,7 +58,7 @@ class _ApiUsuariosScreenState extends State<ApiUsuariosScreen> {
       final perfil = _perfilController.text.trim();
       if (limit.isNotEmpty) query['limit'] = limit;
       if (perfil.isNotEmpty) query['perfil_sistema'] = perfil;
-      final uri = Uri.parse('$_apiBaseUrl/functions/v1/usuarios-api').replace(queryParameters: query.isNotEmpty ? query : null);
+      final uri = Uri.parse('$kSupabaseUrl/functions/v1/usuarios-api').replace(queryParameters: query.isNotEmpty ? query : null);
 
       final res = await http.get(
         uri,
@@ -162,7 +162,7 @@ class _ApiUsuariosScreenState extends State<ApiUsuariosScreen> {
                         const SizedBox(height: 12),
                         const Text('2. Endpoint:', style: TextStyle(fontWeight: FontWeight.w600)),
                         SelectableText(
-                          'GET $_apiBaseUrl/functions/v1/usuarios-api',
+                          'GET $kSupabaseUrl/functions/v1/usuarios-api',
                           style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: Colors.grey.shade800),
                         ),
                         const SizedBox(height: 12),

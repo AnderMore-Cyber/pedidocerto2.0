@@ -166,10 +166,11 @@ class _LoginScreenState extends State<LoginScreen> {
     required String email,
     required String password,
   }) async {
-    const maxTentativas = 3;
+    const maxTentativas = 4;
+    const backoffMs = <int>[0, 500, 1200, 2200];
     for (var i = 0; i < maxTentativas; i++) {
       if (i > 0) {
-        await Future<void>.delayed(Duration(milliseconds: 400 * i));
+        await Future<void>.delayed(Duration(milliseconds: backoffMs[i]));
         if (!mounted) return;
       }
       try {

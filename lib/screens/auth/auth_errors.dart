@@ -1,5 +1,7 @@
 import 'package:gotrue/gotrue.dart';
 
+import '../../config/supabase_public.dart';
+
 /// Mensagem no topo do login após cadastro ou quando o perfil ainda está pendente.
 const mensagemCadastroAguardaAdministrador =
     'Solicitação de cadastro foi enviada ao Administrador';
@@ -8,12 +10,12 @@ const mensagemCadastroAguardaAdministrador =
 const mensagemAcessoDesativado =
     'Seu acesso ao sistema foi desativado. Entre em contato com o administrador.';
 
-/// Falha de rede/CORS ao chamar Auth/PostgREST no navegador (comum em 4G com DNS privado ou bloqueios).
-const mensagemErroRedeSupabaseLogin =
-    'Não foi possível conectar ao servidor de autenticação. '
-    'Tente Wi‑Fi, desative temporariamente «DNS privado» (Android: Rede e Internet → DNS privado → Desligado), '
-    'feche VPNs ou teste outro navegador. Em dados móveis, algumas operadoras bloqueiam domínios na nuvem — '
-    'se o problema for só no 4G/5G, avise o suporte de TI.';
+/// Falha ao chamar o Auth no navegador (rede, DNS, bloqueio — não é senha incorreta).
+String mensagemErroRedeSupabaseLoginText() =>
+    'Não foi possível conectar ao servidor de autenticação (Supabase). '
+    'Em outra aba do celular, abra: $kSupabaseAuthHealthUrl — se não carregar um JSON com "version", '
+    'este aparelho ou a rede (5G, DNS privado, VPN, firewall) não está alcançando o Supabase. '
+    'Tente Wi‑Fi, desligue «DNS privado» (Android: Rede e Internet → DNS privado → Desligado) ou avise o TI.';
 
 /// Converte [AuthException] (incl. senha fraca com motivos) em texto amigável em português.
 String mensagemErroAuthDeExcecao(AuthException e) {
@@ -98,7 +100,7 @@ String mensagemErroAuthAmigavel(String mensagem, {String? code}) {
   final c = code?.toLowerCase();
 
   if (_mensagemIndicaFalhaDeRedeOuFetch(m)) {
-    return mensagemErroRedeSupabaseLogin;
+    return mensagemErroRedeSupabaseLoginText();
   }
 
   if (c == 'weak_password' || c == 'same_password') {
