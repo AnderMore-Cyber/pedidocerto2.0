@@ -156,7 +156,14 @@ List<HistoricoDetalheItem> historicoDetalhesComunicacaoTrilha(RegistroComunicaca
 }
 
 List<HistoricoDetalheItem> historicoDetalhesCumprimento(RegistroCumprimentoDto dto) {
+  final pasta = dto.pastaNumero;
+  final titulo = dto.pastaTitulo?.trim();
   return [
+    if (pasta != null)
+      HistoricoDetalheItem(
+        rotulo: 'Pasta',
+        valor: titulo != null && titulo.isNotEmpty ? '$pasta · $titulo' : '$pasta',
+      ),
     HistoricoDetalheItem(rotulo: 'Data do cumprimento', valor: _fmtDataD(dto.dataCumprimento)),
     HistoricoDetalheItem(rotulo: 'Tipo', valor: dto.tipoCumprimento.trim()),
     HistoricoDetalheItem(rotulo: 'Protocolo', valor: dto.numeroProtocolo.trim()),
@@ -175,5 +182,48 @@ List<HistoricoDetalheItem> historicoDetalhesChatInterno({
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero'),
     HistoricoDetalheItem(rotulo: 'Papel', valor: papelLabel),
     HistoricoDetalheItem(rotulo: 'Mensagem', valor: mensagem),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesTramiteNotificarAssessor({
+  required int pastaNumero,
+  required String tituloPasta,
+}) {
+  return [
+    HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    HistoricoDetalheItem(
+      rotulo: 'Efeito',
+      valor:
+          'O assessor da pasta deve preencher processo, situação do processo e observação; em seguida enviar ao setor responsável.',
+    ),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesTramiteAssessorParaSetor({
+  required int pastaNumero,
+  required String tituloPasta,
+  required String processoRef,
+  required String situacaoProcesso,
+  required String observacao,
+}) {
+  return [
+    HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    HistoricoDetalheItem(rotulo: 'Processo (referência)', valor: processoRef.trim().isEmpty ? '—' : processoRef.trim()),
+    HistoricoDetalheItem(
+      rotulo: 'Situação do processo',
+      valor: situacaoProcesso.trim().isEmpty ? '—' : situacaoProcesso.trim(),
+    ),
+    HistoricoDetalheItem(rotulo: 'Observação (assessor)', valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesTramiteSetorParaAssessor({
+  required int pastaNumero,
+  required String tituloPasta,
+  required String observacao,
+}) {
+  return [
+    HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    HistoricoDetalheItem(rotulo: 'Observação (setor)', valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
   ];
 }

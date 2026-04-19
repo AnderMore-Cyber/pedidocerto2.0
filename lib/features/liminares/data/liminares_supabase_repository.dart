@@ -615,6 +615,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     LiminarCadastroDto dto, {
     required String editorNome,
     String? editorMatricula,
+    List<HistoricoAlteracaoLiminar>? historicoAdicionalAntesDaEdicao,
   }) async {
     await _reloadLiminarRowIntoCache(liminarId);
     final l = getById(liminarId);
@@ -645,22 +646,26 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final matTxt = (mat != null && mat.isNotEmpty) ? ' · mat. $mat' : '';
     final textoHist =
         'Edição de cadastro em ${df.format(agoraHist)} · ${editorNome.trim()}$matTxt';
-    final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico)
-      ..add(
-        HistoricoAlteracaoLiminar(
-          id: 'h-${agoraHist.millisecondsSinceEpoch}-edit',
-          quando: agoraHist,
-          usuario: editorNome.trim(),
-          campo: 'cadastro.edicao',
-          valorAnterior: '—',
-          valorNovo: textoHist,
-          detalhes: historicoDetalhesSnapshotCadastroDto(
-            dto,
-            prazoFinal: prazo,
-            nomePaciente: pac.nomeCompleto,
-          ),
+    final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    if (historicoAdicionalAntesDaEdicao != null && historicoAdicionalAntesDaEdicao.isNotEmpty) {
+      novoHist.addAll(historicoAdicionalAntesDaEdicao);
+    }
+    novoHist.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agoraHist.millisecondsSinceEpoch}-edit',
+        quando: agoraHist,
+        usuario: editorNome.trim(),
+        usuarioMatricula: (mat != null && mat.isNotEmpty) ? mat : null,
+        campo: 'cadastro.edicao',
+        valorAnterior: '—',
+        valorNovo: textoHist,
+        detalhes: historicoDetalhesSnapshotCadastroDto(
+          dto,
+          prazoFinal: prazo,
+          nomePaciente: pac.nomeCompleto,
         ),
-      );
+      ),
+    );
 
     final row = liminarCadastroToUpdateRow(
       dto,
@@ -688,12 +693,87 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final l = getById(dto.liminarId);
     if (l == null) return;
 
+    final agora = DateTime.now();
+    final quem = dto.usuarioRegistroNome?.trim() ?? 'Sistema';
+
+    if (l.fluxoPastas.isNotEmpty) {
+      final n = dto.pastaNumero;
+      if (n == null) {
+        throw StateError(
+          'Esta liminar possui pastas citadas. Registre o cumprimento em cada pasta (aba Fluxo e trâmites das pastas competentes).',
+        );
+      }
+      LiminarTrilhaPasta? trilha;
+      for (final t in l.fluxoPastas) {
+        if (t.pasta.numero == n) {
+          trilha = t;
+          break;
+        }
+      }
+      if (trilha == null) {
+        throw StateError('Pasta $n não está citada nesta liminar.');
+      }
+      if (trilha.situacaoCumprimento == SituacaoGeralLiminar.cumprido) {
+        throw StateError('O cumprimento desta pasta já foi registrado.');
+      }
+
+      trilha.situacaoCumprimento = SituacaoGeralLiminar.cumprido;
+      trilha.cumprimentoRegistradoEm = dto.dataCumprimento;
+      trilha.cumprimentoProtocoloResumo = dto.numeroProtocolo.trim();
+
+      final todas =
+          l.fluxoPastas.every((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido);
+      final pend = l.titulosPastasPendentesCumprimento;
+
+      final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico)
+        ..add(
+          HistoricoAlteracaoLiminar(
+            id: 'h-${agora.millisecondsSinceEpoch}-cp',
+            quando: agora,
+            usuario: quem,
+            campo: 'cumprimento.pasta.$n',
+            valorAnterior: '—',
+            valorNovo: dto.numeroProtocolo.trim(),
+            detalhes: historicoDetalhesCumprimento(dto),
+          ),
+        );
+
+      final sitAg = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+      final patch = <String, dynamic>{
+        'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+        'situacao_geral': sitAg.dbValue,
+        'historico_json': historicoToJsonList(novoHist),
+      };
+
+      if (todas) {
+        patch['data_protocolo_cumprimento'] = dto.dataCumprimento.toIso8601String();
+        patch['tipo_cumprimento'] = dto.tipoCumprimento;
+        patch['numero_protocolo'] = dto.numeroProtocolo;
+        patch['observacoes_cumprimento'] = dto.observacoes;
+        patch['status'] = StatusLiminar.cumprida.dbValue;
+        patch['andamento'] =
+            'Cumprida em todas as pastas citadas (${dto.dataCumprimento.day}/${dto.dataCumprimento.month}/${dto.dataCumprimento.year})';
+        patch['situacao_atual'] = 'Cumprimento protocolado (todas as pastas)';
+      } else {
+        patch['status'] = StatusLiminar.emCumprimento.dbValue;
+        patch['andamento'] =
+            'Cumprida parcialmente — pendente: ${pend.join(', ')}';
+        patch['situacao_atual'] =
+            'Cumprida parcialmente — aguardando: ${pend.join(', ')}';
+      }
+
+      await _c.from(_tLim).update(patch).eq('id', dto.liminarId);
+      await _reloadFromDb();
+      _notify();
+      return;
+    }
+
     final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico)
       ..add(
         HistoricoAlteracaoLiminar(
-          id: 'h-${DateTime.now().millisecondsSinceEpoch}',
-          quando: DateTime.now(),
-          usuario: 'Sistema',
+          id: 'h-${agora.millisecondsSinceEpoch}',
+          quando: agora,
+          usuario: quem,
           campo: 'cumprimento',
           valorAnterior: '-',
           valorNovo: dto.numeroProtocolo,
@@ -1379,6 +1459,156 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'chat_interno_json': chatInternoToJsonList(l.chatInterno),
       'historico_json': historicoToJsonList(l.historico),
       'situacao_atual': 'Nova mensagem no chat interno',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  LiminarTrilhaPasta? _trilhaPorNumero(Liminar l, int pastaNumero) {
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == pastaNumero) return t;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> tramitarNotificarAssessorPasta(TramiteNotificarAssessorPastaDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _trilhaPorNumero(l, dto.pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (trilha.tramiteSolicitacaoAoAssessorEm != null) {
+      throw StateError('Esta pasta já foi encaminhada ao assessor. Use o trâmite atual.');
+    }
+    final agora = DateTime.now().toUtc();
+    trilha.tramiteSolicitacaoAoAssessorEm = agora;
+    trilha.tramitePendencia = 'assessor';
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tn',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo: 'tramite.pasta.${dto.pastaNumero}.notificar_assessor',
+          valorAnterior: '—',
+          valorNovo: 'Solicitação registrada: assessor da pasta deve analisar e enviar ao setor responsável.',
+          detalhes: historicoDetalhesTramiteNotificarAssessor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+          ),
+        ),
+      );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'situacao_atual': 'Trâmite · Pasta ${dto.pastaNumero} · aguardando assessor',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> tramitarAssessorEnviarAoSetor(TramiteAssessorEnviarSetorDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _trilhaPorNumero(l, dto.pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (trilha.tramitePendencia != 'assessor') {
+      throw StateError('Não há pendência para o assessor nesta pasta neste momento.');
+    }
+    final proc = dto.processoRef.trim();
+    final sit = dto.situacaoProcesso.trim();
+    final obs = dto.observacao.trim();
+    if (proc.isEmpty && sit.isEmpty && obs.isEmpty) {
+      throw StateError('Preencha processo, situação do processo ou observação.');
+    }
+    final agora = DateTime.now().toUtc();
+    trilha.tramiteProcessoRef = proc;
+    trilha.tramiteSituacaoProcesso = sit;
+    trilha.tramiteObservacaoAssessor = obs;
+    trilha.tramiteUltimoEnvioAoSetorEm = agora;
+    trilha.tramitePendencia = 'setor';
+    trilha.encaminhouAoSetorEm ??= agora;
+    trilha.setorRecebeuEm ??= agora;
+    aplicarEmCumprimentoAoAbrirPasta(trilha);
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tas',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo: 'tramite.pasta.${dto.pastaNumero}.assessor_para_setor',
+          valorAnterior: '—',
+          valorNovo: 'Assessor encaminhou ao setor responsável com dados do processo.',
+          detalhes: historicoDetalhesTramiteAssessorParaSetor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+            processoRef: proc,
+            situacaoProcesso: sit,
+            observacao: obs,
+          ),
+        ),
+      );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'situacao_geral': l.situacaoGeral.dbValue,
+      'situacao_atual': 'Trâmite · Pasta ${dto.pastaNumero} · aguardando setor',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> tramitarSetorEnviarAoAssessor(TramiteSetorEnviarAssessorDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _trilhaPorNumero(l, dto.pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (trilha.tramitePendencia != 'setor') {
+      throw StateError('Não há pendência para o setor nesta pasta neste momento.');
+    }
+    final agora = DateTime.now().toUtc();
+    final obs = dto.observacao.trim();
+    trilha.tramiteObservacaoSetor = obs;
+    trilha.tramiteUltimoRetornoAoAssessorEm = agora;
+    trilha.tramitePendencia = 'assessor';
+    trilha.retornouAoAssessorEm ??= agora;
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tsa',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo: 'tramite.pasta.${dto.pastaNumero}.setor_para_assessor',
+          valorAnterior: '—',
+          valorNovo: 'Setor devolveu ao assessor da pasta com observação.',
+          detalhes: historicoDetalhesTramiteSetorParaAssessor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+            observacao: obs,
+          ),
+        ),
+      );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'situacao_atual': 'Trâmite · Pasta ${dto.pastaNumero} · aguardando assessor',
     }).eq('id', dto.liminarId);
     await _reloadFromDb();
     _notify();

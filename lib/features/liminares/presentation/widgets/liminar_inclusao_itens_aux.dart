@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/especialidade_medica_repository.dart';
 import '../../data/sigtap_procedimento_custom_repository.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_atendimento_item.dart';
 import 'liminar_medicamento_busca_unificada_dialog.dart';
 import 'liminar_sigtap_busca_dialog.dart';
@@ -21,58 +22,67 @@ List<EspecialidadeMedica> filtrarEspecialidadesPorFaixaEtariaLiminar(
   return out;
 }
 
-/// Menu de tipos de item para inclusão no cadastro de liminar (chips «O que se pede»).
+/// Menu de tipos de item — **mesmos** rótulos e ordem dos chips «O que se pede na liminar».
 Future<String?> showLiminarInclusaoTipoMenuBottomSheet(BuildContext context) {
   return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.medical_information_outlined),
-            title: const Text('Realização de procedimento (SIGTAP)'),
-            subtitle: const Text('Busca avançada com código oficial'),
-            onTap: () => Navigator.pop(ctx, 'sigtap'),
-          ),
-          ListTile(
-            leading: Icon(Icons.vaccines_outlined, color: Colors.teal.shade700),
-            title: const Text('Medicamento (CATMED + SIGTAP)'),
-            subtitle: const Text('Busca unificada — SIAG e SIGTAP grupo 06'),
-            onTap: () => Navigator.pop(ctx, 'medicamento_unificado'),
-          ),
-          ListTile(
-            leading: Icon(Icons.inventory_2_outlined, color: Colors.brown.shade700),
-            title: const Text('Insumo (cadastro manual)'),
-            subtitle: const Text('Descrição livre; sugestões dos itens já usados neste aparelho'),
-            onTap: () => Navigator.pop(ctx, 'insumo_manual'),
-          ),
-          ListTile(
-            leading: Icon(Icons.health_and_safety_outlined, color: Colors.indigo.shade700),
-            title: const Text('Home Care (formulário)'),
-            subtitle: const Text('Equipe, medicamentos, nutrição, materiais, equipamentos…'),
-            onTap: () => Navigator.pop(ctx, 'home_care'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_search_outlined),
-            title: const Text('Consulta'),
-            subtitle: const Text('Faixa etária e especialidade compatível'),
-            onTap: () => Navigator.pop(ctx, 'consulta'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.content_cut_outlined),
-            title: const Text('Realização de cirurgia'),
-            subtitle: const Text('Ex.: bariátrica, ortopédica…'),
-            onTap: () => Navigator.pop(ctx, 'cirurgia'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.playlist_add_outlined),
-            title: const Text('Procedimento fora do SIGTAP'),
-            subtitle: const Text('Cadastro complementar quando não houver código'),
-            onTap: () => Navigator.pop(ctx, 'custom'),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.vaccines_outlined, color: Colors.teal.shade700),
+              title: const Text(LiminarComponenteChipLabels.medicamento),
+              subtitle: const Text('Busca unificada CATMED + SIGTAP'),
+              onTap: () => Navigator.pop(ctx, 'medicamento_unificado'),
+            ),
+            ListTile(
+              leading: Icon(Icons.inventory_2_outlined, color: Colors.brown.shade700),
+              title: const Text(LiminarComponenteChipLabels.insumos),
+              subtitle: const Text('Cadastro manual com sugestões desta liminar'),
+              onTap: () => Navigator.pop(ctx, 'insumo_manual'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.medical_information_outlined),
+              title: const Text(LiminarComponenteChipLabels.procedimento),
+              subtitle: const Text('Procedimento SIGTAP (qualquer grupo)'),
+              onTap: () => Navigator.pop(ctx, 'sigtap'),
+            ),
+            ListTile(
+              leading: Icon(Icons.bed_outlined, color: Colors.blueGrey.shade700),
+              title: const Text(LiminarComponenteChipLabels.buscaLeito),
+              subtitle: const Text('Classificação CNES · pasta Procedimento (ATCRUE)'),
+              onTap: () => Navigator.pop(ctx, 'busca_leito'),
+            ),
+            ListTile(
+              leading: Icon(Icons.local_hospital_outlined, color: Colors.deepPurple.shade700),
+              title: const Text(LiminarComponenteChipLabels.transferenciaHospitalar),
+              subtitle: const Text('Detalhe opcional · mesma pasta que busca por leito'),
+              onTap: () => Navigator.pop(ctx, 'transferencia_hospitalar'),
+            ),
+            ListTile(
+              leading: Icon(Icons.health_and_safety_outlined, color: Colors.indigo.shade700),
+              title: const Text(LiminarComponenteChipLabels.homeCare),
+              subtitle: const Text('Formulário completo'),
+              onTap: () => Navigator.pop(ctx, 'home_care'),
+            ),
+            ListTile(
+              leading: Icon(Icons.night_shelter_outlined, color: Colors.orange.shade800),
+              title: const Text(LiminarComponenteChipLabels.acolhimento),
+              subtitle: const Text('Áreas e subitens (seleção hierárquica)'),
+              onTap: () => Navigator.pop(ctx, 'acolhimento'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_search_outlined),
+              title: const Text(LiminarComponenteChipLabels.especialidadeMedica),
+              subtitle: const Text('Faixa etária e especialidade'),
+              onTap: () => Navigator.pop(ctx, 'consulta'),
+            ),
+          ],
+        ),
       ),
     ),
   );

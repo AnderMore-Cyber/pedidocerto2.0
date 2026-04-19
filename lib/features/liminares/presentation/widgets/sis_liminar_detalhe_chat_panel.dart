@@ -80,8 +80,8 @@ class _SisLiminarDetalheChatPanelState extends State<SisLiminarDetalheChatPanel>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Cada mensagem fica gravada nesta liminar com nome, matrícula, data/hora, pasta e papel '
-                        '(assessor da pasta ou responsável pelo setor).',
+                        'Mensagens com autor, data/hora, pasta e papel. '
+                        'O trâmite formal (assessor ↔ setor) e o histórico de ações ficam nas abas de fluxo e histórico.',
                         style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
                       ),
                     ],

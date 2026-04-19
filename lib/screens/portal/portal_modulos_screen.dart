@@ -15,6 +15,7 @@ import '../profile/atualizar_dados_screen.dart';
 import '../usuarios/usuarios_screen.dart';
 import '../admin/aprovacao_modulos_admin_screen.dart';
 import 'portal_mapa_fundo.dart';
+import 'portal_qr_code_dialog.dart';
 import '../../config/web_push_config.dart';
 import '../../modules/notificacoes/repositories/web_push_subscription_repository.dart';
 import '../../services/pwa_portal/pwa_portal_support.dart';
@@ -650,6 +651,15 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         surfaceTintColor: Colors.transparent,
         shadowColor: const Color(0x12000000),
         actions: [
+          IconButton(
+            tooltip: 'QR Code para acesso ao portal',
+            onPressed: () => showPortalQrCodeDialog(context),
+            icon: const Icon(
+              Icons.qr_code_2_rounded,
+              color: PedidoCertoTheme.brandNavy,
+              size: 26,
+            ),
+          ),
           UsuarioPerfilAvatar(
             nome: nome,
             fotoPublicUrl: fotoPublicLogado,

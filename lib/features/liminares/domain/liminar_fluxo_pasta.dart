@@ -72,6 +72,16 @@ class LiminarTrilhaPasta {
     this.informouAssessorDaPastaEm,
     this.manifestacaoCumprimentoParcialSetor,
     this.manifestacaoCumprimentoParcialEm,
+    this.tramitePendencia,
+    this.tramiteSolicitacaoAoAssessorEm,
+    this.tramiteUltimoEnvioAoSetorEm,
+    this.tramiteUltimoRetornoAoAssessorEm,
+    this.tramiteProcessoRef,
+    this.tramiteSituacaoProcesso,
+    this.tramiteObservacaoAssessor,
+    this.tramiteObservacaoSetor,
+    this.cumprimentoRegistradoEm,
+    this.cumprimentoProtocoloResumo,
     List<ComunicacaoTrilhaEntrada>? comunicacaoLog,
   }) : comunicacaoLog = List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
 
@@ -118,6 +128,22 @@ class LiminarTrilhaPasta {
   DateTime? informouAssessorDaPastaEm;
   String? manifestacaoCumprimentoParcialSetor;
   DateTime? manifestacaoCumprimentoParcialEm;
+
+  // --- Trâmite assessor ↔ setor (fluxo simplificado na aba «Fluxo e trâmites») ---
+  /// Próximo ator: `assessor` | `setor` | null (sem pendência nesta pasta).
+  String? tramitePendencia;
+  DateTime? tramiteSolicitacaoAoAssessorEm;
+  DateTime? tramiteUltimoEnvioAoSetorEm;
+  DateTime? tramiteUltimoRetornoAoAssessorEm;
+  /// Referência / número de processo informado pelo assessor da pasta.
+  String? tramiteProcessoRef;
+  String? tramiteSituacaoProcesso;
+  String? tramiteObservacaoAssessor;
+  String? tramiteObservacaoSetor;
+
+  /// Cumprimento protocolado **nesta pasta** (quando há várias pastas na liminar).
+  DateTime? cumprimentoRegistradoEm;
+  String? cumprimentoProtocoloResumo;
 
   /// Observações trocadas entre assessor da pasta e setor (não substitui marcos operacionais).
   final List<ComunicacaoTrilhaEntrada> comunicacaoLog;
@@ -515,7 +541,7 @@ Map<String, dynamic> liminarAlertaInformouAssessorPastaSupabaseRow({
     'mensagem':
         'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
         'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
-        'Abra a liminar na aba «Fluxo e prazos» para manifestação de cumprimento parcial, se aplicável.',
+        'Abra a liminar na aba «Fluxo e trâmites das pastas competentes» para manifestação de cumprimento parcial, se aplicável.',
     'lido': false,
   };
 }
@@ -532,7 +558,7 @@ AlertaLiminar liminarAlertaInformouAssessorPastaInMemory({
   final msg =
       'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
       'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
-      'Abra a liminar na aba «Fluxo e prazos» para manifestação de cumprimento parcial, se aplicável.';
+      'Abra a liminar na aba «Fluxo e trâmites das pastas competentes» para manifestação de cumprimento parcial, se aplicável.';
   return AlertaLiminar(
     id: 'al-inf-$liminarId-${p.numero}-${criadoEm.millisecondsSinceEpoch}',
     tipoBadge: p.tipoBadge,

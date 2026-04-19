@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_pasta.dart';
-import '../domain/liminar_fluxo_dtos.dart';
-import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
+import 'liminar_incluir_item_extra_dialog.dart';
+import 'liminar_trocar_vara_comarca_dialog.dart';
 import 'registrar_cumprimento_sheet.dart';
 import 'sis_liminar_nova_liminar_dialog.dart';
+import 'sis_liminar_pdf_preview_dialog.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/sis_liminar_detalhe_chat_panel.dart';
-import 'widgets/sis_liminar_detalhe_fluxo_panel.dart';
 import 'widgets/sis_liminar_historico_timeline.dart';
+import 'widgets/sis_liminar_tramites_pastas_panel.dart';
 
 class SisLiminarDetalheScreen extends StatefulWidget {
   const SisLiminarDetalheScreen({
@@ -47,7 +47,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 6, vsync: this);
+    _tab = TabController(length: 5, vsync: this);
     final l0 = widget.repo.getById(widget.liminarId);
     final pid = l0?.pacienteId;
     _cargaPaciente = (pid != null && pid.isNotEmpty)
@@ -171,6 +171,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                           ? Colors.red
                           : Colors.blue,
                     ),
+                    if (l.cumprimentoParcial)
+                      _badge('Cumprida parcialmente', Colors.teal.shade700),
                     if (l.urgencia ||
                         l.prioridade == PrioridadeLiminar.emergencia)
                       _badge('Urgência', Colors.orange),
@@ -402,9 +404,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               tabs: const [
                 Tab(text: 'Dados processuais'),
                 Tab(text: 'Classificação'),
-                Tab(text: 'Fluxo e prazos'),
+                Tab(text: 'Fluxo e trâmites das pastas'),
                 Tab(text: 'Comunicação'),
-                Tab(text: 'Documentos'),
                 Tab(text: 'Histórico'),
               ],
             ),
@@ -421,8 +422,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   1 => _tabClass(l),
                   2 => _tabFluxo(l),
                   3 => _tabChat(l),
-                  4 => _tabDocs(l),
-                  5 => _tabHist(l),
+                  4 => _tabHist(l),
                   _ => const SizedBox.shrink(),
                 };
                 return SizedBox.expand(child: painel);
@@ -475,30 +475,48 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
 
   List<Widget> _acoesTopo(BuildContext context, Liminar l) {
     const labelStyle = TextStyle(fontSize: 12);
+    final temPastas = l.fluxoPastas.isNotEmpty;
     return [
-      FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: SisLiminarTheme.success,
-          visualDensity: VisualDensity.compact,
-          padding: _paddingBotoesTopo,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      if (!temPastas)
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: SisLiminarTheme.success,
+            visualDensity: VisualDensity.compact,
+            padding: _paddingBotoesTopo,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: l.isCumprida
+              ? null
+              : () {
+                  showRegistrarCumprimentoSheet(
+                    context: context,
+                    liminar: l,
+                    repo: widget.repo,
+                    usuarioRegistroNome: widget.usuarioLogado?.nome,
+                    onConcluido: () {
+                      widget.onChanged();
+                      setState(() {});
+                    },
+                  );
+                },
+          icon: const Icon(Icons.check_circle_outline, size: 18),
+          label: Text('Registrar cumprimento', style: labelStyle),
+        )
+      else
+        Tooltip(
+          message:
+              'Com pastas citadas, o cumprimento é registrado em cada pasta na aba «Fluxo e trâmites das pastas competentes».',
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: _paddingBotoesTopo,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => setState(() => _tab.index = 2),
+            icon: const Icon(Icons.folder_open, size: 18),
+            label: Text('Cumprimento por pasta', style: labelStyle),
+          ),
         ),
-        onPressed: l.isCumprida
-            ? null
-            : () {
-                showRegistrarCumprimentoSheet(
-                  context: context,
-                  liminar: l,
-                  repo: widget.repo,
-                  onConcluido: () {
-                    widget.onChanged();
-                    setState(() {});
-                  },
-                );
-              },
-        icon: const Icon(Icons.check_circle_outline, size: 18),
-        label: Text('Registrar cumprimento', style: labelStyle),
-      ),
       OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             visualDensity: VisualDensity.compact,
@@ -525,7 +543,56 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             padding: _paddingBotoesTopo,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: () {},
+          onPressed: () {
+            showLiminarTrocarVaraComarcaDialog(
+              context: context,
+              repo: widget.repo,
+              liminar: l,
+              usuarioLogado: widget.usuarioLogado,
+              onConcluido: () {
+                widget.onChanged();
+                setState(() {});
+              },
+            );
+          },
+          icon: const Icon(Icons.account_balance_outlined, size: 18),
+          label: Text('Comarca/vara', style: labelStyle)),
+      OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: _paddingBotoesTopo,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () {
+            showLiminarIncluirItemExtraDialog(
+              context: context,
+              repo: widget.repo,
+              liminar: l,
+              usuarioLogado: widget.usuarioLogado,
+              onConcluido: () {
+                widget.onChanged();
+                setState(() {});
+              },
+            );
+          },
+          icon: const Icon(Icons.playlist_add, size: 18),
+          label: Text('Incluir item', style: labelStyle)),
+      OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: _paddingBotoesTopo,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () async {
+            await widget.repo.refreshLiminarCache(l.id);
+            if (!context.mounted) return;
+            final atual = widget.repo.getById(l.id) ?? l;
+            showLiminarPdfPreviewDialog(
+              context,
+              liminar: atual,
+              usuarioLogado: widget.usuarioLogado,
+            );
+          },
           icon: const Icon(Icons.print, size: 18),
           label: Text('Imprimir', style: labelStyle)),
       OutlinedButton.icon(
@@ -859,7 +926,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  /// Resumo do fluxo operacional (SAF / vaga SUS) na mesma ficha da classificação.
+  /// Resumo operacional (SAF / vaga SUS) — o trâmite assessor ↔ setor está na aba de fluxo.
   Widget _painelResumoOperacionalClassificacao(Liminar l) {
     if (l.fluxoPastas.isEmpty) return const SizedBox.shrink();
     final trilhas = l.fluxoPastas
@@ -874,7 +941,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       children: [
         const SizedBox(height: 16),
         Text(
-          'Fluxo operacional por pasta',
+          'Resumo operacional (SAF / vaga SUS)',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 13,
@@ -883,8 +950,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         ),
         const SizedBox(height: 4),
         Text(
-          'Etapas após o setor abrir a pasta (estoque SAF, vaga SUS ou trâmite privado). '
-          'O detalhe e os botões ficam em «Fluxo e prazos». Setores como CERMAC seguem o mesmo roteiro da pasta de acolhimento quando vinculados.',
+          'Botões e registros desta linha ficam na aba «Fluxo e trâmites das pastas competentes».',
           style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 8),
@@ -905,14 +971,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     t.setorRecebeuEm == null
                         ? 'Aguardando o setor registrar recebimento / abertura nesta pasta.'
                         : (rotuloFluxoOperacionalResumo(t).isEmpty
-                            ? 'Operacional: acompanhe na aba Fluxo e prazos.'
+                            ? 'Acompanhe na aba «Fluxo e trâmites das pastas competentes».'
                             : rotuloFluxoOperacionalResumo(t)),
                     style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade900),
                   ),
                   if (t.informouAssessorDaPastaEm != null) ...[
                     const SizedBox(height: 6),
                     Text(
-                      'Assessor da pasta foi informado (desfecho clínico) — ver também alertas da pasta.',
+                      'Assessor da pasta informado (desfecho clínico) — ver alertas.',
                       style: TextStyle(fontSize: 11, color: Colors.indigo.shade900),
                     ),
                   ],
@@ -965,15 +1031,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: _painelRiscoMini(context, l, agora),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: _painelAcoesFluxo(context, l),
-        ),
         Expanded(
-          child: SisLiminarDetalheFluxoPanel(
+          child: SisLiminarTramitesPastasPanel(
             liminar: l,
             repo: widget.repo,
-            onFluxChanged: () {
+            onChanged: () {
               widget.onChanged();
               setState(() {});
             },
@@ -1052,324 +1114,6 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         ),
       ),
     );
-  }
-
-  Widget _painelAcoesFluxo(BuildContext context, Liminar l) {
-    final uid = widget.usuarioLogado?.id?.trim();
-    final aid = l.assessorJuridicoId.trim();
-    final souAssessor =
-        uid != null && uid.isNotEmpty && aid.isNotEmpty && uid == aid;
-    final sid = l.setorCompetenteId?.trim();
-    final meuS = widget.meuSetorCompetenteId?.trim();
-    final souSetor =
-        sid != null && meuS != null && sid.isNotEmpty && sid == meuS;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Ações do fluxo (registram data, hora, minuto e segundo)',
-          style: Theme.of(context)
-              .textTheme
-              .titleSmall
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        if (souAssessor &&
-            l.dataRecebimentoAssessor != null &&
-            l.dataEncaminhamentoSetor == null)
-          OutlinedButton.icon(
-            onPressed: () => _dialogEncaminharAssessor(context, l),
-            icon: const Icon(Icons.forward_outlined),
-            label: const Text('Encaminhar documento ao setor competente'),
-          ),
-        if (souSetor && l.dataEncaminhamentoSetor != null)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-                backgroundColor: SisLiminarTheme.sidebarBg),
-            onPressed: () => _dialogAtualizacaoSetor(context, l),
-            icon: const Icon(Icons.edit_note_outlined),
-            label:
-                const Text('Atualizar situação / situação geral / protocolo'),
-          ),
-        if (!souAssessor && !souSetor)
-          Text(
-            'Logue-se como assessor designado ou selecione seu setor (ícone da pasta) para ver ações aqui.',
-            style: TextStyle(
-                fontSize: 12, color: Colors.grey.shade700, height: 1.35),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _dialogEncaminharAssessor(
-      BuildContext context, Liminar l) async {
-    final doc = TextEditingController();
-    final prazo = TextEditingController(text: '5');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Encaminhar ao setor competente'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: doc,
-                decoration: const InputDecoration(
-                  labelText: 'Documento elaborado (resumo ou referência)',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 4,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: prazo,
-                decoration: const InputDecoration(
-                  labelText: 'Prazo dado ao setor (dias corridos)',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              if (doc.text.trim().isEmpty) return;
-              if (int.tryParse(prazo.text.trim()) == null) return;
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Encaminhar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !context.mounted) {
-      doc.dispose();
-      prazo.dispose();
-      return;
-    }
-    try {
-      await widget.repo.assessorEncaminharAoSetorCompetente(
-        AssessorEncaminharSetorDto(
-          liminarId: l.id,
-          documentoElaborado: doc.text.trim(),
-          prazoDadoSetorDias: int.parse(prazo.text.trim()),
-          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
-              ? widget.usuarioLogado!.nome.trim()
-              : 'Assessor',
-        ),
-      );
-      doc.dispose();
-      prazo.dispose();
-      if (context.mounted) {
-        widget.onChanged();
-        setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Encaminhamento registrado com data/hora.')),
-        );
-      }
-    } catch (e) {
-      doc.dispose();
-      prazo.dispose();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Erro: $e')));
-      }
-    }
-  }
-
-  Future<void> _dialogAtualizacaoSetor(BuildContext context, Liminar l) async {
-    MarcadorUnificadoFluxo marcador = MarcadorUnificadoFluxo.analisado;
-    final sitPorPasta = <int, SituacaoGeralLiminar>{
-      for (final t in l.fluxoPastas) t.pasta.numero: t.situacaoCumprimento,
-    };
-    var sitSemPastas = l.situacaoGeral;
-    final compl =
-        TextEditingController(text: l.classificacaoSituacaoComplemento ?? '');
-    final proto = TextEditingController(text: l.numeroProtocolo ?? '');
-    var registrarProtoAgora = false;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setL) => AlertDialog(
-          title: const Text('Evolução pelo setor competente'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<MarcadorUnificadoFluxo>(
-                  initialValue: marcador,
-                  decoration: const InputDecoration(
-                    labelText: 'Situação / status no processo',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: MarcadorUnificadoFluxo.values
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m,
-                          child:
-                              Text(m.labelPt, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setL(() => marcador = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  l.fluxoPastas.isEmpty
-                      ? 'Situação geral (sem pastas no cadastro)'
-                      : 'Situação de cumprimento por pasta (setor de referência)',
-                  style: Theme.of(ctx).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                if (l.fluxoPastas.isEmpty) ...[
-                  Wrap(
-                    spacing: 8,
-                    children: SituacaoGeralLiminar.values.map((e) {
-                      final sel = sitSemPastas == e;
-                      return ChoiceChip(
-                        label: Text(e.labelPt),
-                        selected: sel,
-                        onSelected: (_) => setL(() => sitSemPastas = e),
-                      );
-                    }).toList(),
-                  ),
-                ] else
-                  ...l.fluxoPastas.map(
-                    (t) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            '${t.pasta.tipoBadge} · ${t.pasta.marcaDaguaAssessoramento}',
-                            style: Theme.of(ctx)
-                                .textTheme
-                                .labelMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            children: SituacaoGeralLiminar.values.map((e) {
-                              final sel =
-                                  sitPorPasta[t.pasta.numero] == e;
-                              return ChoiceChip(
-                                label: Text(e.labelPt),
-                                selected: sel,
-                                onSelected: (_) => setL(() {
-                                  sitPorPasta[t.pasta.numero] = e;
-                                }),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: compl,
-                  decoration: const InputDecoration(
-                    labelText:
-                        'Complemento (obrigatório se marcador for natureza: convênio, SUS, etc.)',
-                    border: OutlineInputBorder(),
-                  ),
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: proto,
-                  decoration: const InputDecoration(
-                    labelText: 'Nº protocolo de cumprimento (opcional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                CheckboxListTile(
-                  value: registrarProtoAgora,
-                  onChanged: (v) =>
-                      setL(() => registrarProtoAgora = v ?? false),
-                  title: const Text('Registrar data/hora do protocolo agora'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () {
-                if (marcador.alvo == MarcadorAlvo.situacao &&
-                    compl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                          'Informe o complemento para este tipo de marcador.'),
-                    ),
-                  );
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Registrar'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !context.mounted) {
-      compl.dispose();
-      proto.dispose();
-      return;
-    }
-    try {
-      await widget.repo.setorAtualizarFluxoMarcacao(
-        SetorAtualizacaoFluxoDto(
-          liminarId: l.id,
-          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
-              ? widget.usuarioLogado!.nome.trim()
-              : 'Setor',
-          marcador: marcador,
-          situacaoCumprimentoPorPasta:
-              l.fluxoPastas.isEmpty ? {} : Map<int, SituacaoGeralLiminar>.from(sitPorPasta),
-          situacaoGeralQuandoSemPastas: l.fluxoPastas.isEmpty ? sitSemPastas : null,
-          classificacaoSituacaoComplemento:
-              compl.text.trim().isEmpty ? null : compl.text.trim(),
-          numeroProtocolo: proto.text.trim().isEmpty ? null : proto.text.trim(),
-          dataProtocoloCumprimento: registrarProtoAgora ? DateTime.now() : null,
-        ),
-      );
-      compl.dispose();
-      proto.dispose();
-      if (context.mounted) {
-        widget.onChanged();
-        setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Atualização registrada no histórico.')),
-        );
-      }
-    } catch (e) {
-      compl.dispose();
-      proto.dispose();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Erro: $e')));
-      }
-    }
   }
 
   /// Uma linha com ref. de cada pasta e % (resumo quando o bloco está recolhido).
@@ -1453,8 +1197,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Cada cartão corresponde a uma competência citada no cadastro. '
-                        'A barra indica quanto da trilha administrativa e operacional desta pasta já foi registrada.',
+                        'Cada cartão é uma pasta citada no cadastro; a barra resume o que já foi registrado. '
+                        'O trâmite assessor ↔ setor e as ações por pasta estão na aba «Fluxo e trâmites das pastas competentes».',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           height: 1.35,
@@ -1645,36 +1389,6 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabDocs(Liminar l) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          padding: const EdgeInsets.all(32),
-          decoration: BoxDecoration(
-            border: Border.all(
-                color: Colors.grey.shade400, style: BorderStyle.solid),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.cloud_upload_outlined,
-                  size: 48, color: Colors.grey.shade500),
-              const SizedBox(height: 12),
-              const Text('Clique ou arraste para adicionar documentos'),
-              Text('PDF, PNG, JPG, DOCX até 20MB',
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-              if (l.anexos.isEmpty)
-                Text('Nenhum documento anexado',
-                    style: TextStyle(color: Colors.grey.shade500)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _tabHist(Liminar l) {
     var ordenado = List<HistoricoAlteracaoLiminar>.from(l.historico)
       ..sort((a, b) => b.quando.compareTo(a.quando));
@@ -1686,6 +1400,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           id: '${l.id}_cadastro_fallback',
           quando: quando,
           usuario: nome.isEmpty ? '—' : nome,
+          usuarioMatricula: l.registranteMatricula?.trim().isNotEmpty == true
+              ? l.registranteMatricula!.trim()
+              : null,
           campo: 'cadastro',
           valorAnterior: '',
           valorNovo:

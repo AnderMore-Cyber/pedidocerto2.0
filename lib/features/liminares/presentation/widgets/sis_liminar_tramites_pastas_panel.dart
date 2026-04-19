@@ -1,0 +1,631 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../../../modules/usuarios/models/usuario_model.dart';
+import '../../data/liminares_repository.dart';
+import '../../domain/liminar_fluxo_dtos.dart';
+import '../../domain/liminar_fluxo_pasta.dart';
+import '../../domain/liminar_models.dart';
+import '../registrar_cumprimento_sheet.dart';
+import '../sis_liminar_theme.dart';
+
+/// Trâmite simplificado: notificar assessor → assessor preenche e envia ao setor → setor devolve ao assessor (loop).
+/// Rascunhos nos campos são limpos a cada nova rodada (novos envios); o último registro permanece só em leitura + histórico.
+class SisLiminarTramitesPastasPanel extends StatefulWidget {
+  const SisLiminarTramitesPastasPanel({
+    super.key,
+    required this.liminar,
+    required this.repo,
+    required this.onChanged,
+    this.usuarioLogado,
+    this.meuSetorCompetenteId,
+  });
+
+  final Liminar liminar;
+  final LiminaresRepository repo;
+  final VoidCallback onChanged;
+  final UsuarioModel? usuarioLogado;
+  final String? meuSetorCompetenteId;
+
+  @override
+  State<SisLiminarTramitesPastasPanel> createState() => _SisLiminarTramitesPastasPanelState();
+}
+
+class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastasPanel> {
+  final Map<int, TextEditingController> _proc = {};
+  final Map<int, TextEditingController> _sit = {};
+  final Map<int, TextEditingController> _obsA = {};
+  final Map<int, TextEditingController> _obsS = {};
+  final Map<int, String> _epochMem = {};
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureControllers(widget.liminar);
+    _aplicarEpoch(widget.liminar, forcar: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant SisLiminarTramitesPastasPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.liminar.id != widget.liminar.id) {
+      _disposeControllers();
+      _epochMem.clear();
+      _ensureControllers(widget.liminar);
+      _aplicarEpoch(widget.liminar, forcar: true);
+    } else {
+      _ensureControllers(widget.liminar);
+      _aplicarEpoch(widget.liminar, forcar: false);
+    }
+  }
+
+  void _ensureControllers(Liminar l) {
+    for (final t in l.fluxoPastas) {
+      final n = t.pasta.numero;
+      _proc[n] ??= TextEditingController();
+      _sit[n] ??= TextEditingController();
+      _obsA[n] ??= TextEditingController();
+      _obsS[n] ??= TextEditingController();
+    }
+  }
+
+  String _epochTrilha(LiminarTrilhaPasta t) {
+    return [
+      t.tramiteSolicitacaoAoAssessorEm?.millisecondsSinceEpoch ?? 0,
+      t.tramiteUltimoEnvioAoSetorEm?.millisecondsSinceEpoch ?? 0,
+      t.tramiteUltimoRetornoAoAssessorEm?.millisecondsSinceEpoch ?? 0,
+    ].join(':');
+  }
+
+  void _aplicarEpoch(Liminar l, {required bool forcar}) {
+    for (final t in l.fluxoPastas) {
+      final n = t.pasta.numero;
+      final e = _epochTrilha(t);
+      if (forcar || _epochMem[n] != e) {
+        _epochMem[n] = e;
+        _proc[n]?.clear();
+        _sit[n]?.clear();
+        _obsA[n]?.clear();
+        _obsS[n]?.clear();
+      }
+    }
+  }
+
+  void _disposeControllers() {
+    for (final c in _proc.values) {
+      c.dispose();
+    }
+    for (final c in _sit.values) {
+      c.dispose();
+    }
+    for (final c in _obsA.values) {
+      c.dispose();
+    }
+    for (final c in _obsS.values) {
+      c.dispose();
+    }
+    _proc.clear();
+    _sit.clear();
+    _obsA.clear();
+    _obsS.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeControllers();
+    super.dispose();
+  }
+
+  String _nomeUsuario() {
+    final n = widget.usuarioLogado?.nome.trim();
+    if (n != null && n.isNotEmpty) return n;
+    return 'Usuário';
+  }
+
+  Future<void> _run(Future<void> Function() fn) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await fn();
+      if (mounted) widget.onChanged();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade800),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = widget.liminar;
+    final pastas = List<LiminarTrilhaPasta>.from(l.fluxoPastas)
+      ..sort((a, b) => a.pasta.numero.compareTo(b.pasta.numero));
+    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+
+    return Material(
+      color: SisLiminarTheme.pageBg,
+      child: FutureBuilder<List<LiminarSetor>>(
+        future: widget.repo.listarSetoresLiminar(),
+        builder: (context, snap) {
+          final setores = snap.data ?? const <LiminarSetor>[];
+          if (pastas.isEmpty) {
+            return ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  'Nenhuma pasta de assessoramento citada nesta liminar. Inclua pastas no cadastro para habilitar o trâmite.',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ],
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: pastas.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, i) {
+              if (i == 0) {
+                return Card(
+                  elevation: 0,
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.route_outlined, color: SisLiminarTheme.sidebarBg),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Cada pasta citada tem o seu fluxo abaixo. O histórico da liminar permanece único (aba Histórico). '
+                                'Registre o cumprimento por pasta; a liminar só fica «Cumprida» quando todas as pastas tiverem cumprimento.',
+                                style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (l.fluxoPastas.length > 1 && l.cumprimentoParcial) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            'Cumprida parcialmente — ainda falta(m): ${l.titulosPastasPendentesCumprimento.join(', ')}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.teal.shade900,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+              final t = pastas[i - 1];
+              final n = t.pasta.numero;
+              _proc[n] ??= TextEditingController();
+              _sit[n] ??= TextEditingController();
+              _obsA[n] ??= TextEditingController();
+              _obsS[n] ??= TextEditingController();
+
+              final uid = widget.usuarioLogado?.id;
+              final adm = widget.usuarioLogado?.isAdministrador == true;
+              final ehAssessor = adm ||
+                  usuarioEhAssessorDaPastaNaTrilha(trilha: t, setores: setores, usuarioId: uid);
+              final ehSetor = adm ||
+                  usuarioEhResponsavelSetorNaTrilha(
+                    trilha: t,
+                    setores: setores,
+                    usuarioId: uid,
+                    meuSetorCompetenteId: widget.meuSetorCompetenteId,
+                  );
+
+              final pend = t.tramitePendencia;
+              final notificado = t.tramiteSolicitacaoAoAssessorEm != null;
+              final setorRef = t.pasta.setorEncaminhamentoResolvido(setores);
+
+              String statusTxt;
+              if (!notificado) {
+                statusTxt = 'Aguardando envio ao assessor da pasta';
+              } else if (pend == 'assessor') {
+                statusTxt = 'Aguardando assessor da pasta';
+              } else if (pend == 'setor') {
+                statusTxt = 'Aguardando setor responsável';
+              } else {
+                statusTxt = 'Sem pendência de trâmite';
+              }
+
+              final cumpridaPasta = t.situacaoCumprimento == SituacaoGeralLiminar.cumprido;
+              final refCump = t.cumprimentoRegistradoEm;
+              final protoCump = t.cumprimentoProtocoloResumo?.trim();
+
+              return Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.15),
+                            child: Text(
+                              '$n',
+                              style: const TextStyle(fontWeight: FontWeight.w900, color: SisLiminarTheme.sidebarBg),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  t.pasta.tituloAmigavel,
+                                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  statusTxt,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Ref. setor: $setorRef',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.outline,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (cumpridaPasta && refCump != null) ...[
+                        Row(
+                          children: [
+                            Icon(Icons.check_circle, size: 18, color: SisLiminarTheme.success),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Cumprimento desta pasta em ${df.format(refCump.toLocal())}'
+                                '${protoCump != null && protoCump.isNotEmpty ? ' · protocolo $protoCump' : ''}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  color: Colors.green.shade800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                      ] else if (!cumpridaPasta) ...[
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () {
+                                  showRegistrarCumprimentoSheet(
+                                    context: context,
+                                    liminar: l,
+                                    repo: widget.repo,
+                                    pastaNumero: n,
+                                    pastaTitulo: t.pasta.tituloAmigavel,
+                                    usuarioRegistroNome: widget.usuarioLogado?.nome,
+                                    setorResponsavelInicial: setorRef.isNotEmpty && setorRef != '—' ? setorRef : null,
+                                    onConcluido: () {
+                                      widget.onChanged();
+                                      setState(() {});
+                                    },
+                                  );
+                                },
+                          icon: const Icon(Icons.task_alt_outlined, size: 18),
+                          label: const Text('Registrar cumprimento desta pasta'),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (!notificado) ...[
+                        FilledButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(() async {
+                                    await widget.repo.tramitarNotificarAssessorPasta(
+                                      TramiteNotificarAssessorPastaDto(
+                                        liminarId: l.id,
+                                        pastaNumero: n,
+                                        usuarioNome: _nomeUsuario(),
+                                        usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                      ),
+                                    );
+                                  }),
+                          icon: const Icon(Icons.forward_to_inbox_outlined, size: 20),
+                          label: const Text('Enviar ao assessor da pasta'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: SisLiminarTheme.sidebarBg,
+                            foregroundColor: SisLiminarTheme.onDark,
+                          ),
+                        ),
+                      ] else if (pend == 'assessor' && ehAssessor) ...[
+                        if (t.tramiteUltimoEnvioAoSetorEm != null) ...[
+                          Text(
+                            'Último envio ao setor (registro anterior)',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: SisLiminarTheme.sidebarBg,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Processo', t.tramiteProcessoRef!),
+                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Situação do processo', t.tramiteSituacaoProcesso!),
+                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Observação (assessor)', t.tramiteObservacaoAssessor!),
+                          const SizedBox(height: 10),
+                        ],
+                        if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true &&
+                            t.tramiteUltimoRetornoAoAssessorEm != null) ...[
+                          Text(
+                            'Último retorno do setor',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: SisLiminarTheme.sidebarBg,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _linhaLeitura(theme, 'Observação (setor)', t.tramiteObservacaoSetor!),
+                          const SizedBox(height: 10),
+                        ],
+                        Text(
+                          'Novo envio ao setor',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _proc[n],
+                          decoration: const InputDecoration(
+                            labelText: 'Processo (referência)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          maxLines: 2,
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _sit[n],
+                          decoration: const InputDecoration(
+                            labelText: 'Situação do processo',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          maxLines: 2,
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _obsA[n],
+                          decoration: const InputDecoration(
+                            labelText: 'Observação',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          maxLines: 3,
+                        ),
+                        const SizedBox(height: 10),
+                        _acoesTramiteRow(
+                          theme: theme,
+                          busy: _busy,
+                          podeSetor: ehAssessor && pend == 'assessor',
+                          podeAssessor: false,
+                          onSetor: () => _run(() async {
+                            await widget.repo.tramitarAssessorEnviarAoSetor(
+                              TramiteAssessorEnviarSetorDto(
+                                liminarId: l.id,
+                                pastaNumero: n,
+                                usuarioNome: _nomeUsuario(),
+                                usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                processoRef: _proc[n]!.text,
+                                situacaoProcesso: _sit[n]!.text,
+                                observacao: _obsA[n]!.text,
+                              ),
+                            );
+                          }),
+                          onAssessor: null,
+                          hintSetor: null,
+                          hintAssessor: 'Só após o setor responder',
+                        ),
+                      ] else if (pend == 'setor' && ehSetor) ...[
+                        if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true) ...[
+                          Text(
+                            'Última observação do assessor neste envio',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: SisLiminarTheme.sidebarBg,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _linhaLeitura(theme, 'Observação', t.tramiteObservacaoAssessor!),
+                          const SizedBox(height: 10),
+                        ],
+                        Text(
+                          'Nova observação do setor',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _obsS[n],
+                          decoration: const InputDecoration(
+                            labelText: 'Observação do setor',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          maxLines: 4,
+                        ),
+                        const SizedBox(height: 10),
+                        _acoesTramiteRow(
+                          theme: theme,
+                          busy: _busy,
+                          podeSetor: false,
+                          podeAssessor: ehSetor && pend == 'setor',
+                          onSetor: null,
+                          onAssessor: () => _run(() async {
+                            await widget.repo.tramitarSetorEnviarAoAssessor(
+                              TramiteSetorEnviarAssessorDto(
+                                liminarId: l.id,
+                                pastaNumero: n,
+                                usuarioNome: _nomeUsuario(),
+                                usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                observacao: _obsS[n]!.text,
+                              ),
+                            );
+                          }),
+                          hintSetor: 'Só após o assessor enviar ao setor',
+                          hintAssessor: null,
+                        ),
+                      ] else ...[
+                        if (notificado) ...[
+                          if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Processo', t.tramiteProcessoRef!),
+                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Situação do processo', t.tramiteSituacaoProcesso!),
+                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Observação (assessor)', t.tramiteObservacaoAssessor!),
+                          if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true)
+                            _linhaLeitura(theme, 'Observação (setor)', t.tramiteObservacaoSetor!),
+                          const SizedBox(height: 8),
+                          Text(
+                            ehAssessor || ehSetor
+                                ? (pend == 'assessor'
+                                    ? 'Aguardando ação do assessor da pasta.'
+                                    : pend == 'setor'
+                                        ? 'Aguardando ação do setor responsável.'
+                                        : 'Use o histórico para acompanhar as interações.')
+                                : 'Sem permissão para esta etapa ou aguardando outro perfil.',
+                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline),
+                          ),
+                          const SizedBox(height: 10),
+                          _acoesTramiteRow(
+                            theme: theme,
+                            busy: _busy,
+                            podeSetor: false,
+                            podeAssessor: false,
+                            onSetor: null,
+                            onAssessor: null,
+                            hintSetor: pend == 'assessor'
+                                ? 'Apenas o assessor da pasta nesta etapa'
+                                : 'Só após o assessor enviar ao setor',
+                            hintAssessor: pend == 'setor'
+                                ? 'Apenas o setor responsável nesta etapa'
+                                : 'Só após o setor devolver ao assessor',
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  /// Sempre exibe as duas direções do trâmite; só a etapa correta fica habilitada.
+  Widget _acoesTramiteRow({
+    required ThemeData theme,
+    required bool busy,
+    required bool podeSetor,
+    required bool podeAssessor,
+    VoidCallback? onSetor,
+    VoidCallback? onAssessor,
+    String? hintSetor,
+    String? hintAssessor,
+  }) {
+    Widget btnSetor() {
+      const icon = Icon(Icons.send_rounded, size: 20);
+      const label = Text('Enviar ao setor responsável');
+      if (podeSetor && onSetor != null) {
+        return FilledButton.icon(
+          onPressed: busy ? null : onSetor,
+          icon: icon,
+          label: label,
+          style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.success),
+        );
+      }
+      return Tooltip(
+        message: hintSetor ?? 'Etapa indisponível',
+        child: OutlinedButton.icon(
+          onPressed: null,
+          icon: icon,
+          label: label,
+        ),
+      );
+    }
+
+    Widget btnAssessor() {
+      const icon = Icon(Icons.reply_rounded, size: 20);
+      const label = Text('Enviar ao assessor da pasta');
+      if (podeAssessor && onAssessor != null) {
+        return FilledButton.icon(
+          onPressed: busy ? null : onAssessor,
+          icon: icon,
+          label: label,
+          style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.primaryBlue),
+        );
+      }
+      return Tooltip(
+        message: hintAssessor ?? 'Etapa indisponível',
+        child: OutlinedButton.icon(
+          onPressed: null,
+          icon: icon,
+          label: label,
+        ),
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: btnSetor()),
+        const SizedBox(width: 8),
+        Expanded(child: btnAssessor()),
+      ],
+    );
+  }
+
+  Widget _linhaLeitura(ThemeData theme, String r, String v) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(r, style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(v, style: theme.textTheme.bodySmall?.copyWith(height: 1.3)),
+        ],
+      ),
+    );
+  }
+}

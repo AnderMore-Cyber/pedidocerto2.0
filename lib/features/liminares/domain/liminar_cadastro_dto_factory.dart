@@ -1,0 +1,63 @@
+import 'liminar_atendimento_item.dart';
+import 'liminar_faixa_etaria.dart';
+import 'liminar_models.dart';
+
+/// Monta [LiminarCadastroDto] a partir de uma [Liminar] já persistida (edições pontuais / inclusões).
+LiminarCadastroDto liminarCadastroDtoFromLiminar(Liminar l) {
+  final pid = l.pacienteId?.trim() ?? '';
+  if (pid.isEmpty) {
+    throw StateError('Liminar sem paciente vinculado.');
+  }
+  final fx = FaixaEtariaLiminar.fromDb(l.faixaEtaria);
+  final faixaStr = fx?.dbValue ??
+      (l.faixaEtaria != null && l.faixaEtaria!.trim().isNotEmpty
+          ? l.faixaEtaria!.trim()
+          : FaixaEtariaLiminar.adulto.dbValue);
+
+  return LiminarCadastroDto(
+    processoSigadoc: l.processoSigadoc.trim(),
+    pacienteId: pid,
+    representante:
+        l.representante == null || l.representante!.trim().isEmpty ? null : l.representante!.trim(),
+    componente:
+        l.componente == null || l.componente!.trim().isEmpty ? null : l.componente!.trim(),
+    atendimentoItens: List<LiminarAtendimentoItem>.from(l.atendimentoItens),
+    prioridade: l.prioridade,
+    prioridadeDpEstadual: l.prioridadeDpEstadual,
+    faixaEtaria: faixaStr,
+    processoJudicial: l.processoJudicial.trim(),
+    natureza: NaturezaLiminar.fromDb(l.natureza),
+    patrono: l.patrono == null || l.patrono!.trim().isEmpty ? null : l.patrono!.trim(),
+    vara: l.vara.trim(),
+    comarca: l.comarca.trim(),
+    assessorJuridicoId:
+        l.assessorJuridicoId.trim().isEmpty ? null : l.assessorJuridicoId.trim(),
+    assessorJuridicoNome:
+        l.assessorJuridicoNome.trim().isEmpty ? '—' : l.assessorJuridicoNome.trim(),
+    dataRecebimento: DateTime(l.dataRecebimento.year, l.dataRecebimento.month, l.dataRecebimento.day),
+    meioRecebimento: l.meioRecebimento.trim(),
+    situacaoGeral: l.situacaoGeral,
+    registradoEm: l.registradoEm ?? l.dataRecebimento,
+    registranteNome: l.registranteNome?.trim() ?? '',
+    registranteMatricula: l.registranteMatricula?.trim() ?? '',
+    processoApenso: l.processoApenso == null || l.processoApenso!.trim().isEmpty
+        ? null
+        : l.processoApenso!.trim(),
+    valorCausa: l.valorCausa,
+    setorCompetente:
+        l.setorCompetente == null || l.setorCompetente!.trim().isEmpty ? null : l.setorCompetente!.trim(),
+    setorCompetenteId:
+        l.setorCompetenteId == null || l.setorCompetenteId!.trim().isEmpty
+            ? null
+            : l.setorCompetenteId!.trim(),
+    classificacaoSituacao: l.classificacaoSituacao,
+    classificacaoSituacaoComplemento:
+        l.classificacaoSituacaoComplemento == null ||
+                l.classificacaoSituacaoComplemento!.trim().isEmpty
+            ? null
+            : l.classificacaoSituacaoComplemento!.trim(),
+    urgencia: l.urgencia,
+    ligadaSecretarioSaudeMt: l.ligadaSecretarioSaudeMt,
+    notificarAssessorParaInicioFluxo: false,
+  );
+}

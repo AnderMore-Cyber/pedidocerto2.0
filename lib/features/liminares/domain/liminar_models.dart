@@ -251,6 +251,7 @@ class HistoricoAlteracaoLiminar {
     required this.id,
     required this.quando,
     required this.usuario,
+    this.usuarioMatricula,
     required this.campo,
     required this.valorAnterior,
     required this.valorNovo,
@@ -260,6 +261,8 @@ class HistoricoAlteracaoLiminar {
   final String id;
   final DateTime quando;
   final String usuario;
+  /// Matrícula do operador no evento (persistida em JSON quando informada).
+  final String? usuarioMatricula;
   final String campo;
   final String valorAnterior;
   final String valorNovo;
@@ -451,6 +454,21 @@ class Liminar {
     }
     return status == StatusLiminar.cumprida || dataProtocoloCumprimento != null;
   }
+
+  /// Pelo menos uma pasta cumprida e outra ainda não (várias pastas citadas).
+  bool get cumprimentoParcial {
+    if (fluxoPastas.length < 2) return false;
+    final ok = fluxoPastas.where((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido).length;
+    return ok > 0 && ok < fluxoPastas.length;
+  }
+
+  /// Pastas ainda sem cumprimento protocolado (títulos amigáveis).
+  List<String> get titulosPastasPendentesCumprimento {
+    return [
+      for (final t in fluxoPastas)
+        if (t.situacaoCumprimento != SituacaoGeralLiminar.cumprido) t.pasta.tituloAmigavel,
+    ];
+  }
 }
 
 class RegistroCumprimentoDto {
@@ -461,6 +479,10 @@ class RegistroCumprimentoDto {
     required this.setorResponsavel,
     required this.numeroProtocolo,
     this.observacoes,
+    /// Com pastas citadas, o cumprimento deve ser registrado **por pasta** (1–5).
+    this.pastaNumero,
+    this.pastaTitulo,
+    this.usuarioRegistroNome,
   });
 
   final String liminarId;
@@ -469,6 +491,9 @@ class RegistroCumprimentoDto {
   final String setorResponsavel;
   final String numeroProtocolo;
   final String? observacoes;
+  final int? pastaNumero;
+  final String? pastaTitulo;
+  final String? usuarioRegistroNome;
 }
 
 /// Representante cadastrado no SisLiminar (`public.liminar_representantes`).

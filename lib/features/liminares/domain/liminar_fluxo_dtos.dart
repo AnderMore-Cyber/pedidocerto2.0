@@ -205,3 +205,56 @@ class EnviarMensagemChatInternoLiminarDto {
   final int pastaNumero;
   final LiminarChatPapel papel;
 }
+
+/// Primeiro passo após cadastro: notifica o assessor da pasta (trâmite simplificado).
+class TramiteNotificarAssessorPastaDto {
+  const TramiteNotificarAssessorPastaDto({
+    required this.liminarId,
+    required this.pastaNumero,
+    required this.usuarioNome,
+    this.usuarioMatricula,
+  });
+
+  final String liminarId;
+  final int pastaNumero;
+  final String usuarioNome;
+  final String? usuarioMatricula;
+}
+
+/// Assessor preenche processo / situação / observação e envia ao setor competente da pasta.
+class TramiteAssessorEnviarSetorDto {
+  const TramiteAssessorEnviarSetorDto({
+    required this.liminarId,
+    required this.pastaNumero,
+    required this.usuarioNome,
+    this.usuarioMatricula,
+    required this.processoRef,
+    required this.situacaoProcesso,
+    required this.observacao,
+  });
+
+  final String liminarId;
+  final int pastaNumero;
+  final String usuarioNome;
+  final String? usuarioMatricula;
+  final String processoRef;
+  final String situacaoProcesso;
+  final String observacao;
+}
+
+/// Setor devolve ao assessor da pasta com observação.
+class TramiteSetorEnviarAssessorDto {
+  const TramiteSetorEnviarAssessorDto({
+    required this.liminarId,
+    required this.pastaNumero,
+    required this.usuarioNome,
+    this.usuarioMatricula,
+    required this.observacao,
+  });
+
+  final String liminarId;
+  final int pastaNumero;
+  final String usuarioNome;
+  final String? usuarioMatricula;
+  final String observacao;
+}

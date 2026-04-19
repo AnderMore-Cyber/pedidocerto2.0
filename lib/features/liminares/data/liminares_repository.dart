@@ -46,11 +46,13 @@ abstract class LiminaresRepository {
   });
 
   /// Atualiza dados de cadastro já gravados; acrescenta entrada em [Liminar.historico] com editor e data/hora.
+  /// [historicoAdicionalAntesDaEdicao]: entradas gravadas **antes** do snapshot de `cadastro.edicao` (ex.: troca de vara, inclusão de item).
   Future<void> atualizarLiminarCadastro(
     String liminarId,
     LiminarCadastroDto dto, {
     required String editorNome,
     String? editorMatricula,
+    List<HistoricoAlteracaoLiminar>? historicoAdicionalAntesDaEdicao,
   });
 
   /// Liminar já cadastrada com o mesmo [processoSigadoc] (ex.: `SES-PRO-2026/16052`).
@@ -175,6 +177,15 @@ abstract class LiminaresRepository {
 
   /// Observação assessor ↔ setor na pasta ([LiminarTrilhaPasta.comunicacaoLog]).
   Future<void> registrarComunicacaoTrilhaPasta(RegistroComunicacaoTrilhaDto dto);
+
+  /// Trâmite simplificado: após cadastro, notifica o assessor da pasta.
+  Future<void> tramitarNotificarAssessorPasta(TramiteNotificarAssessorPastaDto dto);
+
+  /// Assessor envia ao setor com processo / situação / observação.
+  Future<void> tramitarAssessorEnviarAoSetor(TramiteAssessorEnviarSetorDto dto);
+
+  /// Setor devolve ao assessor da pasta.
+  Future<void> tramitarSetorEnviarAoAssessor(TramiteSetorEnviarAssessorDto dto);
 
   /// Mensagem no chat interno da liminar ([chat_interno_json]).
   Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto);

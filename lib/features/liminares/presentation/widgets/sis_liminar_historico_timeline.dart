@@ -6,9 +6,25 @@ import '../sis_liminar_theme.dart';
 
 String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
   final c = h.campo;
+  if (c.startsWith('tramite.pasta.')) {
+    final m = RegExp(r'tramite\.pasta\.(\d+)\.(.+)').firstMatch(c);
+    final n = m?.group(1) ?? '?';
+    final ac = m?.group(2) ?? '';
+    if (ac == 'notificar_assessor') return 'Trâmite · Pasta $n · envio ao assessor da pasta';
+    if (ac == 'assessor_para_setor') return 'Trâmite · Pasta $n · assessor → setor responsável';
+    if (ac == 'setor_para_assessor') return 'Trâmite · Pasta $n · setor → assessor da pasta';
+    return 'Trâmite · Pasta $n';
+  }
   if (c == 'cadastro') return 'Cadastro inicial';
+  if (c == 'cadastro.troca_vara_comarca') return 'Troca de comarca e vara de registro';
+  if (c == 'cadastro.inclusao_item') return 'Inclusão de item ao pedido';
   if (c == 'cadastro.edicao') return 'Edição de cadastro';
   if (c == 'cumprimento') return 'Cumprimento protocolado';
+  if (c.startsWith('cumprimento.pasta.')) {
+    final m = RegExp(r'cumprimento\.pasta\.(\d+)').firstMatch(c);
+    final n = m?.group(1) ?? '?';
+    return 'Cumprimento protocolado · pasta $n';
+  }
   if (c == 'chat.interno') return 'Mensagem no chat interno da pasta';
   if (c.startsWith('fluxo.envio_assessor')) return 'Envio ao assessor jurídico';
   if (c.startsWith('fluxo.comunicacao_pasta_')) {
@@ -31,40 +47,131 @@ String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
 }
 
 String _categoriaChip(String campo) {
-  if (campo == 'cadastro' || campo == 'cadastro.edicao' || campo == 'cumprimento') {
+  if (campo.startsWith('tramite.pasta.')) return 'Trâmite pastas';
+  if (campo == 'cadastro' ||
+      campo == 'cadastro.edicao' ||
+      campo == 'cadastro.troca_vara_comarca' ||
+      campo == 'cadastro.inclusao_item' ||
+      campo == 'cumprimento') {
     return 'Cadastro / cumprimento';
   }
+  if (campo.startsWith('cumprimento.pasta.')) return 'Cumprimento pastas';
   if (campo.startsWith('chat.')) return 'Chat';
   if (campo.startsWith('fluxo.comunicacao')) return 'Comunicação';
   if (campo.startsWith('fluxo')) return 'Fluxo';
   return 'Registro';
 }
 
+String _rotuloSecaoDetalhes(HistoricoAlteracaoLiminar h) {
+  if (h.campo.startsWith('tramite.pasta.')) return 'Dados do trâmite';
+  if (h.campo.startsWith('cumprimento.pasta.')) return 'Dados do cumprimento';
+  return 'Detalhes';
+}
+
 bool _mostrarBlocoResumoValor(HistoricoAlteracaoLiminar h, bool temDetalhes) {
   if (h.valorNovo.trim().isEmpty) return false;
   if (temDetalhes && h.campo == 'cadastro') return false;
+  if (temDetalhes && h.campo == 'cadastro.inclusao_item') return false;
+  if (temDetalhes && h.campo == 'cadastro.troca_vara_comarca') return false;
   if (temDetalhes && h.campo.startsWith('fluxo.comunicacao_pasta_')) return false;
   if (temDetalhes && h.campo == 'chat.interno') return false;
   if (temDetalhes && h.campo == 'cumprimento') return false;
+  if (temDetalhes && h.campo.startsWith('cumprimento.pasta.')) return false;
+  if (temDetalhes && h.campo.startsWith('tramite.pasta.')) return false;
   return true;
 }
 
 Color _corFaixa(String campo) {
-  if (campo == 'cadastro' || campo == 'cadastro.edicao' || campo == 'cumprimento') {
-    return SisLiminarTheme.primaryBlue;
+  if (campo.startsWith('tramite.pasta.')) return const Color(0xFF0F766E);
+  if (campo == 'cadastro' ||
+      campo == 'cadastro.edicao' ||
+      campo == 'cadastro.troca_vara_comarca' ||
+      campo == 'cadastro.inclusao_item' ||
+      campo == 'cumprimento') {
+    return const Color(0xFF1D4ED8);
   }
-  if (campo.startsWith('chat.')) return const Color(0xFF00897B);
-  if (campo.startsWith('fluxo.comunicacao')) return const Color(0xFF6A1B9A);
-  if (campo.startsWith('fluxo')) return const Color(0xFF5C6BC0);
-  return SisLiminarTheme.sidebarBg;
+  if (campo.startsWith('cumprimento.pasta.')) return const Color(0xFF059669);
+  if (campo.startsWith('chat.')) return const Color(0xFF0F766E);
+  if (campo.startsWith('fluxo.comunicacao')) return const Color(0xFF7C3AED);
+  if (campo.startsWith('fluxo')) return const Color(0xFF4F46E5);
+  return const Color(0xFF334155);
+}
+
+/// Faixa com seta: envios e retornos ficam explícitos na linha do tempo.
+class _IndicadorMovimento {
+  const _IndicadorMovimento({
+    required this.rotulo,
+    required this.icone,
+    required this.corPrimaria,
+    required this.corFundo,
+  });
+
+  final String rotulo;
+  final IconData icone;
+  final Color corPrimaria;
+  final Color corFundo;
+
+  static _IndicadorMovimento? paraCampo(String campo) {
+    final c = campo;
+    if (c.startsWith('fluxo.envio_assessor')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Enviado ao assessor jurídico',
+        icone: Icons.arrow_forward_rounded,
+        corPrimaria: Color(0xFFEA580C),
+        corFundo: Color(0xFFFFF7ED),
+      );
+    }
+    if (c.startsWith('fluxo.encaminhamento')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Encaminhado',
+        icone: Icons.forward_rounded,
+        corPrimaria: Color(0xFFCA8A04),
+        corFundo: Color(0xFFFEFCE8),
+      );
+    }
+    if (c.contains('notificar_assessor')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Enviado · notificação ao assessor da pasta',
+        icone: Icons.send_rounded,
+        corPrimaria: Color(0xFFEA580C),
+        corFundo: Color(0xFFFFF7ED),
+      );
+    }
+    if (c.contains('assessor_para_setor')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Enviado ao setor responsável',
+        icone: Icons.arrow_right_alt_rounded,
+        corPrimaria: Color(0xFF2563EB),
+        corFundo: Color(0xFFEFF6FF),
+      );
+    }
+    if (c.contains('setor_para_assessor')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Retorno ao assessor da pasta',
+        icone: Icons.keyboard_return_rounded,
+        corPrimaria: Color(0xFF0D9488),
+        corFundo: Color(0xFFF0FDFA),
+      );
+    }
+    if (c.startsWith('fluxo.comunicacao_pasta_')) {
+      return const _IndicadorMovimento(
+        rotulo: 'Comunicação registrada (assessor ↔ setor)',
+        icone: Icons.swap_horiz_rounded,
+        corPrimaria: Color(0xFF7C3AED),
+        corFundo: Color(0xFFF5F3FF),
+      );
+    }
+    return null;
+  }
 }
 
 /// Linha do tempo do histórico da liminar (mais recente primeiro).
-/// Layout em [Column] + [Expanded] + [ListView] para funcionar dentro de [SizedBox.expand] (web/desktop).
 class SisLiminarHistoricoTimeline extends StatelessWidget {
   const SisLiminarHistoricoTimeline({super.key, required this.eventos});
 
   final List<HistoricoAlteracaoLiminar> eventos;
+
+  static const _bgPagina = Color(0xFFE8EEF7);
 
   @override
   Widget build(BuildContext context) {
@@ -72,244 +179,421 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     final df = DateFormat("dd/MM/yyyy 'às' HH:mm:ss", 'pt_BR');
     final narrow = MediaQuery.sizeOf(context).width < 520;
 
-    return Material(
-      color: SisLiminarTheme.pageBg,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ColoredBox(
+      color: _bgPagina,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border(
-                bottom: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+          _cabecalho(theme),
+          if (eventos.isEmpty)
+            _vazio(theme)
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < eventos.length; i++) ...[
+                    _itemTimeline(
+                      theme: theme,
+                      df: df,
+                      narrow: narrow,
+                      h: eventos[i],
+                      isFirst: i == 0,
+                      isLast: i == eventos.length - 1,
+                    ),
+                  ],
+                ],
               ),
             ),
-            child: Row(
+        ],
+      ),
+    );
+  }
+
+  Widget _cabecalho(ThemeData theme) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF1E3A5F),
+            Color(0xFF2563EB),
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x400F172A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.history_toggle_off_rounded, color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.manage_history_rounded, color: SisLiminarTheme.sidebarBg, size: 26),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Histórico de eventos',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: SisLiminarTheme.sidebarBg,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Mais recente primeiro · ${eventos.length} registro(s)',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                Text(
+                  'Histórico de eventos',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Mais recente primeiro · ${eventos.length} registro(s)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Setas indicam envios e retornos entre assessor e setor.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    height: 1.25,
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: eventos.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.event_note_outlined, size: 48, color: Colors.grey.shade400),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Nenhuma alteração registrada',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Eventos de cadastro, fluxo e comunicação aparecerão aqui.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.35,
-                            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _vazio(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 40, 20, 48),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: SisLiminarTheme.outline),
+          boxShadow: SisLiminarTheme.cardShadow,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFEFF6FF),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.event_note_outlined, size: 40, color: Colors.blue.shade700),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Nenhum evento na linha do tempo',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: const Color(0xFF1E293B),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Cadastro, envios ao assessor, trâmites por pasta e comunicações passam a aparecer aqui automaticamente.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: const Color(0xFF64748B),
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _itemTimeline({
+    required ThemeData theme,
+    required DateFormat df,
+    required bool narrow,
+    required HistoricoAlteracaoLiminar h,
+    required bool isFirst,
+    required bool isLast,
+  }) {
+    final cor = _corFaixa(h.campo);
+    final mov = _IndicadorMovimento.paraCampo(h.campo);
+    const trilho = Color(0xFFCBD5E1);
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 28,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.topCenter,
+              children: [
+                Positioned(
+                  left: 11,
+                  top: isFirst ? 7 : 0,
+                  bottom: isLast ? 7 : 0,
+                  child: Container(
+                    width: 3,
+                    color: (isFirst && isLast) ? Colors.transparent : trilho,
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: cor,
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: cor.withValues(alpha: 0.45),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
                         ],
                       ),
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    physics: const ClampingScrollPhysics(),
-                    itemCount: eventos.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) {
-                      final h = eventos[i];
-                      final cor = _corFaixa(h.campo);
-                      final cat = _categoriaChip(h.campo);
-                      final titulo = _tituloAmigavel(h);
-                      final linhasDet = h.detalhes;
-                      final temDet = linhasDet.isNotEmpty;
-                      final mostrarResumo = _mostrarBlocoResumoValor(h, temDet);
-
-                      return DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-                          ),
-                          boxShadow: SisLiminarTheme.cardShadow,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                              width: 4,
-                              decoration: BoxDecoration(
-                                color: cor,
-                                borderRadius: const BorderRadius.horizontal(left: Radius.circular(11)),
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        children: [
-                                          Chip(
-                                            label: Text(
-                                              cat,
-                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                                            ),
-                                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                                            visualDensity: VisualDensity.compact,
-                                            backgroundColor: cor.withValues(alpha: 0.12),
-                                            side: BorderSide.none,
-                                          ),
-                                          Text(
-                                            df.format(h.quando.toLocal()),
-                                            style: theme.textTheme.labelSmall?.copyWith(
-                                              color: theme.colorScheme.onSurfaceVariant,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        titulo,
-                                        style: theme.textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          height: 1.25,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        h.usuario.trim().isEmpty ? '—' : h.usuario.trim(),
-                                        style: theme.textTheme.bodySmall?.copyWith(
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      if (h.campo == 'cadastro.edicao') ...[
-                                        const SizedBox(height: 6),
-                                        SelectableText(
-                                          h.valorNovo,
-                                          style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-                                        ),
-                                      ] else if (mostrarResumo) ...[
-                                        const SizedBox(height: 8),
-                                        Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: SelectableText(
-                                            h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim(),
-                                            style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-                                          ),
-                                        ),
-                                      ],
-                                      if (linhasDet.isNotEmpty) ...[
-                                        const SizedBox(height: 10),
-                                        Text(
-                                          'Detalhes',
-                                          style: theme.textTheme.labelLarge?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                            color: SisLiminarTheme.sidebarBg,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        for (final d in linhasDet) ...[
-                                          Padding(
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                            child: narrow
-                                                ? Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                                    children: [
-                                                      Text(
-                                                        d.rotulo,
-                                                        style: theme.textTheme.labelSmall?.copyWith(
-                                                          fontWeight: FontWeight.w700,
-                                                          color: theme.colorScheme.onSurfaceVariant,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      SelectableText(
-                                                        d.valor,
-                                                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-                                                      ),
-                                                    ],
-                                                  )
-                                                : Row(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      SizedBox(
-                                                        width: 140,
-                                                        child: Text(
-                                                          d.rotulo,
-                                                          style: theme.textTheme.labelSmall?.copyWith(
-                                                            fontWeight: FontWeight.w700,
-                                                            color: theme.colorScheme.onSurfaceVariant,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      Expanded(
-                                                        child: SelectableText(
-                                                          d.valor,
-                                                          style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                          ),
-                                        ],
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                      );
-                    },
                   ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
+              child: _cartaoEvento(theme, df, narrow, h, mov, cor),
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _cartaoEvento(
+    ThemeData theme,
+    DateFormat df,
+    bool narrow,
+    HistoricoAlteracaoLiminar h,
+    _IndicadorMovimento? mov,
+    Color corFaixa,
+  ) {
+    final cat = _categoriaChip(h.campo);
+    final titulo = _tituloAmigavel(h);
+    final linhasDet = h.detalhes;
+    final temDet = linhasDet.isNotEmpty;
+    final mostrarResumo = _mostrarBlocoResumoValor(h, temDet);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFCBD5E1).withValues(alpha: 0.85)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x140F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 6,
+              color: corFaixa,
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (mov != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: mov.corFundo,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: mov.corPrimaria.withValues(alpha: 0.22)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(mov.icone, size: 20, color: mov.corPrimaria),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                mov.rotulo,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: mov.corPrimaria,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Chip(
+                          label: Text(
+                            cat,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: corFaixa.withValues(alpha: 0.12),
+                          side: BorderSide(color: corFaixa.withValues(alpha: 0.35)),
+                        ),
+                        Text(
+                          df.format(h.quando.toLocal()),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      titulo,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        height: 1.25,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Quem registrou: ${h.usuario.trim().isEmpty ? '—' : h.usuario.trim()}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF64748B),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (h.campo == 'cadastro.edicao') ...[
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        h.valorNovo,
+                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                      ),
+                    ] else if (mostrarResumo) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: SelectableText(
+                          h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim(),
+                          style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                        ),
+                      ),
+                    ],
+                    if (linhasDet.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        _rotuloSecaoDetalhes(h),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF1E3A5F),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final d in linhasDet) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: narrow
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      d.rotulo,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    SelectableText(
+                                      d.valor,
+                                      style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: 160,
+                                      child: Text(
+                                        d.rotulo,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: SelectableText(
+                                        d.valor,
+                                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

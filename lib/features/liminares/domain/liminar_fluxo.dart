@@ -1,7 +1,7 @@
 import 'liminar_models.dart';
 import 'liminar_rules.dart';
 
-/// Monta as etapas do fluxo para a aba "Fluxo e prazos" e o painel estratégico.
+/// Monta as etapas do fluxo (linha do tempo estratégica) a partir dos campos da liminar.
 List<EtapaFluxoLiminar> etapasFluxoDe(Liminar l, [DateTime? agoraRef]) {
   final agora = agoraRef ?? DateTime.now();
 

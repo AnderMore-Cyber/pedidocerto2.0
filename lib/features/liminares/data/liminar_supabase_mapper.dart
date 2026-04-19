@@ -143,6 +143,19 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
           m['manifestacao_cumprimento_parcial_setor']?.toString(),
       manifestacaoCumprimentoParcialEm:
           _parseTs(m['manifestacao_cumprimento_parcial_em']),
+      tramitePendencia: () {
+        final s = (m['tramite_pendencia']?.toString() ?? '').trim();
+        return s.isEmpty ? null : s;
+      }(),
+      tramiteSolicitacaoAoAssessorEm: _parseTs(m['tramite_solicitacao_ao_assessor_em']),
+      tramiteUltimoEnvioAoSetorEm: _parseTs(m['tramite_ultimo_envio_ao_setor_em']),
+      tramiteUltimoRetornoAoAssessorEm: _parseTs(m['tramite_ultimo_retorno_ao_assessor_em']),
+      tramiteProcessoRef: m['tramite_processo_ref']?.toString(),
+      tramiteSituacaoProcesso: m['tramite_situacao_processo']?.toString(),
+      tramiteObservacaoAssessor: m['tramite_observacao_assessor']?.toString(),
+      tramiteObservacaoSetor: m['tramite_observacao_setor']?.toString(),
+      cumprimentoRegistradoEm: _parseTs(m['cumprimento_registrado_em']),
+      cumprimentoProtocoloResumo: m['cumprimento_protocolo_resumo']?.toString(),
       comunicacaoLog: _parseComunicacaoLog(m['comunicacao_log']),
     );
     out.add(t);
@@ -267,6 +280,25 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
         'manifestacao_cumprimento_parcial_setor': t.manifestacaoCumprimentoParcialSetor,
         'manifestacao_cumprimento_parcial_em':
             t.manifestacaoCumprimentoParcialEm?.toUtc().toIso8601String(),
+        if (t.tramitePendencia != null && t.tramitePendencia!.trim().isNotEmpty)
+          'tramite_pendencia': t.tramitePendencia!.trim(),
+        'tramite_solicitacao_ao_assessor_em':
+            t.tramiteSolicitacaoAoAssessorEm?.toUtc().toIso8601String(),
+        'tramite_ultimo_envio_ao_setor_em': t.tramiteUltimoEnvioAoSetorEm?.toUtc().toIso8601String(),
+        'tramite_ultimo_retorno_ao_assessor_em':
+            t.tramiteUltimoRetornoAoAssessorEm?.toUtc().toIso8601String(),
+        if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
+          'tramite_processo_ref': t.tramiteProcessoRef!.trim(),
+        if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
+          'tramite_situacao_processo': t.tramiteSituacaoProcesso!.trim(),
+        if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
+          'tramite_observacao_assessor': t.tramiteObservacaoAssessor!.trim(),
+        if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true)
+          'tramite_observacao_setor': t.tramiteObservacaoSetor!.trim(),
+        if (t.cumprimentoRegistradoEm != null)
+          'cumprimento_registrado_em': t.cumprimentoRegistradoEm!.toUtc().toIso8601String(),
+        if (t.cumprimentoProtocoloResumo?.trim().isNotEmpty == true)
+          'cumprimento_protocolo_resumo': t.cumprimentoProtocoloResumo!.trim(),
         if (t.comunicacaoLog.isNotEmpty)
           'comunicacao_log': [
             for (final c in t.comunicacaoLog)
@@ -309,7 +341,7 @@ List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
     if (e is! Map) continue;
     final m = Map<String, dynamic>.from(e);
     final id = m['id']?.toString() ?? '';
-    final q = _parseTs(m['quando']);
+    final q = _parseTs(m['quando']) ?? _parseTs(m['data']) ?? _parseTs(m['timestamp']);
     if (q == null) continue;
     final detRaw = m['detalhes'];
     final detalhes = <HistoricoDetalheItem>[];
@@ -323,11 +355,14 @@ List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
         detalhes.add(HistoricoDetalheItem(rotulo: r, valor: v));
       }
     }
+    final matRaw = m['usuario_matricula'] ?? m['usuarioMatricula'];
+    final matStr = matRaw?.toString().trim();
     out.add(
       HistoricoAlteracaoLiminar(
         id: id,
         quando: q,
         usuario: m['usuario']?.toString() ?? '',
+        usuarioMatricula: (matStr != null && matStr.isNotEmpty) ? matStr : null,
         campo: m['campo']?.toString() ?? '',
         valorAnterior: m['valor_anterior']?.toString() ?? m['valorAnterior']?.toString() ?? '',
         valorNovo: m['valor_novo']?.toString() ?? m['valorNovo']?.toString() ?? '',
@@ -357,6 +392,33 @@ List<AnexoLiminar> _parseAnexos(dynamic v) {
     );
   }
   return out;
+}
+
+/// Se [historico_json] vier vazio ou com itens sem data legível, gera ao menos o evento de cadastro.
+List<HistoricoAlteracaoLiminar> _historicoOuSintese(Map<String, dynamic> row) {
+  final parsed = _parseHistorico(row['historico_json']);
+  if (parsed.isNotEmpty) return parsed;
+  final id = row['id']?.toString() ?? '';
+  final reg = _parseTs(row['registrado_em']);
+  final dr = _parseTs(row['data_recebimento']);
+  final q = reg ?? dr;
+  if (q == null) return [];
+  final sig = row['processo_sigadoc']?.toString().trim() ?? '';
+  return [
+    HistoricoAlteracaoLiminar(
+      id: '${id}_sintese-cadastro',
+      quando: q,
+      usuario: row['registrante_nome']?.toString().trim() ?? '—',
+      campo: 'cadastro',
+      valorAnterior: '',
+      valorNovo:
+          'Cadastro inicial no SisLiminar (evento reconstruído a partir da data de registro quando o histórico em JSON veio vazio ou ilegível).',
+      detalhes: [
+        if (sig.isNotEmpty)
+          HistoricoDetalheItem(rotulo: 'Protocolo administrativo (SES-PRO)', valor: sig),
+      ],
+    ),
+  ];
 }
 
 /// Linha `public.liminares` → [Liminar].
@@ -431,7 +493,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     urgencia: row['urgencia'] == true,
     ligadaSecretarioSaudeMt: row['ligada_secretario_saude_mt'] == true,
     anexos: _parseAnexos(row['anexos_json']),
-    historico: _parseHistorico(row['historico_json']),
+    historico: _historicoOuSintese(row),
     atendimentoItens: parseAtendimentoItensJson(row['atendimento_itens_json']),
     fluxoPastas: parseFluxoPastasJson(row['fluxo_pastas_json']),
     chatInterno: parseChatInternoJson(row['chat_interno_json']),
@@ -445,6 +507,8 @@ List<Map<String, dynamic>> historicoToJsonList(List<HistoricoAlteracaoLiminar> l
           'id': h.id,
           'quando': h.quando.toIso8601String(),
           'usuario': h.usuario,
+          if (h.usuarioMatricula != null && h.usuarioMatricula!.trim().isNotEmpty)
+            'usuario_matricula': h.usuarioMatricula!.trim(),
           'campo': h.campo,
           'valor_anterior': h.valorAnterior,
           'valor_novo': h.valorNovo,
@@ -519,18 +583,21 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   String? cpfCns,
   required String protocoloRegistro,
 }) {
-  final agoraHist = DateTime.now().toUtc().toIso8601String();
+  final agoraMs = DateTime.now().millisecondsSinceEpoch;
+  final agoraHist = DateTime.fromMillisecondsSinceEpoch(agoraMs, isUtc: true).toIso8601String();
   final nomePacTrim = nomePaciente.trim();
   final detCad = historicoDetalhesSnapshotCadastroDto(
     dto,
     prazoFinal: prazoFinal,
     nomePaciente: nomePacTrim,
   );
+  final matHist = dto.registranteMatricula.trim();
   final hist = <Map<String, dynamic>>[
     {
-      'id': 'h-${DateTime.now().millisecondsSinceEpoch}',
+      'id': 'h-$agoraMs',
       'quando': agoraHist,
       'usuario': historicoAutorNome,
+      if (matHist.isNotEmpty) 'usuario_matricula': matHist,
       'campo': 'cadastro',
       'valor_anterior': '',
       'valor_novo': 'Liminar cadastrada no SisLiminar',
@@ -540,9 +607,10 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     },
     if (dto.notificarAssessorParaInicioFluxo)
       {
-        'id': 'h-${DateTime.now().millisecondsSinceEpoch}-env',
+        'id': 'h-${agoraMs + 1}-env',
         'quando': agoraHist,
         'usuario': historicoAutorNome,
+        if (matHist.isNotEmpty) 'usuario_matricula': matHist,
         'campo': 'fluxo.envio_assessor',
         'valor_anterior': '—',
         'valor_novo':
