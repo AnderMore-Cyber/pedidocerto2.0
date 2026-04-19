@@ -79,7 +79,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
         Text(
           'Cada pasta corresponde ao setor de referência no encaminhamento. '
           'Inclua itens pelos chips da seção «O que se pede na liminar» acima (Medicamento, Procedimento, Busca por leito, '
-          'Home Care, Especialidade Médica). Acolhimento (Pasta 4): chip «Acolhimento» e «Editar itens de Acolhimento».',
+          'Transferência hospitalar, Home Care, Especialidade Médica). Acolhimento (Pasta 4): chip «Acolhimento» e «Editar itens de Acolhimento».',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 12),

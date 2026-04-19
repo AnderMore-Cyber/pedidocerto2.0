@@ -14,6 +14,7 @@ class PastaAssessoramentoKpi {
     required this.aguardandoManifestacao,
     required this.novasUltimos30Dias,
     required this.alertasNaoLidosDestaPasta,
+    required this.prioridadeSecretarioSaudeMt,
   });
 
   final PastaAssessoramento pasta;
@@ -25,6 +26,8 @@ class PastaAssessoramentoKpi {
   final int aguardandoManifestacao;
   final int novasUltimos30Dias;
   final int alertasNaoLidosDestaPasta;
+  /// Ativas com ligação direta ao Secretário de Saúde de MT (prioridade máxima).
+  final int prioridadeSecretarioSaudeMt;
 
   int get emAberto =>
       aCumprir + emCumprimento + atrasadas + aguardandoManifestacao;
@@ -62,10 +65,12 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
     var atrasadas = 0;
     var aguardando = 0;
     var novas30 = 0;
+    var priSecMt = 0;
 
     for (final l in conj) {
       final ref = l.registradoEm ?? l.dataRecebimento;
       if (!ref.isBefore(limite30)) novas30++;
+      if (!l.isCumprida && l.ligadaSecretarioSaudeMt) priSecMt++;
 
       // Alinhado à ficha/lista: cumprida só quando todas as pastas citadas cumpriram.
       final st = statusParaExibicao(l, agora);
@@ -98,6 +103,7 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
       aguardandoManifestacao: aguardando,
       novasUltimos30Dias: novas30,
       alertasNaoLidosDestaPasta: naoLidosPasta(pasta),
+      prioridadeSecretarioSaudeMt: priSecMt,
     );
   }
 

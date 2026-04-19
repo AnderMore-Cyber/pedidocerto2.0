@@ -13,6 +13,7 @@ import '../domain/liminar_models.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
@@ -97,6 +98,20 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       );
   }
 
+  /// Recarrega uma linha de [liminares] no cache sem refazer a lista inteira.
+  Future<void> _reloadLiminarRowIntoCache(String id) async {
+    final row = await _c.from(_tLim).select().eq('id', id).maybeSingle();
+    if (row == null) return;
+    final lim = liminarFromSupabaseRow(Map<String, dynamic>.from(row as Map));
+    final i = _items.indexWhere((e) => e.id == id);
+    if (i >= 0) {
+      _items[i] = lim;
+    } else {
+      _items.add(lim);
+    }
+    _syncStatuses();
+  }
+
   void _syncStatuses() {
     final agora = DateTime.now();
     for (final l in _items) {
@@ -149,6 +164,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       return null;
     }
   }
+
+  @override
+  Future<void> refreshLiminarCache(String id) => _reloadLiminarRowIntoCache(id);
 
   @override
   DashboardMetrics getDashboardMetrics() {
@@ -598,6 +616,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     required String editorNome,
     String? editorMatricula,
   }) async {
+    await _reloadLiminarRowIntoCache(liminarId);
     final l = getById(liminarId);
     if (l == null) {
       throw StateError('Liminar não encontrada.');
@@ -635,6 +654,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           campo: 'cadastro.edicao',
           valorAnterior: '—',
           valorNovo: textoHist,
+          detalhes: historicoDetalhesSnapshotCadastroDto(
+            dto,
+            prazoFinal: prazo,
+            nomePaciente: pac.nomeCompleto,
+          ),
         ),
       );
 
@@ -660,6 +684,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> registrarCumprimento(RegistroCumprimentoDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
     final l = getById(dto.liminarId);
     if (l == null) return;
 
@@ -672,6 +697,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           campo: 'cumprimento',
           valorAnterior: '-',
           valorNovo: dto.numeroProtocolo,
+          detalhes: historicoDetalhesCumprimento(dto),
         ),
       );
 
@@ -970,6 +996,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     required String usuarioNome,
     String? setorOperadorCompetenteId,
   }) async {
+    await _reloadLiminarRowIntoCache(liminarId);
     final l = getById(liminarId);
     if (l == null) return;
     final agora = DateTime.now().toUtc();
@@ -1103,6 +1130,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
     final l = getById(dto.liminarId);
     if (l == null) return;
     final agora = DateTime.now().toUtc();
@@ -1132,6 +1160,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
     final l = getById(dto.liminarId);
     if (l == null) return;
     final agora = DateTime.now().toUtc();
@@ -1194,6 +1223,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> registrarAcaoOperacionalTrilhaPasta(RegistroAcaoOperacionalTrilhaDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
     final l = getById(dto.liminarId);
     if (l == null) return;
     LiminarTrilhaPasta? trilha;
@@ -1246,7 +1276,75 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<void> registrarComunicacaoTrilhaPasta(RegistroComunicacaoTrilhaDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    if (!registroComunicacaoTrilhaDtoTemConteudo(dto)) return;
+    final textoPersistido = comunicacaoTrilhaTextoPersistido(dto);
+    LiminarTrilhaPasta? trilha;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == dto.pastaNumero) {
+        trilha = t;
+        break;
+      }
+    }
+    if (trilha == null) return;
+    final agora = DateTime.now().toUtc();
+    final papel = dto.papel.trim().toLowerCase();
+    final p = papel == 'setor' ? 'setor' : 'assessor';
+    final nums =
+        dto.numerosDocumento.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    trilha.comunicacaoLog.add(
+      ComunicacaoTrilhaEntrada(
+        quando: agora,
+        papel: p,
+        texto: textoPersistido,
+        usuarioNome: dto.usuarioNome.trim(),
+        documentoElaborado: dto.documentoElaborado?.trim(),
+        situacao: dto.situacao?.trim(),
+        numerosDocumento: nums,
+        solicitadoProvidenciasSetor: dto.solicitadoProvidenciasSetor,
+        liminarConcluida: dto.liminarConcluida,
+        observacaoSetor: dto.observacaoSetor?.trim(),
+        acompanhamentoPaciente: dto.acompanhamentoPaciente?.trim(),
+      ),
+    );
+    if (p == 'setor' && dto.liminarConcluida != null) {
+      trilha.situacaoCumprimento = dto.liminarConcluida!
+          ? SituacaoGeralLiminar.cumprido
+          : SituacaoGeralLiminar.emCumprimento;
+    }
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final resumoHist = textoPersistido.length > 80
+        ? '${textoPersistido.substring(0, 80)}…'
+        : textoPersistido;
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${DateTime.now().millisecondsSinceEpoch}-com',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        campo: 'fluxo.comunicacao_pasta_${dto.pastaNumero}',
+        valorAnterior: '—',
+        valorNovo: '${p == 'setor' ? 'Setor' : 'Assessor'}: $resumoHist',
+        detalhes: historicoDetalhesComunicacaoTrilha(dto),
+      ),
+    );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(l.historico),
+      'situacao_geral': l.situacaoGeral.dbValue,
+      'situacao_atual': 'Comunicação · Pasta ${dto.pastaNumero} · ${p == 'setor' ? 'setor' : 'assessor'}',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
   Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
     final l = getById(dto.liminarId);
     if (l == null) return;
     final tx = dto.texto.trim();
@@ -1270,6 +1368,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         campo: 'chat.interno',
         valorAnterior: '—',
         valorNovo: '${dto.papel.labelPt} · Pasta ${dto.pastaNumero}',
+        detalhes: historicoDetalhesChatInterno(
+          pastaNumero: dto.pastaNumero,
+          papelLabel: dto.papel.labelPt,
+          mensagem: tx,
+        ),
       ),
     );
     await _c.from(_tLim).update({

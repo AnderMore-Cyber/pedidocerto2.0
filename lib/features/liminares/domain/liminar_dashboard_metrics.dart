@@ -14,6 +14,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   var cumprSem = 0;
   var atraso = 0;
   var aguard = 0;
+  var secMt = 0;
   double valorRisco = 0;
 
   final porStatus = <StatusLiminar, int>{for (final s in StatusLiminar.values) s: 0};
@@ -49,6 +50,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
       }
     }
     if (l.status == StatusLiminar.aguardandoManifestacao) aguard++;
+    if (l.ligadaSecretarioSaudeMt) secMt++;
     // Soma dos valores da causa de todas as liminares ainda não cumpridas (carteira em litígio).
     valorRisco += l.valorCausa ?? 0;
   }
@@ -73,6 +75,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
     emAtraso: atraso,
     aguardandoManifestacao: aguard,
     valorEmRisco: valorRisco,
+    ativasLigadasSecretarioSaudeMt: secMt,
     porStatus: porStatus,
     porComarca: porComarca,
     entradasPorDia: entradas,

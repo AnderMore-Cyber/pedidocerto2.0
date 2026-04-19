@@ -1,6 +1,51 @@
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
 
+/// Mensagem entre assessor da pasta e setor (persistida em `fluxo_pastas_json.comunicacao_log`).
+class ComunicacaoTrilhaEntrada {
+  const ComunicacaoTrilhaEntrada({
+    required this.quando,
+    required this.papel,
+    required this.texto,
+    required this.usuarioNome,
+    this.documentoElaborado,
+    this.situacao,
+    this.numerosDocumento = const [],
+    this.solicitadoProvidenciasSetor = false,
+    this.liminarConcluida,
+    this.observacaoSetor,
+    this.acompanhamentoPaciente,
+  });
+
+  final DateTime quando;
+  /// `assessor` ou `setor`
+  final String papel;
+  /// Detalhe livre ou resumo (sempre preenchido na persistência para leituras antigas).
+  final String texto;
+  final String usuarioNome;
+
+  /// Referência do documento elaborado (assessor → setor).
+  final String? documentoElaborado;
+
+  /// Situação narrada pelo assessor.
+  final String? situacao;
+
+  /// Um ou mais números de documento (ofício, memorando, SEI etc.).
+  final List<String> numerosDocumento;
+
+  /// Assessor marcou solicitação formal de providências ao setor responsável.
+  final bool solicitadoProvidenciasSetor;
+
+  /// Setor informa se a liminar está concluída nesta pasta (`null` = não informado neste registro).
+  final bool? liminarConcluida;
+
+  /// Observação adicional do setor (além do parecer em [texto]).
+  final String? observacaoSetor;
+
+  /// `alta`, `obito` ou vazio — desfecho clínico para o parecer do setor.
+  final String? acompanhamentoPaciente;
+}
+
 /// Tramitação esperada **por pasta de assessoramento** citada na liminar (1–5).
 /// Complementa o fluxo institucional único em [Liminar] (envio assessor / setor global).
 class LiminarTrilhaPasta {
@@ -27,7 +72,8 @@ class LiminarTrilhaPasta {
     this.informouAssessorDaPastaEm,
     this.manifestacaoCumprimentoParcialSetor,
     this.manifestacaoCumprimentoParcialEm,
-  });
+    List<ComunicacaoTrilhaEntrada>? comunicacaoLog,
+  }) : comunicacaoLog = List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
 
   final PastaAssessoramento pasta;
 
@@ -72,6 +118,9 @@ class LiminarTrilhaPasta {
   DateTime? informouAssessorDaPastaEm;
   String? manifestacaoCumprimentoParcialSetor;
   DateTime? manifestacaoCumprimentoParcialEm;
+
+  /// Observações trocadas entre assessor da pasta e setor (não substitui marcos operacionais).
+  final List<ComunicacaoTrilhaEntrada> comunicacaoLog;
 
   /// 0–1: trilha administrativa (6 marcos) + marcos operacionais (SAF ou vaga SUS), quando aplicável.
   double get progresso {
@@ -195,16 +244,50 @@ bool usuarioPodeRegistrarOperacaoNaTrilha({
   bool isAdministradorSistema = false,
 }) {
   if (isAdministradorSistema) return true;
+  if (usuarioEhAssessorDaPastaNaTrilha(
+        trilha: trilha,
+        setores: setores,
+        usuarioId: usuarioId,
+      ) ||
+      usuarioEhResponsavelSetorNaTrilha(
+        trilha: trilha,
+        setores: setores,
+        usuarioId: usuarioId,
+        meuSetorCompetenteId: meuSetorCompetenteId,
+      )) {
+    return true;
+  }
+  return false;
+}
+
+/// Usuário logado é assessor da pasta (módulo jurídico) nesta trilha.
+bool usuarioEhAssessorDaPastaNaTrilha({
+  required LiminarTrilhaPasta trilha,
+  required List<LiminarSetor> setores,
+  required String? usuarioId,
+}) {
+  final uid = usuarioId?.trim();
+  if (uid == null || uid.isEmpty) return false;
+  final n = trilha.pasta.numero;
+  for (final s in setores) {
+    if (!s.ativo || s.assessoramentoPasta != n) continue;
+    if (s.assessoresPastaUsuarioIds.any((x) => x.trim() == uid)) return true;
+  }
+  return false;
+}
+
+/// Usuário logado é responsável do setor (ou setor sem lista explícita) nesta trilha.
+bool usuarioEhResponsavelSetorNaTrilha({
+  required LiminarTrilhaPasta trilha,
+  required List<LiminarSetor> setores,
+  required String? usuarioId,
+  required String? meuSetorCompetenteId,
+}) {
   final uid = usuarioId?.trim();
   final sid = meuSetorCompetenteId?.trim();
   final n = trilha.pasta.numero;
   for (final s in setores) {
     if (!s.ativo || s.assessoramentoPasta != n) continue;
-    if (uid != null &&
-        uid.isNotEmpty &&
-        s.assessoresPastaUsuarioIds.any((x) => x.trim() == uid)) {
-      return true;
-    }
     if (sid != null && sid.isNotEmpty && s.id.trim() == sid) {
       final resp = s.responsaveisSetorUsuarioIds;
       if (resp.isEmpty) return true;

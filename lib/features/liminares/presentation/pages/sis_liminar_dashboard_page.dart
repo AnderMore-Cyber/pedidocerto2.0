@@ -6,7 +6,6 @@ import '../../data/liminares_repository.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_dashboard_kpi_filter.dart';
 import '../../domain/liminar_dashboard_metrics.dart';
-import '../../domain/liminar_fluxo_inteligencia.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
@@ -62,7 +61,11 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
             ? criticasBase
             : criticasBase.where((l) => idsFiltrados.contains(l.id)))
         .take(10)
-        .toList();
+        .toList()
+      ..sort((a, b) {
+        if (a.ligadaSecretarioSaudeMt == b.ligadaSecretarioSaudeMt) return 0;
+        return a.ligadaSecretarioSaudeMt ? -1 : 1;
+      });
 
     final prox7Base = widget.repo.getProximos7Dias();
     final prox7 = _filtroKpi == DashboardKpiFiltro.nenhum
@@ -95,52 +98,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 const SizedBox(height: 18),
                 _painelPastasAssessoramento(context, kpisPastas, _filtroKpi),
                 const SizedBox(height: 18),
-                _painelEstrategicoFluxo(
-                  context,
-                  theme,
-                  filtrados,
-                  agora,
-                  widget.onAbrirLiminar,
-                  kpisPastas,
-                ),
-                const SizedBox(height: 18),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final wide = c.maxWidth > 1100;
-                    if (wide) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: _chartStatus(context, m),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _chartLinha(context, filtrados, agora),
-                          ),
-                        ],
-                      );
-                    }
-                    if (c.maxWidth > 720) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _chartStatus(context, m)),
-                          const SizedBox(width: 14),
-                          Expanded(child: _chartLinha(context, filtrados, agora)),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _chartStatus(context, m),
-                        const SizedBox(height: 14),
-                        _chartLinha(context, filtrados, agora),
-                      ],
-                    );
-                  },
-                ),
+                _chartLinha(context, filtrados, agora),
                 const SizedBox(height: 18),
                 LayoutBuilder(
                   builder: (context, c) {
@@ -276,8 +234,8 @@ Widget _painelPastasAssessoramento(
   return _DashboardCard(
     title: 'Assessoramento por pasta',
     subtitle:
-        'Competência por tipo de pedido: quantas liminares tocaram cada pasta, o que segue em aberto e alertas novos não lidos.'
-        '${filtroKpi != DashboardKpiFiltro.nenhum ? ' Números filtrados pelo KPI selecionado acima.' : ''}',
+        'Volume na competência, filas operacionais, atrasos, prioridade institucional (Secretário de Saúde MT) e novidades.'
+        '${filtroKpi != DashboardKpiFiltro.nenhum ? ' Valores conforme o filtro do painel superior.' : ''}',
     minHeight: 72,
     bodyFixedHeight: false,
     child: LayoutBuilder(
@@ -297,8 +255,13 @@ Widget _painelPastasAssessoramento(
             crossAxisCount: cross,
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            // Células um pouco mais altas que 1.22/1.35 para evitar overflow no rodapé.
-            childAspectRatio: cross >= 3 ? 1.16 : 1.28,
+            // Pastas com 5 KPIs + cabeçalho: precisam de células mais altas (ratio menor → mais altura).
+            childAspectRatio: switch (cross) {
+              5 => 0.68,
+              3 => 0.76,
+              2 => 0.82,
+              _ => 0.9,
+            },
           ),
           itemCount: kpis.length,
           itemBuilder: (context, i) {
@@ -404,11 +367,45 @@ Widget _painelPastasAssessoramento(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const Spacer(),
-                    const Divider(height: 14),
-                    _linhaMetricaPasta(theme, '${k.liminaresDistintas}', 'liminares com pedido nesta pasta'),
-                    _linhaMetricaPasta(theme, '${k.emAberto}', 'em aberto (a cumprir, andamento, atraso ou manifestação)'),
-                    _linhaMetricaPasta(theme, '${k.novasUltimos30Dias}', 'entraram nos últimos 30 dias'),
+                    const SizedBox(height: 8),
+                    const Divider(height: 10),
+                    _metricaPastaIcone(
+                      theme,
+                      Icons.folder_open_outlined,
+                      '${k.liminaresDistintas}',
+                      'Liminares com pedido nesta pasta',
+                      cor,
+                    ),
+                    _metricaPastaIcone(
+                      theme,
+                      Icons.play_circle_outline,
+                      '${k.emAberto}',
+                      'Em aberto (cumprir, andamento, atraso ou manifestação)',
+                      cor,
+                    ),
+                    _metricaPastaIcone(
+                      theme,
+                      Icons.gavel_rounded,
+                      '${k.atrasadas}',
+                      'Em atraso (prazo vencido)',
+                      k.atrasadas > 0 ? SisLiminarTheme.danger : cor,
+                      destaque: k.atrasadas > 0,
+                    ),
+                    _metricaPastaIcone(
+                      theme,
+                      Icons.workspace_premium_rounded,
+                      '${k.prioridadeSecretarioSaudeMt}',
+                      'Prioridade máx. (ligação Sec. Saúde MT)',
+                      const Color(0xFFE65100),
+                      destaque: k.prioridadeSecretarioSaudeMt > 0,
+                    ),
+                    _metricaPastaIcone(
+                      theme,
+                      Icons.calendar_today_outlined,
+                      '${k.novasUltimos30Dias}',
+                      'Novos cadastros nos últimos 30 dias',
+                      cor,
+                    ),
                   ],
                 ),
                     ),
@@ -423,237 +420,53 @@ Widget _painelPastasAssessoramento(
   );
 }
 
-Widget _linhaMetricaPasta(ThemeData theme, String valor, String legenda) {
+Widget _metricaPastaIcone(
+  ThemeData theme,
+  IconData icon,
+  String valor,
+  String legenda,
+  Color corIcone, {
+  bool destaque = false,
+}) {
+  final bg = destaque
+      ? corIcone.withValues(alpha: 0.12)
+      : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4);
   return Padding(
     padding: const EdgeInsets.only(bottom: 4),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 28,
-          child: Text(
-            valor,
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            legenda,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.25,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: destaque ? Border.all(color: corIcone.withValues(alpha: 0.35)) : null,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: corIcone),
+            const SizedBox(width: 8),
+            Text(
+              valor,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
             ),
-          ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                legenda,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.25,
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     ),
-  );
-}
-
-Widget _painelEstrategicoFluxo(
-  BuildContext context,
-  ThemeData theme,
-  List<Liminar> todos,
-  DateTime agora,
-  void Function(String) onAbrirLiminar,
-  List<PastaAssessoramentoKpi> kpisPastas,
-) {
-  final risco = liminaresComRiscoDeAtraso(todos, agora);
-  final gargalos = gargalosPorEtapaFluxo(todos, agora);
-  final topGargalos = gargalos.entries.toList()
-    ..sort((a, b) => b.value.compareTo(a.value));
-
-  PastaAssessoramentoKpi? pastaMaiorFila;
-  var maxAberto = 0;
-  for (final k in kpisPastas) {
-    if (k.emAberto > maxAberto) {
-      maxAberto = k.emAberto;
-      pastaMaiorFila = k;
-    }
-  }
-
-  return _DashboardCard(
-    title: 'Painel estratégico — fluxo e risco',
-    subtitle:
-        'Processos com risco de atraso (semáforo) e etapas onde mais há pendências',
-    minHeight: 120,
-    bodyFixedHeight: false,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (pastaMaiorFila != null && maxAberto > 0)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.insights_outlined, color: SisLiminarTheme.sidebarBg, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Maior fila operacional por pasta: ${pastaMaiorFila.pasta.tipoBadge} '
-                        '(${pastaMaiorFila.pasta.tituloAmigavel}) com $maxAberto liminar(es) em aberto. '
-                        'Priorize encaminhamentos e respostas nesta competência.',
-                        style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        Text(
-          'Risco de atraso na entrega (${risco.length})',
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        if (risco.isEmpty)
-          Text(
-            'Nenhuma liminar ativa em zona amarela ou vermelha.',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
-          )
-        else
-          ...risco.take(12).map(
-                (l) => ListTile(
-                  dense: true,
-                  leading: Icon(
-                    Icons.warning_amber_rounded,
-                    color: semaforoPrazo(l.prazoFinal, agora) == 'vermelho'
-                        ? Colors.red.shade700
-                        : Colors.amber.shade800,
-                  ),
-                  title: Text(
-                    l.processoSigadoc,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    l.prazoFinal != null
-                        ? 'Prazo ${DateFormat('dd/MM/yyyy', 'pt_BR').format(l.prazoFinal!)} · ${l.nomePaciente}'
-                        : l.nomePaciente,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => onAbrirLiminar(l.id),
-                ),
-              ),
-        const Divider(height: 28),
-        Text(
-          'Onde o processo mais “para” (pendente ou em andamento)',
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        if (topGargalos.isEmpty)
-          Text(
-            'Sem gargalos mapeados.',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: topGargalos.take(10).map((e) {
-              return Chip(
-                avatar: CircleAvatar(
-                  backgroundColor: SisLiminarTheme.sidebarBg.withValues(alpha: 0.2),
-                  child: Text(
-                    '${e.value}',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                label: Text(e.key, style: const TextStyle(fontSize: 12)),
-              );
-            }).toList(),
-          ),
-      ],
-    ),
-  );
-}
-
-Widget _chartStatus(BuildContext context, DashboardMetrics m) {
-  final entries = m.porStatus.entries.where((e) => e.value > 0).toList();
-  final colors = [
-    SisLiminarTheme.primaryBlue,
-    SisLiminarTheme.warning,
-    SisLiminarTheme.success,
-    SisLiminarTheme.danger,
-    SisLiminarTheme.purple,
-  ];
-  final theme = Theme.of(context);
-  return _DashboardCard(
-    title: 'Status das liminares',
-    subtitle: 'Distribuição por situação processual',
-    minHeight: 240,
-    child: entries.isEmpty
-        ? Center(
-            child: Text(
-              'Sem dados para o período',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          )
-        : Column(
-            children: [
-              Expanded(
-                child: PieChart(
-                  PieChartData(
-                    sectionsSpace: 2,
-                    centerSpaceRadius: 44,
-                    sections: List.generate(entries.length, (i) {
-                      final e = entries[i];
-                      return PieChartSectionData(
-                        color: colors[i % colors.length],
-                        value: e.value.toDouble(),
-                        title: '${e.value}',
-                        radius: 52,
-                        titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      );
-                    }),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 6,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (var i = 0; i < entries.length; i++)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: colors[i % colors.length],
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${entries[i].key.labelPt} · ${entries[i].value}',
-                          style: theme.textTheme.labelSmall,
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ],
-          ),
   );
 }
 
@@ -671,7 +484,7 @@ Widget _chartLinha(BuildContext context, List<Liminar> filtrados, DateTime agora
   return _DashboardCard(
     title: 'Entradas vs. cumprimentos',
     subtitle: 'Últimos 30 dias (recebimento x protocolo de cumprimento)',
-    minHeight: 240,
+    minHeight: 280,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -838,13 +651,15 @@ Widget _tabelaCriticas(
               ),
               const Spacer(),
               TextButton(
-                onPressed: () {},
+                onPressed: () {
+                  // Navegação para lista filtrada pode ser ligada ao shell no futuro.
+                },
                 child: const Text('Ver todas'),
               ),
             ],
           ),
           Text(
-            'Priorize cumprimento e manifestações',
+            'Processos em situação crítica (ex.: atraso). Destaque laranja: prioridade máxima — ligação direta ao Secretário de Saúde de MT.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -861,14 +676,26 @@ Widget _tabelaCriticas(
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: theme.colorScheme.outlineVariant),
+                            side: BorderSide(
+                              color: l.ligadaSecretarioSaudeMt
+                                  ? const Color(0xFFE65100).withValues(alpha: 0.45)
+                                  : theme.colorScheme.outlineVariant,
+                              width: l.ligadaSecretarioSaudeMt ? 1.5 : 1,
+                            ),
                           ),
                           child: ListTile(
-                            title: Text(l.processoSigadoc),
-                            subtitle: Text('${l.nomePaciente} · ${l.comarca}'),
+                            title: Text(l.processoSigadoc, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${l.nomePaciente} · ${l.comarca}'),
+                                const SizedBox(height: 6),
+                                _chipPrioridadeCritica(l),
+                              ],
+                            ),
                             trailing: FilledButton(
                               onPressed: () => onAbrirLiminar(l.id),
-                              child: const Text('Registrar'),
+                              child: const Text('Abrir'),
                             ),
                           ),
                         ),
@@ -882,11 +709,12 @@ Widget _tabelaCriticas(
                   headingRowColor: WidgetStatePropertyAll(
                     theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                   ),
+                  columnSpacing: 20,
                   columns: const [
                     DataColumn(label: Text('Processo / paciente')),
+                    DataColumn(label: Text('Prioridade')),
                     DataColumn(label: Text('Comarca')),
                     DataColumn(label: Text('Prazo')),
-                    DataColumn(label: Text('Status')),
                     DataColumn(label: Text('Assessor')),
                     DataColumn(label: Text('Ação')),
                   ],
@@ -916,17 +744,23 @@ Widget _tabelaCriticas(
                               ),
                             ),
                           ),
+                          DataCell(_chipPrioridadeCritica(l)),
                           DataCell(Text(l.comarca)),
-                          DataCell(Text(_contador(l))),
-                          DataCell(_badgeStatus(l.status)),
-                          DataCell(Text(l.assessorJuridicoNome)),
+                          DataCell(Text(_contador(l), style: const TextStyle(fontWeight: FontWeight.w700))),
+                          DataCell(
+                            Text(
+                              l.assessorJuridicoNome.trim().isEmpty || l.assessorJuridicoNome == '—'
+                                  ? '—'
+                                  : l.assessorJuridicoNome,
+                            ),
+                          ),
                           DataCell(
                             FilledButton(
                               onPressed: () => onAbrirLiminar(l.id),
                               style: FilledButton.styleFrom(
                                 backgroundColor: SisLiminarTheme.primaryBlue,
                               ),
-                              child: const Text('Registrar'),
+                              child: const Text('Abrir'),
                             ),
                           ),
                         ],
@@ -952,31 +786,34 @@ String _contador(Liminar l) {
   return '${d.inDays}d ${d.inHours.remainder(24)}h';
 }
 
-Widget _badgeStatus(StatusLiminar s) {
-  Color c;
-  switch (s) {
-    case StatusLiminar.cumprida:
-      c = SisLiminarTheme.success;
-      break;
-    case StatusLiminar.atrasada:
-      c = SisLiminarTheme.danger;
-      break;
-    case StatusLiminar.emCumprimento:
-      c = SisLiminarTheme.warning;
-      break;
-    default:
-      c = SisLiminarTheme.primaryBlue;
-  }
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    decoration: BoxDecoration(
-      border: Border.all(color: c),
+Widget _chipPrioridadeCritica(Liminar l) {
+  if (l.ligadaSecretarioSaudeMt) {
+    return Material(
+      color: const Color(0xFFE65100).withValues(alpha: 0.14),
       borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      s.labelPt,
-      style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600),
-    ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.workspace_premium_rounded, size: 16, color: Colors.orange.shade900),
+            const SizedBox(width: 6),
+            Text(
+              'Prioridade máx. · Sec. Saúde (MT)',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Colors.orange.shade900,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+  return Text(
+    'Demais prioridades',
+    style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600),
   );
 }
 
@@ -1087,6 +924,12 @@ class _KpiGrid extends StatelessWidget {
           Icons.trending_up_rounded, SisLiminarTheme.purple),
       _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money_rounded,
           theme.colorScheme.onSurfaceVariant),
+      _KpiItem(
+        'Prioridade Sec. Saúde (MT)',
+        '${m.ativasLigadasSecretarioSaudeMt}',
+        Icons.workspace_premium_rounded,
+        const Color(0xFFE65100),
+      ),
     ];
 
     return LayoutBuilder(

@@ -22,6 +22,11 @@ abstract class LiminaresRepository {
 
   Liminar? getById(String id);
 
+  /// Recarrega uma liminar na memória a partir da base (histórico `historico_json`, fluxo, etc.).
+  /// Obrigatório antes de confiar em [Liminar.historico] para persistir — evita sobrescrever
+  /// o histórico real com um snapshot stale do cache.
+  Future<void> refreshLiminarCache(String id);
+
   DashboardMetrics getDashboardMetrics();
 
   PaginatedResult<Liminar> getLiminares(FiltroLiminaresDto filtro);
@@ -167,6 +172,9 @@ abstract class LiminaresRepository {
 
   /// Passo operacional por pasta (SAF / vaga SUS / trâmite privado), persistido em [fluxo_pastas_json].
   Future<void> registrarAcaoOperacionalTrilhaPasta(RegistroAcaoOperacionalTrilhaDto dto);
+
+  /// Observação assessor ↔ setor na pasta ([LiminarTrilhaPasta.comunicacaoLog]).
+  Future<void> registrarComunicacaoTrilhaPasta(RegistroComunicacaoTrilhaDto dto);
 
   /// Mensagem no chat interno da liminar ([chat_interno_json]).
   Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto);

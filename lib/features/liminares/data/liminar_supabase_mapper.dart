@@ -6,11 +6,33 @@ import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
+import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_models.dart';
 
 DateTime? _parseTs(dynamic v) {
   if (v == null) return null;
-  if (v is String) return DateTime.tryParse(v);
+  if (v is DateTime) return v;
+  if (v is String) {
+    final t = v.trim();
+    if (t.isEmpty) return null;
+    final iso = DateTime.tryParse(t);
+    if (iso != null) return iso;
+    final asInt = int.tryParse(t);
+    if (asInt != null) return _dateFromUnixishInt(asInt);
+    return null;
+  }
+  if (v is int) return _dateFromUnixishInt(v);
+  if (v is double) return _dateFromUnixishInt(v.round());
+  return null;
+}
+
+DateTime? _dateFromUnixishInt(int n) {
+  if (n <= 0) return null;
+  // Heurística: ms desde epoch típico > 1e12; segundos < 1e11
+  if (n > 1000000000000) return DateTime.fromMillisecondsSinceEpoch(n, isUtc: true);
+  if (n > 1000000000) {
+    return DateTime.fromMillisecondsSinceEpoch(n * 1000, isUtc: true);
+  }
   return null;
 }
 
@@ -121,8 +143,56 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
           m['manifestacao_cumprimento_parcial_setor']?.toString(),
       manifestacaoCumprimentoParcialEm:
           _parseTs(m['manifestacao_cumprimento_parcial_em']),
+      comunicacaoLog: _parseComunicacaoLog(m['comunicacao_log']),
     );
     out.add(t);
+  }
+  return out;
+}
+
+List<String> _parseStringList(dynamic v) {
+  if (v == null) return [];
+  if (v is List) {
+    return [
+      for (final x in v)
+        if (x != null) x.toString().trim(),
+    ].where((s) => s.isNotEmpty).toList();
+  }
+  return [];
+}
+
+List<ComunicacaoTrilhaEntrada> _parseComunicacaoLog(dynamic v) {
+  if (v == null || v is! List) return [];
+  final out = <ComunicacaoTrilhaEntrada>[];
+  for (final e in v) {
+    if (e is! Map) continue;
+    final em = Map<String, dynamic>.from(e);
+    final q = _parseTs(em['quando']);
+    if (q == null) continue;
+    final lc = em['liminar_concluida'];
+    bool? liminarConcluida;
+    if (lc is bool) {
+      liminarConcluida = lc;
+    } else if (lc != null) {
+      final s = lc.toString().toLowerCase();
+      if (s == 'true' || s == '1') liminarConcluida = true;
+      if (s == 'false' || s == '0') liminarConcluida = false;
+    }
+    out.add(
+      ComunicacaoTrilhaEntrada(
+        quando: q,
+        papel: em['papel']?.toString() ?? 'assessor',
+        texto: em['texto']?.toString() ?? '',
+        usuarioNome: em['usuario_nome']?.toString() ?? '',
+        documentoElaborado: em['documento_elaborado']?.toString(),
+        situacao: em['situacao']?.toString(),
+        numerosDocumento: _parseStringList(em['numeros_documento']),
+        solicitadoProvidenciasSetor: em['solicitado_providencias_setor'] == true,
+        liminarConcluida: liminarConcluida,
+        observacaoSetor: em['observacao_setor']?.toString(),
+        acompanhamentoPaciente: em['acompanhamento_paciente']?.toString(),
+      ),
+    );
   }
   return out;
 }
@@ -197,12 +267,42 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
         'manifestacao_cumprimento_parcial_setor': t.manifestacaoCumprimentoParcialSetor,
         'manifestacao_cumprimento_parcial_em':
             t.manifestacaoCumprimentoParcialEm?.toUtc().toIso8601String(),
+        if (t.comunicacaoLog.isNotEmpty)
+          'comunicacao_log': [
+            for (final c in t.comunicacaoLog)
+              <String, dynamic>{
+                'quando': c.quando.toUtc().toIso8601String(),
+                'papel': c.papel,
+                'texto': c.texto,
+                'usuario_nome': c.usuarioNome,
+                if (c.documentoElaborado?.trim().isNotEmpty == true)
+                  'documento_elaborado': c.documentoElaborado!.trim(),
+                if (c.situacao?.trim().isNotEmpty == true) 'situacao': c.situacao!.trim(),
+                if (c.numerosDocumento.isNotEmpty) 'numeros_documento': c.numerosDocumento,
+                if (c.solicitadoProvidenciasSetor) 'solicitado_providencias_setor': true,
+                if (c.liminarConcluida != null) 'liminar_concluida': c.liminarConcluida,
+                if (c.observacaoSetor?.trim().isNotEmpty == true)
+                  'observacao_setor': c.observacaoSetor!.trim(),
+                if (c.acompanhamentoPaciente?.trim().isNotEmpty == true)
+                  'acompanhamento_paciente': c.acompanhamentoPaciente!.trim(),
+              },
+          ],
       },
   ];
 }
 
 List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
   if (v == null) return [];
+  if (v is String) {
+    final s = v.trim();
+    if (s.isEmpty || s == '[]') return [];
+    try {
+      final decoded = jsonDecode(s);
+      return _parseHistorico(decoded);
+    } catch (_) {
+      return [];
+    }
+  }
   if (v is! List) return [];
   final out = <HistoricoAlteracaoLiminar>[];
   for (final e in v) {
@@ -211,6 +311,18 @@ List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
     final id = m['id']?.toString() ?? '';
     final q = _parseTs(m['quando']);
     if (q == null) continue;
+    final detRaw = m['detalhes'];
+    final detalhes = <HistoricoDetalheItem>[];
+    if (detRaw is List) {
+      for (final d in detRaw) {
+        if (d is! Map) continue;
+        final dm = Map<String, dynamic>.from(d);
+        final r = dm['rotulo']?.toString() ?? '';
+        final v = dm['valor']?.toString() ?? '';
+        if (r.isEmpty && v.isEmpty) continue;
+        detalhes.add(HistoricoDetalheItem(rotulo: r, valor: v));
+      }
+    }
     out.add(
       HistoricoAlteracaoLiminar(
         id: id,
@@ -219,6 +331,7 @@ List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
         campo: m['campo']?.toString() ?? '',
         valorAnterior: m['valor_anterior']?.toString() ?? m['valorAnterior']?.toString() ?? '',
         valorNovo: m['valor_novo']?.toString() ?? m['valorNovo']?.toString() ?? '',
+        detalhes: detalhes,
       ),
     );
   }
@@ -316,6 +429,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     dataManifestacaoAutos: _parseTs(row['data_manifestacao_autos']),
     protocoloRegistro: row['protocolo_registro']?.toString(),
     urgencia: row['urgencia'] == true,
+    ligadaSecretarioSaudeMt: row['ligada_secretario_saude_mt'] == true,
     anexos: _parseAnexos(row['anexos_json']),
     historico: _parseHistorico(row['historico_json']),
     atendimentoItens: parseAtendimentoItensJson(row['atendimento_itens_json']),
@@ -334,6 +448,14 @@ List<Map<String, dynamic>> historicoToJsonList(List<HistoricoAlteracaoLiminar> l
           'campo': h.campo,
           'valor_anterior': h.valorAnterior,
           'valor_novo': h.valorNovo,
+          if (h.detalhes.isNotEmpty)
+            'detalhes': [
+              for (final d in h.detalhes)
+                <String, dynamic>{
+                  'rotulo': d.rotulo,
+                  'valor': d.valor,
+                },
+            ],
         },
       )
       .toList();
@@ -398,6 +520,12 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   required String protocoloRegistro,
 }) {
   final agoraHist = DateTime.now().toUtc().toIso8601String();
+  final nomePacTrim = nomePaciente.trim();
+  final detCad = historicoDetalhesSnapshotCadastroDto(
+    dto,
+    prazoFinal: prazoFinal,
+    nomePaciente: nomePacTrim,
+  );
   final hist = <Map<String, dynamic>>[
     {
       'id': 'h-${DateTime.now().millisecondsSinceEpoch}',
@@ -406,6 +534,9 @@ Map<String, dynamic> liminarCadastroToInsertRow(
       'campo': 'cadastro',
       'valor_anterior': '',
       'valor_novo': 'Liminar cadastrada no SisLiminar',
+      'detalhes': [
+        for (final d in detCad) {'rotulo': d.rotulo, 'valor': d.valor},
+      ],
     },
     if (dto.notificarAssessorParaInicioFluxo)
       {
@@ -470,6 +601,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'andamento': 'Cadastrada no sistema',
     'situacao_atual': 'Aguardando análise e distribuição',
     'urgencia': dto.urgencia,
+    'ligada_secretario_saude_mt': dto.ligadaSecretarioSaudeMt,
     'anexos_json': <dynamic>[],
     'historico_json': hist,
     'fluxo_pastas_json': fluxoPastasToJsonList(trilhasIni),
@@ -535,6 +667,7 @@ Map<String, dynamic> liminarCadastroToUpdateRow(
     'situacao_geral': situacaoGeralAgregadaDasPastas(fluxoPastas).dbValue,
     'prazo_final': prazoFinal.toUtc().toIso8601String(),
     'urgencia': dto.urgencia,
+    'ligada_secretario_saude_mt': dto.ligadaSecretarioSaudeMt,
     'fluxo_pastas_json': fluxoPastasToJsonList(fluxoPastas),
     'historico_json': historicoToJsonList(historico),
     'paciente_id': pac.id,

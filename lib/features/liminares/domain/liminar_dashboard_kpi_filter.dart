@@ -11,9 +11,10 @@ enum DashboardKpiFiltro {
   emAtrasoPrazo,
   aguardandoManifestacao,
   valorEmCarteira,
+  ligadasSecretarioSaudeMt,
 }
 
-/// Índice do cartão na grade (0..7) ↔ filtro (exceto [nenhum]).
+/// Índice do cartão na grade (0..8) ↔ filtro (exceto [nenhum]).
 DashboardKpiFiltro dashboardKpiFiltroPorIndiceCartao(int i) {
   switch (i) {
     case 0:
@@ -32,6 +33,8 @@ DashboardKpiFiltro dashboardKpiFiltroPorIndiceCartao(int i) {
       return DashboardKpiFiltro.aguardandoManifestacao;
     case 7:
       return DashboardKpiFiltro.valorEmCarteira;
+    case 8:
+      return DashboardKpiFiltro.ligadasSecretarioSaudeMt;
     default:
       return DashboardKpiFiltro.nenhum;
   }
@@ -94,6 +97,8 @@ List<Liminar> liminaresAposFiltroKpi(
         return l.status == StatusLiminar.aguardandoManifestacao;
       case DashboardKpiFiltro.valorEmCarteira:
         return !l.isCumprida && (l.valorCausa ?? 0) > 0;
+      case DashboardKpiFiltro.ligadasSecretarioSaudeMt:
+        return !l.isCumprida && l.ligadaSecretarioSaudeMt;
     }
   }).toList();
 }
@@ -118,5 +123,7 @@ String legendaFiltroKpi(DashboardKpiFiltro f) {
       return 'Aguardando manifestação';
     case DashboardKpiFiltro.valorEmCarteira:
       return 'Ativas com valor da causa informado';
+    case DashboardKpiFiltro.ligadasSecretarioSaudeMt:
+      return 'Prioridade máxima — ligadas ao Secretário de Saúde (MT)';
   }
 }

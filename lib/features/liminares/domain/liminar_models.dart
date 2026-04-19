@@ -238,6 +238,14 @@ class AnexoLiminar {
   final String uploadPor;
 }
 
+/// Linha estruturada exibida no histórico (rótulo + valor preenchido).
+class HistoricoDetalheItem {
+  const HistoricoDetalheItem({required this.rotulo, required this.valor});
+
+  final String rotulo;
+  final String valor;
+}
+
 class HistoricoAlteracaoLiminar {
   HistoricoAlteracaoLiminar({
     required this.id,
@@ -246,6 +254,7 @@ class HistoricoAlteracaoLiminar {
     required this.campo,
     required this.valorAnterior,
     required this.valorNovo,
+    this.detalhes = const [],
   });
 
   final String id;
@@ -254,6 +263,8 @@ class HistoricoAlteracaoLiminar {
   final String campo;
   final String valorAnterior;
   final String valorNovo;
+  /// Campos preenchidos associados ao evento (retrocompatível: entradas antigas vêm vazias).
+  final List<HistoricoDetalheItem> detalhes;
 }
 
 class AlertaLiminar {
@@ -333,6 +344,7 @@ class Liminar {
     this.dataManifestacaoAutos,
     this.protocoloRegistro,
     this.urgencia = false,
+    this.ligadaSecretarioSaudeMt = false,
     List<LiminarAtendimentoItem>? atendimentoItens,
     List<AnexoLiminar>? anexos,
     List<HistoricoAlteracaoLiminar>? historico,
@@ -412,6 +424,9 @@ class Liminar {
 
   /// Destaque visual de urgência (além da prioridade).
   final bool urgencia;
+
+  /// Prioridade institucional máxima: liminar diretamente ligada ao Secretário de Saúde de MT.
+  final bool ligadaSecretarioSaudeMt;
 
   /// Itens em `atendimento_itens_json` (SIGTAP, consultas, cirurgias, fora SIGTAP).
   final List<LiminarAtendimentoItem> atendimentoItens;
@@ -602,6 +617,7 @@ class LiminarCadastroDto {
     this.classificacaoSituacao,
     this.classificacaoSituacaoComplemento,
     this.urgencia = false,
+    this.ligadaSecretarioSaudeMt = false,
     this.notificarAssessorParaInicioFluxo = false,
   });
 
@@ -635,6 +651,7 @@ class LiminarCadastroDto {
   final ClassificacaoSituacaoTipo? classificacaoSituacao;
   final String? classificacaoSituacaoComplemento;
   final bool urgencia;
+  final bool ligadaSecretarioSaudeMt;
   /// Se true, grava [Liminar.enviadaAssessorEm] e gera alerta ao assessor jurídico.
   final bool notificarAssessorParaInicioFluxo;
 }
@@ -684,6 +701,7 @@ class DashboardMetrics {
     required this.emAtraso,
     required this.aguardandoManifestacao,
     required this.valorEmRisco,
+    required this.ativasLigadasSecretarioSaudeMt,
     required this.porStatus,
     required this.porComarca,
     required this.entradasPorDia,
@@ -697,6 +715,8 @@ class DashboardMetrics {
   final int emAtraso;
   final int aguardandoManifestacao;
   final double valorEmRisco;
+  /// Liminares não cumpridas marcadas como ligação direta ao Secretário de Saúde de MT.
+  final int ativasLigadasSecretarioSaudeMt;
 
   /// status -> quantidade
   final Map<StatusLiminar, int> porStatus;

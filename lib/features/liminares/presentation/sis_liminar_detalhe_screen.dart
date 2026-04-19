@@ -16,6 +16,7 @@ import 'sis_liminar_nova_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/sis_liminar_detalhe_chat_panel.dart';
 import 'widgets/sis_liminar_detalhe_fluxo_panel.dart';
+import 'widgets/sis_liminar_historico_timeline.dart';
 
 class SisLiminarDetalheScreen extends StatefulWidget {
   const SisLiminarDetalheScreen({
@@ -53,6 +54,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         ? widget.repo.pacienteLiminarPorId(pid)
         : Future<LiminarPaciente?>.value(null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await widget.repo.refreshLiminarCache(widget.liminarId);
       await widget.repo.registrarAberturaFluxoSeAplicavel(
         widget.liminarId,
         usuarioId: widget.usuarioLogado?.id,
@@ -172,6 +174,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     if (l.urgencia ||
                         l.prioridade == PrioridadeLiminar.emergencia)
                       _badge('Urgência', Colors.orange),
+                    if (l.ligadaSecretarioSaudeMt)
+                      _badge('Prioridade Sec. Saúde (MT)', Colors.deepOrange),
                   ];
                   final acoes = _acoesTopo(context, l);
                   final varaTxt = l.vara.trim();
@@ -407,16 +411,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           ),
           Expanded(
             flex: 5,
-            child: TabBarView(
-              controller: _tab,
-              children: [
-                _tabDados(l, df, agora),
-                _tabClass(l),
-                _tabFluxo(l),
-                _tabChat(l),
-                _tabDocs(l),
-                _tabHist(l),
-              ],
+            child: ListenableBuilder(
+              listenable: _tab,
+              builder: (context, _) {
+                // TabBarView (PageView) costuma falhar no web: aba em branco / jank.
+                // Só monta o painel da aba ativa e força expandir na área disponível.
+                final Widget painel = switch (_tab.index) {
+                  0 => _tabDados(l, df, agora),
+                  1 => _tabClass(l),
+                  2 => _tabFluxo(l),
+                  3 => _tabChat(l),
+                  4 => _tabDocs(l),
+                  5 => _tabHist(l),
+                  _ => const SizedBox.shrink(),
+                };
+                return SizedBox.expand(child: painel);
+              },
             ),
           ),
         ],
@@ -1666,24 +1676,33 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   Widget _tabHist(Liminar l) {
-    if (l.historico.isEmpty) {
-      return const Center(child: Text('Nenhuma alteração registrada'));
+    var ordenado = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..sort((a, b) => b.quando.compareTo(a.quando));
+    if (ordenado.isEmpty) {
+      final quando = l.registradoEm ?? l.dataRecebimento;
+      final nome = l.registranteNome?.trim() ?? '';
+      ordenado = [
+        HistoricoAlteracaoLiminar(
+          id: '${l.id}_cadastro_fallback',
+          quando: quando,
+          usuario: nome.isEmpty ? '—' : nome,
+          campo: 'cadastro',
+          valorAnterior: '',
+          valorNovo:
+              'Cadastro carregado (histórico de alterações indisponível ou ainda não sincronizado).',
+          detalhes: const [
+            HistoricoDetalheItem(
+              rotulo: 'Dica',
+              valor:
+                  'Alterações futuras e eventos de fluxo passam a ser registrados aqui. Se já existiam eventos na base, abra a lista novamente após recarregar os dados.',
+            ),
+          ],
+        ),
+      ];
     }
-    final df = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: l.historico.length,
-      itemBuilder: (context, i) {
-        final h = l.historico[i];
-        final titulo = h.campo == 'cadastro.edicao'
-            ? h.valorNovo
-            : '${h.campo}: ${h.valorAnterior} → ${h.valorNovo}';
-        return ListTile(
-          leading: const Icon(Icons.history),
-          title: Text(titulo),
-          subtitle: Text('${h.usuario} · ${df.format(h.quando)}'),
-        );
-      },
+    return SisLiminarHistoricoTimeline(
+      key: ValueKey<Object>(Object.hash(l.id, ordenado.length)),
+      eventos: ordenado,
     );
   }
 }

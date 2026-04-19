@@ -8,6 +8,7 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
+import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
@@ -112,6 +113,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       return null;
     }
   }
+
+  @override
+  Future<void> refreshLiminarCache(String id) async {}
 
   void _syncStatuses() {
     final agora = DateTime.now();
@@ -424,6 +428,11 @@ class LiminaresMockRepository implements LiminaresRepository {
     final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
     final agoraCad = DateTime.now();
     final protocoloReg = gerarProtocoloRegistroLiminar();
+    final detCadInicial = historicoDetalhesSnapshotCadastroDto(
+      dto,
+      prazoFinal: prazo,
+      nomePaciente: pac.nomeCompleto,
+    );
     final hist = <HistoricoAlteracaoLiminar>[
       HistoricoAlteracaoLiminar(
         id: 'h-${agoraCad.millisecondsSinceEpoch}',
@@ -432,6 +441,7 @@ class LiminaresMockRepository implements LiminaresRepository {
         campo: 'cadastro',
         valorAnterior: '',
         valorNovo: 'Liminar cadastrada no SisLiminar',
+        detalhes: detCadInicial,
       ),
       if (dto.notificarAssessorParaInicioFluxo)
         HistoricoAlteracaoLiminar(
@@ -512,6 +522,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataManifestacaoAutos: null,
       protocoloRegistro: protocoloReg,
       urgencia: dto.urgencia,
+      ligadaSecretarioSaudeMt: dto.ligadaSecretarioSaudeMt,
       historico: hist,
       fluxoPastas: trilhasIni,
       chatInterno: const [],
@@ -604,6 +615,11 @@ class LiminaresMockRepository implements LiminaresRepository {
           campo: 'cadastro.edicao',
           valorAnterior: '—',
           valorNovo: textoHist,
+          detalhes: historicoDetalhesSnapshotCadastroDto(
+            dto,
+            prazoFinal: prazo,
+            nomePaciente: pac.nomeCompleto,
+          ),
         ),
       );
 
@@ -679,6 +695,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataManifestacaoAutos: antiga.dataManifestacaoAutos,
       protocoloRegistro: antiga.protocoloRegistro,
       urgencia: dto.urgencia,
+      ligadaSecretarioSaudeMt: dto.ligadaSecretarioSaudeMt,
       anexos: List<AnexoLiminar>.from(antiga.anexos),
       historico: novoHist,
       fluxoPastas: merged,
@@ -722,6 +739,7 @@ class LiminaresMockRepository implements LiminaresRepository {
         campo: 'cumprimento',
         valorAnterior: '-',
         valorNovo: dto.numeroProtocolo,
+        detalhes: historicoDetalhesCumprimento(dto),
       ),
     );
     _syncStatuses();
@@ -1154,6 +1172,66 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<void> registrarComunicacaoTrilhaPasta(RegistroComunicacaoTrilhaDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    if (!registroComunicacaoTrilhaDtoTemConteudo(dto)) return;
+    final textoPersistido = comunicacaoTrilhaTextoPersistido(dto);
+    LiminarTrilhaPasta? trilha;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == dto.pastaNumero) {
+        trilha = t;
+        break;
+      }
+    }
+    if (trilha == null) return;
+    final agora = DateTime.now().toUtc();
+    final p = dto.papel.trim().toLowerCase() == 'setor' ? 'setor' : 'assessor';
+    final nums =
+        dto.numerosDocumento.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    trilha.comunicacaoLog.add(
+      ComunicacaoTrilhaEntrada(
+        quando: agora,
+        papel: p,
+        texto: textoPersistido,
+        usuarioNome: dto.usuarioNome.trim(),
+        documentoElaborado: dto.documentoElaborado?.trim(),
+        situacao: dto.situacao?.trim(),
+        numerosDocumento: nums,
+        solicitadoProvidenciasSetor: dto.solicitadoProvidenciasSetor,
+        liminarConcluida: dto.liminarConcluida,
+        observacaoSetor: dto.observacaoSetor?.trim(),
+        acompanhamentoPaciente: dto.acompanhamentoPaciente?.trim(),
+      ),
+    );
+    if (p == 'setor' && dto.liminarConcluida != null) {
+      trilha.situacaoCumprimento = dto.liminarConcluida!
+          ? SituacaoGeralLiminar.cumprido
+          : SituacaoGeralLiminar.emCumprimento;
+    }
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final resumoHist = textoPersistido.length > 80
+        ? '${textoPersistido.substring(0, 80)}…'
+        : textoPersistido;
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${DateTime.now().millisecondsSinceEpoch}-com',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        campo: 'fluxo.comunicacao_pasta_${dto.pastaNumero}',
+        valorAnterior: '—',
+        valorNovo: '${p == 'setor' ? 'Setor' : 'Assessor'}: $resumoHist',
+        detalhes: historicoDetalhesComunicacaoTrilha(dto),
+      ),
+    );
+    l.situacaoAtual = 'Comunicação · Pasta ${dto.pastaNumero}';
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
   Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto) async {
     final l = getById(dto.liminarId);
     if (l == null) return;
@@ -1179,6 +1257,11 @@ class LiminaresMockRepository implements LiminaresRepository {
         campo: 'chat.interno',
         valorAnterior: '—',
         valorNovo: '${dto.papel.labelPt} · Pasta ${dto.pastaNumero}',
+        detalhes: historicoDetalhesChatInterno(
+          pastaNumero: dto.pastaNumero,
+          papelLabel: dto.papel.labelPt,
+          mensagem: tx,
+        ),
       ),
     );
     l.situacaoAtual = 'Nova mensagem no chat interno';
@@ -1277,6 +1360,7 @@ Liminar _liminarEspelhoPacienteMock(Liminar l, LiminarPaciente p) {
     dataManifestacaoAutos: l.dataManifestacaoAutos,
     protocoloRegistro: l.protocoloRegistro,
     urgencia: l.urgencia,
+    ligadaSecretarioSaudeMt: l.ligadaSecretarioSaudeMt,
     atendimentoItens: List<LiminarAtendimentoItem>.from(l.atendimentoItens),
     anexos: List<AnexoLiminar>.from(l.anexos),
     historico: List<HistoricoAlteracaoLiminar>.from(l.historico),
@@ -1469,6 +1553,7 @@ List<Liminar> _seedLiminares() {
       situacaoAtual: status == StatusLiminar.atrasada ? 'Risco de sanção judicial' : 'Acompanhamento',
       protocoloRegistro: 'REG-SES-SEED-${n.toString().padLeft(6, '0')}',
       urgencia: urg,
+      ligadaSecretarioSaudeMt: false,
       atendimentoItens: const [],
       historico: [
         HistoricoAlteracaoLiminar(

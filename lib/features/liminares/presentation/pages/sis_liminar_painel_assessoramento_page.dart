@@ -229,23 +229,23 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                       LayoutBuilder(
                         builder: (context, c) {
                           final cross = cols;
-                          return GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: cross,
-                              mainAxisSpacing: 12,
-                              crossAxisSpacing: 12,
-                              // Mais “largo” que alto: aproveita melhor e evita cartões vazios.
-                              childAspectRatio: cross >= 3 ? 1.05 : (cross == 2 ? 0.98 : 0.88),
-                            ),
-                            itemCount: kpis.length,
-                            itemBuilder: (ctx, i) => _PastaKpiCard(
-                              kpi: kpis[i],
-                              repo: repo,
-                              setores: setores,
-                              onAbrirLiminar: onAbrirLiminar,
-                            ),
+                          const gap = 12.0;
+                          final w = (c.maxWidth - gap * (cross - 1)) / cross;
+                          return Wrap(
+                            spacing: gap,
+                            runSpacing: gap,
+                            children: [
+                              for (var i = 0; i < kpis.length; i++)
+                                SizedBox(
+                                  width: w,
+                                  child: _PastaKpiCard(
+                                    kpi: kpis[i],
+                                    repo: repo,
+                                    setores: setores,
+                                    onAbrirLiminar: onAbrirLiminar,
+                                  ),
+                                ),
+                            ],
                           );
                         },
                       ),

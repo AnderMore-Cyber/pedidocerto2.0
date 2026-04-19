@@ -20,6 +20,8 @@ enum LiminarAtendimentoTipo {
   homeCare,
   /// Busca por leito (CNES) — pasta 2 ATCRUE.
   buscaLeito,
+  /// Transferência hospitalar — pasta 2 ATCRUE (Procedimento).
+  transferenciaHospitalar,
 }
 
 /// Faixa etária informada em consultas (independente do foco da especialidade no catálogo).
@@ -129,6 +131,8 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return 'home_care';
       case LiminarAtendimentoTipo.buscaLeito:
         return 'busca_leito';
+      case LiminarAtendimentoTipo.transferenciaHospitalar:
+        return 'transferencia_hospitalar';
     }
   }
 
@@ -157,6 +161,8 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return LiminarAtendimentoTipo.homeCare;
       case 'busca_leito':
         return LiminarAtendimentoTipo.buscaLeito;
+      case 'transferencia_hospitalar':
+        return LiminarAtendimentoTipo.transferenciaHospitalar;
       default:
         return null;
     }
@@ -279,6 +285,10 @@ class LiminarAtendimentoItem {
         final s = buscaLeitoSelecao;
         if (s != null) return s.linhaResumo;
         return 'Busca por leito (CNES)';
+      case LiminarAtendimentoTipo.transferenciaHospitalar:
+        final n = customProcedimentoNome?.trim();
+        if (n == null || n.isEmpty) return 'Transferência hospitalar';
+        return 'Transferência hospitalar: $n';
     }
   }
 
@@ -451,6 +461,15 @@ class LiminarAtendimentoItem {
     );
   }
 
+  factory LiminarAtendimentoItem.transferenciaHospitalar({String? descricao}) {
+    final d = descricao?.trim();
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.transferenciaHospitalar,
+      customProcedimentoNome: (d == null || d.isEmpty) ? null : d,
+    );
+  }
+
   factory LiminarAtendimentoItem.insumoCatmat({
     String codigoItem = '',
     required String descricaoItem,
@@ -507,6 +526,8 @@ String categoriaExibicaoLiminarItem(LiminarAtendimentoItem item) {
       return 'Home Care';
     case LiminarAtendimentoTipo.buscaLeito:
       return 'Busca por leito';
+    case LiminarAtendimentoTipo.transferenciaHospitalar:
+      return 'Transferência hospitalar';
   }
 }
 
@@ -522,6 +543,7 @@ int ordemCategoriaLiminarItem(LiminarAtendimentoItem item) {
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
     case LiminarAtendimentoTipo.buscaLeito:
+    case LiminarAtendimentoTipo.transferenciaHospitalar:
       return 2;
     case LiminarAtendimentoTipo.homeCare:
       return 3;
@@ -585,6 +607,9 @@ String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
       final s = i.buscaLeitoSelecao;
       if (s != null) return s.linhaResumo;
       return 'Busca por leito — (dados indisponíveis)';
+    case LiminarAtendimentoTipo.transferenciaHospitalar:
+      final t = i.customProcedimentoNome?.trim();
+      return (t == null || t.isEmpty) ? '—' : t;
   }
 }
 

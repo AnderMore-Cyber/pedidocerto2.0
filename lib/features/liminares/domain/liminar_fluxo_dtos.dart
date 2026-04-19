@@ -46,6 +46,130 @@ class SetorAtualizacaoFluxoDto {
   final DateTime? dataProtocoloCumprimento;
 }
 
+/// Observação na trilha da pasta (assessor ↔ setor), persistida em [LiminarTrilhaPasta.comunicacaoLog].
+class RegistroComunicacaoTrilhaDto {
+  const RegistroComunicacaoTrilhaDto({
+    required this.liminarId,
+    required this.pastaNumero,
+    required this.papel,
+    required this.texto,
+    required this.usuarioNome,
+    this.documentoElaborado,
+    this.situacao,
+    this.numerosDocumento = const [],
+    this.solicitadoProvidenciasSetor = false,
+    this.liminarConcluida,
+    this.observacaoSetor,
+    this.acompanhamentoPaciente,
+  });
+
+  final String liminarId;
+  final int pastaNumero;
+  /// `assessor` ou `setor`
+  final String papel;
+  /// Detalhe / parecer principal (pode ser vazio se houver outros campos preenchidos).
+  final String texto;
+  final String usuarioNome;
+
+  final String? documentoElaborado;
+  final String? situacao;
+  final List<String> numerosDocumento;
+  final bool solicitadoProvidenciasSetor;
+  final bool? liminarConcluida;
+  final String? observacaoSetor;
+  /// `alta`, `obito` ou null.
+  final String? acompanhamentoPaciente;
+}
+
+/// Há conteúdo mínimo para gravar um registro de comunicação na trilha.
+bool registroComunicacaoTrilhaDtoTemConteudo(RegistroComunicacaoTrilhaDto dto) {
+  if (dto.texto.trim().isNotEmpty) return true;
+  if (dto.documentoElaborado?.trim().isNotEmpty == true) return true;
+  if (dto.situacao?.trim().isNotEmpty == true) return true;
+  for (final n in dto.numerosDocumento) {
+    if (n.trim().isNotEmpty) return true;
+  }
+  if (dto.solicitadoProvidenciasSetor) return true;
+  if (dto.liminarConcluida != null) return true;
+  if (dto.observacaoSetor?.trim().isNotEmpty == true) return true;
+  if (dto.acompanhamentoPaciente?.trim().isNotEmpty == true) return true;
+  return false;
+}
+
+String _legendaAcompanhamentoPt(String codigo) {
+  switch (codigo.trim().toLowerCase()) {
+    case 'alta':
+      return 'Alta hospitalar';
+    case 'obito':
+    case 'óbito':
+      return 'Óbito';
+    default:
+      return codigo.trim();
+  }
+}
+
+/// Texto único gravado em [ComunicacaoTrilhaEntrada.texto] (detalhe ou síntese dos campos).
+String comunicacaoTrilhaTextoPersistido(RegistroComunicacaoTrilhaDto dto) {
+  final base = dto.texto.trim();
+  if (base.isNotEmpty) return base;
+  final p = dto.papel.trim().toLowerCase();
+  final parts = <String>[];
+  if (p == 'setor') {
+    if (dto.observacaoSetor?.trim().isNotEmpty == true) {
+      parts.add('Observação: ${dto.observacaoSetor!.trim()}');
+    }
+    if (dto.liminarConcluida != null) {
+      parts.add(
+        dto.liminarConcluida!
+            ? 'Informe: liminar concluída nesta pasta.'
+            : 'Informe: liminar ainda não cumprida integralmente nesta pasta.',
+      );
+    }
+    final ap = dto.acompanhamentoPaciente?.trim();
+    if (ap != null && ap.isNotEmpty) {
+      parts.add('Acompanhamento do paciente: ${_legendaAcompanhamentoPt(ap)}');
+    }
+    final nums = dto.numerosDocumento.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (nums.isNotEmpty) {
+      parts.add('Nº documento(s): ${nums.join(', ')}');
+    }
+  } else {
+    final de = dto.documentoElaborado?.trim();
+    if (de != null && de.isNotEmpty) parts.add('Documento elaborado: $de');
+    final sit = dto.situacao?.trim();
+    if (sit != null && sit.isNotEmpty) parts.add('Situação: $sit');
+    final nums = dto.numerosDocumento.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (nums.isNotEmpty) parts.add('Nº documento(s): ${nums.join(', ')}');
+    if (dto.solicitadoProvidenciasSetor) {
+      parts.add('Solicitado providências ao setor responsável.');
+    }
+  }
+  return parts.join('\n');
+}
+
+/// Evita repetir no histórico o mesmo texto que já está representado pelos campos estruturados.
+String? textoComunicacaoHistoricoSemDuplicarSintese(ComunicacaoTrilhaEntrada e) {
+  final t = e.texto.trim();
+  if (t.isEmpty) return null;
+  final dto = RegistroComunicacaoTrilhaDto(
+    liminarId: '',
+    pastaNumero: 0,
+    papel: e.papel,
+    texto: '',
+    usuarioNome: '',
+    documentoElaborado: e.documentoElaborado,
+    situacao: e.situacao,
+    numerosDocumento: e.numerosDocumento,
+    solicitadoProvidenciasSetor: e.solicitadoProvidenciasSetor,
+    liminarConcluida: e.liminarConcluida,
+    observacaoSetor: e.observacaoSetor,
+    acompanhamentoPaciente: e.acompanhamentoPaciente,
+  );
+  final apenasSintese = comunicacaoTrilhaTextoPersistido(dto).trim();
+  if (apenasSintese.isNotEmpty && t == apenasSintese) return null;
+  return t;
+}
+
 /// Registra um passo do fluxo operacional (estoque SAF, vaga SUS, rede privada, SPA, desfecho etc.).
 class RegistroAcaoOperacionalTrilhaDto {
   const RegistroAcaoOperacionalTrilhaDto({

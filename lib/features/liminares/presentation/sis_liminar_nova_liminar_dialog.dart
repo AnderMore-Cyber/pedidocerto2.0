@@ -123,6 +123,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   DateTime _dataReceb = DateTime.now();
   Timer? _relogioRegistro;
   bool _salvando = false;
+  bool _ligadaSecretarioSaudeMt = false;
   final List<LiminarAtendimentoItem> _atendimentoItens = [];
   NaturezaLiminar _natureza = NaturezaLiminar.judicial;
   final Set<String> _componentes = <String>{};
@@ -135,11 +136,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   static const _componenteEspecialidadeMedica = 'Especialidade Médica';
   static const _componenteHomeCare = 'Home Care';
   static const _componenteBuscaLeito = LiminarComponenteChipLabels.buscaLeito;
+  static const _componenteTransferenciaHospitalar =
+      LiminarComponenteChipLabels.transferenciaHospitalar;
   static const _componentesOpcoes = <String>[
     _componenteMedicamento,
     _componenteInsumos,
     _componenteProcedimento,
     _componenteBuscaLeito,
+    _componenteTransferenciaHospitalar,
     _componenteHomeCare,
     _componenteAcolhimento,
     _componenteEspecialidadeMedica,
@@ -261,6 +265,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       final pat = l.patrono?.trim();
       _patrono = (pat == null || pat.isEmpty) ? null : pat;
       _meio = l.meioRecebimento.trim();
+      _ligadaSecretarioSaudeMt = l.ligadaSecretarioSaudeMt;
       _dataReceb = DateTime(
         l.dataRecebimento.year,
         l.dataRecebimento.month,
@@ -463,6 +468,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         case LiminarAtendimentoTipo.buscaLeito:
           out.add(_componenteBuscaLeito);
           break;
+        case LiminarAtendimentoTipo.transferenciaHospitalar:
+          out.add(_componenteTransferenciaHospitalar);
+          break;
       }
     }
     return out;
@@ -663,6 +671,33 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         await _abrirBuscaLeitoFluxo();
+      });
+      return;
+    }
+
+    if (c == _componenteTransferenciaHospitalar) {
+      if (!selected) {
+        final tem = _atendimentoItens.any(
+          (i) => i.tipo == LiminarAtendimentoTipo.transferenciaHospitalar,
+        );
+        if (tem) {
+          await _abrirTransferenciaHospitalarFluxo();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteTransferenciaHospitalar);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteTransferenciaHospitalar);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirTransferenciaHospitalarFluxo();
       });
       return;
     }
@@ -901,6 +936,73 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (!mounted || sel == null) return;
     setState(() {
       _atendimentoItens.add(LiminarAtendimentoItem.buscaLeito(sel));
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
+  }
+
+  /// Pasta 2 · ATCRUE — item livre com detalhe opcional.
+  Future<void> _abrirTransferenciaHospitalarFluxo() async {
+    if (!mounted || _salvando) return;
+    final ctrl = TextEditingController();
+    final r = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Transferência hospitalar'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Competência: Pasta Procedimento (ATCRUE). Informe origem/destino ou motivo, se desejar.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                decoration: const InputDecoration(
+                  labelText: 'Detalhe (opcional)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 3,
+                autofocus: true,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Incluir'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (!mounted) return;
+    if (r == null) {
+      setState(() {
+        if (!_atendimentoItens.any(
+          (i) => i.tipo == LiminarAtendimentoTipo.transferenciaHospitalar,
+        )) {
+          _componentes.remove(_componenteTransferenciaHospitalar);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
+    setState(() {
+      _atendimentoItens.add(
+        LiminarAtendimentoItem.transferenciaHospitalar(
+          descricao: r.isEmpty ? null : r,
+        ),
+      );
       _sincronizarChipsComInferenciaDosItens();
       _atualizarInferenciaPrioridade();
     });
@@ -1406,6 +1508,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         classificacaoSituacao: limEd?.classificacaoSituacao,
         classificacaoSituacaoComplemento: limEd?.classificacaoSituacaoComplemento,
         urgencia: limEd?.urgencia ?? false,
+        ligadaSecretarioSaudeMt: _ligadaSecretarioSaudeMt,
         notificarAssessorParaInicioFluxo: limEd == null &&
             notificarAssessorParaInicioFluxo,
       );
@@ -2276,6 +2379,30 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           selecionado: _meio,
           onSelect: (m) => setState(() => _meio = m),
         ),
+        const SizedBox(height: 12),
+        Material(
+          color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10),
+          child: CheckboxListTile(
+            value: _ligadaSecretarioSaudeMt,
+            onChanged: _salvando
+                ? null
+                : (v) => setState(() => _ligadaSecretarioSaudeMt = v ?? false),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            controlAffinity: ListTileControlAffinity.leading,
+            secondary: Icon(
+              Icons.workspace_premium_outlined,
+              color: Colors.amber.shade900,
+              size: 26,
+            ),
+            title: const Text('Liminar diretamente ligada ao Secretário de Saúde de MT'),
+            subtitle: Text(
+              'Prioridade máxima no acompanhamento; o dashboard destaca quantas seguem em aberto com essa marcação.',
+              style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         Builder(
           builder: (context) {
@@ -2410,7 +2537,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             const Divider(height: 1),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -2660,6 +2787,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         'para incluir outro — sem precisar desmarcar (em Procedimento, apenas busca SIGTAP). '
                         'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. '
                         'Busca por leito: classificação CNES (internação, críticos ou hospital-dia) e encaminhamento à pasta Procedimento (ATCRUE). '
+                        'Transferência hospitalar: mesmo encaminhamento (ATCRUE); inclua detalhe opcional no diálogo. '
                         'Home Care abre o formulário dedicado. '
                         'Para incluir outro item do mesmo tipo, toque de novo no mesmo chip.',
                         style: TextStyle(
