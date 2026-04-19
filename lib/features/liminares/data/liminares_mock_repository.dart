@@ -7,6 +7,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
+import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import 'sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
@@ -423,6 +424,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       urgencia: dto.urgencia,
       historico: hist,
       fluxoPastas: trilhasIni,
+      chatInterno: const [],
     );
     if (dto.notificarAssessorParaInicioFluxo) {
       _alertas.insert(
@@ -880,6 +882,87 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<void> registrarAcaoOperacionalTrilhaPasta(RegistroAcaoOperacionalTrilhaDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    LiminarTrilhaPasta? trilha;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == dto.pastaNumero) {
+        trilha = t;
+        break;
+      }
+    }
+    if (trilha == null) return;
+    final agora = DateTime.now();
+    aplicarAcaoOperacionalTrilhaPasta(
+      trilha,
+      dto.acao,
+      agora.toUtc(),
+      textoManifestacaoCumprimentoParcial: dto.textoManifestacaoCumprimentoParcial,
+    );
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-op',
+        quando: agora,
+        usuario: dto.usuarioNome,
+        campo: 'fluxo.operacional_pasta_${dto.pastaNumero}',
+        valorAnterior: '—',
+        valorNovo: labelAcaoOperacional(dto.acao),
+      ),
+    );
+    if (dto.acao == AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho) {
+      _alertas.insert(
+        0,
+        liminarAlertaInformouAssessorPastaInMemory(
+          liminarId: l.id,
+          trilha: trilha,
+          processoSigadoc: l.processoSigadoc,
+          nomePaciente: l.nomePaciente,
+          criadoEm: agora,
+        ),
+      );
+    }
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final tx = dto.texto.trim();
+    if (tx.isEmpty) return;
+    final agora = DateTime.now();
+    l.chatInterno.add(
+      LiminarMensagemChatInterno(
+        id: 'chat-${agora.millisecondsSinceEpoch}',
+        texto: tx,
+        usuarioNome: dto.usuarioNome.trim(),
+        usuarioMatricula: dto.usuarioMatricula.trim(),
+        quando: agora.toUtc(),
+        pastaNumero: dto.pastaNumero,
+        papel: dto.papel,
+      ),
+    );
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-chat',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        campo: 'chat.interno',
+        valorAnterior: '—',
+        valorNovo: '${dto.papel.labelPt} · Pasta ${dto.pastaNumero}',
+      ),
+    );
+    l.situacaoAtual = 'Nova mensagem no chat interno';
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
   Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
     required String descricaoAtual,
     required String descricaoNova,
@@ -1112,6 +1195,7 @@ List<Liminar> _seedLiminares() {
           situacaoCumprimento: situacaoGeralDeStatus(status),
         ),
       ],
+      chatInterno: const [],
     );
   }
 

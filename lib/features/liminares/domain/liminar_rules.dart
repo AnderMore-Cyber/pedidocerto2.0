@@ -71,6 +71,40 @@ StatusLiminar calcularStatusAutomatico(Liminar l, DateTime agora) {
   return StatusLiminar.aCumprir;
 }
 
+bool _todasPastasComCumprimentoInformado(Liminar l) {
+  if (l.fluxoPastas.isEmpty) return true;
+  for (final t in l.fluxoPastas) {
+    if (t.situacaoCumprimento != SituacaoGeralLiminar.cumprido) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Status para lista e ficha: **Cumprida** só quando todas as pastas citadas tiverem
+/// [LiminarTrilhaPasta.situacaoCumprimento] == [SituacaoGeralLiminar.cumprido].
+/// Com protocolo global ou [StatusLiminar.cumprida] nos dados, mas pastas pendentes,
+/// exibe **Em cumprimento** (ou **Atrasada** se o prazo judicial tiver vencido).
+StatusLiminar statusParaExibicao(Liminar l, DateTime agora) {
+  if (l.fluxoPastas.isNotEmpty) {
+    if (!_todasPastasComCumprimentoInformado(l)) {
+      final base = calcularStatusAutomatico(l, agora);
+      if (base == StatusLiminar.cumprida) {
+        final pf = l.prazoFinal;
+        if (pf != null) {
+          final fimDia = DateTime(pf.year, pf.month, pf.day);
+          final hoje = DateTime(agora.year, agora.month, agora.day);
+          if (hoje.isAfter(fimDia)) return StatusLiminar.atrasada;
+        }
+        return StatusLiminar.emCumprimento;
+      }
+      return base;
+    }
+    return StatusLiminar.cumprida;
+  }
+  return calcularStatusAutomatico(l, agora);
+}
+
 /// Semáforo visual pelo tempo até o **fim do dia** do prazo final (alinhado ao dashboard).
 /// Usa horas reais restantes, não só “dias corridos” entre meias-noites (evita “72h” com prazo amanhã).
 /// Vermelho: vencido ou ≤24h; Amarelo: 25h–72h; Verde: >72h.

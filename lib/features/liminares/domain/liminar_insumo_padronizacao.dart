@@ -143,6 +143,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       anexos: anexos,
       historico: historico,
       fluxoPastas: fluxoPastas,
+      chatInterno: chatInterno,
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'liminar_atendimento_item.dart';
+import 'liminar_chat_interno.dart';
 import 'liminar_faixa_etaria.dart';
 import 'liminar_fluxo_pasta.dart';
 
@@ -336,10 +337,12 @@ class Liminar {
     List<AnexoLiminar>? anexos,
     List<HistoricoAlteracaoLiminar>? historico,
     List<LiminarTrilhaPasta>? fluxoPastas,
+    List<LiminarMensagemChatInterno>? chatInterno,
   })  : atendimentoItens = atendimentoItens ?? [],
         anexos = anexos ?? [],
         historico = historico ?? [],
-        fluxoPastas = fluxoPastas ?? [];
+        fluxoPastas = fluxoPastas ?? [],
+        chatInterno = chatInterno ?? [];
 
   final String id;
   final String processoSigadoc;
@@ -419,7 +422,20 @@ class Liminar {
   /// Trilha por pasta de assessoramento (alerta → assessor → setor → manifestação → retorno).
   final List<LiminarTrilhaPasta> fluxoPastas;
 
-  bool get isCumprida => status == StatusLiminar.cumprida || dataProtocoloCumprimento != null;
+  /// Mensagens do chat interno (setor / assessor da pasta), persistidas na liminar.
+  final List<LiminarMensagemChatInterno> chatInterno;
+
+  /// Com pastas citadas, só é considerada cumprida quando **todas** tiverem
+  /// [LiminarTrilhaPasta.situacaoCumprimento] == cumprido. Sem pastas, mantém
+  /// o fecho pelo protocolo / status gravado.
+  bool get isCumprida {
+    if (fluxoPastas.isNotEmpty) {
+      return fluxoPastas.every(
+        (t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido,
+      );
+    }
+    return status == StatusLiminar.cumprida || dataProtocoloCumprimento != null;
+  }
 }
 
 class RegistroCumprimentoDto {

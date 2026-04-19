@@ -14,6 +14,19 @@ class LiminarTrilhaPasta {
     this.textoManifestacao,
     this.retornouAoAssessorEm,
     this.situacaoCumprimento = SituacaoGeralLiminar.naoCumprido,
+    this.haEstoque,
+    this.fornecerRegistradoEm,
+    this.certidaoGeradaOperacionalEm,
+    this.manifestacaoAutosSpaEm,
+    this.haVagaRedeSus,
+    this.cotacaoPrivadaEm,
+    this.empenhoRegistradoEm,
+    this.depositoRegistradoEm,
+    this.desfechoPacienteCodigo,
+    this.desfechoPacienteEm,
+    this.informouAssessorDaPastaEm,
+    this.manifestacaoCumprimentoParcialSetor,
+    this.manifestacaoCumprimentoParcialEm,
   });
 
   final PastaAssessoramento pasta;
@@ -41,7 +54,26 @@ class LiminarTrilhaPasta {
   /// Passa a **Em cumprimento** automaticamente quando [setorRecebeuEm] é registrado (abertura).
   SituacaoGeralLiminar situacaoCumprimento;
 
-  /// 0–1 progresso linear das etapas registradas.
+  // --- Fluxo operacional SAF (Pasta 1) ---
+  /// Resposta «há estoque?» após o setor abrir a pasta.
+  bool? haEstoque;
+  DateTime? fornecerRegistradoEm;
+  DateTime? certidaoGeradaOperacionalEm;
+  DateTime? manifestacaoAutosSpaEm;
+
+  // --- Fluxo vaga SUS / rede privada (Pastas 2–4: ATCRUE, Home Care, CRIDAC; setores como CERMAC seguem o mesmo roteiro) ---
+  bool? haVagaRedeSus;
+  DateTime? cotacaoPrivadaEm;
+  DateTime? empenhoRegistradoEm;
+  DateTime? depositoRegistradoEm;
+  /// `alta` ou `obito`.
+  String? desfechoPacienteCodigo;
+  DateTime? desfechoPacienteEm;
+  DateTime? informouAssessorDaPastaEm;
+  String? manifestacaoCumprimentoParcialSetor;
+  DateTime? manifestacaoCumprimentoParcialEm;
+
+  /// 0–1: trilha administrativa (6 marcos) + marcos operacionais (SAF ou vaga SUS), quando aplicável.
   double get progresso {
     var n = 0;
     if (alertaGeradoEm != null) n++;
@@ -50,18 +82,382 @@ class LiminarTrilhaPasta {
     if (setorRecebeuEm != null) n++;
     if (setorManifestouEm != null) n++;
     if (retornouAoAssessorEm != null) n++;
-    return n / 6;
+    final adm = n / 6.0;
+    final op = _contagemOperacionalTrilha();
+    if (op.$2 == 0) return adm;
+    final opFrac = op.$1 / op.$2;
+    return ((adm * 6) + opFrac * op.$2) / (6 + op.$2);
   }
 
   String get rotuloEtapaAtual {
-    if (retornouAoAssessorEm != null) return 'Devolvido ao assessor';
-    if (setorManifestouEm != null) return 'Setor manifestou';
-    if (setorRecebeuEm != null) return 'Setor recebeu';
-    if (encaminhouAoSetorEm != null) return 'Encaminhado ao setor';
-    if (assessorVisualizouEm != null) return 'Assessor leu';
-    if (alertaGeradoEm != null) return 'Alerta gerado';
-    return '—';
+    String base;
+    if (retornouAoAssessorEm != null) {
+      base = 'Devolvido ao assessor';
+    } else if (setorManifestouEm != null) {
+      base = 'Setor manifestou';
+    } else if (setorRecebeuEm != null) {
+      base = 'Setor recebeu';
+    } else if (encaminhouAoSetorEm != null) {
+      base = 'Encaminhado ao setor';
+    } else if (assessorVisualizouEm != null) {
+      base = 'Assessor leu';
+    } else if (alertaGeradoEm != null) {
+      base = 'Alerta gerado';
+    } else {
+      base = '—';
+    }
+    final op = rotuloFluxoOperacionalResumo(this);
+    if (op.isEmpty || retornouAoAssessorEm != null) return base;
+    return '$base · $op';
   }
+
+  (int feitos, int total) _contagemOperacionalTrilha() {
+    if (setorRecebeuEm == null) return (0, 0);
+    if (pastaComFluxoOperacionalSaf(pasta)) {
+      var done = 0;
+      var tot = 0;
+      tot++;
+      if (haEstoque != null) done++;
+      if (haEstoque == true) {
+        tot++;
+        if (fornecerRegistradoEm != null) done++;
+        tot++;
+        if (certidaoGeradaOperacionalEm != null) done++;
+        tot++;
+        if (manifestacaoAutosSpaEm != null) done++;
+      } else if (haEstoque == false) {
+        tot++;
+        if (manifestacaoAutosSpaEm != null) done++;
+      }
+      return (done, tot);
+    }
+    if (pastaComFluxoOperacionalVagaSus(pasta)) {
+      var done = 0;
+      var tot = 0;
+      tot++;
+      if (haVagaRedeSus != null) done++;
+      if (haVagaRedeSus == false) {
+        tot++;
+        if (cotacaoPrivadaEm != null) done++;
+        tot++;
+        if (empenhoRegistradoEm != null) done++;
+        tot++;
+        if (depositoRegistradoEm != null) done++;
+      }
+      tot++;
+      if (certidaoGeradaOperacionalEm != null) done++;
+      tot++;
+      if (manifestacaoAutosSpaEm != null) done++;
+      tot++;
+      if (desfechoPacienteCodigo != null) done++;
+      tot++;
+      if (informouAssessorDaPastaEm != null) done++;
+      tot++;
+      if (manifestacaoCumprimentoParcialEm != null) done++;
+      return (done, tot);
+    }
+    return (0, 0);
+  }
+}
+
+/// Ações discretas do fluxo operacional por pasta (SAF · vaga SUS / rede privada).
+enum AcaoOperacionalTrilhaPasta {
+  safHaEstoqueSim,
+  safHaEstoqueNao,
+  safMarcarFornecer,
+  safMarcarCertidaoGerada,
+  safMarcarManifestacaoSpa,
+  vagaHaRedeSusSim,
+  vagaHaRedeSusNao,
+  vagaMarcarCotacaoPrivada,
+  vagaMarcarEmpenho,
+  vagaMarcarDeposito,
+  vagaMarcarCertidaoGerada,
+  vagaMarcarManifestacaoSpa,
+  vagaRegistrarDesfechoAlta,
+  vagaRegistrarDesfechoObito,
+  vagaInformarAssessorDesfecho,
+  vagaManifestarCumprimentoParcialSetor,
+}
+
+bool pastaComFluxoOperacionalSaf(PastaAssessoramento p) => p == PastaAssessoramento.pasta1;
+
+bool pastaComFluxoOperacionalVagaSus(PastaAssessoramento p) =>
+    p == PastaAssessoramento.pasta2 ||
+    p == PastaAssessoramento.pasta3 ||
+    p == PastaAssessoramento.pasta4;
+
+bool usuarioPodeRegistrarOperacaoNaTrilha({
+  required LiminarTrilhaPasta trilha,
+  required List<LiminarSetor> setores,
+  required String? usuarioId,
+  required String? meuSetorCompetenteId,
+  bool isAdministradorSistema = false,
+}) {
+  if (isAdministradorSistema) return true;
+  final uid = usuarioId?.trim();
+  final sid = meuSetorCompetenteId?.trim();
+  final n = trilha.pasta.numero;
+  for (final s in setores) {
+    if (!s.ativo || s.assessoramentoPasta != n) continue;
+    if (uid != null &&
+        uid.isNotEmpty &&
+        s.assessoresPastaUsuarioIds.any((x) => x.trim() == uid)) {
+      return true;
+    }
+    if (sid != null && sid.isNotEmpty && s.id.trim() == sid) {
+      final resp = s.responsaveisSetorUsuarioIds;
+      if (resp.isEmpty) return true;
+      if (uid != null && uid.isNotEmpty && resp.any((x) => x.trim() == uid)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+String labelAcaoOperacional(AcaoOperacionalTrilhaPasta a) {
+  return switch (a) {
+    AcaoOperacionalTrilhaPasta.safHaEstoqueSim => 'Há estoque: Sim',
+    AcaoOperacionalTrilhaPasta.safHaEstoqueNao => 'Há estoque: Não',
+    AcaoOperacionalTrilhaPasta.safMarcarFornecer => 'Marcar «Fornecer»',
+    AcaoOperacionalTrilhaPasta.safMarcarCertidaoGerada => 'Certidão gerada',
+    AcaoOperacionalTrilhaPasta.safMarcarManifestacaoSpa => 'Manifestar nos autos (SPA)',
+    AcaoOperacionalTrilhaPasta.vagaHaRedeSusSim => 'Há vaga na rede SUS: Sim',
+    AcaoOperacionalTrilhaPasta.vagaHaRedeSusNao => 'Há vaga na rede SUS: Não',
+    AcaoOperacionalTrilhaPasta.vagaMarcarCotacaoPrivada => 'Cotação privada registrada',
+    AcaoOperacionalTrilhaPasta.vagaMarcarEmpenho => 'Empenho registrado',
+    AcaoOperacionalTrilhaPasta.vagaMarcarDeposito => 'Depósito registrado',
+    AcaoOperacionalTrilhaPasta.vagaMarcarCertidaoGerada => 'Certidão gerada',
+    AcaoOperacionalTrilhaPasta.vagaMarcarManifestacaoSpa => 'Manifestar nos autos (SPA)',
+    AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoAlta => 'Paciente teve alta',
+    AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoObito => 'Paciente óbito',
+    AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho => 'Informar assessor da pasta (desfecho)',
+    AcaoOperacionalTrilhaPasta.vagaManifestarCumprimentoParcialSetor =>
+      'Manifestar cumprimento / não cumprimento (parte do setor)',
+  };
+}
+
+bool podeAplicarAcaoOperacional(LiminarTrilhaPasta t, AcaoOperacionalTrilhaPasta a) {
+  if (t.setorRecebeuEm == null) return false;
+  if (pastaComFluxoOperacionalSaf(t.pasta)) {
+    return switch (a) {
+      AcaoOperacionalTrilhaPasta.safHaEstoqueSim ||
+      AcaoOperacionalTrilhaPasta.safHaEstoqueNao =>
+        t.haEstoque == null,
+      AcaoOperacionalTrilhaPasta.safMarcarFornecer =>
+        t.haEstoque == true && t.fornecerRegistradoEm == null,
+      AcaoOperacionalTrilhaPasta.safMarcarCertidaoGerada =>
+        t.haEstoque == true &&
+            t.fornecerRegistradoEm != null &&
+            t.certidaoGeradaOperacionalEm == null,
+      AcaoOperacionalTrilhaPasta.safMarcarManifestacaoSpa =>
+        t.manifestacaoAutosSpaEm == null &&
+            ((t.haEstoque == true &&
+                    t.certidaoGeradaOperacionalEm != null) ||
+                t.haEstoque == false),
+      _ => false,
+    };
+  }
+  if (pastaComFluxoOperacionalVagaSus(t.pasta)) {
+    return switch (a) {
+      AcaoOperacionalTrilhaPasta.vagaHaRedeSusSim ||
+      AcaoOperacionalTrilhaPasta.vagaHaRedeSusNao =>
+        t.haVagaRedeSus == null,
+      AcaoOperacionalTrilhaPasta.vagaMarcarCotacaoPrivada =>
+        t.haVagaRedeSus == false && t.cotacaoPrivadaEm == null,
+      AcaoOperacionalTrilhaPasta.vagaMarcarEmpenho =>
+        t.haVagaRedeSus == false &&
+            t.cotacaoPrivadaEm != null &&
+            t.empenhoRegistradoEm == null,
+      AcaoOperacionalTrilhaPasta.vagaMarcarDeposito =>
+        t.haVagaRedeSus == false &&
+            t.empenhoRegistradoEm != null &&
+            t.depositoRegistradoEm == null,
+      AcaoOperacionalTrilhaPasta.vagaMarcarCertidaoGerada =>
+        (t.haVagaRedeSus == true ||
+                (t.haVagaRedeSus == false && t.depositoRegistradoEm != null)) &&
+            t.certidaoGeradaOperacionalEm == null,
+      AcaoOperacionalTrilhaPasta.vagaMarcarManifestacaoSpa =>
+        t.certidaoGeradaOperacionalEm != null && t.manifestacaoAutosSpaEm == null,
+      AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoAlta =>
+        t.manifestacaoAutosSpaEm != null && t.desfechoPacienteCodigo == null,
+      AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoObito =>
+        t.manifestacaoAutosSpaEm != null && t.desfechoPacienteCodigo == null,
+      AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho =>
+        t.desfechoPacienteCodigo != null && t.informouAssessorDaPastaEm == null,
+      AcaoOperacionalTrilhaPasta.vagaManifestarCumprimentoParcialSetor =>
+        t.informouAssessorDaPastaEm != null && t.manifestacaoCumprimentoParcialEm == null,
+      _ => false,
+    };
+  }
+  return false;
+}
+
+void aplicarAcaoOperacionalTrilhaPasta(
+  LiminarTrilhaPasta t,
+  AcaoOperacionalTrilhaPasta acao,
+  DateTime agoraUtc, {
+  String? textoManifestacaoCumprimentoParcial,
+}) {
+  if (!podeAplicarAcaoOperacional(t, acao)) {
+    throw StateError('Ação não permitida nesta etapa: ${labelAcaoOperacional(acao)}');
+  }
+  switch (acao) {
+    case AcaoOperacionalTrilhaPasta.safHaEstoqueSim:
+      t.haEstoque = true;
+      break;
+    case AcaoOperacionalTrilhaPasta.safHaEstoqueNao:
+      t.haEstoque = false;
+      break;
+    case AcaoOperacionalTrilhaPasta.safMarcarFornecer:
+      t.fornecerRegistradoEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.safMarcarCertidaoGerada:
+      t.certidaoGeradaOperacionalEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.safMarcarManifestacaoSpa:
+      if (t.haEstoque == true && t.certidaoGeradaOperacionalEm == null) {
+        throw StateError('Registre a certidão antes da manifestação nos autos.');
+      }
+      t.manifestacaoAutosSpaEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaHaRedeSusSim:
+      t.haVagaRedeSus = true;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaHaRedeSusNao:
+      t.haVagaRedeSus = false;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaMarcarCotacaoPrivada:
+      t.cotacaoPrivadaEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaMarcarEmpenho:
+      t.empenhoRegistradoEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaMarcarDeposito:
+      t.depositoRegistradoEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaMarcarCertidaoGerada:
+      t.certidaoGeradaOperacionalEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaMarcarManifestacaoSpa:
+      t.manifestacaoAutosSpaEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoAlta:
+      t.desfechoPacienteCodigo = 'alta';
+      t.desfechoPacienteEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaRegistrarDesfechoObito:
+      t.desfechoPacienteCodigo = 'obito';
+      t.desfechoPacienteEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho:
+      t.informouAssessorDaPastaEm = agoraUtc;
+      break;
+    case AcaoOperacionalTrilhaPasta.vagaManifestarCumprimentoParcialSetor:
+      final tx = textoManifestacaoCumprimentoParcial?.trim() ?? '';
+      if (tx.isEmpty) {
+        throw StateError(
+          'Informe o texto da manifestação (cumprimento ou não cumprimento da parte do setor).',
+        );
+      }
+      t.manifestacaoCumprimentoParcialSetor = tx;
+      t.manifestacaoCumprimentoParcialEm = agoraUtc;
+      break;
+  }
+}
+
+String rotuloFluxoOperacionalResumo(LiminarTrilhaPasta t) {
+  if (t.setorRecebeuEm == null) return '';
+  if (pastaComFluxoOperacionalSaf(t.pasta)) {
+    if (t.haEstoque == null) return 'SAF: aguardando «há estoque?»';
+    if (t.haEstoque == false) {
+      return t.manifestacaoAutosSpaEm != null
+          ? 'SAF: sem estoque — SPA registrada'
+          : 'SAF: sem estoque — manifestar SPA se aplicável';
+    }
+    if (t.fornecerRegistradoEm == null) return 'SAF: marcar «Fornecer»';
+    if (t.certidaoGeradaOperacionalEm == null) return 'SAF: certidão pendente';
+    if (t.manifestacaoAutosSpaEm == null) return 'SAF: manifestar SPA';
+    return 'SAF: monitoramento até cumprimento/arquivamento';
+  }
+  if (pastaComFluxoOperacionalVagaSus(t.pasta)) {
+    final sigla = t.pasta.marcaDaguaAssessoramento;
+    if (t.haVagaRedeSus == null) {
+      return '$sigla: aguardando «há vaga na rede SUS?»';
+    }
+    if (t.haVagaRedeSus == true) {
+      if (t.certidaoGeradaOperacionalEm == null) return '$sigla: vaga SUS — certidão';
+      if (t.manifestacaoAutosSpaEm == null) return '$sigla: vaga SUS — manifestar SPA';
+      if (t.desfechoPacienteCodigo == null) return '$sigla: acompanhar alta/óbito';
+      if (t.informouAssessorDaPastaEm == null) return '$sigla: informar assessor (desfecho)';
+      if (t.manifestacaoCumprimentoParcialEm == null) {
+        return '$sigla: manifestar cumprimento parcial do setor';
+      }
+      return '$sigla: operação concluída nesta pasta';
+    }
+    if (t.cotacaoPrivadaEm == null) return '$sigla: privado — cotação';
+    if (t.empenhoRegistradoEm == null) return '$sigla: privado — empenho';
+    if (t.depositoRegistradoEm == null) return '$sigla: privado — depósito';
+    if (t.certidaoGeradaOperacionalEm == null) return '$sigla: certidão';
+    if (t.manifestacaoAutosSpaEm == null) return '$sigla: manifestar SPA';
+    if (t.desfechoPacienteCodigo == null) return '$sigla: acompanhar alta/óbito';
+    if (t.informouAssessorDaPastaEm == null) return '$sigla: informar assessor';
+    if (t.manifestacaoCumprimentoParcialEm == null) return '$sigla: manifestar cumprimento parcial';
+    return '$sigla: operação concluída nesta pasta';
+  }
+  return '';
+}
+
+String _desfechoPacienteLegendaPt(String? cod) {
+  final c = (cod ?? '').toLowerCase();
+  if (c == 'obito') return 'óbito';
+  if (c == 'alta') return 'alta';
+  if (c.isEmpty) return '—';
+  return c;
+}
+
+/// Linha para `insert` em `public.liminar_alertas` quando o setor confirma ter informado o assessor da pasta (após alta/óbito).
+Map<String, dynamic> liminarAlertaInformouAssessorPastaSupabaseRow({
+  required String liminarId,
+  required LiminarTrilhaPasta trilha,
+  required String processoSigadoc,
+  required String nomePaciente,
+}) {
+  final p = trilha.pasta;
+  return <String, dynamic>{
+    'liminar_id': liminarId,
+    'tipo_badge': p.tipoBadge,
+    'titulo': '${p.tipoBadge}: assessor informado — $processoSigadoc',
+    'mensagem':
+        'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
+        'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
+        'Abra a liminar na aba «Fluxo e prazos» para manifestação de cumprimento parcial, se aplicável.',
+    'lido': false,
+  };
+}
+
+/// Alerta em memória (mock), equivalente a [liminarAlertaInformouAssessorPastaSupabaseRow].
+AlertaLiminar liminarAlertaInformouAssessorPastaInMemory({
+  required String liminarId,
+  required LiminarTrilhaPasta trilha,
+  required String processoSigadoc,
+  required String nomePaciente,
+  required DateTime criadoEm,
+}) {
+  final p = trilha.pasta;
+  final msg =
+      'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
+      'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
+      'Abra a liminar na aba «Fluxo e prazos» para manifestação de cumprimento parcial, se aplicável.';
+  return AlertaLiminar(
+    id: 'al-inf-$liminarId-${p.numero}-${criadoEm.millisecondsSinceEpoch}',
+    tipoBadge: p.tipoBadge,
+    titulo: '${p.tipoBadge}: assessor informado — $processoSigadoc',
+    mensagem: msg,
+    criadoEm: criadoEm,
+    liminarId: liminarId,
+  );
 }
 
 /// Uma trilha por pasta efetivamente citada no cadastro.

@@ -2381,42 +2381,50 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: Colors.blue.shade50,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: Colors.blue.shade100),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.auto_awesome,
-                                    size: 20, color: Colors.blue.shade800),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Sugestão automática: ${_inferenciaPrioridade.prioridade.labelPt}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.blue.shade900,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        child: Theme(
+                          data: Theme.of(context).copyWith(
+                            dividerColor: Colors.transparent,
+                            splashColor: Colors.blue.withValues(alpha: 0.2),
+                          ),
+                          child: ExpansionTile(
+                            initiallyExpanded: false,
+                            tilePadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
                             ),
-                            const SizedBox(height: 8),
-                            SelectableText(
-                              _inferenciaPrioridade.textoExplicativo,
+                            childrenPadding:
+                                const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            iconColor: Colors.blue.shade800,
+                            collapsedIconColor: Colors.blue.shade800,
+                            leading: Icon(
+                              Icons.auto_awesome,
+                              size: 20,
+                              color: Colors.blue.shade800,
+                            ),
+                            title: Text(
+                              'Sugestão automática: ${_inferenciaPrioridade.prioridade.labelPt}',
                               style: TextStyle(
-                                fontSize: 12,
-                                height: 1.4,
-                                color: Colors.grey.shade900,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.blue.shade900,
+                                fontSize: 13,
                               ),
                             ),
-                          ],
+                            children: [
+                              SelectableText(
+                                _inferenciaPrioridade.textoExplicativo,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: Colors.grey.shade900,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),

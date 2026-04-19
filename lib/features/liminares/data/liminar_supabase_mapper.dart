@@ -4,6 +4,7 @@ import '../../../utils/input_formatters.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_faixa_etaria.dart';
+import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_models.dart';
 
@@ -105,10 +106,66 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       retornouAoAssessorEm: _parseTs(m['retornou_ao_assessor_em']),
       situacaoCumprimento:
           SituacaoGeralLiminar.fromDb(m['situacao_cumprimento']?.toString()),
+      haEstoque: m['ha_estoque'] == null ? null : m['ha_estoque'] == true,
+      fornecerRegistradoEm: _parseTs(m['fornecer_registrado_em']),
+      certidaoGeradaOperacionalEm: _parseTs(m['certidao_gerada_operacional_em']),
+      manifestacaoAutosSpaEm: _parseTs(m['manifestacao_autos_spa_em']),
+      haVagaRedeSus: m['ha_vaga_rede_sus'] == null ? null : m['ha_vaga_rede_sus'] == true,
+      cotacaoPrivadaEm: _parseTs(m['cotacao_privada_em']),
+      empenhoRegistradoEm: _parseTs(m['empenho_registrado_em']),
+      depositoRegistradoEm: _parseTs(m['deposito_registrado_em']),
+      desfechoPacienteCodigo: m['desfecho_paciente_codigo']?.toString(),
+      desfechoPacienteEm: _parseTs(m['desfecho_paciente_em']),
+      informouAssessorDaPastaEm: _parseTs(m['informou_assessor_da_pasta_em']),
+      manifestacaoCumprimentoParcialSetor:
+          m['manifestacao_cumprimento_parcial_setor']?.toString(),
+      manifestacaoCumprimentoParcialEm:
+          _parseTs(m['manifestacao_cumprimento_parcial_em']),
     );
     out.add(t);
   }
   return out;
+}
+
+List<LiminarMensagemChatInterno> parseChatInternoJson(dynamic v) {
+  if (v == null || v is! List) return [];
+  final out = <LiminarMensagemChatInterno>[];
+  for (final e in v) {
+    if (e is! Map) continue;
+    final m = Map<String, dynamic>.from(e);
+    final q = _parseTs(m['quando']);
+    if (q == null) continue;
+    final pn = m['pasta_numero'];
+    final n = pn is int ? pn : int.tryParse(pn?.toString() ?? '');
+    if (n == null) continue;
+    out.add(
+      LiminarMensagemChatInterno(
+        id: m['id']?.toString() ?? '',
+        texto: m['texto']?.toString() ?? '',
+        usuarioNome: m['usuario_nome']?.toString() ?? '',
+        usuarioMatricula: m['usuario_matricula']?.toString() ?? '',
+        quando: q,
+        pastaNumero: n,
+        papel: LiminarChatPapel.fromDb(m['papel']?.toString()),
+      ),
+    );
+  }
+  return out;
+}
+
+List<Map<String, dynamic>> chatInternoToJsonList(List<LiminarMensagemChatInterno> list) {
+  return [
+    for (final c in list)
+      <String, dynamic>{
+        'id': c.id,
+        'texto': c.texto,
+        'usuario_nome': c.usuarioNome,
+        'usuario_matricula': c.usuarioMatricula,
+        'quando': c.quando.toUtc().toIso8601String(),
+        'pasta_numero': c.pastaNumero,
+        'papel': c.papel.dbValue,
+      },
+  ];
 }
 
 List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) {
@@ -124,6 +181,22 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
         'texto_manifestacao': t.textoManifestacao,
         'retornou_ao_assessor_em': t.retornouAoAssessorEm?.toUtc().toIso8601String(),
         'situacao_cumprimento': t.situacaoCumprimento.dbValue,
+        if (t.haEstoque != null) 'ha_estoque': t.haEstoque,
+        'fornecer_registrado_em': t.fornecerRegistradoEm?.toUtc().toIso8601String(),
+        'certidao_gerada_operacional_em':
+            t.certidaoGeradaOperacionalEm?.toUtc().toIso8601String(),
+        'manifestacao_autos_spa_em': t.manifestacaoAutosSpaEm?.toUtc().toIso8601String(),
+        if (t.haVagaRedeSus != null) 'ha_vaga_rede_sus': t.haVagaRedeSus,
+        'cotacao_privada_em': t.cotacaoPrivadaEm?.toUtc().toIso8601String(),
+        'empenho_registrado_em': t.empenhoRegistradoEm?.toUtc().toIso8601String(),
+        'deposito_registrado_em': t.depositoRegistradoEm?.toUtc().toIso8601String(),
+        'desfecho_paciente_codigo': t.desfechoPacienteCodigo,
+        'desfecho_paciente_em': t.desfechoPacienteEm?.toUtc().toIso8601String(),
+        'informou_assessor_da_pasta_em':
+            t.informouAssessorDaPastaEm?.toUtc().toIso8601String(),
+        'manifestacao_cumprimento_parcial_setor': t.manifestacaoCumprimentoParcialSetor,
+        'manifestacao_cumprimento_parcial_em':
+            t.manifestacaoCumprimentoParcialEm?.toUtc().toIso8601String(),
       },
   ];
 }
@@ -247,6 +320,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     historico: _parseHistorico(row['historico_json']),
     atendimentoItens: parseAtendimentoItensJson(row['atendimento_itens_json']),
     fluxoPastas: parseFluxoPastasJson(row['fluxo_pastas_json']),
+    chatInterno: parseChatInternoJson(row['chat_interno_json']),
   );
 }
 
@@ -399,6 +473,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'anexos_json': <dynamic>[],
     'historico_json': hist,
     'fluxo_pastas_json': fluxoPastasToJsonList(trilhasIni),
+    'chat_interno_json': <dynamic>[],
   };
   final cb = _nullIfEmpty(createdByUuid);
   if (cb != null) row['created_by'] = cb;

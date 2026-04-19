@@ -1,5 +1,6 @@
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
+import 'liminar_rules.dart';
 
 /// KPIs táticos por pasta de assessoramento.
 class PastaAssessoramentoKpi {
@@ -66,7 +67,9 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
       final ref = l.registradoEm ?? l.dataRecebimento;
       if (!ref.isBefore(limite30)) novas30++;
 
-      switch (l.status) {
+      // Alinhado à ficha/lista: cumprida só quando todas as pastas citadas cumpriram.
+      final st = statusParaExibicao(l, agora);
+      switch (st) {
         case StatusLiminar.aCumprir:
           aCumprir++;
           break;

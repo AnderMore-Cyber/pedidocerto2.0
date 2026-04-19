@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
@@ -44,6 +45,12 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
     final todos = repo.all;
     final alertas = repo.alertas;
     final kpis = computeKpisPastasAssessoramento(liminares: todos, alertas: alertas);
+    final moedaResumo = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
+    final carteiraAbertaGeral = todos
+        .where((l) => !l.isCumprida)
+        .fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
+    final emAbertoGeral =
+        kpis.fold<int>(0, (s, k) => s + k.emAberto);
     final w = MediaQuery.sizeOf(context).width;
     final pad = w < 600 ? 12.0 : 20.0;
     final cols = w > 1200
@@ -72,6 +79,85 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                     Text(
                       'Pastas de assessoramento',
                       style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.25)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        child: Wrap(
+                          spacing: 20,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.account_balance_wallet_outlined,
+                                    size: 18, color: SisLiminarTheme.sidebarBg),
+                                const SizedBox(width: 8),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Carteira em aberto (todas as pastas)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.grey.shade700,
+                                      ),
+                                    ),
+                                    Text(
+                                      moedaResumo.format(carteiraAbertaGeral),
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w900,
+                                        color: SisLiminarTheme.sidebarBg,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.folder_open_outlined,
+                                    size: 18, color: Colors.orange.shade800),
+                                const SizedBox(width: 8),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Liminares em aberto (situação agregada)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.grey.shade700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '$emAbertoGeral',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.orange.shade900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            Text(
+                              'Status por pasta usa a mesma regra da ficha (cumprida só com todas as pastas OK).',
+                              style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.3),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -148,9 +234,10 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                             physics: const NeverScrollableScrollPhysics(),
                             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                               crossAxisCount: cross,
-                              mainAxisSpacing: 14,
-                              crossAxisSpacing: 14,
-                              childAspectRatio: cross >= 3 ? 0.88 : (cross == 2 ? 0.82 : 0.72),
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              // Mais “largo” que alto: aproveita melhor e evita cartões vazios.
+                              childAspectRatio: cross >= 3 ? 1.05 : (cross == 2 ? 0.98 : 0.88),
                             ),
                             itemCount: kpis.length,
                             itemBuilder: (ctx, i) => _PastaKpiCard(
@@ -301,7 +388,14 @@ class _PastaKpiCard extends StatelessWidget {
               l.prioridadeDpEstadual == PrioridadeDpEstadual.p1,
         )
         .length;
-    final nAtraso = naoC.where((l) => l.status == StatusLiminar.atrasada).length;
+    final nAtraso = naoC
+        .where((l) => statusParaExibicao(l, agora) == StatusLiminar.atrasada)
+        .length;
+    final valorAberto = naoC.fold<double>(
+      0,
+      (s, l) => s + (l.valorCausa ?? 0),
+    );
+    final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
     return Material(
       elevation: 1,
@@ -309,24 +403,27 @@ class _PastaKpiCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       color: Colors.white,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CircleAvatar(
+                  radius: 18,
                   backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
                   child: Text(
                     '${p.numero}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       color: SisLiminarTheme.primaryBlue,
+                      fontSize: 13,
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,14 +434,14 @@ class _PastaKpiCard extends StatelessWidget {
                       ),
                       Text(
                         'Ref.: ${p.setorEncaminhamentoResolvido(setores)}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                        style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
                       ),
                     ],
                   ),
                 ),
                 if (kpi.alertasNaoLidosDestaPasta > 0)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.red.shade50,
                       borderRadius: BorderRadius.circular(8),
@@ -352,7 +449,7 @@ class _PastaKpiCard extends StatelessWidget {
                     child: Text(
                       '${kpi.alertasNaoLidosDestaPasta} alerta(s)',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10,
                         fontWeight: FontWeight.w700,
                         color: Colors.red.shade800,
                       ),
@@ -361,10 +458,10 @@ class _PastaKpiCard extends StatelessWidget {
               ],
             ),
             if (naoC.isNotEmpty && (nUrg > 0 || nDpAlta > 0 || nAtraso > 0)) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 4,
+                runSpacing: 4,
                 children: [
                   if (nUrg > 0) _kpiPillResumo('Prioridade alta', nUrg, Colors.deepOrange.shade800),
                   if (nDpAlta > 0) _kpiPillResumo('DP P0/P1', nDpAlta, Colors.red.shade800),
@@ -372,7 +469,20 @@ class _PastaKpiCard extends StatelessWidget {
                 ],
               ),
             ],
-            const Divider(height: 20),
+            const SizedBox(height: 8),
+            Text(
+              'Valor em aberto (carteira)',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              moeda.format(valorAberto),
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: SisLiminarTheme.sidebarBg,
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -383,7 +493,7 @@ class _PastaKpiCard extends StatelessWidget {
                     SisLiminarTheme.primaryBlue,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: _statBox(
                     theme,
@@ -392,7 +502,7 @@ class _PastaKpiCard extends StatelessWidget {
                     Colors.orange.shade800,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: _statBox(
                     theme,
@@ -404,29 +514,34 @@ class _PastaKpiCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            Text(
+              'Situação (regra das pastas)',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 4),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: 4,
+              runSpacing: 4,
               children: [
-                _chipStatus('A cumprir', kpi.aCumprir, Colors.blue.shade700),
-                _chipStatus('Em cumprimento', kpi.emCumprimento, Colors.orange.shade800),
-                _chipStatus('Cumpridas', kpi.cumpridas, Colors.green.shade800),
-                _chipStatus('Atrasadas', kpi.atrasadas, Colors.red.shade800),
-                _chipStatus('Aguard. manifest.', kpi.aguardandoManifestacao, Colors.purple.shade800),
+                _chipStatusCompact('A cumprir', kpi.aCumprir, Colors.blue.shade700),
+                _chipStatusCompact('Em cumpr.', kpi.emCumprimento, Colors.orange.shade800),
+                _chipStatusCompact('Cumpridas', kpi.cumpridas, Colors.green.shade800),
+                _chipStatusCompact('Atrasadas', kpi.atrasadas, Colors.red.shade800),
+                _chipStatusCompact('Aguard. manif.', kpi.aguardandoManifestacao, Colors.purple.shade800),
               ],
             ),
             if (lims.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(Icons.list_alt_rounded, size: 16, color: Colors.grey.shade700),
-                  const SizedBox(width: 6),
+                  Icon(Icons.gavel_outlined, size: 14, color: Colors.grey.shade700),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      'Processos (mais urgentes primeiro)',
+                      'CNJ (processos mais urgentes)',
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
                         color: Colors.grey.shade700,
                       ),
                     ),
@@ -434,7 +549,8 @@ class _PastaKpiCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Expanded(
+              SizedBox(
+                height: 168,
                 child: ListView.separated(
                   padding: EdgeInsets.zero,
                   physics: const ClampingScrollPhysics(),
@@ -449,6 +565,12 @@ class _PastaKpiCard extends StatelessWidget {
                     );
                   },
                 ),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              Text(
+                'Nenhuma liminar nesta pasta no momento.',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
               ),
             ],
           ],
@@ -476,14 +598,18 @@ class _PastaKpiCard extends StatelessWidget {
     );
   }
 
-  Widget _chipStatus(String label, int n, Color color) {
-    if (n <= 0) return const SizedBox.shrink();
-    return Chip(
-      label: Text('$label: $n', style: TextStyle(fontSize: 11, color: color)),
-      backgroundColor: color.withValues(alpha: 0.08),
-      padding: EdgeInsets.zero,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
+  Widget _chipStatusCompact(String label, int n, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Text(
+        '$label: $n',
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+      ),
     );
   }
 }
@@ -606,6 +732,8 @@ class _MiniProcessoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cnj = l.processoJudicial.trim().isEmpty ? '—' : l.processoJudicial.trim();
+    final adm = l.processoSigadoc.trim().isEmpty ? '—' : l.processoSigadoc.trim();
     final bar = _corBarraPrazo(l, agora);
     final prazoTxt = _textoPrazoLiminar(l, agora);
     final sem = l.isCumprida
@@ -641,12 +769,19 @@ class _MiniProcessoRow extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            l.processoSigadoc,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                            cnj,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.blueGrey.shade900,
+                              height: 1.2,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            l.nomePaciente,
+                            '$adm · ${l.nomePaciente}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: Colors.grey.shade800),

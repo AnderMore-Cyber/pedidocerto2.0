@@ -140,6 +140,12 @@ abstract class LiminaresRepository {
 
   Future<void> setorAtualizarFluxoMarcacao(SetorAtualizacaoFluxoDto dto);
 
+  /// Passo operacional por pasta (SAF / vaga SUS / trâmite privado), persistido em [fluxo_pastas_json].
+  Future<void> registrarAcaoOperacionalTrilhaPasta(RegistroAcaoOperacionalTrilhaDto dto);
+
+  /// Mensagem no chat interno da liminar ([chat_interno_json]).
+  Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto);
+
   /// Substitui descrição de insumo (cadastro manual) em todas as liminares e no histórico local de sugestões.
   Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
     required String descricaoAtual,

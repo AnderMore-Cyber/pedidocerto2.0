@@ -297,7 +297,8 @@ Widget _painelPastasAssessoramento(
             crossAxisCount: cross,
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            childAspectRatio: cross >= 3 ? 1.22 : 1.35,
+            // Células um pouco mais altas que 1.22/1.35 para evitar overflow no rodapé.
+            childAspectRatio: cross >= 3 ? 1.16 : 1.28,
           ),
           itemCount: kpis.length,
           itemBuilder: (context, i) {

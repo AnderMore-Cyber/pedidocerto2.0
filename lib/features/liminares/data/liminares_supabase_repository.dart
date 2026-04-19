@@ -8,6 +8,7 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
+import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
@@ -965,6 +966,95 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       patch['andamento'] = 'Cumprimento protocolado (setor)';
     }
     await _c.from(_tLim).update(patch).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> registrarAcaoOperacionalTrilhaPasta(RegistroAcaoOperacionalTrilhaDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    LiminarTrilhaPasta? trilha;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == dto.pastaNumero) {
+        trilha = t;
+        break;
+      }
+    }
+    if (trilha == null) return;
+    final agora = DateTime.now().toUtc();
+    aplicarAcaoOperacionalTrilhaPasta(
+      trilha,
+      dto.acao,
+      agora,
+      textoManifestacaoCumprimentoParcial: dto.textoManifestacaoCumprimentoParcial,
+    );
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${DateTime.now().millisecondsSinceEpoch}-op',
+        quando: agora,
+        usuario: dto.usuarioNome,
+        campo: 'fluxo.operacional_pasta_${dto.pastaNumero}',
+        valorAnterior: '—',
+        valorNovo: labelAcaoOperacional(dto.acao),
+      ),
+    );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'situacao_geral': l.situacaoGeral.dbValue,
+      'historico_json': historicoToJsonList(l.historico),
+      'situacao_atual':
+          'Fluxo operacional · Pasta ${dto.pastaNumero} · ${labelAcaoOperacional(dto.acao)}',
+    }).eq('id', dto.liminarId);
+    if (dto.acao == AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho) {
+      await _c.from(_tAlert).insert(
+        liminarAlertaInformouAssessorPastaSupabaseRow(
+          liminarId: l.id,
+          trilha: trilha,
+          processoSigadoc: l.processoSigadoc,
+          nomePaciente: l.nomePaciente,
+        ),
+      );
+    }
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) return;
+    final tx = dto.texto.trim();
+    if (tx.isEmpty) return;
+    final agora = DateTime.now().toUtc();
+    final m = LiminarMensagemChatInterno(
+      id: 'chat-${DateTime.now().millisecondsSinceEpoch}',
+      texto: tx,
+      usuarioNome: dto.usuarioNome.trim(),
+      usuarioMatricula: dto.usuarioMatricula.trim(),
+      quando: agora,
+      pastaNumero: dto.pastaNumero,
+      papel: dto.papel,
+    );
+    l.chatInterno.add(m);
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${DateTime.now().millisecondsSinceEpoch}-chat',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        campo: 'chat.interno',
+        valorAnterior: '—',
+        valorNovo: '${dto.papel.labelPt} · Pasta ${dto.pastaNumero}',
+      ),
+    );
+    await _c.from(_tLim).update({
+      'chat_interno_json': chatInternoToJsonList(l.chatInterno),
+      'historico_json': historicoToJsonList(l.historico),
+      'situacao_atual': 'Nova mensagem no chat interno',
+    }).eq('id', dto.liminarId);
     await _reloadFromDb();
     _notify();
   }
