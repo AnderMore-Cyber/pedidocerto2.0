@@ -11,12 +11,14 @@ import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_acolhimento_catalog.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
 import 'cadastro_paciente_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
+import 'widgets/liminar_busca_leito_dialog.dart';
 import 'widgets/liminar_acolhimento_picker_dialog.dart';
 import 'widgets/liminar_atendimento_itens_editor.dart';
 import 'widgets/liminar_insumo_manual_dialog.dart';
@@ -47,18 +49,41 @@ Future<void> showNovaLiminarDialog(
   );
 }
 
+/// Edição de liminar já cadastrada (histórico recebe data/hora e editor ao salvar).
+Future<void> showEditarLiminarDialog(
+  BuildContext context, {
+  required LiminaresRepository repo,
+  required Liminar liminar,
+  UsuarioModel? usuarioLogado,
+  required VoidCallback onEditado,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => _NovaLiminarDialog(
+      repo: repo,
+      usuarioLogado: usuarioLogado,
+      onCadastrado: onEditado,
+      liminarParaEdicao: liminar,
+    ),
+  );
+}
+
 class _NovaLiminarDialog extends StatefulWidget {
   const _NovaLiminarDialog({
     required this.repo,
     this.usuarioLogado,
     required this.onCadastrado,
     this.onAbrirLiminarExistente,
+    this.liminarParaEdicao,
   });
 
   final LiminaresRepository repo;
   final UsuarioModel? usuarioLogado;
   final VoidCallback onCadastrado;
   final void Function(String liminarId)? onAbrirLiminarExistente;
+  /// Quando preenchido, o diálogo funciona em modo edição (sem duplicar checagem contra o próprio id).
+  final Liminar? liminarParaEdicao;
 
   @override
   State<_NovaLiminarDialog> createState() => _NovaLiminarDialogState();
@@ -109,10 +134,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   static const _componenteAcolhimento = 'Acolhimento';
   static const _componenteEspecialidadeMedica = 'Especialidade Médica';
   static const _componenteHomeCare = 'Home Care';
+  static const _componenteBuscaLeito = LiminarComponenteChipLabels.buscaLeito;
   static const _componentesOpcoes = <String>[
     _componenteMedicamento,
     _componenteInsumos,
     _componenteProcedimento,
+    _componenteBuscaLeito,
     _componenteHomeCare,
     _componenteAcolhimento,
     _componenteEspecialidadeMedica,
@@ -187,6 +214,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     super.initState();
     _valor.text = '0,00';
     _relogioRegistro = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (widget.liminarParaEdicao != null) return;
       if (mounted) setState(() {});
     });
     _atualizarInferenciaPrioridade();
@@ -194,6 +222,108 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _carregarComarcasTj();
     _carregarRepresentantes();
     _carregarSetores();
+    if (widget.liminarParaEdicao != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _inicializarEdicao();
+      });
+    }
+  }
+
+  Future<void> _inicializarEdicao() async {
+    final l = widget.liminarParaEdicao;
+    if (l == null || !mounted) return;
+    while (_carregandoComarcasTj && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    if (!mounted) return;
+
+    LiminarPaciente? pac;
+    final pacId = l.pacienteId;
+    if (pacId != null && pacId.isNotEmpty) {
+      pac = await widget.repo.pacienteLiminarPorId(pacId);
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _prioridadeManual = true;
+      _sigadoc.text = l.processoSigadoc;
+      _procJud.text = l.processoJudicial;
+      _apenso.text = l.processoApenso?.trim().isNotEmpty == true
+          ? l.processoApenso!.trim()
+          : '';
+      if (l.valorCausa != null) {
+        _valor.text = NumberFormat.decimalPattern('pt_BR').format(l.valorCausa);
+      }
+      _rep.text = l.representante?.trim() ?? '';
+      _prio = l.prioridade;
+      _prioridadeDp = l.prioridadeDpEstadual;
+      _natureza = NaturezaLiminar.fromDb(l.natureza);
+      final pat = l.patrono?.trim();
+      _patrono = (pat == null || pat.isEmpty) ? null : pat;
+      _meio = l.meioRecebimento.trim();
+      _dataReceb = DateTime(
+        l.dataRecebimento.year,
+        l.dataRecebimento.month,
+        l.dataRecebimento.day,
+      );
+      _pacienteSelecionado = pac;
+      _atendimentoItens
+        ..clear()
+        ..addAll(l.atendimentoItens);
+      _rebuildAcolhimentoMapFromItens();
+      _componentes.clear();
+      final comp = l.componente?.trim();
+      if (comp != null && comp.isNotEmpty) {
+        for (final p in comp.split('·')) {
+          final t = p.trim();
+          if (t.isNotEmpty) _componentes.add(t);
+        }
+      }
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+      final fe = FaixaEtariaLiminar.fromDb(l.faixaEtaria);
+      if (fe != null) _faixaEtariaLiminar = fe;
+      _faixaPorDataNascimento = pac?.dataNascimento != null;
+    });
+
+    final comAlvo = l.comarca.trim().toLowerCase();
+    LiminarComarcaTjmt? comMatch;
+    for (final c in _comarcasTj) {
+      if (c.rotulo.trim().toLowerCase() == comAlvo) {
+        comMatch = c;
+        break;
+      }
+    }
+    if (comMatch != null) {
+      await _onComarcaTjChanged(comMatch.id);
+      while (_carregandoVarasTj && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      if (!mounted) return;
+      setState(() {
+        final varaNome = l.vara.trim();
+        if (_varasTj.isNotEmpty) {
+          LiminarVaraTjmt? vMatch;
+          for (final v in _varasTj) {
+            if (v.nome.trim() == varaNome) {
+              vMatch = v;
+              break;
+            }
+          }
+          if (vMatch != null) {
+            _varaTjId = vMatch.id;
+          } else {
+            _vara.text = varaNome;
+          }
+        } else {
+          _vara.text = varaNome;
+        }
+      });
+    } else {
+      setState(() {
+        _vara.text = l.vara.trim();
+      });
+    }
   }
 
   Future<void> _carregarSetores() async {
@@ -329,6 +459,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           break;
         case LiminarAtendimentoTipo.insumoCatmat:
           out.add(_componenteInsumos);
+          break;
+        case LiminarAtendimentoTipo.buscaLeito:
+          out.add(_componenteBuscaLeito);
           break;
       }
     }
@@ -505,6 +638,31 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         await _abrirSigtapParaIncluirProcedimento();
+      });
+      return;
+    }
+
+    if (c == _componenteBuscaLeito) {
+      if (!selected) {
+        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.buscaLeito);
+        if (tem) {
+          await _abrirBuscaLeitoFluxo();
+          if (mounted) setState(() {});
+          return;
+        }
+        setState(() {
+          _componentes.remove(_componenteBuscaLeito);
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
+      setState(() {
+        _componentes.add(_componenteBuscaLeito);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _abrirBuscaLeitoFluxo();
       });
       return;
     }
@@ -731,6 +889,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
         );
       }
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
+  }
+
+  /// Busca por leito (CNES) — pasta 2 · ATCRUE.
+  Future<void> _abrirBuscaLeitoFluxo() async {
+    if (!mounted || _salvando) return;
+    final sel = await showLiminarBuscaLeitoDialog(context);
+    if (!mounted || sel == null) return;
+    setState(() {
+      _atendimentoItens.add(LiminarAtendimentoItem.buscaLeito(sel));
       _sincronizarChipsComInferenciaDosItens();
       _atualizarInferenciaPrioridade();
     });
@@ -1047,8 +1217,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       return;
     }
 
+    final idEdicao = widget.liminarParaEdicao?.id;
     final jaExiste = await widget.repo.liminarPorProcessoSigadoc(procNorm);
-    if (jaExiste != null) {
+    if (jaExiste != null && jaExiste.id != idEdicao) {
       await _oferecerAbrirLiminarExistente(procNorm, jaExiste);
       return;
     }
@@ -1058,7 +1229,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       if (judNorm.length == 20) {
         final jaJud =
             await widget.repo.liminarPorProcessoJudicialNormalizado(judNorm);
-        if (jaJud != null) {
+        if (jaJud != null && jaJud.id != idEdicao) {
           await _oferecerAbrirLiminarExistentePorJudicial(jaJud);
           return;
         }
@@ -1185,7 +1356,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         }
       }
 
-      final registradoEm = DateTime.now();
+      final limEd = widget.liminarParaEdicao;
+      final registradoEm = limEd == null
+          ? DateTime.now()
+          : (limEd.registradoEm ?? limEd.dataRecebimento);
+      final registranteNomeDto =
+          limEd == null ? nomeReg : (limEd.registranteNome?.trim() ?? '');
+      final registranteMatriculaDto =
+          limEd == null ? matReg : (limEd.registranteMatricula?.trim() ?? '');
       final dto = LiminarCadastroDto(
         processoSigadoc: procNorm,
         pacienteId: _pacienteSelecionado!.id,
@@ -1204,29 +1382,49 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             : formatarNomeTituloPreposicoesMinuscular(_patrono!.trim()),
         vara: varaFinal,
         comarca: comarcaFinal,
-        assessorJuridicoId: null,
-        assessorJuridicoNome: '—',
+        assessorJuridicoId: limEd == null
+            ? null
+            : (limEd.assessorJuridicoId.trim().isEmpty
+                ? null
+                : limEd.assessorJuridicoId),
+        assessorJuridicoNome: limEd == null
+            ? '—'
+            : (limEd.assessorJuridicoNome.trim().isEmpty
+                ? '—'
+                : limEd.assessorJuridicoNome.trim()),
         dataRecebimento:
             DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
         meioRecebimento: _meio,
         situacaoGeral: SituacaoGeralLiminar.naoCumprido,
         registradoEm: registradoEm,
-        registranteNome: nomeReg,
-        registranteMatricula: matReg,
+        registranteNome: registranteNomeDto,
+        registranteMatricula: registranteMatriculaDto,
         processoApenso: processoApensoGravar,
         valorCausa: _parseValor(),
-        setorCompetente: null,
-        setorCompetenteId: null,
-        classificacaoSituacao: null,
-        classificacaoSituacaoComplemento: null,
-        urgencia: false,
-        notificarAssessorParaInicioFluxo: notificarAssessorParaInicioFluxo,
+        setorCompetente: limEd?.setorCompetente,
+        setorCompetenteId: limEd?.setorCompetenteId,
+        classificacaoSituacao: limEd?.classificacaoSituacao,
+        classificacaoSituacaoComplemento: limEd?.classificacaoSituacaoComplemento,
+        urgencia: limEd?.urgencia ?? false,
+        notificarAssessorParaInicioFluxo: limEd == null &&
+            notificarAssessorParaInicioFluxo,
       );
-      await widget.repo.criarLiminar(
-        dto,
-        operadorNome: widget.usuarioLogado?.nome ?? 'Usuário',
-        operadorId: widget.usuarioLogado?.id,
-      );
+      if (limEd != null) {
+        await widget.repo.atualizarLiminarCadastro(
+          limEd.id,
+          dto,
+          editorNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+              ? widget.usuarioLogado!.nome.trim()
+              : 'Usuário',
+          editorMatricula: widget.usuarioLogado?.matricula?.trim(),
+        );
+      } else {
+        await widget.repo.criarLiminar(
+          dto,
+          operadorNome: widget.usuarioLogado?.nome ?? 'Usuário',
+          operadorId: widget.usuarioLogado?.id,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop();
       widget.onCadastrado();
@@ -1720,10 +1918,156 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   /// Bloco isolado no topo: auditoria (não faz parte do formulário editável).
   Widget _blocoMetadadosRegistro(BuildContext context) {
+    final edit = widget.liminarParaEdicao;
     final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
     final dfHms = DateFormat('HH:mm:ss', 'pt_BR');
+    final dtf = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
     final agora = DateTime.now();
     final border = Colors.blueGrey.shade200;
+
+    if (edit != null) {
+      final reg = edit.registradoEm;
+      return Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        color: Colors.blueGrey.shade50,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.history_edu_outlined,
+                      size: 22, color: Colors.blueGrey.shade800),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Registro original (inalterável)',
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: Colors.blueGrey.shade900,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Protocolo, data/hora e responsável pelo cadastro inicial permanecem os mesmos. '
+                          'Ao salvar, a edição é registrada no histórico com data, hora e o usuário logado.',
+                          style: TextStyle(
+                              fontSize: 11,
+                              height: 1.35,
+                              color: Colors.blueGrey.shade800),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (edit.protocoloRegistro != null &&
+                  edit.protocoloRegistro!.trim().isNotEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading:
+                      Icon(Icons.tag_outlined, color: Colors.blueGrey.shade700),
+                  title: const Text('Protocolo de registro'),
+                  subtitle: Text(
+                    edit.protocoloRegistro!.trim(),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                ),
+              if (reg != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading:
+                      Icon(Icons.schedule, color: Colors.blueGrey.shade700),
+                  title: const Text('Data e hora do cadastro inicial'),
+                  subtitle: Text(
+                    dtf.format(reg.toLocal()),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                ),
+              _campoAuditoriaSomenteLeitura(
+                context,
+                label: 'Nome de quem cadastrou',
+                valor: edit.registranteNome?.trim() ?? '',
+                vazio: 'Não informado no registro.',
+                mostrarAjudaNoCampo: false,
+              ),
+              const SizedBox(height: 12),
+              _campoAuditoriaSomenteLeitura(
+                context,
+                label: 'Matrícula (cadastro inicial)',
+                valor: edit.registranteMatricula?.trim() ?? '',
+                vazio: 'Não informado no registro.',
+                mostrarAjudaNoCampo: false,
+              ),
+              const SizedBox(height: 16),
+              Divider(height: 1, color: Colors.blueGrey.shade200),
+              const SizedBox(height: 12),
+              Text(
+                'Edição nesta sessão',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: Colors.blueGrey.shade900,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              if (_registranteNomeImutavel.isEmpty ||
+                  _registranteMatriculaImutavel.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.shade200),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Text(
+                        'Para gravar a edição no histórico, o usuário logado precisa ter nome e matrícula.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          color: Colors.orange.shade900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              _campoAuditoriaSomenteLeitura(
+                context,
+                label: 'Usuário que grava a edição (histórico)',
+                valor: _registranteNomeImutavel,
+                vazio:
+                    'Sem nome no cadastro do usuário — ajuste no cadastro de usuários.',
+                mostrarAjudaNoCampo: false,
+              ),
+              const SizedBox(height: 12),
+              _campoAuditoriaSomenteLeitura(
+                context,
+                label: 'Matrícula',
+                valor: _registranteMatriculaImutavel,
+                vazio:
+                    'Sem matrícula no cadastro do usuário — ajuste no cadastro de usuários.',
+                mostrarAjudaNoCampo: false,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Card(
       margin: EdgeInsets.zero,
@@ -2039,12 +2383,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
               child: Row(
                 children: [
-                  const Icon(Icons.add_circle_outline,
-                      color: SisLiminarTheme.primaryBlue),
+                  Icon(
+                    widget.liminarParaEdicao == null
+                        ? Icons.add_circle_outline
+                        : Icons.edit_outlined,
+                    color: SisLiminarTheme.primaryBlue,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Nova liminar',
+                      widget.liminarParaEdicao == null
+                          ? 'Nova liminar'
+                          : 'Editar liminar',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -2071,13 +2421,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       _blocoInicioFormularioLiminar(context),
                       TextFormField(
                         controller: _sigadoc,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Número do processo (SES-PRO) *',
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
                           hintText:
                               'Digite só números · ex.: 202616052 → SES-PRO-2026/16052',
-                          helperText:
-                              'Formato automático SES-PRO-AAAA/número. Não é permitido cadastro duplicado.',
+                          helperText: widget.liminarParaEdicao == null
+                              ? 'Formato automático SES-PRO-AAAA/número. Não é permitido cadastro duplicado.'
+                              : 'Alterar só se o número SES-PRO estiver incorreto; não pode coincidir com outra liminar.',
                         ),
                         keyboardType: TextInputType.number,
                         inputFormatters: [SesProProcessoInputFormatter()],
@@ -2307,7 +2658,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         'a classificação gravada seguirá os itens que você adicionar abaixo. '
                         'Com o chip já selecionado e itens compatíveis na tabela, toque de novo no mesmo chip '
                         'para incluir outro — sem precisar desmarcar (em Procedimento, apenas busca SIGTAP). '
-                        'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. Home Care abre o formulário dedicado. '
+                        'Insumos: cadastro manual com sugestões dos textos já usados neste aparelho. '
+                        'Busca por leito: classificação CNES (internação, críticos ou hospital-dia) e encaminhamento à pasta Procedimento (ATCRUE). '
+                        'Home Care abre o formulário dedicado. '
                         'Para incluir outro item do mesmo tipo, toque de novo no mesmo chip.',
                         style: TextStyle(
                           fontSize: 12,
@@ -2874,11 +3227,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Salvar apenas grava o cadastro. “Salvar e enviar” notifica o assessor jurídico '
-                    'e registra o envio com data e hora.',
-                    style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
-                  ),
+                  if (widget.liminarParaEdicao == null)
+                    Text(
+                      'Salvar apenas grava o cadastro. “Salvar e enviar” notifica o assessor jurídico '
+                      'e registra o envio com data e hora.',
+                      style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: Colors.grey.shade700),
+                    )
+                  else
+                    Text(
+                      'As alterações entram no histórico da liminar com data, hora e identificação do usuário logado.',
+                      style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: Colors.grey.shade700),
+                    ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -2894,28 +3259,29 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         icon: const Icon(Icons.save_outlined),
                         label: Text(_salvando ? 'Aguarde…' : 'Salvar'),
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: _salvando
-                            ? null
-                            : () => _salvar(notificarAssessorParaInicioFluxo: true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: SisLiminarTheme.sidebarBg,
+                      if (widget.liminarParaEdicao == null) ...[
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: _salvando
+                              ? null
+                              : () => _salvar(
+                                  notificarAssessorParaInicioFluxo: true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: SisLiminarTheme.sidebarBg,
+                          ),
+                          icon: _salvando
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.send_outlined),
+                          label: Text(
+                            _salvando ? 'Salvando...' : 'Salvar e enviar',
+                          ),
                         ),
-                        icon: _salvando
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.send_outlined),
-                        label: Text(
-                          _salvando
-                              ? 'Salvando...'
-                              : 'Salvar e enviar',
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ],

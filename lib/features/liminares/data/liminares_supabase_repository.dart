@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../utils/input_formatters.dart';
@@ -22,6 +25,34 @@ import 'liminares_repository.dart';
 import 'sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import 'tjmt_comarcas_varas_seed.dart';
+
+/// Garante tipos JSON serializáveis para colunas `jsonb` e evita surpresas no `jsonEncode` do cliente.
+List<dynamic> _jsonbListaUuid(List<String> ids) {
+  final limpos = ids.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  return jsonDecode(jsonEncode(limpos)) as List<dynamic>;
+}
+
+String _mensagemErroLiminarSetorSupabase(PostgrestException e) {
+  final m = e.message;
+  final code = e.code;
+  final lc = m.toLowerCase();
+  if (code == '23505' &&
+      (lc.contains('assessoramento_pasta') ||
+          lc.contains('liminar_setores_assessoramento_pasta'))) {
+    return 'Já existe outro setor com esta pasta de assessoramento. '
+        'Cada pasta (1 a 5) pode ter apenas um setor.';
+  }
+  if (code == '23503') {
+    return 'Usuário inválido ou inexistente: verifique assessores e responsáveis '
+        '(UUID em usuários).';
+  }
+  if (m.trim().isNotEmpty) return m;
+  final d = e.details?.toString() ?? '';
+  if (d.trim().isNotEmpty) return d;
+  final h = e.hint ?? '';
+  if (h.trim().isNotEmpty) return h;
+  return 'Erro ao gravar setor${(code != null && code.isNotEmpty) ? ' (código $code)' : ''}.';
+}
 
 /// Persistência em `public.liminares` e `public.liminar_alertas` (script em docs).
 class LiminaresSupabaseRepository implements LiminaresRepository {
@@ -233,6 +264,17 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120}) async {
+    final q = filtro?.trim() ?? '';
+    if (q.isNotEmpty) {
+      return buscarPacientesLiminar(q, limit: limit);
+    }
+    final r = await _c.from(_tPac).select().order('updated_at', ascending: false).limit(limit);
+    final list = r as List<dynamic>;
+    return list.map((e) => liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
   Future<LiminarPaciente?> pacienteLiminarPorId(String id) async {
     final ex = await _c.from(_tPac).select().eq('id', id).maybeSingle();
     if (ex == null) return null;
@@ -364,6 +406,118 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<LiminarPaciente> atualizarPacienteLiminar({
+    required String pacienteId,
+    required String nomeCompleto,
+    required String sexo,
+    String? cpf,
+    String? cns,
+    DateTime? dataNascimento,
+    bool limparDataNascimento = false,
+    FaixaEtariaLiminar? faixaSemDataNascimento,
+    bool limparFaixaSemDataNascimento = false,
+  }) async {
+    final atual = await pacienteLiminarPorId(pacienteId);
+    if (atual == null) throw StateError('Paciente não encontrado');
+
+    final nomeNorm = nomeTitleCase(nomeCompleto.trim());
+    final cpfD = cpfApenasDigitos(cpf);
+    final cnsD = cpfApenasDigitos(cns);
+    if (cpfD.isNotEmpty && cpfD.length != 11) {
+      throw ArgumentError('CPF deve ter exatamente 11 dígitos ou fique em branco.');
+    }
+    if (cnsD.isNotEmpty && cnsD.length != 15) {
+      throw ArgumentError('CNS deve ter exatamente 15 dígitos ou fique em branco.');
+    }
+
+    if (cpfD.length == 11) {
+      final exist = await _c.from(_tPac).select().eq('cpf_digitos', cpfD).maybeSingle();
+      if (exist != null && (exist['id']?.toString() ?? '') != pacienteId) {
+        throw LiminarPacienteDuplicadoException(
+          liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+          campo: 'CPF',
+        );
+      }
+    }
+    if (cnsD.length == 15) {
+      final exist = await _c.from(_tPac).select().eq('cns_digitos', cnsD).maybeSingle();
+      if (exist != null && (exist['id']?.toString() ?? '') != pacienteId) {
+        throw LiminarPacienteDuplicadoException(
+          liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+          campo: 'CNS',
+        );
+      }
+    }
+
+    final legenda = legendaCpfCnsPaciente(
+      cpfDigitos: cpfD.isEmpty ? null : cpfD,
+      cnsDigitos: cnsD.isEmpty ? null : cnsD,
+    );
+    final patch = <String, dynamic>{
+      'nome_completo': nomeNorm,
+      'sexo': sexo,
+      'cpf_digitos': cpfD.isEmpty ? null : cpfD,
+      'cns_digitos': cnsD.isEmpty ? null : cnsD,
+      'cpf_cns': _nullIfEmpty(legenda),
+    };
+
+    if (limparDataNascimento) {
+      patch['data_nascimento'] = null;
+    } else if (dataNascimento != null) {
+      final dn = DateTime(dataNascimento.year, dataNascimento.month, dataNascimento.day);
+      final hoje = DateTime.now();
+      if (dn.isAfter(DateTime(hoje.year, hoje.month, hoje.day))) {
+        throw ArgumentError('Data de nascimento não pode ser futura.');
+      }
+      patch['data_nascimento'] = _sqlDateOnly(dn);
+      patch['faixa_etaria_cadastro'] = null;
+    }
+    if (limparFaixaSemDataNascimento) {
+      patch['faixa_etaria_cadastro'] = null;
+    } else if (faixaSemDataNascimento != null) {
+      patch['faixa_etaria_cadastro'] = faixaSemDataNascimento.dbValue;
+    }
+
+    try {
+      await _c.from(_tPac).update(patch).eq('id', pacienteId);
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        if (cpfD.length == 11) {
+          final exist = await _c.from(_tPac).select().eq('cpf_digitos', cpfD).maybeSingle();
+          if (exist != null && (exist['id']?.toString() ?? '') != pacienteId) {
+            throw LiminarPacienteDuplicadoException(
+              liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+              campo: 'CPF',
+            );
+          }
+        }
+        if (cnsD.length == 15) {
+          final exist = await _c.from(_tPac).select().eq('cns_digitos', cnsD).maybeSingle();
+          if (exist != null && (exist['id']?.toString() ?? '') != pacienteId) {
+            throw LiminarPacienteDuplicadoException(
+              liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(exist as Map)),
+              campo: 'CNS',
+            );
+          }
+        }
+      }
+      rethrow;
+    }
+
+    await _c.from(_tLim).update({
+      'nome_paciente': nomeNorm,
+      'sexo_paciente': sexo,
+      'cpf_cns': _nullIfEmpty(legenda),
+    }).eq('paciente_id', pacienteId);
+
+    await _reloadFromDb();
+    _notify();
+    final again = await pacienteLiminarPorId(pacienteId);
+    if (again == null) throw StateError('Paciente não encontrado após atualização');
+    return again;
+  }
+
+  @override
   Future<List<Liminar>> liminaresPorPaciente(String pacienteId) async {
     final r = await _c.from(_tLim).select().eq('paciente_id', pacienteId);
     final list = r as List<dynamic>;
@@ -435,6 +589,66 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await _reloadFromDb();
     _notify();
     return id;
+  }
+
+  @override
+  Future<void> atualizarLiminarCadastro(
+    String liminarId,
+    LiminarCadastroDto dto, {
+    required String editorNome,
+    String? editorMatricula,
+  }) async {
+    final l = getById(liminarId);
+    if (l == null) {
+      throw StateError('Liminar não encontrada.');
+    }
+    final pacRow = await _c.from(_tPac).select().eq('id', dto.pacienteId).maybeSingle();
+    if (pacRow == null) {
+      throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
+    }
+    final pac = liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(pacRow as Map));
+
+    final prazo = calcularPrazoFinalPorClassificacao(
+      dto.dataRecebimento,
+      dto.prioridade,
+      dto.prioridadeDpEstadual,
+    );
+    final pastas = pastasAssessoramentoParaCadastroDto(dto);
+    final refTrilha = l.registradoEm ?? l.dataRecebimento;
+    final merged = mergeTrilhasAposEdicaoCadastro(
+      atuais: l.fluxoPastas,
+      pastasDesejadas: pastas,
+      referenciaNovaPasta: refTrilha,
+    );
+    final agoraHist = DateTime.now();
+    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+    final mat = editorMatricula?.trim();
+    final matTxt = (mat != null && mat.isNotEmpty) ? ' · mat. $mat' : '';
+    final textoHist =
+        'Edição de cadastro em ${df.format(agoraHist)} · ${editorNome.trim()}$matTxt';
+    final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agoraHist.millisecondsSinceEpoch}-edit',
+          quando: agoraHist,
+          usuario: editorNome.trim(),
+          campo: 'cadastro.edicao',
+          valorAnterior: '—',
+          valorNovo: textoHist,
+        ),
+      );
+
+    final row = liminarCadastroToUpdateRow(
+      dto,
+      prazoFinal: prazo,
+      pac: pac,
+      fluxoPastas: merged,
+      historico: novoHist,
+    );
+
+    await _c.from(_tLim).update(row).eq('id', liminarId);
+    await _reloadFromDb();
+    _notify();
   }
 
   @override
@@ -692,8 +906,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    row['assessores_pasta_usuario_ids'] = ass;
-    row['responsaveis_setor_usuario_ids'] = resp;
+    row['assessores_pasta_usuario_ids'] = _jsonbListaUuid(ass);
+    row['responsaveis_setor_usuario_ids'] = _jsonbListaUuid(resp);
     row['assessor_pasta_usuario_id'] = ass.isEmpty ? null : ass.first;
     row['responsavel_setor_usuario_id'] = resp.isEmpty ? null : resp.first;
     final arn = assessorPastaContatoNome?.trim();
@@ -702,8 +916,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final are = assessorPastaContatoEmail?.trim();
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
-    final ins = await _c.from(_tSetor).insert(row).select().single();
-    return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
+    try {
+      final ins = await _c.from(_tSetor).insert(row).select().single();
+      return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
+    } on PostgrestException catch (e) {
+      throw Exception(_mensagemErroLiminarSetorSupabase(e));
+    }
   }
 
   @override
@@ -728,8 +946,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    row['assessores_pasta_usuario_ids'] = ass;
-    row['responsaveis_setor_usuario_ids'] = resp;
+    row['assessores_pasta_usuario_ids'] = _jsonbListaUuid(ass);
+    row['responsaveis_setor_usuario_ids'] = _jsonbListaUuid(resp);
     row['assessor_pasta_usuario_id'] = ass.isEmpty ? null : ass.first;
     row['responsavel_setor_usuario_id'] = resp.isEmpty ? null : resp.first;
     final arn = setor.assessorPastaContatoNome?.trim();
@@ -738,7 +956,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final are = setor.assessorPastaContatoEmail?.trim();
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
-    await _c.from(_tSetor).update(row).eq('id', setor.id);
+    try {
+      await _c.from(_tSetor).update(row).eq('id', setor.id);
+    } on PostgrestException catch (e) {
+      throw Exception(_mensagemErroLiminarSetorSupabase(e));
+    }
   }
 
   @override

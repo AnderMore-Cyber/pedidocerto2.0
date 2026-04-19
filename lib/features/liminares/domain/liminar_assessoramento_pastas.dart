@@ -6,6 +6,7 @@ abstract final class LiminarComponenteChipLabels {
   static const medicamento = 'Medicamento';
   static const insumos = 'Insumos';
   static const procedimento = 'Procedimento';
+  static const buscaLeito = 'Busca por leito';
   static const homeCare = 'Home Care';
   static const acolhimento = 'Acolhimento';
   static const especialidadeMedica = 'Especialidade Médica';
@@ -106,6 +107,7 @@ PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
     case LiminarAtendimentoTipo.cirurgia:
+    case LiminarAtendimentoTipo.buscaLeito:
       return PastaAssessoramento.pasta2;
     case LiminarAtendimentoTipo.homeCare:
       return PastaAssessoramento.pasta3;
@@ -127,6 +129,7 @@ void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramento> out) {
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
     case LiminarAtendimentoTipo.cirurgia:
+    case LiminarAtendimentoTipo.buscaLeito:
       out.add(PastaAssessoramento.pasta2);
       break;
     case LiminarAtendimentoTipo.homeCare:
@@ -148,7 +151,8 @@ void _adicionarPorComponenteGravado(String? componente, Set<PastaAssessoramento>
     if (p == LiminarComponenteChipLabels.medicamento || p == LiminarComponenteChipLabels.insumos) {
       out.add(PastaAssessoramento.pasta1);
     }
-    if (p == LiminarComponenteChipLabels.procedimento) {
+    if (p == LiminarComponenteChipLabels.procedimento ||
+        p == LiminarComponenteChipLabels.buscaLeito) {
       out.add(PastaAssessoramento.pasta2);
     }
     if (p == LiminarComponenteChipLabels.homeCare) {

@@ -1,11 +1,52 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 import 'sis_liminar_insumo_padronizacao_page.dart';
 import 'sis_liminar_setores_page.dart';
+
+class _AssessoresSnapshot {
+  const _AssessoresSnapshot({required this.usuarios, this.setores});
+  final List<UsuarioModel> usuarios;
+  final List<LiminarSetor>? setores;
+}
+
+enum _PapelVinculo { assessorPasta, responsavelSetor }
+
+/// Um vínculo deste usuário em um setor (pode haver dois por setor: assessor + responsável).
+typedef _VinculoUsuarioSetor = ({LiminarSetor setor, _PapelVinculo papel});
+
+List<_VinculoUsuarioSetor> _vinculosDoUsuario(String uid, List<LiminarSetor> setores) {
+  final out = <_VinculoUsuarioSetor>[];
+  for (final s in setores) {
+    if (s.assessoresPastaUsuarioIds.contains(uid)) {
+      out.add((setor: s, papel: _PapelVinculo.assessorPasta));
+    }
+    if (s.responsaveisSetorUsuarioIds.contains(uid)) {
+      out.add((setor: s, papel: _PapelVinculo.responsavelSetor));
+    }
+  }
+  out.sort((a, b) {
+    final c = a.setor.sigla.compareTo(b.setor.sigla);
+    if (c != 0) return c;
+    return a.papel.index.compareTo(b.papel.index);
+  });
+  return out;
+}
+
+String _rotuloChipVinculo(LiminarSetor s, _PapelVinculo papel) {
+  final papelTxt =
+      papel == _PapelVinculo.assessorPasta ? 'Assessor da pasta' : 'Responsável do setor';
+  final p = s.assessoramentoPasta;
+  final onde = p != null ? '${s.sigla} · Pasta $p' : s.sigla;
+  return '$papelTxt · $onde';
+}
 
 /// Preferências locais do módulo + referência aos usuários do sistema (Macro Sigma-H).
 class SisLiminarConfiguracoesPage extends StatefulWidget {
@@ -24,343 +65,574 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
   bool just = true;
   bool logAlt = true, maskCpf = true, logExp = true, restr = true, rbac = false;
 
+  static const _maxContent = 1120.0;
+
+  late Future<_AssessoresSnapshot> _futureAssessores;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureAssessores = _carregarAssessoresSnapshot();
+  }
+
+  Future<_AssessoresSnapshot> _carregarAssessoresSnapshot() async {
+    final usuarios = await UsuarioRepository().getUsuarios();
+    if (widget.repo == null) {
+      return _AssessoresSnapshot(usuarios: usuarios, setores: null);
+    }
+    final setores = await widget.repo!.listarSetoresLiminar(apenasAtivos: false);
+    return _AssessoresSnapshot(usuarios: usuarios, setores: setores);
+  }
+
+  void _recarregarAssessoresSnapshot() {
+    setState(() {
+      _futureAssessores = _carregarAssessoresSnapshot();
+    });
+  }
+
+  String _rotuloSetorLista(LiminarSetor s) {
+    final p = s.assessoramentoPasta;
+    if (p == null) return '${s.sigla} · pasta não definida';
+    return '${s.sigla} · Pasta $p';
+  }
+
+  Future<void> _abrirEscolhaSetorEIncluir(
+    BuildContext context,
+    UsuarioModel usuario,
+    List<LiminarSetor> setores,
+    _PapelVinculo papel,
+  ) async {
+    if (setores.isEmpty) {
+      _snackAviso(context, 'Nenhum setor cadastrado. Cadastre em «Gerenciar setores e assessores».');
+      return;
+    }
+    final uid = usuario.id;
+    if (uid == null || uid.isEmpty) {
+      _snackAviso(context, 'Usuário sem ID válido.');
+      return;
+    }
+
+    final escolhido = await showModalBottomSheet<LiminarSetor>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: SisLiminarTheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(SisLiminarTheme.radiusLg)),
+      ),
+      builder: (ctx) {
+        final ordenados = [...setores]..sort((a, b) => a.sigla.compareTo(b.sigla));
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                child: Text(
+                  papel == _PapelVinculo.assessorPasta
+                      ? 'Vincular como assessor da pasta'
+                      : 'Vincular como responsável do setor',
+                  style: Theme.of(ctx).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Text(
+                  usuario.nome,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                ),
+              ),
+              SizedBox(
+                height: (MediaQuery.sizeOf(ctx).height * 0.42).clamp(220.0, 420.0),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                  itemCount: ordenados.length,
+                  separatorBuilder: (_, __) => Divider(height: 1, color: SisLiminarTheme.outline),
+                  itemBuilder: (c, i) {
+                    final s = ordenados[i];
+                    final ja = papel == _PapelVinculo.assessorPasta
+                        ? s.assessoresPastaUsuarioIds.contains(uid)
+                        : s.responsaveisSetorUsuarioIds.contains(uid);
+                    return ListTile(
+                      title: Text(s.sigla, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(_rotuloSetorLista(s)),
+                      trailing: ja
+                          ? Icon(Icons.check_circle, color: SisLiminarTheme.success, size: 22)
+                          : null,
+                      onTap: () => Navigator.pop(ctx, s),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (escolhido == null || !context.mounted) return;
+    await _aplicarVinculo(context, usuario, escolhido, papel);
+  }
+
+  Future<void> _aplicarVinculo(
+    BuildContext context,
+    UsuarioModel usuario,
+    LiminarSetor setor,
+    _PapelVinculo papel,
+  ) async {
+    final repo = widget.repo;
+    final uid = usuario.id;
+    if (repo == null || uid == null || uid.isEmpty) return;
+
+    if (papel == _PapelVinculo.assessorPasta) {
+      if (setor.assessoresPastaUsuarioIds.contains(uid)) {
+        _snackAviso(context, '${usuario.nome.split(' ').first} já é assessor da pasta em ${setor.sigla}.');
+        return;
+      }
+    } else {
+      if (setor.responsaveisSetorUsuarioIds.contains(uid)) {
+        _snackAviso(context, '${usuario.nome.split(' ').first} já é responsável do setor em ${setor.sigla}.');
+        return;
+      }
+    }
+
+    final novosAssessores = papel == _PapelVinculo.assessorPasta
+        ? (List<String>.from(setor.assessoresPastaUsuarioIds)..add(uid))
+        : List<String>.from(setor.assessoresPastaUsuarioIds);
+    final novosResp = papel == _PapelVinculo.responsavelSetor
+        ? (List<String>.from(setor.responsaveisSetorUsuarioIds)..add(uid))
+        : List<String>.from(setor.responsaveisSetorUsuarioIds);
+
+    try {
+      await repo
+          .atualizarLiminarSetor(
+            LiminarSetor(
+              id: setor.id,
+              sigla: setor.sigla,
+              descricao: setor.descricao,
+              competencias: setor.competencias,
+              categoria: setor.categoria,
+              ativo: setor.ativo,
+              sortOrder: setor.sortOrder,
+              assessoramentoPasta: setor.assessoramentoPasta,
+              assessoresPastaUsuarioIds: novosAssessores,
+              responsaveisSetorUsuarioIds: novosResp,
+              assessorPastaContatoNome: setor.assessorPastaContatoNome,
+              assessorPastaContatoEmail: setor.assessorPastaContatoEmail,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => throw TimeoutException(
+              'O servidor não respondeu. Verifique a conexão.',
+            ),
+          );
+      if (!context.mounted) return;
+      _recarregarAssessoresSnapshot();
+      _snackSucesso(
+        context,
+        papel == _PapelVinculo.assessorPasta
+            ? 'Assessor da pasta vinculado em ${setor.sigla}.'
+            : 'Responsável do setor vinculado em ${setor.sigla}.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      final msg = _mensagemErroVinculo(e);
+      _snackErro(context, msg);
+    }
+  }
+
+  Future<void> _removerVinculo(
+    BuildContext context,
+    UsuarioModel usuario,
+    LiminarSetor setor,
+    _PapelVinculo papel,
+  ) async {
+    final repo = widget.repo;
+    final uid = usuario.id;
+    if (repo == null || uid == null || uid.isEmpty) return;
+
+    final novosAss = List<String>.from(setor.assessoresPastaUsuarioIds);
+    final novosResp = List<String>.from(setor.responsaveisSetorUsuarioIds);
+    if (papel == _PapelVinculo.assessorPasta) {
+      novosAss.remove(uid);
+    } else {
+      novosResp.remove(uid);
+    }
+
+    try {
+      await repo
+          .atualizarLiminarSetor(
+            LiminarSetor(
+              id: setor.id,
+              sigla: setor.sigla,
+              descricao: setor.descricao,
+              competencias: setor.competencias,
+              categoria: setor.categoria,
+              ativo: setor.ativo,
+              sortOrder: setor.sortOrder,
+              assessoramentoPasta: setor.assessoramentoPasta,
+              assessoresPastaUsuarioIds: novosAss,
+              responsaveisSetorUsuarioIds: novosResp,
+              assessorPastaContatoNome: setor.assessorPastaContatoNome,
+              assessorPastaContatoEmail: setor.assessorPastaContatoEmail,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => throw TimeoutException(
+              'O servidor não respondeu. Verifique a conexão.',
+            ),
+          );
+      if (!context.mounted) return;
+      _recarregarAssessoresSnapshot();
+      _snackSucesso(
+        context,
+        papel == _PapelVinculo.assessorPasta
+            ? 'Removido como assessor da pasta em ${setor.sigla}.'
+            : 'Removido como responsável do setor em ${setor.sigla}.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      _snackErro(context, _mensagemErroVinculo(e));
+    }
+  }
+
+  String _mensagemErroVinculo(Object e) {
+    if (e is TimeoutException) {
+      final m = e.message;
+      if (m != null && m.trim().isNotEmpty) return m.trim();
+      return 'Tempo esgotado ao gravar.';
+    }
+    if (e is PostgrestException) {
+      final m = e.message.trim();
+      if (m.isNotEmpty) return m;
+      final d = e.details?.toString().trim() ?? '';
+      if (d.isNotEmpty) return d;
+    }
+    var s = e.toString();
+    if (s.startsWith('Exception: ')) s = s.substring(11);
+    return s.trim().isNotEmpty ? s.trim() : 'Erro ao gravar vínculo.';
+  }
+
+  void _snackSucesso(BuildContext context, String texto) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF166534),
+        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+      ),
+    );
+  }
+
+  void _snackAviso(BuildContext context, String texto) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: SisLiminarTheme.sidebarBg,
+        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+      ),
+    );
+  }
+
+  void _snackErro(BuildContext context, String texto) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFFB91C1C),
+        duration: const Duration(seconds: 8),
+        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return ColoredBox(
+      color: SisLiminarTheme.pageBg,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _maxContent),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _hero(context),
+                const SizedBox(height: 24),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final wide = c.maxWidth > 900;
+                    final cardSetores = widget.repo == null
+                        ? const SizedBox.shrink()
+                        : _cardSetoresPastas(context);
+                    final cardAlertas = _cardAlertas(context);
+                    final cardPrazos = _cardPrazos(context);
+                    final cardUsuarios = _cardAssessores(context);
+                    final cardSeguranca = _cardSeguranca(context);
+
+                    if (wide) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.repo != null) ...[
+                            cardSetores,
+                            const SizedBox(height: 20),
+                          ],
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: cardAlertas),
+                                const SizedBox(width: 20),
+                                Expanded(child: cardPrazos),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          cardUsuarios,
+                          const SizedBox(height: 20),
+                          cardSeguranca,
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (widget.repo != null) ...[
+                          cardSetores,
+                          const SizedBox(height: 20),
+                        ],
+                        cardAlertas,
+                        const SizedBox(height: 20),
+                        cardPrazos,
+                        const SizedBox(height: 20),
+                        cardUsuarios,
+                        const SizedBox(height: 20),
+                        cardSeguranca,
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 28),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: SisLiminarTheme.sidebarBg,
+                      foregroundColor: SisLiminarTheme.onDark,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                      ),
+                    ),
+                    onPressed: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          behavior: SnackBarBehavior.floating,
+                          backgroundColor: SisLiminarTheme.sidebarBg,
+                          content: const Text(
+                            'Preferências locais da tela salvas. '
+                            'Dados de liminares ficam no Supabase (`liminares`).',
+                            style: TextStyle(
+                              color: SisLiminarTheme.onDark,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.save_outlined, size: 20),
+                    label: const Text('Salvar configurações'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hero(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Configurações do módulo',
+          style: t.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
+            letterSpacing: -0.02,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Centralize preferências de alertas, prazos e políticas. '
+          'Integrações com usuários e setores seguem as regras do Macro Sigma-H.',
+          style: t.bodyMedium?.copyWith(
+            fontSize: 14,
+            height: 1.45,
+            color: const Color(0xFF64748B),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cardSetoresPastas(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.apartment_outlined,
+      title: 'Setores das pastas',
+      subtitle: 'SAF, ATCRUE, HOME CARE, CRIDAC e NAJ — vínculo com pastas de assessoramento 1–5.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, c) {
-              final w = c.maxWidth > 900;
-              final cardSetores = widget.repo == null
-                  ? const SizedBox.shrink()
-                  : _card(
-                      'Setores das pastas (SAF, ATCRUE, HOME CARE, CRIDAC, NAJ)',
-                      Icons.apartment_outlined,
-                      [
-                        const Text(
-                          'Setores responsáveis por cada pasta de assessoramento (1–5), '
-                          'com nome/e-mail/ID do assessor para andamento e exibição no painel.',
-                          style: TextStyle(height: 1.35),
-                        ),
-                        const SizedBox(height: 12),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.edit_note_outlined),
-                          title: const Text('Gerenciar setores e assessores'),
-                          subtitle: const Text(
-                            'Pastas, descrição, competências e assessor da pasta',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () {
-                            Navigator.of(context).push<void>(
-                              MaterialPageRoute<void>(
-                                builder: (ctx) => SisLiminarSetoresPage(
-                                  repo: widget.repo!,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.inventory_2_outlined, color: Colors.brown.shade700),
-                          title: const Text('Padronizar insumos (manual)'),
-                          subtitle: const Text(
-                            'Corrigir texto em todas as liminares e unificar duplicatas (ex.: grafia)',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () {
-                            Navigator.of(context).push<void>(
-                              MaterialPageRoute<void>(
-                                builder: (ctx) => SisLiminarInsumoPadronizacaoPage(
-                                  repo: widget.repo!,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    );
-              final cardAlertas = _card(
-                  'Configuração de alertas',
-                  Icons.notifications_outlined,
-                  [
-                    const Text('Antecedência para alerta'),
-                    DropdownButton<String>(
-                      value: _antec,
-                      isExpanded: true,
-                      items: const [
-                        DropdownMenuItem(value: '24', child: Text('24 horas')),
-                        DropdownMenuItem(value: '48', child: Text('48 horas')),
-                        DropdownMenuItem(value: '72', child: Text('72 horas')),
-                      ],
-                      onChanged: (v) => setState(() => _antec = v ?? '24'),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('Horários de verificação'),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        FilterChip(
-                            label: const Text('08:00'),
-                            selected: true,
-                            onSelected: (_) {}),
-                        FilterChip(
-                            label: const Text('12:00'),
-                            selected: true,
-                            onSelected: (_) {}),
-                        FilterChip(
-                            label: const Text('16:00'),
-                            selected: true,
-                            onSelected: (_) {}),
-                        FilterChip(
-                            label: const Text('18:00'),
-                            selected: true,
-                            onSelected: (_) {}),
-                      ],
-                    ),
-                    const Text('Canais'),
-                    CheckboxListTile(
-                        value: false,
-                        onChanged: (_) {},
-                        title: const Text('E-mail')),
-                    CheckboxListTile(
-                        value: false,
-                        onChanged: (_) {},
-                        title: const Text('Push')),
-                    CheckboxListTile(
-                        value: true,
-                        onChanged: (_) {},
-                        title: const Text('In-app (sistema)')),
-                  ],
-                );
-              final cardPrazos = _card(
-                  'Regras de prazo',
-                  Icons.schedule,
-                  [
-                    _diaRow('Emergência', '1', e, (v) => setState(() => e = v)),
-                    _diaRow('Urgência', '3', u, (v) => setState(() => u = v)),
-                    _diaRow('Eletivo', '10', el, (v) => setState(() => el = v)),
-                    CheckboxListTile(
-                      value: just,
-                      onChanged: (v) => setState(() => just = v ?? true),
-                      title: const Text(
-                          'Justificativa obrigatória para alterar prazo'),
-                    ),
-                  ],
-                );
-              final cardUsuarios = _card(
-                  'Assessores (acesso à Gestão Jurídica)',
-                  Icons.people_outline,
-                  [
-                    const Text(
-                      'Só aparecem usuários com cadastro aprovado no Macro Sigma-H e com acesso '
-                      'liberado ao módulo Gestão Jurídica (solicitação em Meus dados e análise em '
-                      'Aprovações — Gestão Jurídica). Quem ainda não solicitou ou está aguardando '
-                      'aprovação não entra na lista de assessores. Base: public.usuarios.',
-                      style: TextStyle(height: 1.35),
-                    ),
-                    const SizedBox(height: 12),
-                    FutureBuilder<List<UsuarioModel>>(
-                      future: UsuarioRepository().getUsuarios(),
-                      builder: (context, snap) {
-                        if (snap.connectionState == ConnectionState.waiting) {
-                          return const SizedBox(
-                            height: 120,
-                            child: Center(child: CircularProgressIndicator()),
-                          );
-                        }
-                        if (snap.hasError) {
-                          return Text(
-                            'Não foi possível carregar usuários: ${snap.error}',
-                            style: TextStyle(color: Colors.red.shade800),
-                          );
-                        }
-                        final brutos = snap.data ?? [];
-                        final list =
-                            brutos.where((u) => u.podeSerAssessorLiminares).toList();
-                        list.sort((a, b) => a.nome.compareTo(b.nome));
-                        if (list.isEmpty) {
-                          return Text(
-                            brutos.isEmpty
-                                ? 'Nenhum usuário retornado. Verifique permissões e a tabela `usuarios`.'
-                                : 'Nenhum usuário com acesso à Gestão Jurídica. '
-                                    'Colaboradores devem solicitar o módulo em Meus dados; '
-                                    'administradores aprovam em Aprovações — Gestão Jurídica.',
-                            style: TextStyle(color: Colors.grey.shade700),
-                          );
-                        }
-                        final alturaLista =
-                            (MediaQuery.sizeOf(context).height * 0.42)
-                                .clamp(200.0, 420.0);
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              '${list.length} com acesso ao módulo jurídico',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade800,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              height: alturaLista,
-                              child: Scrollbar(
-                                thumbVisibility: true,
-                                child: ListView.separated(
-                                  itemCount: list.length,
-                                  separatorBuilder: (_, __) =>
-                                      Divider(height: 1, color: Colors.grey.shade200),
-                                  itemBuilder: (context, i) {
-                                    final u = list[i];
-                                    return ListTile(
-                                      dense: true,
-                                      leading: CircleAvatar(
-                                        radius: 18,
-                                        backgroundColor: SisLiminarTheme
-                                            .primaryBlue
-                                            .withValues(alpha: 0.15),
-                                        child: Text(
-                                          _iniciais(u.nome),
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: SisLiminarTheme.primaryBlue,
-                                          ),
-                                        ),
-                                      ),
-                                      title: Text(
-                                        u.nome,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w600),
-                                      ),
-                                      subtitle: Text(
-                                        [
-                                          if (u.email != null &&
-                                              u.email!.isNotEmpty)
-                                            u.email!,
-                                          if (u.cargo != null &&
-                                              u.cargo!.isNotEmpty)
-                                            u.cargo!,
-                                        ].join(' · '),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade700,
-                                        ),
-                                      ),
-                                      trailing: Chip(
-                                        label: const Text('Jurídico'),
-                                        backgroundColor: Colors.green.shade50,
-                                        side: BorderSide.none,
-                                        labelStyle: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.green.shade900,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
-                );
-              final cardSeguranca = _card(
-                  'Segurança e auditoria',
-                  Icons.shield_outlined,
-                  [
-                    CheckboxListTile(
-                        value: logAlt,
-                        onChanged: (v) => setState(() => logAlt = v ?? true),
-                        title: const Text('Log de todas as alterações')),
-                    CheckboxListTile(
-                        value: maskCpf,
-                        onChanged: (v) => setState(() => maskCpf = v ?? true),
-                        title: const Text('Máscara de CPF em exportações')),
-                    CheckboxListTile(
-                        value: logExp,
-                        onChanged: (v) => setState(() => logExp = v ?? true),
-                        title: const Text('Audit log de exportações')),
-                    CheckboxListTile(
-                        value: restr,
-                        onChanged: (v) => setState(() => restr = v ?? true),
-                        title: const Text('Restringir exclusão por status')),
-                    CheckboxListTile(
-                        value: rbac,
-                        onChanged: (v) => setState(() => rbac = v ?? false),
-                        title: const Text(
-                            'RBAC: assessores veem apenas seus processos')),
-                  ],
-                );
-              if (w) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.repo != null) ...[
-                      cardSetores,
-                      const SizedBox(height: 12),
-                    ],
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: cardAlertas),
-                        const SizedBox(width: 12),
-                        Expanded(child: cardPrazos),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    cardUsuarios,
-                    const SizedBox(height: 12),
-                    cardSeguranca,
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.repo != null) ...[
-                    cardSetores,
-                    const SizedBox(height: 12),
-                  ],
-                  cardAlertas,
-                  const SizedBox(height: 12),
-                  cardPrazos,
-                  const SizedBox(height: 12),
-                  cardUsuarios,
-                  const SizedBox(height: 12),
-                  cardSeguranca,
-                ],
+          _navTile(
+            context,
+            icon: Icons.groups_outlined,
+            iconBg: const Color(0xFFBEE3F8),
+            title: 'Gerenciar setores e assessores',
+            subtitle: 'Pastas, descrição, competências, assessores e responsáveis.',
+            onTap: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (ctx) => SisLiminarSetoresPage(repo: widget.repo!),
+                ),
               );
             },
           ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                  backgroundColor: SisLiminarTheme.sidebarBg),
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Preferências locais da tela salvas. '
-                      'Dados de liminares ficam no Supabase (`liminares`).',
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Salvar configurações'),
+          const SizedBox(height: 12),
+          _navTile(
+            context,
+            icon: Icons.inventory_2_outlined,
+            iconBg: const Color(0xFFFDE68A),
+            title: 'Padronizar insumos (manual)',
+            subtitle: 'Corrigir texto em todas as liminares e unificar duplicatas.',
+            onTap: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (ctx) => SisLiminarInsumoPadronizacaoPage(repo: widget.repo!),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cardAlertas(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.notifications_active_outlined,
+      title: 'Alertas',
+      subtitle: 'Antecedência e horários de verificação (preferências locais desta tela).',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Antecedência para alerta',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF334155),
+                ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            // ignore: deprecated_member_use
+            value: _antec,
+            decoration: _inputDecoration(context, hint: 'Escolha o intervalo'),
+            items: const [
+              DropdownMenuItem(value: '24', child: Text('24 horas')),
+              DropdownMenuItem(value: '48', child: Text('48 horas')),
+              DropdownMenuItem(value: '72', child: Text('72 horas')),
+            ],
+            onChanged: (v) => setState(() => _antec = v ?? '24'),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Horários de verificação',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF334155),
+                ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: List.generate(4, (i) {
+              const labels = ['08:00', '12:00', '16:00', '18:00'];
+              return FilterChip(
+                label: Text(labels[i]),
+                selected: true,
+                showCheckmark: true,
+                selectedColor: SisLiminarTheme.success.withValues(alpha: 0.2),
+                checkmarkColor: const Color(0xFF065F46),
+                labelStyle: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF065F46),
+                ),
+                side: BorderSide(color: SisLiminarTheme.success.withValues(alpha: 0.45)),
+                onSelected: (_) {},
+              );
+            }),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Canais',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF334155),
+                ),
+          ),
+          const SizedBox(height: 4),
+          _checkboxRow(
+            title: 'E-mail',
+            value: false,
+            onChanged: (_) {},
+          ),
+          _checkboxRow(
+            title: 'Push',
+            value: false,
+            onChanged: (_) {},
+          ),
+          _checkboxRow(
+            title: 'In-app (sistema)',
+            value: true,
+            onChanged: (_) {},
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cardPrazos(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.schedule_outlined,
+      title: 'Regras de prazo',
+      subtitle: 'Prazos por grau de prioridade (dias úteis).',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _diaRow('Emergência', '1', e, (v) => setState(() => e = v)),
+          const SizedBox(height: 12),
+          _diaRow('Urgência', '3', u, (v) => setState(() => u = v)),
+          const SizedBox(height: 12),
+          _diaRow('Eletivo', '10', el, (v) => setState(() => el = v)),
+          const SizedBox(height: 8),
+          Divider(height: 28, color: SisLiminarTheme.outline.withValues(alpha: 0.8)),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: just,
+            onChanged: (v) => setState(() => just = v ?? true),
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text(
+              'Justificativa obrigatória para alterar prazo',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
             ),
           ),
         ],
@@ -368,55 +640,548 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
     );
   }
 
-  String _iniciais(String nome) {
-    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
-    if (p.isEmpty) return '?';
-    return p.map((e) => e[0].toUpperCase()).join();
-  }
-
-  Widget _diaRow(String label, String dias, bool on, ValueChanged<bool> ch) {
-    return Row(
-      children: [
-        Expanded(child: Text(label)),
-        SizedBox(
-          width: 80,
-          child: TextFormField(
-            initialValue: dias,
-            decoration: const InputDecoration(
-                isDense: true, border: OutlineInputBorder()),
+  Widget _linhaVinculosAtuais(
+    BuildContext context,
+    UsuarioModel u,
+    List<LiminarSetor> setores, {
+    required bool podeEditar,
+  }) {
+    final uid = u.id;
+    if (uid == null || uid.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final v = _vinculosDoUsuario(uid, setores);
+    if (v.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          'Sem vínculo em setor (nem assessor da pasta nem responsável do setor).',
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.35,
+            color: Colors.grey.shade600,
+            fontStyle: FontStyle.italic,
           ),
         ),
-        const Text(' dias úteis'),
-      ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Papéis nos setores',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: Colors.grey.shade800,
+              letterSpacing: 0.15,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final item in v)
+                InputChip(
+                  label: Text(
+                    _rotuloChipVinculo(item.setor, item.papel),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, height: 1.25),
+                  ),
+                  deleteIcon: podeEditar ? const Icon(Icons.close, size: 16) : null,
+                  onDeleted: podeEditar
+                      ? () => _removerVinculo(context, u, item.setor, item.papel)
+                      : null,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  backgroundColor: item.papel == _PapelVinculo.assessorPasta
+                      ? SisLiminarTheme.primaryBlue.withValues(alpha: 0.09)
+                      : const Color(0xFFEDE9FE),
+                  side: BorderSide(
+                    color: item.papel == _PapelVinculo.assessorPasta
+                        ? SisLiminarTheme.primaryBlue.withValues(alpha: 0.4)
+                        : const Color(0xFF9333ea).withValues(alpha: 0.45),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _card(String title, IconData icon, List<Widget> children) {
-    return Material(
-      color: Colors.white,
-      elevation: 1,
-      borderRadius: BorderRadius.circular(12),
+  Widget _cardAssessores(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.badge_outlined,
+      title: 'Assessores (Gestão Jurídica)',
+      subtitle:
+          'Usuários com cadastro aprovado e módulo liberado. '
+          'Abaixo de cada nome aparece o papel (assessor da pasta ou responsável do setor) e o setor/pasta; use ✕ no chip para remover.',
+      child: FutureBuilder<_AssessoresSnapshot>(
+        future: _futureAssessores,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const SizedBox(
+              height: 140,
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (snap.hasError) {
+            return Text(
+              'Não foi possível carregar dados: ${snap.error}',
+              style: TextStyle(color: Colors.red.shade800, height: 1.4),
+            );
+          }
+          final data = snap.data;
+          final brutos = data?.usuarios ?? [];
+          final setores = data?.setores;
+          final list = brutos.where((u) => u.podeSerAssessorLiminares).toList()
+            ..sort((a, b) => a.nome.compareTo(b.nome));
+          if (list.isEmpty) {
+            return Text(
+              brutos.isEmpty
+                  ? 'Nenhum usuário retornado. Verifique permissões e a tabela `usuarios`.'
+                  : 'Nenhum usuário com acesso à Gestão Jurídica. '
+                      'Colaboradores solicitam em Meus dados; administradores aprovam em Aprovações.',
+              style: TextStyle(color: Colors.grey.shade700, height: 1.45),
+            );
+          }
+          final alturaLista =
+              (MediaQuery.sizeOf(context).height * 0.52).clamp(280.0, 620.0);
+          final podeVincular = widget.repo != null && setores != null;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.repo == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Vínculo rápido a setores requer o repositório de liminares (tela disponível apenas no contexto completo do SisLiminar).',
+                    style: TextStyle(fontSize: 12, height: 1.35, color: Colors.orange.shade900),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                  border: Border.all(color: SisLiminarTheme.outline),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified_outlined, size: 18, color: SisLiminarTheme.primaryBlue),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${list.length} com acesso ao módulo jurídico'
+                        '${setores != null ? ' · ${setores.length} setor(es) carregado(s)' : ''}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: alturaLista,
+                child: Scrollbar(
+                  thumbVisibility: true,
+                  child: ListView.separated(
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: SisLiminarTheme.outline.withValues(alpha: 0.9),
+                    ),
+                    itemBuilder: (context, i) {
+                      final u = list[i];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
+                                  child: Text(
+                                    _iniciais(u.nome),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: SisLiminarTheme.primaryBlue,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        u.nome,
+                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        [
+                                          if (u.email != null && u.email!.isNotEmpty) u.email!,
+                                          if (u.cargo != null && u.cargo!.isNotEmpty) u.cargo!,
+                                        ].join(' · '),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          height: 1.35,
+                                          color: Colors.grey.shade700,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Chip(
+                                  label: const Text('Jurídico'),
+                                  backgroundColor: SisLiminarTheme.success.withValues(alpha: 0.15),
+                                  side: BorderSide(color: SisLiminarTheme.success.withValues(alpha: 0.4)),
+                                  labelStyle: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF065F46),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (setores != null)
+                              _linhaVinculosAtuais(
+                                context,
+                                u,
+                                setores,
+                                podeEditar: podeVincular,
+                              ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: podeVincular
+                                      ? () => _abrirEscolhaSetorEIncluir(
+                                            context,
+                                            u,
+                                            setores,
+                                            _PapelVinculo.assessorPasta,
+                                          )
+                                      : null,
+                                  icon: Icon(
+                                    Icons.folder_shared_outlined,
+                                    size: 18,
+                                    color: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                  ),
+                                  label: const Text('Assessor da pasta'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    side: BorderSide(
+                                      color: podeVincular ? SisLiminarTheme.outline : Colors.grey.shade300,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: podeVincular
+                                      ? () => _abrirEscolhaSetorEIncluir(
+                                            context,
+                                            u,
+                                            setores,
+                                            _PapelVinculo.responsavelSetor,
+                                          )
+                                      : null,
+                                  icon: Icon(
+                                    Icons.manage_accounts_outlined,
+                                    size: 18,
+                                    color: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                  ),
+                                  label: const Text('Responsável do setor'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    side: BorderSide(
+                                      color: podeVincular ? SisLiminarTheme.outline : Colors.grey.shade300,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _cardSeguranca(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.shield_outlined,
+      title: 'Segurança e auditoria',
+      subtitle: 'Políticas de rastreio e exclusão (preferências locais).',
+      child: Column(
+        children: [
+          _checkboxRow(
+            title: 'Log de todas as alterações',
+            value: logAlt,
+            onChanged: (v) => setState(() => logAlt = v ?? true),
+          ),
+          _checkboxRow(
+            title: 'Máscara de CPF em exportações',
+            value: maskCpf,
+            onChanged: (v) => setState(() => maskCpf = v ?? true),
+          ),
+          _checkboxRow(
+            title: 'Audit log de exportações',
+            value: logExp,
+            onChanged: (v) => setState(() => logExp = v ?? true),
+          ),
+          _checkboxRow(
+            title: 'Restringir exclusão por status',
+            value: restr,
+            onChanged: (v) => setState(() => restr = v ?? true),
+          ),
+          _checkboxRow(
+            title: 'RBAC: assessores veem apenas seus processos',
+            value: rbac,
+            onChanged: (v) => setState(() => rbac = v ?? false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _checkboxRow({
+    required String title,
+    required bool value,
+    required ValueChanged<bool?> onChanged,
+  }) {
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: value,
+      onChanged: onChanged,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14)),
+    );
+  }
+
+  Widget _card({
+    required Widget child,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: SisLiminarTheme.surface,
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
+        border: Border.all(color: SisLiminarTheme.outline),
+        boxShadow: SisLiminarTheme.cardShadow,
+      ),
+      child: child,
+    );
+  }
+
+  Widget _sectionCard(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget child,
+  }) {
+    return _card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(22),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: SisLiminarTheme.primaryBlue),
-                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                  ),
+                  child: Icon(icon, color: SisLiminarTheme.primaryBlue, size: 22),
+                ),
+                const SizedBox(width: 14),
                 Expanded(
-                  child: Text(title,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w800, fontSize: 16)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F172A),
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              height: 1.45,
+                              color: const Color(0xFF64748B),
+                              fontSize: 13,
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
-            const Divider(height: 20),
-            ...children,
+            const SizedBox(height: 20),
+            Divider(height: 1, color: SisLiminarTheme.outline.withValues(alpha: 0.85)),
+            const SizedBox(height: 18),
+            child,
           ],
         ),
       ),
     );
+  }
+
+  Widget _navTile(
+    BuildContext context, {
+    required IconData icon,
+    required Color iconBg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: SisLiminarTheme.pageBg,
+      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: iconBg.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                ),
+                child: Icon(icon, size: 22, color: const Color(0xFF0F172A)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Colors.grey.shade500),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(BuildContext context, {String? hint}) {
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: Theme.of(context).brightness == Brightness.dark
+          ? null
+          : const Color(0xFFF8FAFC),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+        borderSide: BorderSide(color: SisLiminarTheme.outline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+        borderSide: BorderSide(color: SisLiminarTheme.outline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+        borderSide: const BorderSide(color: SisLiminarTheme.primaryBlue, width: 1.5),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    );
+  }
+
+  Widget _diaRow(String label, String dias, bool on, ValueChanged<bool> ch) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          ),
+        ),
+        SizedBox(
+          width: 88,
+          child: TextFormField(
+            initialValue: dias,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        const Flexible(
+          child: Text(
+            'dias úteis',
+            style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _iniciais(String nome) {
+    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    if (p.isEmpty) return '?';
+    return p.map((e) => e[0].toUpperCase()).join();
   }
 }

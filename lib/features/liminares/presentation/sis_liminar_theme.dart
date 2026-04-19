@@ -10,9 +10,16 @@ abstract final class SisLiminarTheme {
   static const Color danger = Color(0xFFef4444);
   static const Color warning = Color(0xFFeab308);
   static const Color purple = Color(0xFF9333ea);
+  /// Texto sobre fundos escuros (SnackBar, botões).
+  static const Color onDark = Color(0xFFF8FAFC);
+  /// Borda sutil em cartões e divisões.
+  static const Color outline = Color(0xFFE2E8F0);
+  /// Superfície elevada (cartões sobre [pageBg]).
+  static const Color surface = Color(0xFFFFFFFF);
 
   static const double radiusLg = 16;
   static const double radiusMd = 12;
+  static const double radiusSm = 8;
 
   /// Sombra suave para cartões do dashboard (Material leve).
   static List<BoxShadow> cardShadow = [

@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 
+import 'liminar_busca_leito.dart';
 import 'liminar_faixa_etaria.dart';
 import 'liminar_home_care_form.dart';
 
@@ -17,6 +18,8 @@ enum LiminarAtendimentoTipo {
   /// Insumo / material (cadastro manual ou legado com código CATMAT).
   insumoCatmat,
   homeCare,
+  /// Busca por leito (CNES) — pasta 2 ATCRUE.
+  buscaLeito,
 }
 
 /// Faixa etária informada em consultas (independente do foco da especialidade no catálogo).
@@ -124,6 +127,8 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return 'insumo_catmat';
       case LiminarAtendimentoTipo.homeCare:
         return 'home_care';
+      case LiminarAtendimentoTipo.buscaLeito:
+        return 'busca_leito';
     }
   }
 
@@ -150,6 +155,8 @@ extension LiminarAtendimentoTipoX on LiminarAtendimentoTipo {
         return LiminarAtendimentoTipo.insumoCatmat;
       case 'home_care':
         return LiminarAtendimentoTipo.homeCare;
+      case 'busca_leito':
+        return LiminarAtendimentoTipo.buscaLeito;
       default:
         return null;
     }
@@ -179,6 +186,7 @@ class LiminarAtendimentoItem {
     this.catmatNomePdm,
     this.catmatCodigoNcm,
     this.homeCareJson,
+    this.buscaLeitoJson,
   });
 
   final String id;
@@ -205,11 +213,22 @@ class LiminarAtendimentoItem {
   final String? catmatCodigoNcm;
   /// Quando [tipo] é [LiminarAtendimentoTipo.homeCare] — payload [LiminarHomeCareForm].
   final Map<String, dynamic>? homeCareJson;
+  /// Quando [tipo] é [LiminarAtendimentoTipo.buscaLeito] — payload [LiminarBuscaLeitoSelecao].
+  final Map<String, dynamic>? buscaLeitoJson;
 
   LiminarHomeCareForm? get homeCareForm {
     if (tipo != LiminarAtendimentoTipo.homeCare || homeCareJson == null) return null;
     try {
       return LiminarHomeCareForm.fromJson(Map<String, dynamic>.from(homeCareJson!));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  LiminarBuscaLeitoSelecao? get buscaLeitoSelecao {
+    if (tipo != LiminarAtendimentoTipo.buscaLeito || buscaLeitoJson == null) return null;
+    try {
+      return LiminarBuscaLeitoSelecao.fromJson(Map<String, dynamic>.from(buscaLeitoJson!));
     } catch (_) {
       return null;
     }
@@ -256,6 +275,10 @@ class LiminarAtendimentoItem {
         final f = homeCareForm;
         if (f != null) return f.resumoParaLista();
         return 'Home Care — formulário';
+      case LiminarAtendimentoTipo.buscaLeito:
+        final s = buscaLeitoSelecao;
+        if (s != null) return s.linhaResumo;
+        return 'Busca por leito (CNES)';
     }
   }
 
@@ -283,6 +306,8 @@ class LiminarAtendimentoItem {
       if (tipo == LiminarAtendimentoTipo.medicamentoManualRevisao)
         'medicamento_revisao_tecnica': true,
       if (homeCareJson != null) 'home_care': homeCareJson,
+      if (tipo == LiminarAtendimentoTipo.buscaLeito && buscaLeitoJson != null)
+        'busca_leito': buscaLeitoJson,
     };
   }
 
@@ -313,6 +338,9 @@ class LiminarAtendimentoItem {
       catmatCodigoNcm: m['catmat_codigo_ncm']?.toString(),
       homeCareJson: m['home_care'] is Map
           ? Map<String, dynamic>.from(m['home_care'] as Map)
+          : null,
+      buscaLeitoJson: m['busca_leito'] is Map
+          ? Map<String, dynamic>.from(m['busca_leito'] as Map)
           : null,
     );
   }
@@ -415,6 +443,14 @@ class LiminarAtendimentoItem {
     );
   }
 
+  factory LiminarAtendimentoItem.buscaLeito(LiminarBuscaLeitoSelecao selecao) {
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: LiminarAtendimentoTipo.buscaLeito,
+      buscaLeitoJson: selecao.toJson(),
+    );
+  }
+
   factory LiminarAtendimentoItem.insumoCatmat({
     String codigoItem = '',
     required String descricaoItem,
@@ -469,6 +505,8 @@ String categoriaExibicaoLiminarItem(LiminarAtendimentoItem item) {
       return 'Cirurgia';
     case LiminarAtendimentoTipo.homeCare:
       return 'Home Care';
+    case LiminarAtendimentoTipo.buscaLeito:
+      return 'Busca por leito';
   }
 }
 
@@ -483,6 +521,7 @@ int ordemCategoriaLiminarItem(LiminarAtendimentoItem item) {
       return 1;
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
+    case LiminarAtendimentoTipo.buscaLeito:
       return 2;
     case LiminarAtendimentoTipo.homeCare:
       return 3;
@@ -542,6 +581,10 @@ String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
       final f = i.homeCareForm;
       if (f != null) return f.resumoParaLista();
       return 'Home Care — (dados indisponíveis)';
+    case LiminarAtendimentoTipo.buscaLeito:
+      final s = i.buscaLeitoSelecao;
+      if (s != null) return s.linhaResumo;
+      return 'Busca por leito — (dados indisponíveis)';
   }
 }
 

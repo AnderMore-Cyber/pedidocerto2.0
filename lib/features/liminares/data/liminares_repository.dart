@@ -40,6 +40,14 @@ abstract class LiminaresRepository {
     String? operadorId,
   });
 
+  /// Atualiza dados de cadastro já gravados; acrescenta entrada em [Liminar.historico] com editor e data/hora.
+  Future<void> atualizarLiminarCadastro(
+    String liminarId,
+    LiminarCadastroDto dto, {
+    required String editorNome,
+    String? editorMatricula,
+  });
+
   /// Liminar já cadastrada com o mesmo [processoSigadoc] (ex.: `SES-PRO-2026/16052`).
   Future<Liminar?> liminarPorProcessoSigadoc(String processoSigadoc);
 
@@ -51,6 +59,9 @@ abstract class LiminaresRepository {
 
   /// Busca pacientes por nome ou por CPF/CNS (dígitos na consulta).
   Future<List<LiminarPaciente>> buscarPacientesLiminar(String consulta, {int limit = 30});
+
+  /// Lista pacientes cadastrados. Sem [filtro], ordena por atualização recente. Com filtro, usa busca textual.
+  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120});
 
   Future<LiminarPaciente?> pacienteLiminarPorId(String id);
 
@@ -69,6 +80,20 @@ abstract class LiminaresRepository {
   /// Atualiza DN (zera faixa cadastro sem DN) ou só a faixa usada quando não há DN.
   Future<LiminarPaciente> atualizarDemografiaPacienteLiminar({
     required String pacienteId,
+    DateTime? dataNascimento,
+    bool limparDataNascimento = false,
+    FaixaEtariaLiminar? faixaSemDataNascimento,
+    bool limparFaixaSemDataNascimento = false,
+  });
+
+  /// Atualiza nome, sexo, documentos e demografia do paciente; verifica CPF/CNS duplicados (exceto o próprio registro).
+  /// Espelha nome/sexo/documento nas liminares vinculadas (`nome_paciente`, `sexo_paciente`, `cpf_cns`).
+  Future<LiminarPaciente> atualizarPacienteLiminar({
+    required String pacienteId,
+    required String nomeCompleto,
+    required String sexo,
+    String? cpf,
+    String? cns,
     DateTime? dataNascimento,
     bool limparDataNascimento = false,
     FaixaEtariaLiminar? faixaSemDataNascimento,

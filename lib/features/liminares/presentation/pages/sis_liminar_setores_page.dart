@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../modules/sistema/modulo_sistema.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
@@ -39,6 +42,28 @@ String _nomesPorIds(List<UsuarioModel> usuarios, List<String> ids) {
   return partes.join(', ');
 }
 
+/// Mensagem legível para SnackBar (PostgREST às vezes vem vazia no `toString()` do erro genérico).
+String _mensagemErroSalvarSetor(Object e) {
+  if (e is TimeoutException) {
+    final m = e.message;
+    if (m != null && m.trim().isNotEmpty) return m.trim();
+    return 'Tempo esgotado ao salvar. Verifique a conexão e tente de novo.';
+  }
+  if (e is PostgrestException) {
+    final m = e.message.trim();
+    if (m.isNotEmpty) return m;
+    final d = e.details?.toString().trim() ?? '';
+    if (d.isNotEmpty) return d;
+    final h = e.hint?.trim() ?? '';
+    if (h.isNotEmpty) return h;
+    final c = e.code?.trim() ?? '';
+    if (c.isNotEmpty) return 'Erro ao gravar (código $c).';
+  }
+  var s = e.toString();
+  if (s.startsWith('Exception: ')) s = s.substring(11);
+  return s.trim().isNotEmpty ? s.trim() : 'Erro desconhecido ao salvar o setor.';
+}
+
 /// Resultado do diálogo de edição (campos persistidos em `liminar_setores`).
 class _LiminarSetorEditorPayload {
   const _LiminarSetorEditorPayload({
@@ -70,11 +95,13 @@ class _LiminarSetorEditorPayload {
 
 class _LiminarSetorEditorDialog extends StatefulWidget {
   const _LiminarSetorEditorDialog({
+    required this.repo,
     required this.existente,
     required this.usuariosJuridico,
     required this.todosUsuariosParaNome,
   });
 
+  final LiminaresRepository repo;
   final LiminarSetor? existente;
   final List<UsuarioModel> usuariosJuridico;
   final List<UsuarioModel> todosUsuariosParaNome;
@@ -96,6 +123,7 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
   late List<String> _responsaveisIds;
   late bool _ativo;
   final _formKey = GlobalKey<FormState>();
+  bool _salvando = false;
 
   bool get _bloqueiaEstrutura =>
       widget.existente != null && _setorEstruturaOficial(widget.existente!.sigla);
@@ -141,10 +169,12 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            behavior: SnackBarBehavior.floating,
             content: Text(
               widget.usuariosJuridico.isEmpty
                   ? 'Nenhum usuário com acesso ao módulo Gestão Jurídica (${ModuloSistema.juridicaSes}).'
                   : 'Todos os usuários elegíveis já foram adicionados.',
+              style: const TextStyle(color: Colors.white, height: 1.35),
             ),
           ),
         );
@@ -191,6 +221,99 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
     }
   }
 
+  Future<void> _persistirSetor(_LiminarSetorEditorPayload payload) async {
+    if (widget.existente == null) {
+      await widget.repo.criarLiminarSetor(
+        sigla: payload.sigla,
+        descricao: payload.descricao,
+        competencias: payload.competencias,
+        categoria: payload.categoria,
+        ativo: payload.ativo,
+        sortOrder: payload.sortOrder,
+        assessoramentoPasta: payload.assessoramentoPasta,
+        assessoresPastaUsuarioIds: payload.assessoresPastaUsuarioIds,
+        responsaveisSetorUsuarioIds: payload.responsaveisSetorUsuarioIds,
+        assessorPastaContatoNome: payload.assessorPastaContatoNome,
+        assessorPastaContatoEmail: payload.assessorPastaContatoEmail,
+      );
+    } else {
+      await widget.repo.atualizarLiminarSetor(
+        LiminarSetor(
+          id: widget.existente!.id,
+          sigla: payload.sigla,
+          descricao: payload.descricao,
+          competencias: payload.competencias,
+          categoria: payload.categoria,
+          ativo: payload.ativo,
+          sortOrder: payload.sortOrder,
+          assessoramentoPasta: payload.assessoramentoPasta,
+          assessoresPastaUsuarioIds: payload.assessoresPastaUsuarioIds,
+          responsaveisSetorUsuarioIds: payload.responsaveisSetorUsuarioIds,
+          assessorPastaContatoNome: payload.assessorPastaContatoNome,
+          assessorPastaContatoEmail: payload.assessorPastaContatoEmail,
+        ),
+      );
+    }
+  }
+
+  Future<void> _salvar() async {
+    if (_salvando) return;
+    if (_formKey.currentState?.validate() != true) return;
+    setState(() => _salvando = true);
+    final payload = _LiminarSetorEditorPayload(
+      sigla: _sigla.text.trim(),
+      descricao: _desc.text.trim(),
+      competencias: _comp.text.trim(),
+      categoria: _cat.text.trim().isEmpty ? null : _cat.text.trim(),
+      sortOrder: int.parse(_ord.text.trim()),
+      assessoramentoPasta: _pasta,
+      assessoresPastaUsuarioIds: List<String>.from(_assessoresIds),
+      responsaveisSetorUsuarioIds: List<String>.from(_responsaveisIds),
+      assessorPastaContatoNome: () {
+        final t = _contatoNome.text.trim();
+        return t.isEmpty ? null : t;
+      }(),
+      assessorPastaContatoEmail: () {
+        final t = _contatoEmail.text.trim();
+        return t.isEmpty ? null : t;
+      }(),
+      ativo: _ativo,
+    );
+    try {
+      // Timeout evita spinner infinito se o Supabase/rede não responder (comum em falhas de rede).
+      await _persistirSetor(payload).timeout(
+        const Duration(seconds: 45),
+        onTimeout: () => throw TimeoutException(
+          'O servidor não respondeu a tempo ao salvar o setor. '
+          'Verifique a conexão ou tente novamente.',
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _salvando = false);
+      // Sem PopScope com canPop:false — o pop fecha sempre após sucesso (evita trava no web).
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        final msg = _mensagemErroSalvarSetor(e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFB71C1C),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 8),
+            content: Text(
+              'Não foi possível salvar: $msg',
+              style: const TextStyle(color: Colors.white, height: 1.35),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _salvando) {
+        setState(() => _salvando = false);
+      }
+    }
+  }
+
   Widget _secaoMultiplos({
     required String titulo,
     required String subtitulo,
@@ -201,26 +324,53 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-        const SizedBox(height: 4),
-        Text(subtitulo, style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final id in ids)
-              InputChip(
-                label: Text(_nomeUsuario(widget.todosUsuariosParaNome, id) ?? id),
-                onDeleted: () => setState(() => onRemover(id)),
-              ),
-          ],
+        Text(
+          titulo,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF0F172A)),
         ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: onAdicionar,
-          icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-          label: const Text('Adicionar'),
+        const SizedBox(height: 4),
+        Text(
+          subtitulo,
+          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: SisLiminarTheme.pageBg,
+            borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+            border: Border.all(color: SisLiminarTheme.outline),
+          ),
+          child: ids.isEmpty
+              ? Text(
+                  'Nenhum selecionado.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                )
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final id in ids)
+                      InputChip(
+                        label: Text(_nomeUsuario(widget.todosUsuariosParaNome, id) ?? id),
+                        onDeleted: () => setState(() => onRemover(id)),
+                      ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: onAdicionar,
+            icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+            label: const Text('Adicionar'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: SisLiminarTheme.sidebarBg,
+              side: BorderSide(color: SisLiminarTheme.outline),
+            ),
+          ),
         ),
       ],
     );
@@ -229,9 +379,57 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.existente == null ? 'Novo setor' : 'Editar setor'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg)),
+      backgroundColor: SisLiminarTheme.surface,
+      titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
+      contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 8, 20, 16),
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+            ),
+            child: Icon(
+              widget.existente == null ? Icons.add_circle_outline : Icons.edit_outlined,
+              color: SisLiminarTheme.primaryBlue,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.existente == null ? 'Novo setor' : 'Editar setor',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Identificação, pasta de assessoramento e papéis no módulo jurídico.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: Colors.grey.shade700,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
       content: SizedBox(
-        width: 420,
+        width: 520,
         child: SingleChildScrollView(
           child: Form(
             key: _formKey,
@@ -331,19 +529,35 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   ],
                   onChanged: _bloqueiaEstrutura ? null : (v) => setState(() => _pasta = v),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Papéis (apenas módulo Gestão Jurídica)',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                    border: Border.all(color: SisLiminarTheme.outline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Papéis (módulo Gestão Jurídica)',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F172A),
+                            ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Lista restrita a quem tem acesso a «${ModuloSistema.titulo(ModuloSistema.juridicaSes)}» '
+                        '(${ModuloSistema.juridicaSes}). O assessor da pasta acompanha e encaminha; o responsável '
+                        'do setor responde formalmente na pasta.',
+                        style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade800),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Lista restrita a quem tem acesso a «${ModuloSistema.titulo(ModuloSistema.juridicaSes)}» '
-                  '(${ModuloSistema.juridicaSes}). O assessor da pasta acompanha e encaminha; o responsável '
-                  'do setor responde formalmente na pasta.',
-                  style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700),
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _secaoMultiplos(
                   titulo: 'Assessores da pasta',
                   subtitulo: 'Podem registrar leitura da pasta ao abrir a liminar.',
@@ -398,34 +612,27 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        TextButton(
+          onPressed: _salvando ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancelar'),
+        ),
         FilledButton(
-          onPressed: () {
-            if (_formKey.currentState?.validate() != true) return;
-            Navigator.pop(
-              context,
-              _LiminarSetorEditorPayload(
-                sigla: _sigla.text.trim(),
-                descricao: _desc.text.trim(),
-                competencias: _comp.text.trim(),
-                categoria: _cat.text.trim().isEmpty ? null : _cat.text.trim(),
-                sortOrder: int.parse(_ord.text.trim()),
-                assessoramentoPasta: _pasta,
-                assessoresPastaUsuarioIds: List<String>.from(_assessoresIds),
-                responsaveisSetorUsuarioIds: List<String>.from(_responsaveisIds),
-                assessorPastaContatoNome: () {
-                  final t = _contatoNome.text.trim();
-                  return t.isEmpty ? null : t;
-                }(),
-                assessorPastaContatoEmail: () {
-                  final t = _contatoEmail.text.trim();
-                  return t.isEmpty ? null : t;
-                }(),
-                ativo: _ativo,
-              ),
-            );
-          },
-          child: const Text('Salvar'),
+          style: FilledButton.styleFrom(
+            backgroundColor: SisLiminarTheme.sidebarBg,
+            foregroundColor: SisLiminarTheme.onDark,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          ),
+          onPressed: _salvando ? null : _salvar,
+          child: _salvando
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: SisLiminarTheme.onDark,
+                  ),
+                )
+              : const Text('Salvar'),
         ),
       ],
     );
@@ -471,216 +678,280 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
     if (!mounted) return;
     final juridico = _usuariosModuloJuridico(todos);
 
-    final payload = await showDialog<_LiminarSetorEditorPayload>(
+    final salvou = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => _LiminarSetorEditorDialog(
+        repo: widget.repo,
         existente: existente,
         usuariosJuridico: juridico,
         todosUsuariosParaNome: todos,
       ),
     );
 
-    if (payload == null || !mounted) return;
+    if (salvou != true || !mounted) return;
 
-    try {
-      if (existente == null) {
-        await widget.repo.criarLiminarSetor(
-          sigla: payload.sigla,
-          descricao: payload.descricao,
-          competencias: payload.competencias,
-          categoria: payload.categoria,
-          ativo: payload.ativo,
-          sortOrder: payload.sortOrder,
-          assessoramentoPasta: payload.assessoramentoPasta,
-          assessoresPastaUsuarioIds: payload.assessoresPastaUsuarioIds,
-          responsaveisSetorUsuarioIds: payload.responsaveisSetorUsuarioIds,
-          assessorPastaContatoNome: payload.assessorPastaContatoNome,
-          assessorPastaContatoEmail: payload.assessorPastaContatoEmail,
-        );
-      } else {
-        await widget.repo.atualizarLiminarSetor(
-          LiminarSetor(
-            id: existente.id,
-            sigla: payload.sigla,
-            descricao: payload.descricao,
-            competencias: payload.competencias,
-            categoria: payload.categoria,
-            ativo: payload.ativo,
-            sortOrder: payload.sortOrder,
-            assessoramentoPasta: payload.assessoramentoPasta,
-            assessoresPastaUsuarioIds: payload.assessoresPastaUsuarioIds,
-            responsaveisSetorUsuarioIds: payload.responsaveisSetorUsuarioIds,
-            assessorPastaContatoNome: payload.assessorPastaContatoNome,
-            assessorPastaContatoEmail: payload.assessorPastaContatoEmail,
-          ),
-        );
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Setor salvo.')));
-        _recarregar();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao salvar: $e')));
-      }
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF2E7D32),
+        behavior: SnackBarBehavior.floating,
+        content: const Text(
+          'Setor salvo.',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+    await _recarregar();
   }
 
   Widget _setorCard(LiminarSetor s, List<UsuarioModel> todosUsuarios) {
     final na = _nomesPorIds(todosUsuarios, s.assessoresPastaUsuarioIds);
     final nr = _nomesPorIds(todosUsuarios, s.responsaveisSetorUsuarioIds);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        title: Text(
-          s.sigla,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            color: s.ativo ? null : Colors.grey,
+    return Material(
+      color: SisLiminarTheme.surface,
+      elevation: 0,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+      child: InkWell(
+        onTap: () => _abrirEditor(existente: s, usuarios: todosUsuarios),
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+            border: Border.all(color: SisLiminarTheme.outline),
+            boxShadow: SisLiminarTheme.cardShadow,
           ),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(s.descricao),
-            if (s.categoria != null && s.categoria!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Chip(
-                  label: Text(s.categoria!, style: const TextStyle(fontSize: 11)),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                ),
-              ),
-            if (s.assessoramentoPasta != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Chip(
-                  label: Text(
-                    'Pasta ${s.assessoramentoPasta}',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
-                  backgroundColor: Colors.indigo.shade50,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'Assessores da pasta: $na',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  color: Colors.teal.shade900,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Responsáveis do setor: $nr',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  color: Colors.deepPurple.shade900,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            if (s.assessorPastaContatoNome != null && s.assessorPastaContatoNome!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Contato (nota): ${s.assessorPastaContatoNome}'
-                  '${(s.assessorPastaContatoEmail != null && s.assessorPastaContatoEmail!.isNotEmpty) ? ' · ${s.assessorPastaContatoEmail}' : ''}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                ),
-              ),
-            if (!s.ativo)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Inativo',
-                  style: TextStyle(
-                    color: Colors.orange.shade800,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 14, 12, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 4,
+                  margin: const EdgeInsets.only(right: 14),
+                  decoration: BoxDecoration(
+                    color: s.ativo ? SisLiminarTheme.primaryBlue : Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
-              ),
-          ],
-        ),
-        isThreeLine: true,
-        trailing: IconButton(
-          icon: const Icon(Icons.info_outline),
-          tooltip: 'Descrição e competências',
-          onPressed: () {
-            showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              builder: (ctx) => Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                child: SingleChildScrollView(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.sigla,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                                color: s.ativo ? const Color(0xFF0F172A) : Colors.grey,
+                                letterSpacing: -0.02,
+                              ),
+                            ),
+                          ),
+                          if (!s.ativo)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.orange.shade200),
+                              ),
+                              child: Text(
+                                'Inativo',
+                                style: TextStyle(
+                                  color: Colors.orange.shade900,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Text(
-                        s.sigla,
-                        style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                        s.descricao,
+                        style: TextStyle(
+                          height: 1.4,
+                          fontSize: 13.5,
+                          color: Colors.grey.shade800,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (s.categoria != null && s.categoria!.isNotEmpty)
+                            Chip(
+                              label: Text(s.categoria!, style: const TextStyle(fontSize: 11)),
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: SisLiminarTheme.pageBg,
+                              side: BorderSide(color: SisLiminarTheme.outline),
+                              padding: EdgeInsets.zero,
+                            ),
+                          if (s.assessoramentoPasta != null)
+                            Chip(
+                              avatar: Icon(Icons.folder_open_outlined, size: 14, color: SisLiminarTheme.primaryBlue),
+                              label: Text(
+                                'Pasta ${s.assessoramentoPasta}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.08),
+                              side: BorderSide(color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.25)),
+                              padding: EdgeInsets.zero,
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 12),
-                      Text(s.descricao, style: const TextStyle(height: 1.4)),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Competências',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                      _linhaPapel(
+                        context,
+                        icon: Icons.support_agent_outlined,
+                        cor: const Color(0xFF0D9488),
+                        titulo: 'Assessores da pasta',
+                        texto: na,
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        s.competencias.isEmpty ? '—' : s.competencias,
-                        style: const TextStyle(height: 1.45),
+                      _linhaPapel(
+                        context,
+                        icon: Icons.verified_user_outlined,
+                        cor: const Color(0xFF7C3AED),
+                        titulo: 'Responsáveis do setor',
+                        texto: nr,
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Assessores da pasta',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(na, style: const TextStyle(height: 1.45)),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Responsáveis do setor',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(nr, style: const TextStyle(height: 1.45)),
+                      if (s.assessorPastaContatoNome != null && s.assessorPastaContatoNome!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Contato: ${s.assessorPastaContatoNome}'
+                          '${(s.assessorPastaContatoEmail != null && s.assessorPastaContatoEmail!.isNotEmpty) ? ' · ${s.assessorPastaContatoEmail}' : ''}',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ),
-            );
-          },
+                IconButton(
+                  icon: Icon(Icons.info_outline, color: Colors.grey.shade600),
+                  tooltip: 'Descrição e competências',
+                  onPressed: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      backgroundColor: SisLiminarTheme.surface,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(SisLiminarTheme.radiusLg)),
+                      ),
+                      builder: (ctx) => Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.sigla,
+                                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(s.descricao, style: const TextStyle(height: 1.4)),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Competências',
+                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                s.competencias.isEmpty ? '—' : s.competencias,
+                                style: const TextStyle(height: 1.45),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Assessores da pasta',
+                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(na, style: const TextStyle(height: 1.45)),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Responsáveis do setor',
+                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(nr, style: const TextStyle(height: 1.45)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
         ),
-        onTap: () => _abrirEditor(existente: s, usuarios: todosUsuarios),
       ),
+    );
+  }
+
+  Widget _linhaPapel(
+    BuildContext context, {
+    required IconData icon,
+    required Color cor,
+    required String titulo,
+    required String texto,
+  }) {
+    final base = Theme.of(context).textTheme.bodySmall?.copyWith(
+          fontSize: 12.5,
+          height: 1.4,
+          color: const Color(0xFF334155),
+        );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: cor),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              style: base,
+              children: [
+                TextSpan(
+                  text: '$titulo: ',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: cor),
+                ),
+                TextSpan(text: texto),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: SisLiminarTheme.pageBg,
       appBar: AppBar(
-        title: const Text('Setores responsáveis pelas pastas'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        title: const Text(
+          'Setores responsáveis pelas pastas',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        ),
+        backgroundColor: SisLiminarTheme.surface,
+        foregroundColor: const Color(0xFF0F172A),
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 1,
+        shadowColor: Colors.black12,
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _abrirEditor(),
         backgroundColor: SisLiminarTheme.sidebarBg,
+        foregroundColor: SisLiminarTheme.onDark,
+        elevation: 2,
         icon: const Icon(Icons.add),
         label: const Text('Outro setor (opcional)'),
       ),
@@ -763,30 +1034,65 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
 
           return RefreshIndicator(
             onRefresh: _recarregar,
+            color: SisLiminarTheme.primaryBlue,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
               children: [
-                Text(
-                  'Referência: SAF, ATCRUE, HOME CARE, CRIDAC e NAJ (um por pasta 1–5). '
-                  'Assessores e responsáveis vêm só de quem tem acesso a Gestão Jurídica. '
-                  'Nos cinco setores oficiais, sigla, ordem e pasta não são editáveis.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: Colors.grey.shade800,
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: SisLiminarTheme.surface,
+                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                    border: Border.all(color: SisLiminarTheme.outline),
+                    boxShadow: SisLiminarTheme.cardShadow,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded, color: SisLiminarTheme.primaryBlue, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Referência: SAF, ATCRUE, HOME CARE, CRIDAC e NAJ (um por pasta 1–5). '
+                          'Assessores e responsáveis vêm só de quem tem acesso a Gestão Jurídica. '
+                          'Nos cinco setores oficiais, sigla, ordem e pasta não são editáveis.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.45,
+                            color: Colors.grey.shade800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (jur.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      'Nenhum usuário com módulo ${ModuloSistema.titulo(ModuloSistema.juridicaSes)} — '
-                      'libere o módulo em cadastro/aprovação para preencher os papéis.',
-                      style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded, color: Colors.orange.shade900, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Nenhum usuário com módulo ${ModuloSistema.titulo(ModuloSistema.juridicaSes)} — '
+                              'libere o módulo em cadastro/aprovação para preencher os papéis.',
+                              style: TextStyle(fontSize: 12.5, height: 1.4, color: Colors.orange.shade900),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                const SizedBox(height: 16),
-                ...responsaveis.expand((s) => [_setorCard(s, usuarios), const SizedBox(height: 8)]),
+                const SizedBox(height: 18),
+                ...responsaveis.expand((s) => [_setorCard(s, usuarios), const SizedBox(height: 12)]),
               ],
             ),
           );

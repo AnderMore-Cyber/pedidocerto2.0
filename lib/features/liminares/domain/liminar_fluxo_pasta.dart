@@ -477,6 +477,28 @@ List<LiminarTrilhaPasta> trilhasIniciaisParaPastas(
   ];
 }
 
+/// Após editar o cadastro, mantém trilhas das pastas ainda citadas e cria trilhas novas para pastas incluídas.
+List<LiminarTrilhaPasta> mergeTrilhasAposEdicaoCadastro({
+  required List<LiminarTrilhaPasta> atuais,
+  required Set<PastaAssessoramento> pastasDesejadas,
+  required DateTime referenciaNovaPasta,
+}) {
+  final byNum = {for (final t in atuais) t.pasta.numero: t};
+  final ordenadas = List<PastaAssessoramento>.from(PastaAssessoramento.values)
+    ..removeWhere((p) => !pastasDesejadas.contains(p));
+  return [
+    for (final p in ordenadas)
+      if (byNum[p.numero] != null)
+        byNum[p.numero]!
+      else
+        LiminarTrilhaPasta(
+          pasta: p,
+          alertaGeradoEm: referenciaNovaPasta,
+          situacaoCumprimento: SituacaoGeralLiminar.naoCumprido,
+        ),
+  ];
+}
+
 /// Situação geral persistida na liminar, derivada das pastas citadas.
 SituacaoGeralLiminar situacaoGeralAgregadaDasPastas(List<LiminarTrilhaPasta> trilhas) {
   if (trilhas.isEmpty) return SituacaoGeralLiminar.naoCumprido;

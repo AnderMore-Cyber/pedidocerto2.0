@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 import '../../../utils/input_formatters.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_dashboard_metrics.dart';
@@ -204,6 +206,17 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120}) async {
+    final q = filtro?.trim() ?? '';
+    if (q.isNotEmpty) {
+      return buscarPacientesLiminar(q, limit: limit);
+    }
+    final list = List<LiminarPaciente>.from(_pacientes)..sort((a, b) => b.id.compareTo(a.id));
+    if (list.length > limit) return list.take(limit).toList();
+    return list;
+  }
+
+  @override
   Future<LiminarPaciente?> pacienteLiminarPorId(String id) async {
     for (final p in _pacientes) {
       if (p.id == id) return p;
@@ -291,6 +304,83 @@ class LiminaresMockRepository implements LiminaresRepository {
       p = p.copyWith(faixaEtariaCadastroSemDn: faixaSemDataNascimento);
     }
     _pacientes[i] = p;
+    _notify();
+    return p;
+  }
+
+  @override
+  Future<LiminarPaciente> atualizarPacienteLiminar({
+    required String pacienteId,
+    required String nomeCompleto,
+    required String sexo,
+    String? cpf,
+    String? cns,
+    DateTime? dataNascimento,
+    bool limparDataNascimento = false,
+    FaixaEtariaLiminar? faixaSemDataNascimento,
+    bool limparFaixaSemDataNascimento = false,
+  }) async {
+    final i = _pacientes.indexWhere((p) => p.id == pacienteId);
+    if (i < 0) throw StateError('Paciente não encontrado');
+
+    final nomeNorm = nomeTitleCase(nomeCompleto.trim());
+    final cpfD = cpfApenasDigitos(cpf);
+    final cnsD = cpfApenasDigitos(cns);
+    if (cpfD.isNotEmpty && cpfD.length != 11) {
+      throw ArgumentError('CPF deve ter exatamente 11 dígitos ou fique em branco.');
+    }
+    if (cnsD.isNotEmpty && cnsD.length != 15) {
+      throw ArgumentError('CNS deve ter exatamente 15 dígitos ou fique em branco.');
+    }
+
+    for (final o in _pacientes) {
+      if (o.id == pacienteId) continue;
+      if (cpfD.length == 11 && o.cpfDigitos == cpfD) {
+        throw LiminarPacienteDuplicadoException(o, campo: 'CPF');
+      }
+      if (cnsD.length == 15 && o.cnsDigitos == cnsD) {
+        throw LiminarPacienteDuplicadoException(o, campo: 'CNS');
+      }
+    }
+
+    var p = _pacientes[i];
+    p = LiminarPaciente(
+      id: p.id,
+      nomeCompleto: nomeNorm,
+      cpfDigitos: cpfD.isEmpty ? null : cpfD,
+      cnsDigitos: cnsD.isEmpty ? null : cnsD,
+      cpfCns: legendaCpfCnsPaciente(
+        cpfDigitos: cpfD.isEmpty ? null : cpfD,
+        cnsDigitos: cnsD.isEmpty ? null : cnsD,
+      ),
+      sexo: sexo,
+      dataNascimento: p.dataNascimento,
+      faixaEtariaCadastroSemDn: p.faixaEtariaCadastroSemDn,
+    );
+
+    if (limparDataNascimento) {
+      p = p.copyWith(limparDataNascimento: true);
+    } else if (dataNascimento != null) {
+      final dn = DateTime(dataNascimento.year, dataNascimento.month, dataNascimento.day);
+      final hoje = DateTime.now();
+      if (dn.isAfter(DateTime(hoje.year, hoje.month, hoje.day))) {
+        throw ArgumentError('Data de nascimento não pode ser futura.');
+      }
+      p = p.copyWith(dataNascimento: dn, limparFaixaCadastroSemDn: true);
+    }
+    if (limparFaixaSemDataNascimento) {
+      p = p.copyWith(limparFaixaCadastroSemDn: true);
+    } else if (faixaSemDataNascimento != null) {
+      p = p.copyWith(faixaEtariaCadastroSemDn: faixaSemDataNascimento);
+    }
+
+    _pacientes[i] = p;
+
+    for (var j = 0; j < _items.length; j++) {
+      if (_items[j].pacienteId == pacienteId) {
+        _items[j] = _liminarEspelhoPacienteMock(_items[j], p);
+      }
+    }
     _notify();
     return p;
   }
@@ -463,6 +553,140 @@ class LiminaresMockRepository implements LiminaresRepository {
     _syncStatuses();
     _notify();
     return id;
+  }
+
+  @override
+  Future<void> atualizarLiminarCadastro(
+    String liminarId,
+    LiminarCadastroDto dto, {
+    required String editorNome,
+    String? editorMatricula,
+  }) async {
+    final i = _items.indexWhere((e) => e.id == liminarId);
+    if (i < 0) throw StateError('Liminar não encontrada.');
+    final antiga = _items[i];
+
+    LiminarPaciente? pac;
+    for (final p in _pacientes) {
+      if (p.id == dto.pacienteId) {
+        pac = p;
+        break;
+      }
+    }
+    if (pac == null) {
+      throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
+    }
+
+    final prazo = calcularPrazoFinalPorClassificacao(
+      dto.dataRecebimento,
+      dto.prioridade,
+      dto.prioridadeDpEstadual,
+    );
+    final pastas = pastasAssessoramentoParaCadastroDto(dto);
+    final refTrilha = antiga.registradoEm ?? antiga.dataRecebimento;
+    final merged = mergeTrilhasAposEdicaoCadastro(
+      atuais: antiga.fluxoPastas,
+      pastasDesejadas: pastas,
+      referenciaNovaPasta: refTrilha,
+    );
+    final agoraHist = DateTime.now();
+    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+    final mat = editorMatricula?.trim();
+    final matTxt = (mat != null && mat.isNotEmpty) ? ' · mat. $mat' : '';
+    final textoHist =
+        'Edição de cadastro em ${df.format(agoraHist)} · ${editorNome.trim()}$matTxt';
+    final novoHist = List<HistoricoAlteracaoLiminar>.from(antiga.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agoraHist.millisecondsSinceEpoch}-edit',
+          quando: agoraHist,
+          usuario: editorNome.trim(),
+          campo: 'cadastro.edicao',
+          valorAnterior: '—',
+          valorNovo: textoHist,
+        ),
+      );
+
+    String? opt(String? s) {
+      if (s == null) return null;
+      final t = s.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final assessorId = dto.assessorJuridicoId?.trim();
+    final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
+    final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
+
+    final nova = Liminar(
+      id: antiga.id,
+      processoSigadoc: dto.processoSigadoc.trim(),
+      processoApenso: opt(dto.processoApenso),
+      valorCausa: dto.valorCausa,
+      nomePaciente: pac.nomeCompleto,
+      cpfCns: legendaCpfCnsPaciente(
+        cpfDigitos: pac.cpfDigitos,
+        cnsDigitos: pac.cnsDigitos,
+        legadoCpfCns: pac.cpfCns,
+      ),
+      sexoPaciente: pac.sexo,
+      pacienteId: pac.id,
+      representante: opt(dto.representante),
+      componente: opt(dto.componente),
+      especialidade: resEsp.isEmpty ? '—' : resEsp,
+      procedimento: resProc.isEmpty ? '—' : resProc,
+      atendimentoItens: List<LiminarAtendimentoItem>.from(dto.atendimentoItens),
+      prioridade: dto.prioridade,
+      prioridadeDpEstadual: dto.prioridadeDpEstadual,
+      faixaEtaria: dto.faixaEtaria.trim(),
+      processoJudicial: dto.processoJudicial.trim(),
+      natureza: dto.natureza.dbValue,
+      patrono: opt(dto.patrono),
+      vara: dto.vara.trim(),
+      comarca: dto.comarca.trim(),
+      assessorJuridicoId: (assessorId == null || assessorId.isEmpty) ? '' : assessorId,
+      assessorJuridicoNome: dto.assessorJuridicoNome.trim().isEmpty
+          ? '—'
+          : dto.assessorJuridicoNome.trim(),
+      tecnicoResponsavelId: antiga.tecnicoResponsavelId,
+      tecnicoResponsavelNome: antiga.tecnicoResponsavelNome,
+      setorCompetente: opt(dto.setorCompetente),
+      setorCompetenteId: opt(dto.setorCompetenteId),
+      classificacaoStatus: antiga.classificacaoStatus,
+      classificacaoSituacao: dto.classificacaoSituacao,
+      classificacaoSituacaoComplemento: opt(dto.classificacaoSituacaoComplemento),
+      enviadaAssessorEm: antiga.enviadaAssessorEm,
+      setorRecebeuEncaminhamentoEm: antiga.setorRecebeuEncaminhamentoEm,
+      dataRecebimento: dto.dataRecebimento,
+      meioRecebimento: dto.meioRecebimento.trim(),
+      situacaoGeral: situacaoGeralAgregadaDasPastas(merged),
+      registradoEm: antiga.registradoEm,
+      registranteNome: antiga.registranteNome,
+      registranteMatricula: antiga.registranteMatricula,
+      dataRecebimentoAssessor: antiga.dataRecebimentoAssessor,
+      prazoFinal: prazo,
+      documentoElaborado: antiga.documentoElaborado,
+      dataEncaminhamentoSetor: antiga.dataEncaminhamentoSetor,
+      prazoDadoSetorDias: antiga.prazoDadoSetorDias,
+      dataRetornoSetor: antiga.dataRetornoSetor,
+      manifestacaoSetor: antiga.manifestacaoSetor,
+      status: antiga.status,
+      andamento: antiga.andamento,
+      situacaoAtual: antiga.situacaoAtual,
+      dataProtocoloCumprimento: antiga.dataProtocoloCumprimento,
+      tipoCumprimento: antiga.tipoCumprimento,
+      numeroProtocolo: antiga.numeroProtocolo,
+      observacoesCumprimento: antiga.observacoesCumprimento,
+      dataManifestacaoAutos: antiga.dataManifestacaoAutos,
+      protocoloRegistro: antiga.protocoloRegistro,
+      urgencia: dto.urgencia,
+      anexos: List<AnexoLiminar>.from(antiga.anexos),
+      historico: novoHist,
+      fluxoPastas: merged,
+      chatInterno: List<LiminarMensagemChatInterno>.from(antiga.chatInterno),
+    );
+    _items[i] = nova;
+    _syncStatuses();
+    _notify();
   }
 
   @override
@@ -990,6 +1214,75 @@ class LiminaresMockRepository implements LiminaresRepository {
       itensAlterados: itensAlterados,
     );
   }
+}
+
+/// Espelha dados do cadastro de [p] em [l] (listagens de liminares).
+Liminar _liminarEspelhoPacienteMock(Liminar l, LiminarPaciente p) {
+  return Liminar(
+    id: l.id,
+    processoSigadoc: l.processoSigadoc,
+    processoApenso: l.processoApenso,
+    valorCausa: l.valorCausa,
+    nomePaciente: p.nomeCompleto,
+    cpfCns: legendaCpfCnsPaciente(
+      cpfDigitos: p.cpfDigitos,
+      cnsDigitos: p.cnsDigitos,
+      legadoCpfCns: p.cpfCns,
+    ),
+    sexoPaciente: p.sexo,
+    pacienteId: p.id,
+    representante: l.representante,
+    componente: l.componente,
+    especialidade: l.especialidade,
+    procedimento: l.procedimento,
+    prioridade: l.prioridade,
+    prioridadeDpEstadual: l.prioridadeDpEstadual,
+    faixaEtaria: l.faixaEtaria,
+    processoJudicial: l.processoJudicial,
+    natureza: l.natureza,
+    patrono: l.patrono,
+    vara: l.vara,
+    comarca: l.comarca,
+    assessorJuridicoId: l.assessorJuridicoId,
+    assessorJuridicoNome: l.assessorJuridicoNome,
+    tecnicoResponsavelId: l.tecnicoResponsavelId,
+    tecnicoResponsavelNome: l.tecnicoResponsavelNome,
+    setorCompetente: l.setorCompetente,
+    setorCompetenteId: l.setorCompetenteId,
+    classificacaoStatus: l.classificacaoStatus,
+    classificacaoSituacao: l.classificacaoSituacao,
+    classificacaoSituacaoComplemento: l.classificacaoSituacaoComplemento,
+    enviadaAssessorEm: l.enviadaAssessorEm,
+    setorRecebeuEncaminhamentoEm: l.setorRecebeuEncaminhamentoEm,
+    dataRecebimento: l.dataRecebimento,
+    meioRecebimento: l.meioRecebimento,
+    situacaoGeral: l.situacaoGeral,
+    registradoEm: l.registradoEm,
+    registranteNome: l.registranteNome,
+    registranteMatricula: l.registranteMatricula,
+    dataRecebimentoAssessor: l.dataRecebimentoAssessor,
+    prazoFinal: l.prazoFinal,
+    documentoElaborado: l.documentoElaborado,
+    dataEncaminhamentoSetor: l.dataEncaminhamentoSetor,
+    prazoDadoSetorDias: l.prazoDadoSetorDias,
+    dataRetornoSetor: l.dataRetornoSetor,
+    manifestacaoSetor: l.manifestacaoSetor,
+    status: l.status,
+    andamento: l.andamento,
+    situacaoAtual: l.situacaoAtual,
+    dataProtocoloCumprimento: l.dataProtocoloCumprimento,
+    tipoCumprimento: l.tipoCumprimento,
+    numeroProtocolo: l.numeroProtocolo,
+    observacoesCumprimento: l.observacoesCumprimento,
+    dataManifestacaoAutos: l.dataManifestacaoAutos,
+    protocoloRegistro: l.protocoloRegistro,
+    urgencia: l.urgencia,
+    atendimentoItens: List<LiminarAtendimentoItem>.from(l.atendimentoItens),
+    anexos: List<AnexoLiminar>.from(l.anexos),
+    historico: List<HistoricoAlteracaoLiminar>.from(l.historico),
+    fluxoPastas: List<LiminarTrilhaPasta>.from(l.fluxoPastas),
+    chatInterno: List<LiminarMensagemChatInterno>.from(l.chatInterno),
+  );
 }
 
 List<LiminarSetor> _liminarSetoresMockSeed() {

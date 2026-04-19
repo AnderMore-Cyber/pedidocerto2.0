@@ -481,6 +481,66 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   return row;
 }
 
+/// Payload de `UPDATE` em `public.liminares` (edição de cadastro; não altera protocolo nem dados do registro original).
+Map<String, dynamic> liminarCadastroToUpdateRow(
+  LiminarCadastroDto dto, {
+  required DateTime prazoFinal,
+  required LiminarPaciente pac,
+  required List<LiminarTrilhaPasta> fluxoPastas,
+  required List<HistoricoAlteracaoLiminar> historico,
+}) {
+  final aid = _nullIfEmpty(dto.assessorJuridicoId);
+  final nomePac = pac.nomeCompleto.trim();
+  final cpfRow = _nullIfEmpty(
+    legendaCpfCnsPaciente(
+      cpfDigitos: pac.cpfDigitos,
+      cnsDigitos: pac.cnsDigitos,
+      legadoCpfCns: pac.cpfCns,
+    ),
+  );
+  final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
+  final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
+  return <String, dynamic>{
+    'processo_sigadoc': dto.processoSigadoc.trim(),
+    'processo_apenso': _nullIfEmpty(dto.processoApenso),
+    'valor_causa': dto.valorCausa,
+    'nome_paciente': nomePac,
+    'cpf_cns': cpfRow,
+    'sexo_paciente': pac.sexo,
+    'representante': _nullIfEmpty(dto.representante),
+    'componente': _nullIfEmpty(dto.componente),
+    'especialidade': resEsp.isEmpty ? '—' : resEsp,
+    'procedimento': resProc.isEmpty ? '—' : resProc,
+    'atendimento_itens_json': atendimentoItensToJson(dto.atendimentoItens),
+    'prioridade': dto.prioridade.dbValue,
+    'prioridade_dp_estadual': dto.prioridadeDpEstadual.dbValue,
+    'faixa_etaria': dto.faixaEtaria.trim(),
+    'processo_judicial': dto.processoJudicial.trim(),
+    'processo_judicial_norm': _processoJudicialNormOuNull(dto.processoJudicial),
+    'natureza': dto.natureza.dbValue,
+    'patrono': _nullIfEmpty(dto.patrono),
+    'vara': dto.vara.trim(),
+    'comarca': dto.comarca.trim(),
+    'assessor_juridico_id': aid,
+    'assessor_juridico_nome': dto.assessorJuridicoNome.trim().isEmpty
+        ? '—'
+        : dto.assessorJuridicoNome.trim(),
+    'setor_competente': _nullIfEmpty(dto.setorCompetente),
+    'setor_competente_id': _uuidOuNull(dto.setorCompetenteId),
+    'classificacao_situacao': dto.classificacaoSituacao?.dbValue,
+    'classificacao_situacao_complemento':
+        _nullIfEmpty(dto.classificacaoSituacaoComplemento),
+    'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
+    'meio_recebimento': dto.meioRecebimento.trim(),
+    'situacao_geral': situacaoGeralAgregadaDasPastas(fluxoPastas).dbValue,
+    'prazo_final': prazoFinal.toUtc().toIso8601String(),
+    'urgencia': dto.urgencia,
+    'fluxo_pastas_json': fluxoPastasToJsonList(fluxoPastas),
+    'historico_json': historicoToJsonList(historico),
+    'paciente_id': pac.id,
+  };
+}
+
 AlertaLiminar alertaFromSupabaseRow(Map<String, dynamic> row) {
   final criado = _parseTs(row['created_at']) ?? DateTime.now();
   return AlertaLiminar(

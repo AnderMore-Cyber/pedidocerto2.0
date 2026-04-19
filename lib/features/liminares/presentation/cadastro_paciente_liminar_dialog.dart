@@ -11,18 +11,26 @@ import 'sis_liminar_theme.dart';
 Future<LiminarPaciente?> showCadastroPacienteLiminarDialog(
   BuildContext context, {
   required LiminaresRepository repo,
+  LiminarPaciente? pacienteParaEditar,
 }) {
   return showDialog<LiminarPaciente?>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => _CadastroPacienteLiminarDialog(repo: repo),
+    builder: (ctx) => _CadastroPacienteLiminarDialog(
+      repo: repo,
+      pacienteParaEditar: pacienteParaEditar,
+    ),
   );
 }
 
 class _CadastroPacienteLiminarDialog extends StatefulWidget {
-  const _CadastroPacienteLiminarDialog({required this.repo});
+  const _CadastroPacienteLiminarDialog({
+    required this.repo,
+    this.pacienteParaEditar,
+  });
 
   final LiminaresRepository repo;
+  final LiminarPaciente? pacienteParaEditar;
 
   @override
   State<_CadastroPacienteLiminarDialog> createState() => _CadastroPacienteLiminarDialogState();
@@ -35,7 +43,29 @@ class _CadastroPacienteLiminarDialogState extends State<_CadastroPacienteLiminar
   final _cns = TextEditingController();
   String _sexo = 'F';
   DateTime? _dataNascimento;
+  /// Em edição: data que existia ao abrir o diálogo (para [limparDataNascimento]).
+  DateTime? _dataNascimentoInicialEdicao;
   bool _salvando = false;
+
+  bool get _modoEdicao => widget.pacienteParaEditar != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.pacienteParaEditar;
+    if (e != null) {
+      _nome.text = e.nomeCompleto;
+      _sexo = e.sexo;
+      if (e.cpfDigitos != null && e.cpfDigitos!.length == 11) {
+        _cpf.text = formatarDigitosCpf11(e.cpfDigitos!);
+      }
+      if (e.cnsDigitos != null && e.cnsDigitos!.length == 15) {
+        _cns.text = formatarDigitosCns15(e.cnsDigitos!);
+      }
+      _dataNascimento = e.dataNascimento;
+      _dataNascimentoInicialEdicao = e.dataNascimento;
+    }
+  }
 
   @override
   void dispose() {
@@ -49,18 +79,40 @@ class _CadastroPacienteLiminarDialogState extends State<_CadastroPacienteLiminar
     if (!_formKey.currentState!.validate()) return;
     setState(() => _salvando = true);
     try {
-      final p = await widget.repo.cadastrarPacienteLiminar(
-        nomeCompleto: _nome.text,
-        sexo: _sexo,
-        cpf: _cpf.text.trim().isEmpty ? null : _cpf.text.trim(),
-        cns: _cns.text.trim().isEmpty ? null : _cns.text.trim(),
-        dataNascimento: _dataNascimento,
-      );
+      final LiminarPaciente p;
+      if (_modoEdicao) {
+        final id = widget.pacienteParaEditar!.id;
+        p = await widget.repo.atualizarPacienteLiminar(
+          pacienteId: id,
+          nomeCompleto: _nome.text,
+          sexo: _sexo,
+          cpf: _cpf.text.trim().isEmpty ? null : _cpf.text.trim(),
+          cns: _cns.text.trim().isEmpty ? null : _cns.text.trim(),
+          dataNascimento: _dataNascimento,
+          limparDataNascimento:
+              _dataNascimento == null && _dataNascimentoInicialEdicao != null,
+        );
+      } else {
+        p = await widget.repo.cadastrarPacienteLiminar(
+          nomeCompleto: _nome.text,
+          sexo: _sexo,
+          cpf: _cpf.text.trim().isEmpty ? null : _cpf.text.trim(),
+          cns: _cns.text.trim().isEmpty ? null : _cns.text.trim(),
+          dataNascimento: _dataNascimento,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop(p);
     } on LiminarPacienteDuplicadoException catch (e) {
       if (!mounted) return;
       setState(() => _salvando = false);
+      if (_modoEdicao) {
+        final doc = e.campo ?? 'Documento';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$doc já cadastrado para outro paciente.')),
+        );
+        return;
+      }
       final doc = e.campo ?? 'documento';
       final usar = await showDialog<bool>(
         context: context,
@@ -92,7 +144,7 @@ class _CadastroPacienteLiminarDialogState extends State<_CadastroPacienteLiminar
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Cadastrar paciente'),
+      title: Text(_modoEdicao ? 'Editar paciente' : 'Cadastrar paciente'),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -232,7 +284,7 @@ class _CadastroPacienteLiminarDialogState extends State<_CadastroPacienteLiminar
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 )
-              : const Text('Salvar'),
+              : Text(_modoEdicao ? 'Atualizar' : 'Salvar'),
         ),
       ],
     );

@@ -12,6 +12,7 @@ import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
 import 'registrar_cumprimento_sheet.dart';
+import 'sis_liminar_nova_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/sis_liminar_detalhe_chat_panel.dart';
 import 'widgets/sis_liminar_detalhe_fluxo_panel.dart';
@@ -101,7 +102,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            flex: 3,
+            flex: 2,
             child: SingleChildScrollView(
               physics: const ClampingScrollPhysics(),
               child: Column(
@@ -153,7 +154,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             color: Colors.white,
             elevation: 1,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               child: LayoutBuilder(
                 builder: (context, c) {
                   final narrow = c.maxWidth < 800;
@@ -161,6 +162,21 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
                   : l.processoJudicial.trim();
                   final statusEx = statusParaExibicao(l, agora);
+                  final badges = <Widget>[
+                    _badge(
+                      statusEx.labelPt,
+                      statusEx == StatusLiminar.atrasada
+                          ? Colors.red
+                          : Colors.blue,
+                    ),
+                    if (l.urgencia ||
+                        l.prioridade == PrioridadeLiminar.emergencia)
+                      _badge('Urgência', Colors.orange),
+                  ];
+                  final acoes = _acoesTopo(context, l);
+                  final varaTxt = l.vara.trim();
+                  final comarcaTxt = l.comarca.trim();
+
               return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -180,72 +196,91 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                     letterSpacing: 0.2,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 2),
                                 SelectableText(
                                   judHeader,
                                   style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
                                     height: 1.2,
-                                    letterSpacing: -0.3,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                                 if (l.processoSigadoc.trim().isNotEmpty) ...[
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 2),
                                   Text(
                                     'Protocolo administrativo: ${l.processoSigadoc.trim()}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey.shade600,
+                                      height: 1.2,
                                     ),
                                   ),
                                 ],
                               ],
                             ),
                           ),
-                          if (!narrow) ..._acoesTopo(context, l),
+                          if (!narrow) ...[
+                            const SizedBox(width: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              alignment: WrapAlignment.end,
+                              children: badges,
+                            ),
+                            const SizedBox(width: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              alignment: WrapAlignment.end,
+                              children: acoes,
+                            ),
+                          ],
                         ],
                       ),
                       if (narrow) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _acoesTopo(context, l)),
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: badges,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: acoes,
+                        ),
                       ],
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
-                        children: [
-                          _badge(
-                              statusEx.labelPt,
-                              statusEx == StatusLiminar.atrasada
-                                  ? Colors.red
-                                  : Colors.blue),
-                          if (l.urgencia ||
-                              l.prioridade == PrioridadeLiminar.emergencia)
-                            _badge('Urgência', Colors.orange),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
+                        runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           SelectableText(
                             l.nomePaciente,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              height: 1.2,
+                            ),
                           ),
                           if (l.cpfCns != null && l.cpfCns!.trim().isNotEmpty)
-                            SelectableText('· ${l.cpfCns}'),
+                            SelectableText(
+                              '· ${l.cpfCns}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
                           if (l.sexoPaciente == 'M' || l.sexoPaciente == 'F')
                             Chip(
                               avatar: Icon(
                                 l.sexoPaciente == 'M'
                                     ? Icons.male
                                     : Icons.female,
-                                size: 18,
+                                size: 16,
                                 color: l.sexoPaciente == 'M'
                                     ? Colors.blue.shade800
                                     : Colors.pink.shade700,
@@ -254,48 +289,90 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                 l.sexoPaciente == 'M'
                                     ? 'Masculino'
                                     : 'Feminino',
+                                style: const TextStyle(fontSize: 12),
                               ),
                               visualDensity: VisualDensity.compact,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                               padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              labelPadding:
+                                  const EdgeInsets.only(right: 6),
                             ),
                         ],
                       ),
-                      Text('${l.vara} · ${l.comarca}'),
+                      if (comarcaTxt.isNotEmpty || varaTxt.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        if (comarcaTxt.isNotEmpty)
+                          Text(
+                            comarcaTxt,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade800,
+                              height: 1.2,
+                            ),
+                          ),
+                        if (varaTxt.isNotEmpty)
+                          Builder(
+                            builder: (context) {
+                              final estVara = TextStyle(
+                                fontSize: 11,
+                                height: 1.25,
+                                color: Colors.grey.shade600,
+                              );
+                              final tx = Text(
+                                varaTxt,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: estVara,
+                              );
+                              return varaTxt.length > 120
+                                  ? Tooltip(message: varaTxt, child: tx)
+                                  : tx;
+                            },
+                          ),
+                      ],
                       if (vencido)
                         Container(
-                          margin: const EdgeInsets.only(top: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          margin: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
                             color: Colors.red.shade50,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(6),
                             border: Border.all(color: Colors.red.shade200),
                           ),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Icon(Icons.warning_amber_rounded,
-                                  color: Colors.red.shade800),
-                              const SizedBox(width: 8),
+                                  size: 16, color: Colors.red.shade800),
+                              const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'PRAZO VENCIDO — Esta liminar está em atraso e pode gerar sanções judiciais. Providências imediatas necessárias!',
+                                  'Prazo vencido — em atraso; providências imediatas.',
                                   style: TextStyle(
-                                      color: Colors.red.shade900,
-                                      fontWeight: FontWeight.w600),
+                                    fontSize: 12,
+                                    color: Colors.red.shade900,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.25,
+                                  ),
                                 ),
                               ),
+                              if (dur != null && dur.isNegative)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Text(
+                                    '${dur.inDays.abs()}d ${dur.inHours.remainder(24)}h',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.red.shade800,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
                             ],
-                          ),
-                        ),
-                      if (dur != null && dur.isNegative)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '${dur.inDays.abs()}d ${dur.inHours.remainder(24)}h VENCIDO',
-                            style: const TextStyle(
-                                color: Colors.red, fontWeight: FontWeight.w800),
                           ),
                         ),
                     ],
@@ -383,10 +460,19 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     }
   }
 
+  static const EdgeInsets _paddingBotoesTopo =
+      EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+
   List<Widget> _acoesTopo(BuildContext context, Liminar l) {
+    const labelStyle = TextStyle(fontSize: 12);
     return [
       FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.success),
+        style: FilledButton.styleFrom(
+          backgroundColor: SisLiminarTheme.success,
+          visualDensity: VisualDensity.compact,
+          padding: _paddingBotoesTopo,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         onPressed: l.isCumprida
             ? null
             : () {
@@ -400,33 +486,67 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   },
                 );
               },
-        icon: const Icon(Icons.check_circle_outline),
-        label: const Text('Registrar cumprimento'),
+        icon: const Icon(Icons.check_circle_outline, size: 18),
+        label: Text('Registrar cumprimento', style: labelStyle),
       ),
       OutlinedButton.icon(
-          onPressed: () {},
-          icon: const Icon(Icons.edit),
-          label: const Text('Editar')),
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: _paddingBotoesTopo,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () {
+            showEditarLiminarDialog(
+              context,
+              repo: widget.repo,
+              liminar: l,
+              usuarioLogado: widget.usuarioLogado,
+              onEditado: () {
+                widget.onChanged();
+                setState(() {});
+              },
+            );
+          },
+          icon: const Icon(Icons.edit, size: 18),
+          label: Text('Editar', style: labelStyle)),
       OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: _paddingBotoesTopo,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           onPressed: () {},
-          icon: const Icon(Icons.print),
-          label: const Text('Imprimir')),
+          icon: const Icon(Icons.print, size: 18),
+          label: Text('Imprimir', style: labelStyle)),
       OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade800),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.red.shade800,
+          visualDensity: VisualDensity.compact,
+          padding: _paddingBotoesTopo,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         onPressed: () => _confirmarExcluirLiminar(context, l),
-        icon: const Icon(Icons.delete_outline),
-        label: const Text('Excluir'),
+        icon: const Icon(Icons.delete_outline, size: 18),
+        label: Text('Excluir', style: labelStyle),
       ),
     ];
   }
 
   Widget _badge(String t, Color c) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
           color: c.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(20)),
-      child: Text(t, style: TextStyle(color: c, fontWeight: FontWeight.w700)),
+      child: Text(
+        t,
+        style: TextStyle(
+          color: c,
+          fontWeight: FontWeight.w700,
+          fontSize: 11,
+          height: 1.1,
+        ),
+      ),
     );
   }
 
@@ -1259,7 +1379,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     return Material(
       color: SisLiminarTheme.pageBg,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -1274,13 +1394,13 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             child: ExpansionTile(
               initiallyExpanded: false,
               tilePadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               childrenPadding: EdgeInsets.zero,
               title: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
                       color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
@@ -1288,23 +1408,24 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     child: const Icon(
                       Icons.account_tree_outlined,
                       color: SisLiminarTheme.sidebarActive,
-                      size: 20,
+                      size: 18,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Pastas citadas e andamento',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: theme.textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.15,
+                        fontSize: 14,
                       ),
                     ),
                   ),
                 ],
               ),
               subtitle: Padding(
-                padding: const EdgeInsets.only(left: 46, top: 4),
+                padding: const EdgeInsets.only(left: 40, top: 2),
                 child: Text(
                   resumo,
                   maxLines: 2,
@@ -1554,9 +1675,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       itemCount: l.historico.length,
       itemBuilder: (context, i) {
         final h = l.historico[i];
+        final titulo = h.campo == 'cadastro.edicao'
+            ? h.valorNovo
+            : '${h.campo}: ${h.valorAnterior} → ${h.valorNovo}';
         return ListTile(
           leading: const Icon(Icons.history),
-          title: Text('${h.campo}: ${h.valorAnterior} → ${h.valorNovo}'),
+          title: Text(titulo),
           subtitle: Text('${h.usuario} · ${df.format(h.quando)}'),
         );
       },

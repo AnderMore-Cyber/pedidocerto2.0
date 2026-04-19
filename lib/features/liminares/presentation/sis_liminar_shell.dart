@@ -9,6 +9,7 @@ import 'pages/sis_liminar_alertas_page.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
+import 'pages/sis_liminar_pacientes_page.dart';
 import 'pages/sis_liminar_painel_assessoramento_page.dart';
 import 'pages/sis_liminar_relatorios_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
@@ -42,6 +43,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   static const _titles = [
     'Dashboard',
     'Liminares',
+    'Pacientes',
     'Assessoramento',
     'Alertas',
     'Relatórios',
@@ -67,7 +69,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     setState(() {
       _meuSetorCompetenteId = id;
       _prefsCarregadas = true;
-      if (!_podeAcessarConfiguracoes && _index == 5) {
+      if (!_podeAcessarConfiguracoes && _index == 6) {
         _index = 0;
       }
     });
@@ -115,15 +117,17 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             onAbrirLiminar: _abrirDetalhe,
           );
         case 2:
+          return SisLiminarPacientesPage(repo: widget.repo);
+        case 3:
           return SisLiminarPainelAssessoramentoPage(
             repo: widget.repo,
             onAbrirLiminar: _abrirDetalhe,
           );
-        case 3:
-          return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
         case 4:
-          return SisLiminarRelatoriosPage(repo: widget.repo);
+          return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
         case 5:
+          return SisLiminarRelatoriosPage(repo: widget.repo);
+        case 6:
           if (!_podeAcessarConfiguracoes) {
             return Center(
               child: Padding(
@@ -170,7 +174,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     : null),
             selected: sel,
             onTap: () {
-              if (i == 5 && !_podeAcessarConfiguracoes) {
+              if (i == 6 && !_podeAcessarConfiguracoes) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
@@ -238,12 +242,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
               navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
               navItem(Icons.list_alt, 1, 'Liminares'),
-              navItem(Icons.folder_special_outlined, 2, 'Assessoramento'),
-              navItem(Icons.notifications_outlined, 3, 'Alertas',
+              navItem(Icons.people_outline, 2, 'Pacientes'),
+              navItem(Icons.folder_special_outlined, 3, 'Assessoramento'),
+              navItem(Icons.notifications_outlined, 4, 'Alertas',
                   badge: naoLidos),
-              navItem(Icons.bar_chart, 4, 'Relatórios'),
+              navItem(Icons.bar_chart, 5, 'Relatórios'),
               if (_podeAcessarConfiguracoes)
-                navItem(Icons.settings_outlined, 5, 'Configurações'),
+                navItem(Icons.settings_outlined, 6, 'Configurações'),
               const Spacer(),
               _userFooter(),
             ],
@@ -284,7 +289,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             children: [
               IconButton(
                 icon: const Icon(Icons.notifications_outlined),
-                onPressed: () => setState(() => _index = 3),
+                onPressed: () => setState(() => _index = 4),
               ),
               if (naoLidos > 0)
                 Positioned(
@@ -355,12 +360,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     ),
                     navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
                     navItem(Icons.list_alt, 1, 'Liminares'),
-                    navItem(Icons.folder_special_outlined, 2, 'Assessoramento'),
-                    navItem(Icons.notifications_outlined, 3, 'Alertas',
+                    navItem(Icons.people_outline, 2, 'Pacientes'),
+                    navItem(Icons.folder_special_outlined, 3, 'Assessoramento'),
+                    navItem(Icons.notifications_outlined, 4, 'Alertas',
                         badge: naoLidos),
-                    navItem(Icons.bar_chart, 4, 'Relatórios'),
+                    navItem(Icons.bar_chart, 5, 'Relatórios'),
                     if (_podeAcessarConfiguracoes)
-                      navItem(Icons.settings_outlined, 5, 'Configurações'),
+                      navItem(Icons.settings_outlined, 6, 'Configurações'),
                     const Spacer(),
                     _userFooter(),
                   ],
@@ -446,7 +452,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   }
 
   String _tituloAppBar() {
-    if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
+    if (_index == 6 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];
   }
 
