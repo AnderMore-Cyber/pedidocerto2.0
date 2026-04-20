@@ -3,6 +3,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_models.dart';
+import '../domain/sis_liminar_perfil_operador.dart';
 
 /// Fonte de dados do SisLiminar (mock em memória ou Supabase).
 abstract class LiminaresRepository {
@@ -161,11 +162,13 @@ abstract class LiminaresRepository {
   Future<void> atualizarLiminarSetor(LiminarSetor setor);
 
   /// Registra data/hora de abertura pelo assessor (se for o caso) e pelo setor (após encaminhamento).
+  /// [perfilOperadorLiminar] quando informado (ex.: [SisLiminarPerfilOperadorEfetivo.paraUsuario]) substitui só a leitura de prefs.
   Future<void> registrarAberturaFluxoSeAplicavel(
     String liminarId, {
     String? usuarioId,
     required String usuarioNome,
     String? setorOperadorCompetenteId,
+    SisLiminarPerfilOperador? perfilOperadorLiminar,
   });
 
   Future<void> assessorEncaminharAoSetorCompetente(AssessorEncaminharSetorDto dto);

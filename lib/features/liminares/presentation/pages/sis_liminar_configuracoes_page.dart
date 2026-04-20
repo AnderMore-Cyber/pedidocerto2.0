@@ -19,6 +19,23 @@ class _AssessoresSnapshot {
 
 enum _PapelVinculo { assessorPasta, responsavelSetor }
 
+/// Siglas dos setores de encaminhamento das pastas 1–5 (únicos elegíveis ao vínculo assessor/responsável aqui).
+const _kSetoresRefPastasAssessoramento = <String>{
+  'SAF',
+  'ATCRUE',
+  'HOME CARE',
+  'CRIDAC',
+  'NAJ',
+};
+
+String _siglaSetorNormalizada(String sigla) {
+  return sigla.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
+}
+
+bool _setorEhReferenciaPastaAssessoramento(LiminarSetor s) {
+  return _kSetoresRefPastasAssessoramento.contains(_siglaSetorNormalizada(s.sigla));
+}
+
 /// Um vínculo deste usuário em um setor (pode haver dois por setor: assessor + responsável).
 typedef _VinculoUsuarioSetor = ({LiminarSetor setor, _PapelVinculo papel});
 
@@ -50,9 +67,18 @@ String _rotuloChipVinculo(LiminarSetor s, _PapelVinculo papel) {
 
 /// Preferências locais do módulo + referência aos usuários do sistema (Macro Sigma-H).
 class SisLiminarConfiguracoesPage extends StatefulWidget {
-  const SisLiminarConfiguracoesPage({super.key, this.repo});
+  const SisLiminarConfiguracoesPage({
+    super.key,
+    this.repo,
+    this.usuarioLogado,
+    this.onGerenteModuloAlterado,
+  });
 
   final LiminaresRepository? repo;
+  /// Quem está na tela (admin global ou admin do módulo jurídico).
+  final UsuarioModel? usuarioLogado;
+  /// Após gravar [UsuarioModel.sisLiminarGerenteModulo] (ex.: recarregar rodapé do shell).
+  final VoidCallback? onGerenteModuloAlterado;
 
   @override
   State<SisLiminarConfiguracoesPage> createState() =>
@@ -102,8 +128,14 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
     List<LiminarSetor> setores,
     _PapelVinculo papel,
   ) async {
-    if (setores.isEmpty) {
-      _snackAviso(context, 'Nenhum setor cadastrado. Cadastre em «Gerenciar setores e assessores».');
+    final setoresFiltrados =
+        setores.where(_setorEhReferenciaPastaAssessoramento).toList();
+    if (setoresFiltrados.isEmpty) {
+      _snackAviso(
+        context,
+        'Nenhum dos setores de referência (SAF, ATCRUE, HOME CARE, CRIDAC, NAJ) '
+        'está cadastrado. Cadastre em «Gerenciar setores e assessores».',
+      );
       return;
     }
     final uid = usuario.id;
@@ -120,7 +152,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
         borderRadius: BorderRadius.vertical(top: Radius.circular(SisLiminarTheme.radiusLg)),
       ),
       builder: (ctx) {
-        final ordenados = [...setores]..sort((a, b) => a.sigla.compareTo(b.sigla));
+        final ordenados = [...setoresFiltrados]
+          ..sort((a, b) => a.sigla.compareTo(b.sigla));
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -290,6 +323,45 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
         papel == _PapelVinculo.assessorPasta
             ? 'Removido como assessor da pasta em ${setor.sigla}.'
             : 'Removido como responsável do setor em ${setor.sigla}.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      _snackErro(context, _mensagemErroVinculo(e));
+    }
+  }
+
+  bool get _podeAtribuirGerenteModulo =>
+      widget.usuarioLogado?.isAdministrador == true ||
+      widget.usuarioLogado?.adminModuloJuridica == true;
+
+  Future<void> _definirGerenteModulo(
+    BuildContext context,
+    UsuarioModel alvo,
+    bool valor,
+  ) async {
+    if (!_podeAtribuirGerenteModulo) return;
+    final uid = alvo.id;
+    if (uid == null || uid.isEmpty) {
+      _snackAviso(context, 'Usuário sem ID válido.');
+      return;
+    }
+    try {
+      await UsuarioRepository()
+          .updateUsuario(alvo.copyWith(sisLiminarGerenteModulo: valor))
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => throw TimeoutException(
+              'O servidor não respondeu. Verifique a conexão.',
+            ),
+          );
+      if (!context.mounted) return;
+      _recarregarAssessoresSnapshot();
+      widget.onGerenteModuloAlterado?.call();
+      _snackSucesso(
+        context,
+        valor
+            ? '${alvo.nome.split(' ').first} agora tem perfil Gerente do módulo SisLiminar (visão integral).'
+            : 'Perfil gerencial do módulo removido deste usuário.',
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -720,7 +792,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       title: 'Assessores (Gestão Jurídica)',
       subtitle:
           'Usuários com cadastro aprovado e módulo liberado. '
-          'Abaixo de cada nome aparece o papel (assessor da pasta ou responsável do setor) e o setor/pasta; use ✕ no chip para remover.',
+          'Administradores podem atribuir o perfil Gerente do módulo (visão integral) ou vínculos por setor. '
+          'Assessor / responsável: chips abaixo com ✕ para remover.',
       child: FutureBuilder<_AssessoresSnapshot>(
         future: _futureAssessores,
         builder: (context, snap) {
@@ -867,11 +940,72 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                 setores,
                                 podeEditar: podeVincular,
                               ),
+                            if (u.sisLiminarGerenteModulo) ...[
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: InputChip(
+                                  avatar: Icon(
+                                    Icons.workspace_premium_outlined,
+                                    size: 18,
+                                    color: Colors.amber.shade900,
+                                  ),
+                                  label: const Text(
+                                    'Gerente do módulo SisLiminar',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  deleteIcon: _podeAtribuirGerenteModulo
+                                      ? const Icon(Icons.close, size: 18)
+                                      : null,
+                                  onDeleted: _podeAtribuirGerenteModulo
+                                      ? () => _definirGerenteModulo(
+                                            context,
+                                            u,
+                                            false,
+                                          )
+                                      : null,
+                                  backgroundColor:
+                                      Colors.amber.shade50.withValues(alpha: 0.85),
+                                  side: BorderSide(
+                                    color: Colors.amber.shade800.withValues(alpha: 0.45),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: [
+                                if (_podeAtribuirGerenteModulo &&
+                                    !u.sisLiminarGerenteModulo)
+                                  FilledButton.tonalIcon(
+                                    onPressed: () =>
+                                        _definirGerenteModulo(context, u, true),
+                                    icon: Icon(
+                                      Icons.workspace_premium_outlined,
+                                      size: 18,
+                                      color: Colors.amber.shade900,
+                                    ),
+                                    label: const Text('Gerente do módulo'),
+                                    style: FilledButton.styleFrom(
+                                      foregroundColor: Colors.grey.shade900,
+                                      backgroundColor:
+                                          Colors.amber.shade50.withValues(alpha: 0.95),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                  ),
                                 OutlinedButton.icon(
                                   onPressed: podeVincular
                                       ? () => _abrirEscolhaSetorEIncluir(

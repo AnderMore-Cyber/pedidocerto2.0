@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../data/liminares_repository.dart';
+import '../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
@@ -61,6 +62,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         : Future<LiminarPaciente?>.value(null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await widget.repo.refreshLiminarCache(widget.liminarId);
+      final perfilOp =
+          await SisLiminarPerfilOperadorEfetivo.paraUsuario(widget.usuarioLogado);
       await widget.repo.registrarAberturaFluxoSeAplicavel(
         widget.liminarId,
         usuarioId: widget.usuarioLogado?.id,
@@ -68,6 +71,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ? widget.usuarioLogado!.nome.trim()
             : 'Usuário',
         setorOperadorCompetenteId: widget.meuSetorCompetenteId,
+        perfilOperadorLiminar: perfilOp,
       );
       if (mounted) {
         widget.onChanged();
@@ -114,7 +118,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 padding: const EdgeInsets.all(24),
                 child: Text(
                   'Esta liminar não está na sua competência (${widget.perfilSisLiminar?.labelPt ?? 'perfil'}). '
-                  'Somente gestores e administrativos ou assessores/responsáveis das pastas citadas podem abri-la.',
+                  'Somente gerentes do módulo e administrativos ou assessores/responsáveis das pastas citadas podem abri-la.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey.shade800, height: 1.4),
                 ),
@@ -175,7 +179,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     Expanded(
                       child: Text(
                         'Visão por competência: exibindo apenas as pastas e itens do seu perfil. '
-                        'Gestor e administrativo veem a liminar completa.',
+                        'Gerente do módulo e administrativo veem a liminar completa.',
                         style: TextStyle(
                             fontSize: 12,
                             height: 1.35,
@@ -702,7 +706,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       ),
       ] else ...[
         Tooltip(
-          message: 'Edição integral, exclusão e impressão completa ficam para gestor ou administrativo.',
+          message: 'Edição integral, exclusão e impressão completa ficam para gerente do módulo ou administrativo.',
           child: Icon(Icons.lock_outline, size: 20, color: Colors.grey.shade600),
         ),
       ],

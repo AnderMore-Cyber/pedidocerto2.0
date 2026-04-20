@@ -169,7 +169,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
               children: [
                 Text(
                   tinhaFluxo
-                      ? 'Nenhuma pasta desta liminar está na sua competência para trâmite. Gestores e o cadastro integral exibem todas as pastas.'
+                      ? 'Nenhuma pasta desta liminar está na sua competência para trâmite. Gerente e cadastro integral exibem todas as pastas.'
                       : 'Nenhuma pasta de assessoramento citada nesta liminar. Inclua pastas no cadastro para habilitar o trâmite.',
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),

@@ -1004,6 +1004,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     String? usuarioId,
     required String usuarioNome,
     String? setorOperadorCompetenteId,
+    SisLiminarPerfilOperador? perfilOperadorLiminar,
   }) async {
     final l = getById(liminarId);
     if (l == null) return;
@@ -1047,7 +1048,8 @@ class LiminaresMockRepository implements LiminaresRepository {
       );
     }
 
-    final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    final perfil = perfilOperadorLiminar ??
+        await SisLiminarPerfilOperadorPrefs.getPerfil();
     final setoresLista = List<LiminarSetor>.from(_setores);
 
     if (uid != null && uid.isNotEmpty) {

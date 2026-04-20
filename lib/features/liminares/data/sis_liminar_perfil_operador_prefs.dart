@@ -2,7 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/sis_liminar_perfil_operador.dart';
 
-/// Perfil operacional do usuário no SisLiminar (Gestor, Administrativo, Assessor, Responsável pelo setor).
+/// Perfil operacional do usuário **apenas no módulo SisLiminar** (Gerente, Administrativo, Assessor, Responsável pelo setor).
 class SisLiminarPerfilOperadorPrefs {
   static const _key = 'sis_liminar_perfil_operador';
 

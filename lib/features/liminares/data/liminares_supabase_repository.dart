@@ -1081,6 +1081,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     String? usuarioId,
     required String usuarioNome,
     String? setorOperadorCompetenteId,
+    SisLiminarPerfilOperador? perfilOperadorLiminar,
   }) async {
     await _reloadLiminarRowIntoCache(liminarId);
     final l = getById(liminarId);
@@ -1130,7 +1131,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       );
     }
 
-    final perfil = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    final perfil = perfilOperadorLiminar ??
+        await SisLiminarPerfilOperadorPrefs.getPerfil();
     List<LiminarSetor>? setoresFluxoCache;
     Future<List<LiminarSetor>> setoresParaFluxoPastas() async =>
         setoresFluxoCache ??= await listarSetoresLiminar(apenasAtivos: true);

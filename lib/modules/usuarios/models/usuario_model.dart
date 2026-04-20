@@ -38,6 +38,9 @@ class UsuarioModel {
   final bool adminModuloJuridica;
   final bool adminModuloPessoas;
 
+  /// Visão integral (gerente) no módulo SisLiminar — atribuído em Configurações do módulo.
+  final bool sisLiminarGerenteModulo;
+
   UsuarioModel({
     this.id,
     required this.nome,
@@ -64,6 +67,7 @@ class UsuarioModel {
     this.adminModuloProjetos = false,
     this.adminModuloJuridica = false,
     this.adminModuloPessoas = false,
+    this.sisLiminarGerenteModulo = false,
   });
 
   static List<String> _listaDeJson(dynamic v) {
@@ -112,6 +116,7 @@ class UsuarioModel {
       adminModuloProjetos: json['admin_modulo_projetos'] == true,
       adminModuloJuridica: json['admin_modulo_juridica'] == true,
       adminModuloPessoas: json['admin_modulo_pessoas'] == true,
+      sisLiminarGerenteModulo: json['sis_liminar_gerente_modulo'] == true,
     );
   }
 
@@ -143,6 +148,7 @@ class UsuarioModel {
       'admin_modulo_projetos': adminModuloProjetos,
       'admin_modulo_juridica': adminModuloJuridica,
       'admin_modulo_pessoas': adminModuloPessoas,
+      'sis_liminar_gerente_modulo': sisLiminarGerenteModulo,
     };
   }
 
@@ -172,6 +178,7 @@ class UsuarioModel {
     bool? adminModuloProjetos,
     bool? adminModuloJuridica,
     bool? adminModuloPessoas,
+    bool? sisLiminarGerenteModulo,
   }) {
     return UsuarioModel(
       id: id ?? this.id,
@@ -202,6 +209,8 @@ class UsuarioModel {
       adminModuloProjetos: adminModuloProjetos ?? this.adminModuloProjetos,
       adminModuloJuridica: adminModuloJuridica ?? this.adminModuloJuridica,
       adminModuloPessoas: adminModuloPessoas ?? this.adminModuloPessoas,
+      sisLiminarGerenteModulo:
+          sisLiminarGerenteModulo ?? this.sisLiminarGerenteModulo,
     );
   }
 

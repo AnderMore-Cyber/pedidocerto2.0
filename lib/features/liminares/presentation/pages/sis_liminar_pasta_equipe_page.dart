@@ -86,7 +86,7 @@ class SisLiminarPastaEquipePage extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       'As notificações ao salvar/enviar usam os assessores vinculados a esta pasta no cadastro de setores. '
-                      'Em ausência de um assessor, o gestor pode reatribuir em Configurações → Setores das pastas.',
+                      'Em ausência de um assessor, o gerente do módulo pode reatribuir em Configurações → Setores das pastas.',
                       style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade800),
                     ),
                     const SizedBox(height: 16),

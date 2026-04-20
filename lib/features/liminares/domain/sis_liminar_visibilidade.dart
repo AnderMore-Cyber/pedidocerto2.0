@@ -3,7 +3,7 @@ import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
 import 'sis_liminar_perfil_operador.dart';
 
-/// Gestor e administrativo enxergam liminar completa; assessor e responsável só o que couber à competência.
+/// Gerente e administrativo enxergam liminar completa; assessor e responsável só o que couber à competência.
 bool perfilVeLiminarIntegral(SisLiminarPerfilOperador? perfil) {
   if (perfil == null) return true;
   return perfil == SisLiminarPerfilOperador.gestor ||
@@ -63,7 +63,7 @@ bool liminarVisivelParaPerfilOperador({
   final pastasLim =
       pastasAssessoramentoParaLiminar(liminar).map((e) => e.numero).toSet();
   if (pastasLim.isEmpty) {
-    // Sem itens/pastas inferidas: gestor já viu; restritos não têm âncora — não listar.
+    // Sem itens/pastas inferidas: gerente já viu; restritos não têm âncora — não listar.
     return perfilVeLiminarIntegral(perfil);
   }
 

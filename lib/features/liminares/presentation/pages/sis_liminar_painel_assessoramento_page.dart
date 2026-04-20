@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
-import '../../data/sis_liminar_perfil_operador_prefs.dart';
+import '../../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
@@ -35,10 +35,12 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
     super.key,
     required this.repo,
     required this.onAbrirLiminar,
+    this.usuarioLogado,
   });
 
   final LiminaresRepository repo;
   final void Function(String liminarId) onAbrirLiminar;
+  final UsuarioModel? usuarioLogado;
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +174,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                       ),
                     ),
                     FutureBuilder<SisLiminarPerfilOperador?>(
-                      future: SisLiminarPerfilOperadorPrefs.getPerfil(),
+                      future: SisLiminarPerfilOperadorEfetivo.paraUsuario(usuarioLogado),
                       builder: (context, snapPerfil) {
                         final comPasta = setores.where((s) => s.assessoramentoPasta != null).length;
                         return Padding(
@@ -199,9 +201,10 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                         const SizedBox(height: 4),
                                         Text(
                                           snapPerfil.data == null
-                                              ? 'Use o menu no rodapé para escolher Gestor, Administrativo, Assessor ou Responsável pelo setor. '
-                                                  'Na abertura da liminar, o usuário cadastrado como assessor da pasta registra leitura; '
-                                                  'o responsável do setor (por pasta) registra o recebimento na pasta.'
+                                              ? 'Use o menu no rodapé para escolher Gerente (módulo liminares), Administrativo, Assessor ou Responsável pelo setor; '
+                                                  'ou peça ao administrador o perfil Gerente do módulo em Configurações. '
+                                                  'Na abertura da liminar, o assessor da pasta registra leitura; '
+                                                  'o responsável do setor (por pasta) registra o recebimento.'
                                               : 'Seu perfil agora: ${snapPerfil.data!.labelPt}. '
                                                   '$comPasta setor(es) com pasta (1–5) vinculada no cadastro de setores.',
                                           style: theme.textTheme.bodySmall?.copyWith(

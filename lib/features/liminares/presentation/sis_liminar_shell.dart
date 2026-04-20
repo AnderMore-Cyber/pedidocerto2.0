@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
+import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
+import '../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import 'pages/sis_liminar_alertas_page.dart';
@@ -39,6 +41,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
   SisLiminarPerfilOperador? _perfilSisLiminar;
+  /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
+  UsuarioModel? _usuarioCache;
 
   static const _titles = [
     'Dashboard',
@@ -53,14 +57,39 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   @override
   void initState() {
     super.initState();
+    _usuarioCache = widget.usuarioLogado;
     _carregarPrefsSetor();
     _carregarPerfilSisLiminar();
   }
 
+  @override
+  void didUpdateWidget(covariant SisLiminarShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
+      _usuarioCache = widget.usuarioLogado;
+    }
+  }
+
+  UsuarioModel? get _user => _usuarioCache ?? widget.usuarioLogado;
+
   Future<void> _carregarPerfilSisLiminar() async {
-    final p = await SisLiminarPerfilOperadorPrefs.getPerfil();
+    final p = await SisLiminarPerfilOperadorEfetivo.paraUsuario(_user);
     if (!mounted) return;
     setState(() => _perfilSisLiminar = p);
+  }
+
+  Future<void> _aposAlterarGerenteModuloNoServidor() async {
+    final id = _user?.id;
+    if (id != null) {
+      try {
+        final fresh = await UsuarioRepository().getUsuarioById(id);
+        if (fresh != null && mounted) {
+          setState(() => _usuarioCache = fresh);
+        }
+      } catch (_) {}
+    }
+    await _carregarPerfilSisLiminar();
+    _refresh();
   }
 
   Future<void> _carregarPrefsSetor() async {
@@ -75,8 +104,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     });
   }
 
-  /// Somente administrador global do Macro Sigma-H (`perfil_sistema = administrador`).
-  bool get _podeAcessarConfiguracoes => widget.usuarioLogado?.isAdministrador == true;
+  /// Administrador global ou administrador do módulo Gestão Jurídica.
+  bool get _podeAcessarConfiguracoes =>
+      _user?.isAdministrador == true || _user?.adminModuloJuridica == true;
 
   void _refresh() => setState(() {});
 
@@ -87,7 +117,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           liminarId: liminarId,
           repo: widget.repo,
           onChanged: _refresh,
-          usuarioLogado: widget.usuarioLogado,
+          usuarioLogado: _user,
           meuSetorCompetenteId: _meuSetorCompetenteId,
           perfilSisLiminar: _perfilSisLiminar,
         ),
@@ -114,7 +144,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 1:
           return SisLiminarListaPage(
             repo: widget.repo,
-            usuarioLogado: widget.usuarioLogado,
+            usuarioLogado: _user,
             perfilSisLiminar: _perfilSisLiminar,
             onAbrirLiminar: _abrirDetalhe,
           );
@@ -123,6 +153,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 3:
           return SisLiminarPainelAssessoramentoPage(
             repo: widget.repo,
+            usuarioLogado: _user,
             onAbrirLiminar: _abrirDetalhe,
           );
         case 4:
@@ -135,14 +166,19 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'As configurações do SisLiminar são restritas a administradores do sistema.',
+                  'As configurações do SisLiminar são restritas a administradores do sistema '
+                  'ou administradores do módulo Gestão Jurídica.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
             );
           }
-          return SisLiminarConfiguracoesPage(repo: widget.repo);
+          return SisLiminarConfiguracoesPage(
+            repo: widget.repo,
+            usuarioLogado: _user,
+            onGerenteModuloAlterado: _aposAlterarGerenteModuloNoServidor,
+          );
         default:
           return const SizedBox.shrink();
       }
@@ -390,7 +426,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   }
 
   Widget _userFooter() {
-    final n = widget.usuarioLogado?.nome ?? 'Usuário';
+    final n = _user?.nome ?? 'Usuário';
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Material(
@@ -421,9 +457,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                             fontWeight: FontWeight.w600,
                             fontSize: 13)),
                     Text(
-                      _perfilSisLiminar == null
-                          ? 'Perfil SisLiminar: não definido'
-                          : 'Perfil: ${_perfilSisLiminar!.labelPt}',
+                      _user?.sisLiminarGerenteModulo == true
+                          ? 'Perfil: Gerente do módulo (atribuído)'
+                          : (_perfilSisLiminar == null
+                              ? 'Perfil SisLiminar: não definido'
+                              : 'Perfil: ${_perfilSisLiminar!.labelPt}'),
                       style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.7),
                           fontSize: 11),
@@ -431,21 +469,34 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ],
                 ),
               ),
-              PopupMenuButton<SisLiminarPerfilOperador>(
-                tooltip: 'Perfil no SisLiminar',
-                icon: const Icon(Icons.badge_outlined, color: Colors.white70, size: 20),
-                onSelected: (v) async {
-                  await SisLiminarPerfilOperadorPrefs.setPerfil(v);
-                  if (mounted) setState(() => _perfilSisLiminar = v);
-                },
-                itemBuilder: (ctx) => [
-                  for (final p in SisLiminarPerfilOperador.values)
-                    PopupMenuItem(
-                      value: p,
-                      child: Text(p.labelPt),
-                    ),
-                ],
-              ),
+              if (_user?.sisLiminarGerenteModulo == true)
+                Tooltip(
+                  message:
+                      'Visão integral definida pelo administrador em Configurações; '
+                      'não substitui por preferência local.',
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 2),
+                    child: Icon(Icons.workspace_premium_outlined,
+                        color: Colors.amber.shade200, size: 22),
+                  ),
+                )
+              else
+                PopupMenuButton<SisLiminarPerfilOperador>(
+                  tooltip: 'Perfil no SisLiminar (preferência neste dispositivo)',
+                  icon: const Icon(Icons.badge_outlined,
+                      color: Colors.white70, size: 20),
+                  onSelected: (v) async {
+                    await SisLiminarPerfilOperadorPrefs.setPerfil(v);
+                    if (mounted) await _carregarPerfilSisLiminar();
+                  },
+                  itemBuilder: (ctx) => [
+                    for (final p in SisLiminarPerfilOperador.values)
+                      PopupMenuItem(
+                        value: p,
+                        child: Text(p.labelPt),
+                      ),
+                  ],
+                ),
             ],
           ),
         ),
