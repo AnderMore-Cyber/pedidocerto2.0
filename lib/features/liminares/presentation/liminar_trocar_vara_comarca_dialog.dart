@@ -295,6 +295,8 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
         urgencia: base.urgencia,
         ligadaSecretarioSaudeMt: base.ligadaSecretarioSaudeMt,
         notificarAssessorParaInicioFluxo: base.notificarAssessorParaInicioFluxo,
+        assessorPastaDirecionadoUsuarioId: base.assessorPastaDirecionadoUsuarioId,
+        pastasDefinirAssessorDepois: base.pastasDefinirAssessorDepois,
       );
 
       final agora = DateTime.now();

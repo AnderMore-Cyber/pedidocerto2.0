@@ -458,6 +458,7 @@ class LiminaresMockRepository implements LiminaresRepository {
 
     final pastasCad = pastasAssessoramentoParaCadastroDto(dto);
     final trilhasIni = trilhasIniciaisParaPastas(pastasCad, dto.registradoEm);
+    aplicarDirecionamentoAssessoresPastasCadastro(trilhasIni, dto);
 
     final l = Liminar(
       id: id,
@@ -602,6 +603,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       pastasDesejadas: pastas,
       referenciaNovaPasta: refTrilha,
     );
+    aplicarDirecionamentoAssessoresPastasCadastro(merged, dto);
     final agoraHist = DateTime.now();
     final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
     final mat = editorMatricula?.trim();

@@ -29,6 +29,7 @@ import 'widgets/liminar_medicamento_busca_unificada_dialog.dart';
 import 'widgets/liminar_patrono_picker_dialog.dart';
 import 'widgets/liminar_sigtap_busca_dialog.dart';
 import 'widgets/liminar_vara_tjmt_picker_dialog.dart';
+import 'widgets/sis_liminar_direcionar_assessores_pastas_dialog.dart';
 
 /// Formulário modal para cadastrar liminar em `public.liminares`.
 Future<void> showNovaLiminarDialog(
@@ -1676,6 +1677,45 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       varaFinal = varaOut;
     }
 
+    var assMap = <int, String>{};
+    var defDepois = <int>{};
+    final pastasCadastro = pastasAssessoramentoParaItensEComponente(
+      _atendimentoItens,
+      _montarComponenteParaGravar(),
+    );
+    if (pastasCadastro.isNotEmpty) {
+      Map<int, String>? assIni;
+      Set<int>? defIni;
+      final limEdDir = widget.liminarParaEdicao;
+      if (limEdDir != null) {
+        final m = <int, String>{};
+        final d = <int>{};
+        for (final t in limEdDir.fluxoPastas) {
+          if (t.definirAssessorPastaDepois) {
+            d.add(t.pasta.numero);
+          } else {
+            final id = t.assessorDirecionadoUsuarioId?.trim();
+            if (id != null && id.isNotEmpty) {
+              m[t.pasta.numero] = id;
+            }
+          }
+        }
+        if (m.isNotEmpty) assIni = m;
+        if (d.isNotEmpty) defIni = d;
+      }
+      final escolha = await showDirecionarAssessoresPastasDialog(
+        context,
+        pastas: pastasCadastro,
+        setores: _setores,
+        assessorInicialPorPasta: assIni,
+        definirDepoisInicial: defIni,
+      );
+      if (!mounted) return;
+      if (escolha == null) return;
+      assMap = escolha.assessorPorPasta;
+      defDepois = escolha.definirDepois;
+    }
+
     setState(() => _salvando = true);
     try {
       if (!_faixaPorDataNascimento &&
@@ -1788,6 +1828,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         ligadaSecretarioSaudeMt: _ligadaSecretarioSaudeMt,
         notificarAssessorParaInicioFluxo: limEd == null &&
             notificarAssessorParaInicioFluxo,
+        assessorPastaDirecionadoUsuarioId: assMap,
+        pastasDefinirAssessorDepois: defDepois,
       );
       if (limEd != null) {
         await widget.repo.atualizarLiminarCadastro(

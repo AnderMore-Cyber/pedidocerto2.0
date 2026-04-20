@@ -83,6 +83,8 @@ class LiminarTrilhaPasta {
     this.cumprimentoRegistradoEm,
     this.cumprimentoProtocoloResumo,
     List<ComunicacaoTrilhaEntrada>? comunicacaoLog,
+    this.assessorDirecionadoUsuarioId,
+    this.definirAssessorPastaDepois = false,
   }) : comunicacaoLog = List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
 
   final PastaAssessoramento pasta;
@@ -144,6 +146,12 @@ class LiminarTrilhaPasta {
   /// Cumprimento protocolado **nesta pasta** (quando há várias pastas na liminar).
   DateTime? cumprimentoRegistradoEm;
   String? cumprimentoProtocoloResumo;
+
+  /// Assessor da pasta escolhido no cadastro/edição (UUID em `usuarios`).
+  String? assessorDirecionadoUsuarioId;
+
+  /// Cadastro registrou «definir assessor depois» para esta pasta (sem UUID nesta etapa).
+  bool definirAssessorPastaDepois;
 
   /// Observações trocadas entre assessor da pasta e setor (não substitui marcos operacionais).
   final List<ComunicacaoTrilhaEntrada> comunicacaoLog;

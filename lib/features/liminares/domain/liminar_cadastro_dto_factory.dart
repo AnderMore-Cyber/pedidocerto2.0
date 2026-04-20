@@ -18,6 +18,19 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
           ? l.faixaEtaria!.trim()
           : FaixaEtariaLiminar.adulto.dbValue);
 
+  final mapAss = <int, String>{};
+  final setDep = <int>{};
+  for (final t in l.fluxoPastas) {
+    if (t.definirAssessorPastaDepois) {
+      setDep.add(t.pasta.numero);
+    } else {
+      final id = t.assessorDirecionadoUsuarioId?.trim();
+      if (id != null && id.isNotEmpty) {
+        mapAss[t.pasta.numero] = id;
+      }
+    }
+  }
+
   return LiminarCadastroDto(
     processoSigadoc: (processoSigadoc ?? l.processoSigadoc).trim(),
     pacienteId: pid,
@@ -63,5 +76,7 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
     urgencia: l.urgencia,
     ligadaSecretarioSaudeMt: ligadaSecretarioSaudeMt ?? l.ligadaSecretarioSaudeMt,
     notificarAssessorParaInicioFluxo: false,
+    assessorPastaDirecionadoUsuarioId: mapAss,
+    pastasDefinirAssessorDepois: setDep,
   );
 }

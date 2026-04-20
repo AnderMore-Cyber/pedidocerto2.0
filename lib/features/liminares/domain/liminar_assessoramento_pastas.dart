@@ -192,6 +192,19 @@ Set<PastaAssessoramento> pastasAssessoramentoParaCadastroDto(LiminarCadastroDto 
   return out;
 }
 
+/// Mesma regra que [pastasAssessoramentoParaCadastroDto], a partir do estado do formulário (sem montar o DTO completo).
+Set<PastaAssessoramento> pastasAssessoramentoParaItensEComponente(
+  List<LiminarAtendimentoItem> itens,
+  String? componente,
+) {
+  final out = <PastaAssessoramento>{};
+  for (final i in itens) {
+    _adicionarPorItem(i, out);
+  }
+  _adicionarPorComponenteGravado(componente, out);
+  return out;
+}
+
 /// Linhas para `insert` em `liminar_alertas` (Supabase).
 List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   required String liminarId,

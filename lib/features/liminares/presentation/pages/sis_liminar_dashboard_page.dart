@@ -1,4 +1,5 @@
-import 'package:fl_chart/fl_chart.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -27,10 +28,15 @@ class SisLiminarDashboardPage extends StatefulWidget {
 
 class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
   DashboardKpiFiltro _filtroKpi = DashboardKpiFiltro.nenhum;
+  static const int _itensPorPaginaDashboard = 5;
+  int _paginaCriticas = 0;
+  int _paginaProximos7 = 0;
 
   void _definirOuAlternarFiltro(DashboardKpiFiltro f) {
     setState(() {
       _filtroKpi = _filtroKpi == f ? DashboardKpiFiltro.nenhum : f;
+      _paginaCriticas = 0;
+      _paginaProximos7 = 0;
     });
   }
 
@@ -41,15 +47,29 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final padH = screenW < 600 ? 12.0 : 20.0;
     final agora = DateTime.now();
     final todos = widget.repo.all;
-    final m = computeDashboardMetrics(todos, agora);
     final alertasRepo = widget.repo.alertas;
     final naoLidos = widget.repo.alertasNaoLidos;
 
     final filtrados =
         liminaresAposFiltroKpi(todos, _filtroKpi, agora, alertasRepo);
+    /// Com filtro ativo, os KPI usam o mesmo recorte das pastas / listas (coerência visual).
+    final mPainel = computeDashboardMetrics(
+      _filtroKpi == DashboardKpiFiltro.nenhum ? todos : filtrados,
+      agora,
+    );
     final escopoAlertas = _filtroKpi == DashboardKpiFiltro.nenhum
         ? null
         : filtrados.map((l) => l.id).toSet();
+    final naoLidosNoRecorte = _filtroKpi == DashboardKpiFiltro.nenhum
+        ? naoLidos
+        : alertasRepo
+            .where((a) {
+              if (a.lido) return false;
+              final id = a.liminarId?.trim();
+              if (id == null || id.isEmpty) return false;
+              return escopoAlertas!.contains(id);
+            })
+            .length;
     final kpisPastas = computeKpisPastasAssessoramento(
       liminares: filtrados,
       alertas: alertasRepo,
@@ -57,21 +77,65 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     );
 
     final idsFiltrados = filtrados.map((l) => l.id).toSet();
-    final criticasBase = widget.repo.getCriticas(limit: 50);
-    final criticas = (_filtroKpi == DashboardKpiFiltro.nenhum
+    final criticasBase = widget.repo.getCriticas(limit: 500);
+    final criticasFull = (_filtroKpi == DashboardKpiFiltro.nenhum
             ? criticasBase
             : criticasBase.where((l) => idsFiltrados.contains(l.id)))
-        .take(10)
         .toList()
       ..sort((a, b) {
-        if (a.ligadaSecretarioSaudeMt == b.ligadaSecretarioSaudeMt) return 0;
-        return a.ligadaSecretarioSaudeMt ? -1 : 1;
+        if (a.ligadaSecretarioSaudeMt != b.ligadaSecretarioSaudeMt) {
+          return a.ligadaSecretarioSaudeMt ? -1 : 1;
+        }
+        final pa = a.prazoFinal;
+        final pb = b.prazoFinal;
+        if (pa == null && pb == null) return 0;
+        if (pa == null) return 1;
+        if (pb == null) return -1;
+        return pa.compareTo(pb);
       });
 
+    final totalCriticas = criticasFull.length;
+    final maxPagCriticas = totalCriticas == 0
+        ? 0
+        : ((totalCriticas - 1) ~/ _itensPorPaginaDashboard);
+    final pagCriticasEfetiva =
+        math.min(_paginaCriticas, maxPagCriticas).clamp(0, 999);
+    if (totalCriticas > 0 && pagCriticasEfetiva != _paginaCriticas) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _paginaCriticas = pagCriticasEfetiva);
+      });
+    }
+    final inicioCriticas = pagCriticasEfetiva * _itensPorPaginaDashboard;
+    final criticas = inicioCriticas >= totalCriticas
+        ? <Liminar>[]
+        : criticasFull.sublist(
+            inicioCriticas,
+            math.min(inicioCriticas + _itensPorPaginaDashboard, totalCriticas),
+          );
+
     final prox7Base = widget.repo.getProximos7Dias();
-    final prox7 = _filtroKpi == DashboardKpiFiltro.nenhum
+    final prox7Full = _filtroKpi == DashboardKpiFiltro.nenhum
         ? prox7Base
         : prox7Base.where((l) => idsFiltrados.contains(l.id)).toList();
+
+    final totalProx7 = prox7Full.length;
+    final maxPagProx7 = totalProx7 == 0
+        ? 0
+        : ((totalProx7 - 1) ~/ _itensPorPaginaDashboard);
+    final pagProx7Efetiva =
+        math.min(_paginaProximos7, maxPagProx7).clamp(0, 999);
+    if (totalProx7 > 0 && pagProx7Efetiva != _paginaProximos7) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _paginaProximos7 = pagProx7Efetiva);
+      });
+    }
+    final inicioProx7 = pagProx7Efetiva * _itensPorPaginaDashboard;
+    final prox7 = inicioProx7 >= totalProx7
+        ? <Liminar>[]
+        : prox7Full.sublist(
+            inicioProx7,
+            math.min(inicioProx7 + _itensPorPaginaDashboard, totalProx7),
+          );
 
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
@@ -87,9 +151,11 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 _dashboardCabecalho(context, agora, todos.length, naoLidos),
                 const SizedBox(height: 14),
                 _KpiGrid(
-                  metrics: m,
-                  alertasNaoLidos: naoLidos,
+                  metrics: mPainel,
+                  alertasNaoLidos: naoLidosNoRecorte,
                   filtro: _filtroKpi,
+                  totalNoRecorte: filtrados.length,
+                  filtroAtivo: _filtroKpi != DashboardKpiFiltro.nenhum,
                   onFiltro: _definirOuAlternarFiltro,
                 ),
                 if (_filtroKpi != DashboardKpiFiltro.nenhum) ...[
@@ -98,8 +164,6 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 ],
                 const SizedBox(height: 18),
                 _painelPastasAssessoramento(context, kpisPastas, _filtroKpi),
-                const SizedBox(height: 18),
-                _chartLinha(context, filtrados, agora),
                 const SizedBox(height: 18),
                 LayoutBuilder(
                   builder: (context, c) {
@@ -114,6 +178,17 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                               theme,
                               criticas,
                               widget.onAbrirLiminar,
+                              paginaZeroBased: pagCriticasEfetiva,
+                              totalItens: totalCriticas,
+                              pageSize: _itensPorPaginaDashboard,
+                              onAnterior: pagCriticasEfetiva > 0
+                                  ? () => setState(() => _paginaCriticas--)
+                                  : null,
+                              onProxima: (pagCriticasEfetiva + 1) *
+                                          _itensPorPaginaDashboard <
+                                      totalCriticas
+                                  ? () => setState(() => _paginaCriticas++)
+                                  : null,
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -123,6 +198,17 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                               theme,
                               prox7,
                               widget.onAbrirLiminar,
+                              paginaZeroBased: pagProx7Efetiva,
+                              totalItens: totalProx7,
+                              pageSize: _itensPorPaginaDashboard,
+                              onAnterior: pagProx7Efetiva > 0
+                                  ? () => setState(() => _paginaProximos7--)
+                                  : null,
+                              onProxima: (pagProx7Efetiva + 1) *
+                                          _itensPorPaginaDashboard <
+                                      totalProx7
+                                  ? () => setState(() => _paginaProximos7++)
+                                  : null,
                             ),
                           ),
                         ],
@@ -136,6 +222,17 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                           theme,
                           criticas,
                           widget.onAbrirLiminar,
+                          paginaZeroBased: pagCriticasEfetiva,
+                          totalItens: totalCriticas,
+                          pageSize: _itensPorPaginaDashboard,
+                          onAnterior: pagCriticasEfetiva > 0
+                              ? () => setState(() => _paginaCriticas--)
+                              : null,
+                          onProxima: (pagCriticasEfetiva + 1) *
+                                      _itensPorPaginaDashboard <
+                                  totalCriticas
+                              ? () => setState(() => _paginaCriticas++)
+                              : null,
                         ),
                         const SizedBox(height: 16),
                         _proximos7(
@@ -143,6 +240,17 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                           theme,
                           prox7,
                           widget.onAbrirLiminar,
+                          paginaZeroBased: pagProx7Efetiva,
+                          totalItens: totalProx7,
+                          pageSize: _itensPorPaginaDashboard,
+                          onAnterior: pagProx7Efetiva > 0
+                              ? () => setState(() => _paginaProximos7--)
+                              : null,
+                          onProxima: (pagProx7Efetiva + 1) *
+                                      _itensPorPaginaDashboard <
+                                  totalProx7
+                              ? () => setState(() => _paginaProximos7++)
+                              : null,
                         ),
                       ],
                     );
@@ -202,11 +310,11 @@ Widget _faixaFiltroAtivo(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.filter_alt_rounded, color: SisLiminarTheme.sidebarBg, size: 22),
+          const Icon(Icons.filter_alt_rounded, color: SisLiminarTheme.sidebarBg, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Filtro ativo: ${legendaFiltroKpi(filtro)} · pastas, gráficos e painéis abaixo mostram só este recorte. '
+              'Filtro ativo: ${legendaFiltroKpi(filtro)} · pastas e painéis abaixo mostram só este recorte. '
               'Toque de novo no mesmo KPI para limpar.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
             ),
@@ -471,95 +579,6 @@ Widget _metricaPastaIcone(
   );
 }
 
-Widget _chartLinha(BuildContext context, List<Liminar> filtrados, DateTime agora) {
-  final m = computeDashboardMetrics(filtrados, agora);
-  final keys = m.entradasPorDia.keys.toList()..sort();
-  final spotsE = <FlSpot>[];
-  final spotsC = <FlSpot>[];
-  for (var i = 0; i < keys.length; i++) {
-    final k = keys[i];
-    spotsE.add(FlSpot(i.toDouble(), (m.entradasPorDia[k] ?? 0).toDouble()));
-    spotsC.add(FlSpot(i.toDouble(), (m.cumprimentosPorDia[k] ?? 0).toDouble()));
-  }
-  final theme = Theme.of(context);
-  return _DashboardCard(
-    title: 'Entradas vs. cumprimentos',
-    subtitle: 'Últimos 30 dias (recebimento x protocolo de cumprimento)',
-    minHeight: 280,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: LineChart(
-            LineChartData(
-              gridData: const FlGridData(show: true),
-              titlesData: FlTitlesData(
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 22,
-                    interval: 5,
-                    getTitlesWidget: (v, _) =>
-                        Text('${v.toInt()}', style: const TextStyle(fontSize: 9)),
-                  ),
-                ),
-                leftTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: true, reservedSize: 28),
-                ),
-                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              ),
-              borderData: FlBorderData(show: true),
-              lineBarsData: [
-                LineChartBarData(
-                  spots: spotsE,
-                  isCurved: true,
-                  color: SisLiminarTheme.primaryBlue,
-                  barWidth: 2,
-                ),
-                LineChartBarData(
-                  spots: spotsC,
-                  isCurved: true,
-                  color: SisLiminarTheme.success,
-                  barWidth: 2,
-                ),
-              ],
-            ),
-            duration: const Duration(milliseconds: 800),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _legendaLinha(theme, SisLiminarTheme.primaryBlue, 'Entradas (recebimento)'),
-            const SizedBox(width: 20),
-            _legendaLinha(theme, SisLiminarTheme.success, 'Cumprimentos (protocolo)'),
-          ],
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _legendaLinha(ThemeData theme, Color cor, String texto) {
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 18,
-        height: 3,
-        decoration: BoxDecoration(
-          color: cor,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-      const SizedBox(width: 8),
-      Text(texto, style: theme.textTheme.labelSmall),
-    ],
-  );
-}
-
 class _DashboardCard extends StatelessWidget {
   const _DashboardCard({
     required this.title,
@@ -624,12 +643,57 @@ class _DashboardCard extends StatelessWidget {
   }
 }
 
+Widget _rodapePaginacaoDashboard(
+  ThemeData theme, {
+  required int paginaZeroBased,
+  required int totalItens,
+  required int pageSize,
+  required VoidCallback? onAnterior,
+  required VoidCallback? onProxima,
+}) {
+  if (totalItens <= 0) return const SizedBox.shrink();
+  final totalPaginas = math.max(
+    1,
+    (totalItens + pageSize - 1) ~/ pageSize,
+  );
+  return Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Página ${paginaZeroBased + 1} de $totalPaginas · '
+            '$totalItens registro(s) · $pageSize por página',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: onAnterior,
+          child: const Text('Anterior'),
+        ),
+        TextButton(
+          onPressed: onProxima,
+          child: const Text('Próxima'),
+        ),
+      ],
+    ),
+  );
+}
+
 Widget _tabelaCriticas(
   BuildContext context,
   ThemeData theme,
   List<Liminar> criticas,
-  void Function(String liminarId) onAbrirLiminar,
-) {
+  void Function(String liminarId) onAbrirLiminar, {
+  required int paginaZeroBased,
+  required int totalItens,
+  required int pageSize,
+  required VoidCallback? onAnterior,
+  required VoidCallback? onProxima,
+}) {
   return DecoratedBox(
     decoration: BoxDecoration(
       color: Colors.white,
@@ -776,6 +840,14 @@ Widget _tabelaCriticas(
               );
             },
           ),
+          _rodapePaginacaoDashboard(
+            theme,
+            paginaZeroBased: paginaZeroBased,
+            totalItens: totalItens,
+            pageSize: pageSize,
+            onAnterior: onAnterior,
+            onProxima: onProxima,
+          ),
         ],
       ),
     ),
@@ -827,8 +899,13 @@ Widget _proximos7(
   BuildContext context,
   ThemeData theme,
   List<Liminar> list,
-  void Function(String liminarId) onAbrirLiminar,
-) {
+  void Function(String liminarId) onAbrirLiminar, {
+  required int paginaZeroBased,
+  required int totalItens,
+  required int pageSize,
+  required VoidCallback? onAnterior,
+  required VoidCallback? onProxima,
+}) {
   final df = DateFormat('dd/MM', 'pt_BR');
   return DecoratedBox(
     decoration: BoxDecoration(
@@ -860,45 +937,54 @@ Widget _proximos7(
               'Nenhum vencimento.',
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             )
-          else
-            ...list.take(6).map(
-                  (l) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      l.nomePaciente,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        LiminarProcessoSigadocLabel(
-                          l.processoSigadoc,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        Text(
-                          '${l.especialidade} · ${l.comarca}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    trailing: Chip(
-                      label: Text(df.format(l.prazoFinal ?? DateTime.now())),
-                      backgroundColor: SisLiminarTheme.warning.withValues(alpha: 0.22),
-                      side: BorderSide.none,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onTap: () => onAbrirLiminar(l.id),
-                  ),
+          else ...[
+            ...list.map(
+              (l) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  l.nomePaciente,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LiminarProcessoSigadocLabel(
+                      l.processoSigadoc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      '${l.especialidade} · ${l.comarca}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                trailing: Chip(
+                  label: Text(df.format(l.prazoFinal ?? DateTime.now())),
+                  backgroundColor: SisLiminarTheme.warning.withValues(alpha: 0.22),
+                  side: BorderSide.none,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onTap: () => onAbrirLiminar(l.id),
+              ),
+            ),
+            _rodapePaginacaoDashboard(
+              theme,
+              paginaZeroBased: paginaZeroBased,
+              totalItens: totalItens,
+              pageSize: pageSize,
+              onAnterior: onAnterior,
+              onProxima: onProxima,
+            ),
+          ],
         ],
       ),
     ),
@@ -910,12 +996,17 @@ class _KpiGrid extends StatelessWidget {
     required this.metrics,
     required this.alertasNaoLidos,
     required this.filtro,
+    required this.totalNoRecorte,
+    required this.filtroAtivo,
     required this.onFiltro,
   });
 
   final DashboardMetrics metrics;
   final int alertasNaoLidos;
   final DashboardKpiFiltro filtro;
+  /// Quantidade de liminares no recorte atual (reflete o filtro KPI).
+  final int totalNoRecorte;
+  final bool filtroAtivo;
   final void Function(DashboardKpiFiltro) onFiltro;
 
   @override
@@ -954,102 +1045,204 @@ class _KpiGrid extends StatelessWidget {
       ),
     ];
 
-    return LayoutBuilder(
-      builder: (context, c) {
-        final w = c.maxWidth;
-        final cross = w > 1300
-            ? 4
-            : w > 1000
-                ? 4
-                : w > 700
-                    ? 2
-                    : w > 520
-                        ? 2
-                        : 1;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cross,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: cross == 1 ? 3.5 : 2.25,
-          ),
-          itemCount: items.length,
-          itemBuilder: (context, i) {
-            final it = items[i];
-            final f = dashboardKpiFiltroPorIndiceCartao(i);
-            final sel = filtro == f;
-            return Tooltip(
-              message:
-                  'Toque para filtrar pastas, gráficos e painéis por «${it.titulo}». Toque de novo para limpar.',
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
-                  onTap: () => onFiltro(f),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
-                      border: Border.all(
-                        color: sel
-                            ? SisLiminarTheme.sidebarActive
-                            : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-                        width: sel ? 2.5 : 1,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (filtroAtivo)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.filter_list_rounded,
+                        size: 18, color: SisLiminarTheme.sidebarBg),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Números dos cartões = recorte atual ($totalNoRecorte liminar(es)). '
+                        'Pastas, críticas e próximos 7 dias seguem o mesmo filtro.',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      boxShadow: SisLiminarTheme.cardShadow,
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: it.iconColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(it.icon, color: it.iconColor, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                it.valor,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 20,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                it.titulo,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                  height: 1.2,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ),
               ),
+            ),
+          ),
+        LayoutBuilder(
+          builder: (context, c) {
+            final w = c.maxWidth;
+            final cross = w > 1300
+                ? 4
+                : w > 1000
+                    ? 4
+                    : w > 700
+                        ? 2
+                        : w > 520
+                            ? 2
+                            : 1;
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cross,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: cross == 1 ? 3.2 : 2.1,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, i) {
+                final it = items[i];
+                final f = dashboardKpiFiltroPorIndiceCartao(i);
+                final sel = filtro == f;
+                final card = Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => onFiltro(f),
+                    splashColor: it.iconColor.withValues(alpha: 0.12),
+                    highlightColor: it.iconColor.withValues(alpha: 0.06),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        gradient: sel
+                            ? LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  it.iconColor.withValues(alpha: 0.14),
+                                  Colors.white,
+                                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.06),
+                                ],
+                              )
+                            : null,
+                        color: sel ? null : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: sel
+                              ? SisLiminarTheme.sidebarActive
+                              : theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.35),
+                          width: sel ? 2 : 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: sel
+                                ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.22)
+                                : Colors.black.withValues(alpha: 0.06),
+                            blurRadius: sel ? 14 : 8,
+                            offset: Offset(0, sel ? 4 : 2),
+                          ),
+                        ],
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: sel ? 48 : 44,
+                            height: sel ? 48 : 44,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  it.iconColor.withValues(alpha: 0.2),
+                                  it.iconColor.withValues(alpha: 0.08),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: it.iconColor.withValues(alpha: sel ? 0.45 : 0.2),
+                              ),
+                              boxShadow: sel
+                                  ? [
+                                      BoxShadow(
+                                        color: it.iconColor.withValues(alpha: 0.25),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Icon(it.icon, color: it.iconColor, size: sel ? 24 : 22),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  it.valor,
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: sel ? 22 : 20,
+                                    letterSpacing: -0.5,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  it.titulo,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    height: 1.25,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (sel)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 4),
+                              child: Icon(
+                                Icons.check_circle_rounded,
+                                size: 20,
+                                color: SisLiminarTheme.sidebarActive,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+
+                return Tooltip(
+                  message: filtroAtivo
+                      ? 'Toque para trocar o recorte ou no mesmo cartão para limpar o filtro. '
+                          'Critério: «${it.titulo}».'
+                      : 'Toque para filtrar pastas e painéis abaixo por «${it.titulo}». '
+                          'Toque de novo no mesmo cartão para limpar.',
+                  waitDuration: const Duration(milliseconds: 400),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: filtroAtivo && !sel ? 0.58 : 1,
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 160),
+                      scale: sel ? 1.02 : 1,
+                      child: card,
+                    ),
+                  ),
+                );
+              },
             );
           },
-        );
-      },
+        ),
+      ],
     );
   }
 }

@@ -646,6 +646,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       pastasDesejadas: pastas,
       referenciaNovaPasta: refTrilha,
     );
+    aplicarDirecionamentoAssessoresPastasCadastro(merged, dto);
     final agoraHist = DateTime.now();
     final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
     final mat = editorMatricula?.trim();

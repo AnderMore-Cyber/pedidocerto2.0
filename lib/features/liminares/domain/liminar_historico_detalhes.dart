@@ -69,6 +69,23 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
     HistoricoDetalheItem(rotulo: 'Itens de atendimento', valor: '$itens item(ns) registrado(s)'),
     HistoricoDetalheItem(rotulo: 'Pastas de assessoramento', valor: pastasTxt.isEmpty ? '—' : pastasTxt),
   ];
+  if (dto.pastasDefinirAssessorDepois.isNotEmpty || dto.assessorPastaDirecionadoUsuarioId.isNotEmpty) {
+    final buf = <String>[];
+    for (final p in pastas) {
+      final n = p.numero;
+      if (dto.pastasDefinirAssessorDepois.contains(n)) {
+        buf.add('Pasta $n: definir assessor depois');
+      } else {
+        final id = dto.assessorPastaDirecionadoUsuarioId[n]?.trim();
+        if (id != null && id.isNotEmpty) {
+          buf.add('Pasta $n: assessor direcionado (id $id)');
+        }
+      }
+    }
+    if (buf.isNotEmpty) {
+      out.add(HistoricoDetalheItem(rotulo: 'Direcionamento por pasta', valor: buf.join('; ')));
+    }
+  }
   final pj = dto.processoJudicial.trim();
   if (pj.isNotEmpty) {
     out.add(HistoricoDetalheItem(rotulo: 'Processo judicial (CNJ)', valor: pj));

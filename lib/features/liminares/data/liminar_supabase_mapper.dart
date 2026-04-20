@@ -157,6 +157,8 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       cumprimentoRegistradoEm: _parseTs(m['cumprimento_registrado_em']),
       cumprimentoProtocoloResumo: m['cumprimento_protocolo_resumo']?.toString(),
       comunicacaoLog: _parseComunicacaoLog(m['comunicacao_log']),
+      assessorDirecionadoUsuarioId: _uuidOuNull(m['assessor_direcionado_usuario_id']),
+      definirAssessorPastaDepois: m['definir_assessor_pasta_depois'] == true,
     );
     out.add(t);
   }
@@ -299,6 +301,10 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
           'cumprimento_registrado_em': t.cumprimentoRegistradoEm!.toUtc().toIso8601String(),
         if (t.cumprimentoProtocoloResumo?.trim().isNotEmpty == true)
           'cumprimento_protocolo_resumo': t.cumprimentoProtocoloResumo!.trim(),
+        if (t.assessorDirecionadoUsuarioId != null &&
+            t.assessorDirecionadoUsuarioId!.trim().isNotEmpty)
+          'assessor_direcionado_usuario_id': t.assessorDirecionadoUsuarioId!.trim(),
+        if (t.definirAssessorPastaDepois) 'definir_assessor_pasta_depois': true,
         if (t.comunicacaoLog.isNotEmpty)
           'comunicacao_log': [
             for (final c in t.comunicacaoLog)
@@ -624,6 +630,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
   final pastasCad = pastasAssessoramentoParaCadastroDto(dto);
   final trilhasIni = trilhasIniciaisParaPastas(pastasCad, dto.registradoEm);
+  aplicarDirecionamentoAssessoresPastasCadastro(trilhasIni, dto);
   final row = <String, dynamic>{
     'processo_sigadoc': dto.processoSigadoc.trim(),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),

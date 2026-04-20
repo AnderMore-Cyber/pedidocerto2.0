@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../modules/gestao_projetos/models/gestao_projetos_models.dart';
 import '../../../modules/gestao_projetos/repositories/gestao_projetos_repository.dart';
+import '../../../modules/gestao_projetos/utils/gestao_projetos_erro_usuario.dart';
 import '../../../modules/gestao_projetos/services/plano_dependencia_ui.dart';
 import '../../../modules/gestao_projetos/services/projeto_plano_progresso.dart';
 import '../../../modules/gestao_projetos/services/projeto_portfolio_metrics.dart';
@@ -714,8 +715,12 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   Future<void> _snackErro(Object e) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Erro: $e')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(mensagemUsuarioGestaoProjetos(e)),
+        duration: const Duration(seconds: 8),
+      ),
+    );
   }
 
   Future<({bool confirmou, String? observacao})>

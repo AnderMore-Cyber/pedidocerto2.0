@@ -644,6 +644,8 @@ class LiminarCadastroDto {
     this.urgencia = false,
     this.ligadaSecretarioSaudeMt = false,
     this.notificarAssessorParaInicioFluxo = false,
+    this.assessorPastaDirecionadoUsuarioId = const {},
+    this.pastasDefinirAssessorDepois = const {},
   });
 
   final String processoSigadoc;
@@ -679,6 +681,34 @@ class LiminarCadastroDto {
   final bool ligadaSecretarioSaudeMt;
   /// Se true, grava [Liminar.enviadaAssessorEm] e gera alerta ao assessor jurídico.
   final bool notificarAssessorParaInicioFluxo;
+
+  /// Por número da pasta (1–5): UUID do assessor escolhido ao salvar o cadastro.
+  /// Persistido em [Liminar.fluxoPastas] / `fluxo_pastas_json`.
+  final Map<int, String> assessorPastaDirecionadoUsuarioId;
+
+  /// Pastas em que o usuário optou por definir o assessor depois (sem UUID nesta etapa).
+  final Set<int> pastasDefinirAssessorDepois;
+}
+
+/// Aplica escolhas de direcionamento do cadastro sobre trilhas já montadas (insert ou merge).
+void aplicarDirecionamentoAssessoresPastasCadastro(
+  List<LiminarTrilhaPasta> trilhas,
+  LiminarCadastroDto dto,
+) {
+  final ids = dto.assessorPastaDirecionadoUsuarioId;
+  final depois = dto.pastasDefinirAssessorDepois;
+  if (ids.isEmpty && depois.isEmpty) return;
+  for (final t in trilhas) {
+    final n = t.pasta.numero;
+    if (depois.contains(n)) {
+      t.assessorDirecionadoUsuarioId = null;
+      t.definirAssessorPastaDepois = true;
+    } else if (ids.containsKey(n)) {
+      final v = ids[n]!.trim();
+      t.assessorDirecionadoUsuarioId = v.isNotEmpty ? v : null;
+      t.definirAssessorPastaDepois = false;
+    }
+  }
 }
 
 class FiltroLiminaresDto {

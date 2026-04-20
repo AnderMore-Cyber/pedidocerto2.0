@@ -298,6 +298,8 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
         urgencia: base.urgencia,
         ligadaSecretarioSaudeMt: base.ligadaSecretarioSaudeMt,
         notificarAssessorParaInicioFluxo: base.notificarAssessorParaInicioFluxo,
+        assessorPastaDirecionadoUsuarioId: base.assessorPastaDirecionadoUsuarioId,
+        pastasDefinirAssessorDepois: base.pastasDefinirAssessorDepois,
       );
 
       final pasta = pastaAssessoramentoDoItem(itemRefHistorico);
