@@ -16,10 +16,10 @@ import '../usuarios/usuarios_screen.dart';
 import '../admin/aprovacao_modulos_admin_screen.dart';
 import 'portal_mapa_fundo.dart';
 import 'portal_qr_code_dialog.dart';
-import '../../config/web_push_config.dart';
 import '../../modules/notificacoes/repositories/web_push_subscription_repository.dart';
 import '../../services/pwa_portal/pwa_portal_support.dart';
 import '../../services/web_push/web_push_browser.dart';
+import '../../services/web_push/web_push_vapid_public_key.dart';
 import '../../modules/usuarios/services/perfil_foto_storage_service.dart';
 import '../../widgets/aniversariantes_mes_calendar_card.dart';
 import '../../widgets/usuario_perfil_avatar.dart';
@@ -531,15 +531,17 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     }
     if (r == 'granted') {
       if (kIsWeb) {
-        if (kWebPushVapidPublicKey.trim().isEmpty) {
+        final vapidPublicKey = (await resolveWebPushVapidPublicKey()).trim();
+        if (!context.mounted) return;
+        if (vapidPublicKey.isEmpty) {
           _snack(
             context,
-            'Defina WEB_PUSH_VAPID_PUBLIC_KEY no build da web e os secrets VAPID '
-            'na função «web-push-notify» do Supabase.',
+            'Defina WEB_PUSH_VAPID_PUBLIC_KEY na Vercel (ou --dart-define no build) '
+            'e os secrets VAPID na função «web-push-notify» do Supabase.',
           );
         } else {
           final sub = await WebPushBrowser.instance
-              .subscribe(kWebPushVapidPublicKey);
+              .subscribe(vapidPublicKey);
           if (!context.mounted) return;
           if (sub == null) {
             _snack(

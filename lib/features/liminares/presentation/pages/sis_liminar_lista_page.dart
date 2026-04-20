@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_nova_liminar_dialog.dart';
@@ -27,11 +29,14 @@ class SisLiminarListaPage extends StatefulWidget {
 }
 
 class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
-  final _busca = TextEditingController();
+  final _filtroProcessoJudicial = TextEditingController();
+  final _filtroPaciente = TextEditingController();
   final Set<StatusLiminar> _statusSel = {};
   String? _comarca;
-  String? _assessor;
+  String? _vara;
   String? _prioridade;
+  bool? _prioridadeSecretarioSaude;
+  int? _pastaCitadaNumero;
   int _page = 0;
   final _pageSize = 50;
 
@@ -45,7 +50,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
 
   @override
   void dispose() {
-    _busca.dispose();
+    _filtroProcessoJudicial.dispose();
+    _filtroPaciente.dispose();
     super.dispose();
   }
 
@@ -53,7 +59,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     return FiltroLiminaresDto(
       status: _statusSel.isEmpty ? [] : _statusSel.toList(),
       comarcas: _comarca != null && _comarca!.isNotEmpty ? [_comarca!] : [],
-      assessorId: _assessor,
       prioridades: _prioridade == null
           ? []
           : [
@@ -62,7 +67,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 orElse: () => PrioridadeLiminar.eletivo,
               ),
             ],
-      buscaTexto: _busca.text,
+      apenasPrioridadeSecretarioSaude: _prioridadeSecretarioSaude,
+      processoJudicialTexto: _filtroProcessoJudicial.text,
+      pacienteTexto: _filtroPaciente.text,
+      varaTexto: _vara,
+      pastaAssessoramentoNumero: _pastaCitadaNumero,
       page: _page,
       pageSize: _pageSize,
       sortColumn: 'prazo',
@@ -79,6 +88,15 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       d == null ? '—' : _df.format(d);
 
   String _fmtValor(Liminar l) => _moeda.format(l.valorCausa ?? 0);
+
+  String _pastasCitadasTexto(Liminar l) {
+    final pastas = pastasAssessoramentoParaLiminar(l).toList()
+      ..sort((a, b) => a.numero.compareTo(b.numero));
+    if (pastas.isEmpty) return '—';
+    return pastas
+        .map((p) => 'P${p.numero} · ${p.marcaDaguaAssessoramento}')
+        .join(' · ');
+  }
 
   Color _corStatus(StatusLiminar s) {
     switch (s) {
@@ -181,36 +199,67 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     );
   }
 
-  Widget _celulaPrioridade(Liminar l) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          l.prioridade.labelPt,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-        ),
-        if (l.urgencia ||
-            l.prioridade == PrioridadeLiminar.emergencia) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: Colors.orange.shade200),
-            ),
-            child: Text(
-              'Urgência',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Colors.orange.shade900,
-              ),
-            ),
+  Widget _celulaPrioridade(Liminar l, {bool compacta = false}) {
+    Widget badge({
+      required String texto,
+      required Color fundo,
+      required Color borda,
+      required Color corTexto,
+    }) {
+      return Tooltip(
+        message: texto,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: fundo,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: borda),
           ),
+          child: Text(
+            texto,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: corTexto,
+              height: 1.15,
+            ),
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            softWrap: false,
+          ),
+        ),
+      );
+    }
+
+    return ClipRect(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            l.prioridade.labelPt,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+          if (l.urgencia ||
+              l.prioridade == PrioridadeLiminar.emergencia) ...[
+            badge(
+              texto: 'Urgência',
+              fundo: Colors.orange.shade50,
+              borda: Colors.orange.shade200,
+              corTexto: Colors.orange.shade900,
+            ),
+          ],
+          if (l.ligadaSecretarioSaudeMt)
+            badge(
+              texto: compacta ? 'Sec. Saúde (MT)' : 'Prioridade Sec. Saúde (MT)',
+              fundo: const Color(0xFFFFF1EB),
+              borda: const Color(0xFFFED7C3),
+              corTexto: const Color(0xFFB93815),
+            ),
         ],
-      ],
+      ),
     );
   }
 
@@ -244,7 +293,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     final agora = DateTime.now();
     final res = widget.repo.getLiminares(_filtro());
     final comarcas = widget.repo.comarcasDistintas;
-    final assessores = widget.repo.assessoresDistintos;
+    final varas = widget.repo.all
+        .map((l) => l.vara.trim())
+        .where((v) => v.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
 
     return Stack(
       clipBehavior: Clip.none,
@@ -317,6 +371,30 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                   runSpacing: 8,
                                   children: [
                                     SizedBox(
+                                      width: c.maxWidth > 500 ? 220 : double.infinity,
+                                      child: TextFormField(
+                                        controller: _filtroProcessoJudicial,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Processo judicial (CNJ)',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                        ),
+                                        onChanged: (_) => setState(() => _page = 0),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: c.maxWidth > 500 ? 220 : double.infinity,
+                                      child: TextFormField(
+                                        controller: _filtroPaciente,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Paciente',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                        ),
+                                        onChanged: (_) => setState(() => _page = 0),
+                                      ),
+                                    ),
+                                    SizedBox(
                                       width: c.maxWidth > 500 ? 200 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _comarca,
@@ -346,26 +424,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                     SizedBox(
                                       width: c.maxWidth > 500 ? 220 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
-                                        initialValue: _assessor,
+                                        initialValue: _vara,
                                         decoration: const InputDecoration(
-                                          labelText: 'Assessor',
+                                          labelText: 'Vara',
                                           border: OutlineInputBorder(),
                                           isDense: true,
                                         ),
                                         items: [
                                           const DropdownMenuItem<String?>(
                                             value: null,
-                                            child: Text('Todos'),
+                                            child: Text('Todas'),
                                           ),
-                                          ...assessores.map(
+                                          ...varas.map(
                                             (e) => DropdownMenuItem<String?>(
-                                              value: e.$1,
-                                              child: Text(e.$2),
+                                              value: e,
+                                              child: Text(e),
                                             ),
                                           ),
                                         ],
                                         onChanged: (v) => setState(() {
-                                          _assessor = v;
+                                          _vara = v;
                                           _page = 0;
                                         }),
                                       ),
@@ -397,6 +475,64 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                         }),
                                       ),
                                     ),
+                                    SizedBox(
+                                      width: c.maxWidth > 500 ? 210 : double.infinity,
+                                      child: DropdownButtonFormField<bool?>(
+                                        initialValue: _prioridadeSecretarioSaude,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Prioridade Sec. Saúde',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                        ),
+                                        items: const [
+                                          DropdownMenuItem<bool?>(
+                                            value: null,
+                                            child: Text('Todas'),
+                                          ),
+                                          DropdownMenuItem<bool?>(
+                                            value: true,
+                                            child: Text('Somente com prioridade'),
+                                          ),
+                                          DropdownMenuItem<bool?>(
+                                            value: false,
+                                            child: Text('Somente sem prioridade'),
+                                          ),
+                                        ],
+                                        onChanged: (v) => setState(() {
+                                          _prioridadeSecretarioSaude = v;
+                                          _page = 0;
+                                        }),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: c.maxWidth > 500 ? 220 : double.infinity,
+                                      child: DropdownButtonFormField<int?>(
+                                        initialValue: _pastaCitadaNumero,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Pasta citada',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                        ),
+                                        items: [
+                                          const DropdownMenuItem<int?>(
+                                            value: null,
+                                            child: Text('Todas'),
+                                          ),
+                                          ...PastaAssessoramento.values.map(
+                                            (p) => DropdownMenuItem<int?>(
+                                              value: p.numero,
+                                              child: Text(
+                                                'P${p.numero} · ${p.marcaDaguaAssessoramento}',
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        onChanged: (v) => setState(() {
+                                          _pastaCitadaNumero = v;
+                                          _page = 0;
+                                        }),
+                                      ),
+                                    ),
                                   ],
                                 );
                               },
@@ -405,44 +541,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Material(
-                  color: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
-                    side: BorderSide(
-                      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  child: TextField(
-                    controller: _busca,
-                    decoration: InputDecoration(
-                      hintText:
-                          'Buscar por paciente, protocolo administrativo, CNJ…',
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 14,
-                      ),
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.clear_rounded),
-                        onPressed: () {
-                          _busca.clear();
-                          setState(() => _page = 0);
-                        },
-                      ),
-                    ),
-                    onSubmitted: (_) => setState(() => _page = 0),
-                    onChanged: (_) => setState(() => _page = 0),
                   ),
                 ),
               ),
@@ -470,7 +568,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Ajuste a busca ou os filtros, ou cadastre uma nova liminar.',
+                                'Ajuste os filtros ou cadastre uma nova liminar.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: Colors.grey.shade600,
@@ -541,14 +639,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                       ),
                                                     ),
                                                     const SizedBox(height: 6),
-                                                    Text(
-                                                      'Protocolo: ${l.processoSigadoc}',
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: Colors
-                                                            .grey.shade700,
-                                                      ),
-                                                    ),
                                                   ],
                                                 ),
                                               ),
@@ -579,6 +669,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             runSpacing: 6,
                                             children: [
                                               _kvMini('Comarca', l.comarca),
+                                              _kvMini('Vara', l.vara),
+                                              _kvMini(
+                                                'Pastas citadas',
+                                                _pastasCitadasTexto(l),
+                                              ),
                                               _kvMini(
                                                   'Prazo', _fmtPrazo(l.prazoFinal)),
                                               _kvMini('Valor', _fmtValor(l)),
@@ -589,26 +684,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           const SizedBox(height: 10),
                                           Row(
                                             children: [
-                                              Text(
-                                                'Assessor: ',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.grey.shade600,
-                                                ),
-                                              ),
-                                              Expanded(
-                                                child: Text(
-                                                  l.assessorJuridicoNome
-                                                          .trim()
-                                                          .isEmpty
-                                                      ? '—'
-                                                      : l.assessorJuridicoNome,
-                                                  style: const TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
+                                              const Spacer(),
                                               _acoesLinha(l),
                                             ],
                                           ),
@@ -621,20 +697,30 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             );
                           }
                           final tableMinW =
-                              math.max(c.maxWidth - 32, 1180).toDouble();
+                              math.max(c.maxWidth - 32, 1420).toDouble();
                           final double tableH =
                               c.maxHeight.isFinite && c.maxHeight > 0
                                   ? c.maxHeight
                                   : 400.0;
-                          return SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                            scrollDirection: Axis.horizontal,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: tableMinW,
-                                minHeight: tableH,
-                              ),
-                              child: DataTable(
+                          return ScrollConfiguration(
+                            behavior: const MaterialScrollBehavior().copyWith(
+                              dragDevices: {
+                                PointerDeviceKind.touch,
+                                PointerDeviceKind.mouse,
+                                PointerDeviceKind.trackpad,
+                                PointerDeviceKind.stylus,
+                                PointerDeviceKind.unknown,
+                              },
+                            ),
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+                              scrollDirection: Axis.horizontal,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: tableMinW,
+                                  minHeight: tableH,
+                                ),
+                                child: DataTable(
                                 showCheckboxColumn: false,
                                 headingRowColor: WidgetStateProperty.all(
                                   SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
@@ -646,7 +732,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 ),
                                 columns: const [
                                   DataColumn(label: Text('Processo judicial (CNJ)')),
-                                  DataColumn(label: Text('Protocolo')),
                                   DataColumn(label: Text('Paciente')),
                                   DataColumn(label: Text('Prioridade')),
                                   DataColumn(
@@ -654,9 +739,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                     numeric: true,
                                   ),
                                   DataColumn(label: Text('Comarca')),
+                                  DataColumn(label: Text('Vara')),
+                                  DataColumn(label: Text('Pastas citadas')),
                                   DataColumn(label: Text('Prazo')),
                                   DataColumn(label: Text('Status')),
-                                  DataColumn(label: Text('Assessor')),
                                   DataColumn(label: Text('Ações')),
                                 ],
                                 rows: [
@@ -674,15 +760,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.w700,
                                               ),
-                                            ),
-                                          ),
-                                        ),
-                                        DataCell(
-                                          Text(
-                                            l.processoSigadoc,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: Colors.grey.shade800,
                                             ),
                                           ),
                                         ),
@@ -712,7 +789,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             ],
                                           ),
                                         ),
-                                        DataCell(_celulaPrioridade(l)),
+                                        DataCell(
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 180),
+                                            child: _celulaPrioridade(l, compacta: true),
+                                          ),
+                                        ),
                                         DataCell(
                                           Text(
                                             _fmtValor(l),
@@ -722,19 +804,31 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           ),
                                         ),
                                         DataCell(Text(l.comarca)),
-                                        DataCell(Text(_fmtPrazo(l.prazoFinal))),
-                                        DataCell(_chipStatus(statusParaExibicao(l, agora))),
                                         DataCell(
-                                          Text(
-                                            l.assessorJuridicoNome.trim().isEmpty
-                                                ? '—'
-                                                : l.assessorJuridicoNome,
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 220),
+                                            child: Text(
+                                              l.vara,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
                                         ),
+                                        DataCell(
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 220),
+                                            child: Text(
+                                              _pastasCitadasTexto(l),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                        DataCell(Text(_fmtPrazo(l.prazoFinal))),
+                                        DataCell(_chipStatus(statusParaExibicao(l, agora))),
                                         DataCell(_acoesLinha(l)),
                                       ],
                                     ),
                                 ],
+                                ),
                               ),
                             ),
                           );

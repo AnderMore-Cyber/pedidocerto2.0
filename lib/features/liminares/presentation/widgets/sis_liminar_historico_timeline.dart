@@ -68,6 +68,37 @@ String _rotuloSecaoDetalhes(HistoricoAlteracaoLiminar h) {
   return 'Detalhes';
 }
 
+String _normalizaBusca(String v) {
+  return v
+      .toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('à', 'a')
+      .replaceAll('â', 'a')
+      .replaceAll('ã', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('ê', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ô', 'o')
+      .replaceAll('õ', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ç', 'c');
+}
+
+bool _citaSecretarioSaude(HistoricoAlteracaoLiminar h) {
+  final partes = <String>[
+    h.campo,
+    _tituloAmigavel(h),
+    h.valorNovo,
+    ...h.detalhes.map((d) => '${d.rotulo} ${d.valor}'),
+  ];
+  final texto = _normalizaBusca(partes.join(' '));
+  return texto.contains('secretario de saude') ||
+      texto.contains('secretaria de saude') ||
+      texto.contains('sec saude') ||
+      texto.contains('secretario estadual de saude');
+}
+
 bool _mostrarBlocoResumoValor(HistoricoAlteracaoLiminar h, bool temDetalhes) {
   if (h.valorNovo.trim().isEmpty) return false;
   if (temDetalhes && h.campo == 'cadastro') return false;
@@ -412,12 +443,20 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     final linhasDet = h.detalhes;
     final temDet = linhasDet.isNotEmpty;
     final mostrarResumo = _mostrarBlocoResumoValor(h, temDet);
+    final destaqueSecretario = _citaSecretarioSaude(h);
+    const corDestaque = Color(0xFFB45309);
+    const fundoDestaque = Color(0xFFFFFBEB);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: destaqueSecretario ? fundoDestaque : Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFCBD5E1).withValues(alpha: 0.85)),
+        border: Border.all(
+          color: destaqueSecretario
+              ? corDestaque.withValues(alpha: 0.6)
+              : const Color(0xFFCBD5E1).withValues(alpha: 0.85),
+          width: destaqueSecretario ? 1.4 : 1,
+        ),
         boxShadow: const [
           BoxShadow(
             color: Color(0x140F172A),
@@ -475,6 +514,18 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        if (destaqueSecretario)
+                          Chip(
+                            label: const Text(
+                              'Secretário de Saúde',
+                              style:
+                                  TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: corDestaque.withValues(alpha: 0.16),
+                            side: BorderSide(color: corDestaque.withValues(alpha: 0.5)),
+                          ),
                         Chip(
                           label: Text(
                             cat,

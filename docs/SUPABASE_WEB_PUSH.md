@@ -58,6 +58,18 @@ supabase functions serve web-push-notify
 - Deploy em **HTTPS** (requisito do Push API).
 - Service worker: `web/pedido_certo_push_sw.js` (registrado por `WebPushBrowser`).
 
+### Vercel (recomendado)
+
+Além do build, o app agora tenta buscar a chave em runtime via:
+
+- `GET /api/web-push/vapid-public` (arquivo `api/web-push/vapid-public.js`)
+
+Portanto, no projeto Vercel configure:
+
+- `WEB_PUSH_VAPID_PUBLIC_KEY=<chave_publica>`
+
+Isso evita rebuild quando só a chave pública muda e simplifica ativação em web mobile.
+
 ## 6. Comportamento esperado
 
 | Evento no app | `kind` | Destinatários |
@@ -71,6 +83,6 @@ Payload recebido pelo SW: `{ "title", "body", "url" }` (JSON texto).
 
 1. Migração aplicada e RLS sem erro ao fazer upsert logado.
 2. Secrets VAPID definidos; deploy da função sem erro 503 (“Servidor sem VAPID configurado”).
-3. Build web com `--dart-define=WEB_PUSH_VAPID_PUBLIC_KEY=...`.
+3. Build web com `--dart-define=WEB_PUSH_VAPID_PUBLIC_KEY=...` **ou** variável na Vercel para `/api/web-push/vapid-public`.
 4. Navegador: permissão de notificação concedida; inscrição salva em `web_push_subscriptions`.
 5. Em caso de falha, ver console (app imprime `web-push-notify (...)` em debug) e logs da função no painel Supabase.

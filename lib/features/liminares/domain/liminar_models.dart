@@ -692,6 +692,11 @@ class FiltroLiminaresDto {
     this.especialidade,
     this.assessorId,
     this.prioridades = const [],
+    this.apenasPrioridadeSecretarioSaude,
+    this.processoJudicialTexto,
+    this.pacienteTexto,
+    this.varaTexto,
+    this.pastaAssessoramentoNumero,
     this.setorCompetente,
     this.buscaTexto,
     this.page = 0,
@@ -709,6 +714,13 @@ class FiltroLiminaresDto {
   final String? especialidade;
   final String? assessorId;
   final List<PrioridadeLiminar> prioridades;
+  /// `true`: só ligadas ao secretário; `false`: só não ligadas; `null`: todas.
+  final bool? apenasPrioridadeSecretarioSaude;
+  final String? processoJudicialTexto;
+  final String? pacienteTexto;
+  final String? varaTexto;
+  /// Pasta citada na liminar (1–5).
+  final int? pastaAssessoramentoNumero;
   final String? setorCompetente;
   final String? buscaTexto;
   final int page;

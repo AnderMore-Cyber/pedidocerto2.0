@@ -1,4 +1,5 @@
 import 'liminar_atendimento_item.dart';
+import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
 
 bool _liminarTemEspecialidadeFiltro(Liminar l, String esp) {
@@ -35,6 +36,29 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
   }
   if (filtro.prioridades.isNotEmpty) {
     list = list.where((l) => filtro.prioridades.contains(l.prioridade)).toList();
+  }
+  if (filtro.apenasPrioridadeSecretarioSaude != null) {
+    final somente = filtro.apenasPrioridadeSecretarioSaude!;
+    list = list.where((l) => l.ligadaSecretarioSaudeMt == somente).toList();
+  }
+  if (filtro.processoJudicialTexto != null &&
+      filtro.processoJudicialTexto!.trim().isNotEmpty) {
+    final q = filtro.processoJudicialTexto!.trim().toLowerCase();
+    list = list.where((l) => l.processoJudicial.toLowerCase().contains(q)).toList();
+  }
+  if (filtro.pacienteTexto != null && filtro.pacienteTexto!.trim().isNotEmpty) {
+    final q = filtro.pacienteTexto!.trim().toLowerCase();
+    list = list.where((l) => l.nomePaciente.toLowerCase().contains(q)).toList();
+  }
+  if (filtro.varaTexto != null && filtro.varaTexto!.trim().isNotEmpty) {
+    final q = filtro.varaTexto!.trim().toLowerCase();
+    list = list.where((l) => l.vara.toLowerCase().contains(q)).toList();
+  }
+  if (filtro.pastaAssessoramentoNumero != null) {
+    final pastaNumero = filtro.pastaAssessoramentoNumero!;
+    list = list.where((l) {
+      return pastasAssessoramentoParaLiminar(l).any((p) => p.numero == pastaNumero);
+    }).toList();
   }
   if (filtro.setorCompetente != null && filtro.setorCompetente!.isNotEmpty) {
     list = list.where((l) => l.setorCompetente == filtro.setorCompetente).toList();

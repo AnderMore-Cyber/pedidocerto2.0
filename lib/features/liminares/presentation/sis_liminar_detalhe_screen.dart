@@ -176,8 +176,6 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     if (l.urgencia ||
                         l.prioridade == PrioridadeLiminar.emergencia)
                       _badge('Urgência', Colors.orange),
-                    if (l.ligadaSecretarioSaudeMt)
-                      _badge('Prioridade Sec. Saúde (MT)', Colors.deepOrange),
                   ];
                   final acoes = _acoesTopo(context, l);
                   final varaTxt = l.vara.trim();
