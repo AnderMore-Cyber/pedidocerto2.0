@@ -44,7 +44,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   bool? _prioridadeSecretarioSaude;
   int? _pastaCitadaNumero;
   int _page = 0;
-  final _pageSize = 50;
+  static const int _pageSize = 20;
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
   static final _moeda =
@@ -760,10 +760,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                           }
                           final tableMinW =
                               math.max(c.maxWidth - 32, 1420).toDouble();
-                          final double tableH =
-                              c.maxHeight.isFinite && c.maxHeight > 0
-                                  ? c.maxHeight
-                                  : 400.0;
                           return ScrollConfiguration(
                             behavior: const MaterialScrollBehavior().copyWith(
                               dragDevices: {
@@ -774,15 +770,18 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 PointerDeviceKind.unknown,
                               },
                             ),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                              scrollDirection: Axis.horizontal,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minWidth: tableMinW,
-                                  minHeight: tableH,
-                                ),
-                                child: DataTable(
+                            child: Scrollbar(
+                              child: SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 88),
+                                scrollDirection: Axis.vertical,
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minWidth: tableMinW,
+                                    ),
+                                    child: DataTable(
                                 showCheckboxColumn: false,
                                 // Duas linhas (CNJ + SES-PRO); min e max devem ser compatíveis (o padrão de max é ~48).
                                 dataRowMinHeight: 72,
@@ -928,6 +927,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       ],
                                     ),
                                 ],
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -941,14 +942,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
                     children: [
-                      Text(
-                        restringe
-                            ? 'Nesta página: ${itemsMostrados.length} (visão ${widget.perfilSisLiminar?.labelPt ?? '—'}) · '
-                                'Página ${_page + 1}'
-                            : 'Total: ${res.total} · Página ${_page + 1}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final total = res.total;
+                          final totalPaginas = total <= 0
+                              ? 1
+                              : math.max(
+                                  1,
+                                  ((total + _pageSize - 1) / _pageSize).floor(),
+                                );
+                          final rotulo = restringe
+                              ? 'Nesta página: ${itemsMostrados.length} (visão ${widget.perfilSisLiminar?.labelPt ?? '—'}) · '
+                                  'Página ${_page + 1} de $totalPaginas · $_pageSize por página'
+                              : 'Total: $total · Página ${_page + 1} de $totalPaginas · $_pageSize por página';
+                          return Text(
+                            rotulo,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                        },
                       ),
                       const Spacer(),
                       TextButton(
