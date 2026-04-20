@@ -106,10 +106,26 @@ String formatarDigitosSesProProcesso(String digits) {
   return '${SesProProcessoInputFormatter.prefix}$y/$rest';
 }
 
+/// Remove `#` de destaque (descumprimento / mesmo CNJ) para normalização SES-PRO.
+String stripPrefixHashProcessoSesProParaDigitacao(String texto) {
+  var t = texto.trim();
+  while (t.startsWith('#')) {
+    t = t.substring(1).trim();
+  }
+  return t;
+}
+
+/// Prefixa o SES-PRO normalizado com `#` (lista/detalhe: descumprimento sem duplicar liminar).
+String destacarProcessoSigadocComHash(String processoSigadocArmazenado) {
+  final sem = stripPrefixHashProcessoSesProParaDigitacao(processoSigadocArmazenado);
+  final n = normalizarProcessoSesPro(sem) ?? sem;
+  return '#$n';
+}
+
 /// Normaliza para `SES-PRO-AAAA/NNNN` ou retorna null se inválido.
 String? normalizarProcessoSesPro(String? texto) {
   if (texto == null) return null;
-  final t = texto.trim();
+  final t = stripPrefixHashProcessoSesProParaDigitacao(texto);
   if (t.isEmpty) return null;
   final m = RegExp(r'^SES-PRO-(\d{4})/(\d+)$').firstMatch(t);
   if (m != null) {

@@ -219,7 +219,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   Future<Liminar?> liminarPorProcessoSigadoc(String processoSigadoc) async {
     final key = normalizarProcessoSesPro(processoSigadoc)?.trim();
     if (key == null || key.isEmpty) return null;
-    final ex = await _c.from(_tLim).select().eq('processo_sigadoc', key).maybeSingle();
+    dynamic ex =
+        await _c.from(_tLim).select().eq('processo_sigadoc', key).maybeSingle();
+    ex ??= await _c
+        .from(_tLim)
+        .select()
+        .eq('processo_sigadoc', '#$key')
+        .maybeSingle();
     if (ex == null) return null;
     return liminarFromSupabaseRow(Map<String, dynamic>.from(ex as Map));
   }

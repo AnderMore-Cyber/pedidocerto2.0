@@ -11,6 +11,7 @@ import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
+import 'sis_liminar_pasta_equipe_page.dart';
 
 Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})> _painelSetoresUsuarios(
   LiminaresRepository repo,
@@ -243,6 +244,17 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                     repo: repo,
                                     setores: setores,
                                     onAbrirLiminar: onAbrirLiminar,
+                                    onExplorarPasta: () {
+                                      Navigator.of(context).push<void>(
+                                        MaterialPageRoute<void>(
+                                          builder: (ctx) => SisLiminarPastaEquipePage(
+                                            repo: repo,
+                                            pasta: kpis[i].pasta,
+                                            onAbrirLiminar: onAbrirLiminar,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                             ],
@@ -357,12 +369,14 @@ class _PastaKpiCard extends StatelessWidget {
     required this.repo,
     required this.setores,
     required this.onAbrirLiminar,
+    required this.onExplorarPasta,
   });
 
   final PastaAssessoramentoKpi kpi;
   final LiminaresRepository repo;
   final List<LiminarSetor> setores;
   final void Function(String liminarId) onAbrirLiminar;
+  final VoidCallback onExplorarPasta;
 
   @override
   Widget build(BuildContext context) {
@@ -573,6 +587,15 @@ class _PastaKpiCard extends StatelessWidget {
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
               ),
             ],
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onExplorarPasta,
+                icon: const Icon(Icons.groups_2_outlined, size: 18),
+                label: const Text('Assessores, responsáveis e processos desta pasta'),
+              ),
+            ),
           ],
         ),
       ),

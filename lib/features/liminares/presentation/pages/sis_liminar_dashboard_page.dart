@@ -9,6 +9,7 @@ import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
+import '../widgets/liminar_processo_sigadoc_label.dart';
 
 class SisLiminarDashboardPage extends StatefulWidget {
   const SisLiminarDashboardPage({
@@ -684,7 +685,10 @@ Widget _tabelaCriticas(
                             ),
                           ),
                           child: ListTile(
-                            title: Text(l.processoSigadoc, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            title: LiminarProcessoSigadocLabel(
+                              l.processoSigadoc,
+                              fontWeight: FontWeight.w700,
+                            ),
                             subtitle: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -706,6 +710,8 @@ Widget _tabelaCriticas(
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: DataTable(
+                  dataRowMinHeight: 64,
+                  dataRowMaxHeight: 88,
                   headingRowColor: WidgetStatePropertyAll(
                     theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                   ),
@@ -729,9 +735,9 @@ Widget _tabelaCriticas(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(
+                                  LiminarProcessoSigadocLabel(
                                     l.processoSigadoc,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                    fontWeight: FontWeight.w600,
                                   ),
                                   Text(
                                     l.nomePaciente,
@@ -863,10 +869,26 @@ Widget _proximos7(
                       l.nomePaciente,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    subtitle: Text(
-                      '${l.processoSigadoc} · ${l.especialidade} · ${l.comarca}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LiminarProcessoSigadocLabel(
+                          l.processoSigadoc,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          '${l.especialidade} · ${l.comarca}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                     trailing: Chip(
                       label: Text(df.format(l.prazoFinal ?? DateTime.now())),

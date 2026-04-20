@@ -9,19 +9,25 @@ import '../../data/liminares_repository.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
+import '../../domain/sis_liminar_perfil_operador.dart';
+import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_nova_liminar_dialog.dart';
 import '../sis_liminar_theme.dart';
+import '../widgets/liminar_processo_sigadoc_label.dart';
 
 class SisLiminarListaPage extends StatefulWidget {
   const SisLiminarListaPage({
     super.key,
     required this.repo,
     this.usuarioLogado,
+    this.perfilSisLiminar,
     required this.onAbrirLiminar,
   });
 
   final LiminaresRepository repo;
   final UsuarioModel? usuarioLogado;
+  /// Papel no SisLiminar (menu Administração): restringe a lista para assessor / responsável.
+  final SisLiminarPerfilOperador? perfilSisLiminar;
   final void Function(String liminarId) onAbrirLiminar;
 
   @override
@@ -291,7 +297,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final agora = DateTime.now();
-    final res = widget.repo.getLiminares(_filtro());
     final comarcas = widget.repo.comarcasDistintas;
     final varas = widget.repo.all
         .map((l) => l.vara.trim())
@@ -299,6 +304,31 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         .toSet()
         .toList()
       ..sort();
+
+    return FutureBuilder<List<LiminarSetor>>(
+      future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
+      builder: (context, snapSetores) {
+        final res = widget.repo.getLiminares(_filtro());
+        final restringe =
+            !perfilVeLiminarIntegral(widget.perfilSisLiminar) && snapSetores.hasData;
+        final itemsMostrados = restringe
+            ? res.items
+                .where(
+                  (l) => liminarVisivelParaPerfilOperador(
+                    perfil: widget.perfilSisLiminar,
+                    usuarioId: widget.usuarioLogado?.id,
+                    liminar: l,
+                    setores: snapSetores.data!,
+                  ),
+                )
+                .toList()
+            : res.items;
+        if (!perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
+            snapSetores.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
 
     return Stack(
       clipBehavior: Clip.none,
@@ -561,7 +591,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: res.items.isEmpty
+                child: itemsMostrados.isEmpty
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(32),
@@ -599,11 +629,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                           if (c.maxWidth < 720) {
                             return ListView.separated(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                              itemCount: res.items.length,
+                              itemCount: itemsMostrados.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 10),
                               itemBuilder: (context, i) {
-                                final l = res.items[i];
+                                final l = itemsMostrados[i];
                                 return Material(
                                   color: Colors.white,
                                   elevation: 0,
@@ -652,6 +682,23 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                             FontWeight.w800,
                                                         fontSize: 15,
                                                       ),
+                                                    ),
+                                                    const SizedBox(height: 6),
+                                                    Text(
+                                                      'SES-PRO',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color:
+                                                            Colors.grey.shade600,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    LiminarProcessoSigadocLabel(
+                                                      l.processoSigadoc,
+                                                      fontWeight:
+                                                          FontWeight.w700,
                                                     ),
                                                     const SizedBox(height: 6),
                                                   ],
@@ -737,6 +784,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 ),
                                 child: DataTable(
                                 showCheckboxColumn: false,
+                                // Duas linhas (CNJ + SES-PRO); min e max devem ser compatíveis (o padrão de max é ~48).
+                                dataRowMinHeight: 72,
+                                dataRowMaxHeight: 96,
                                 headingRowColor: WidgetStateProperty.all(
                                   SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
                                 ),
@@ -761,19 +811,54 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                   DataColumn(label: Text('Ações')),
                                 ],
                                 rows: [
-                                  for (final l in res.items)
+                                  for (final l in itemsMostrados)
                                     DataRow(
                                       onSelectChanged: (_) =>
                                           widget.onAbrirLiminar(l.id),
                                       cells: [
                                         DataCell(
-                                          TextButton(
-                                            onPressed: () =>
+                                          InkWell(
+                                            onTap: () =>
                                                 widget.onAbrirLiminar(l.id),
-                                            child: Text(
-                                              _cnjExibicao(l),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 4,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    _cnjExibicao(l),
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontSize: 13,
+                                                      color: theme
+                                                          .colorScheme.primary,
+                                                      decoration: TextDecoration
+                                                          .underline,
+                                                      decorationColor: theme
+                                                          .colorScheme.primary
+                                                          .withValues(
+                                                              alpha: 0.4),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 4),
+                                                  LiminarProcessoSigadocLabel(
+                                                    l.processoSigadoc,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      height: 1.2,
+                                                      color: theme.colorScheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ),
@@ -857,7 +942,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                   child: Row(
                     children: [
                       Text(
-                        'Total: ${res.total} · Página ${_page + 1}',
+                        restringe
+                            ? 'Nesta página: ${itemsMostrados.length} (visão ${widget.perfilSisLiminar?.labelPt ?? '—'}) · '
+                                'Página ${_page + 1}'
+                            : 'Total: ${res.total} · Página ${_page + 1}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -893,6 +981,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           ),
         ),
       ],
+    );
+      },
     );
   }
 

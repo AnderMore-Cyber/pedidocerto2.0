@@ -89,6 +89,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           onChanged: _refresh,
           usuarioLogado: widget.usuarioLogado,
           meuSetorCompetenteId: _meuSetorCompetenteId,
+          perfilSisLiminar: _perfilSisLiminar,
         ),
       ),
     );
@@ -114,6 +115,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           return SisLiminarListaPage(
             repo: widget.repo,
             usuarioLogado: widget.usuarioLogado,
+            perfilSisLiminar: _perfilSisLiminar,
             onAbrirLiminar: _abrirDetalhe,
           );
         case 2:

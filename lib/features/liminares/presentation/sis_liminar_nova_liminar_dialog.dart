@@ -16,6 +16,7 @@ import '../domain/liminar_models.dart';
 import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
+import '../domain/liminar_cadastro_dto_factory.dart';
 import 'cadastro_paciente_liminar_dialog.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/liminar_busca_leito_dialog.dart';
@@ -124,6 +125,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   Timer? _relogioRegistro;
   bool _salvando = false;
   bool _ligadaSecretarioSaudeMt = false;
+
+  /// Nova liminar: vincula a uma liminar anterior (descumprimento).
+  bool _liminarDescumprimento = false;
+  final _procJudOutra = TextEditingController();
+  Liminar? _liminarOutraLookup;
+  bool _buscandoLiminarOutra = false;
+  String? _ultimoIdEspelhoDescumprimento;
+  Timer? _debounceOutraLiminar;
   final List<LiminarAtendimentoItem> _atendimentoItens = [];
   NaturezaLiminar _natureza = NaturezaLiminar.judicial;
   final Set<String> _componentes = <String>{};
@@ -179,6 +188,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   String get _registranteMatriculaImutavel =>
       widget.usuarioLogado?.matricula?.trim() ?? '';
 
+  bool get _comarcaVaraObrigatorias =>
+      _natureza == NaturezaLiminar.judicial;
+
   FaixaEtariaConsulta? get _faixaConsultaTravadaLiminar =>
       faixaConsultaTravadaParaPaciente(
         referencia:
@@ -223,6 +235,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     });
     _atualizarInferenciaPrioridade();
     _rep.addListener(_onRepresentanteChanged);
+    _procJudOutra.addListener(_onProcJudOutraChanged);
     _carregarComarcasTj();
     _carregarRepresentantes();
     _carregarSetores();
@@ -250,7 +263,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     setState(() {
       _prioridadeManual = true;
-      _sigadoc.text = l.processoSigadoc;
+      _sigadoc.text =
+          stripPrefixHashProcessoSesProParaDigitacao(l.processoSigadoc);
       _procJud.text = l.processoJudicial;
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
@@ -1010,6 +1024,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   @override
   void dispose() {
+    _debounceOutraLiminar?.cancel();
+    _procJudOutra.removeListener(_onProcJudOutraChanged);
+    _procJudOutra.dispose();
     _sigadoc.dispose();
     _buscaPac.dispose();
     _procJud.dispose();
@@ -1253,7 +1270,226 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     return false;
   }
 
+  void _onProcJudOutraChanged() {
+    _debounceOutraLiminar?.cancel();
+    final d = digitosNumeroProcessoJudicial(_procJudOutra.text);
+    if (d.length != 20) {
+      setState(() {
+        _liminarOutraLookup = null;
+        _buscandoLiminarOutra = false;
+      });
+      return;
+    }
+    _debounceOutraLiminar = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) _buscarOutraLiminarDescumprimento();
+    });
+  }
+
+  Future<void> _buscarOutraLiminarDescumprimento() async {
+    if (widget.liminarParaEdicao != null) return;
+    if (!_liminarDescumprimento) return;
+    final d = digitosNumeroProcessoJudicial(_procJudOutra.text);
+    if (d.length != 20) return;
+    setState(() => _buscandoLiminarOutra = true);
+    try {
+      final ex = await widget.repo.liminarPorProcessoJudicialNormalizado(d);
+      if (!mounted) return;
+      setState(() {
+        _liminarOutraLookup = ex;
+        _buscandoLiminarOutra = false;
+      });
+      if (ex != null && _ultimoIdEspelhoDescumprimento != ex.id) {
+        await _aplicarEspelhoLiminarOrigem(ex);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _liminarOutraLookup = null;
+          _buscandoLiminarOutra = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _aplicarEspelhoLiminarOrigem(Liminar l) async {
+    if (widget.liminarParaEdicao != null) return;
+    _ultimoIdEspelhoDescumprimento = l.id;
+    while (_carregandoComarcasTj && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    if (!mounted) return;
+
+    LiminarPaciente? pac;
+    final pacId = l.pacienteId;
+    if (pacId != null && pacId.isNotEmpty) {
+      pac = await widget.repo.pacienteLiminarPorId(pacId);
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _sigadoc.clear();
+      _procJud.clear();
+      _apenso.text = l.processoApenso?.trim().isNotEmpty == true
+          ? l.processoApenso!.trim()
+          : '';
+      if (l.valorCausa != null) {
+        _valor.text = NumberFormat.decimalPattern('pt_BR').format(l.valorCausa);
+      } else {
+        _valor.text = '0,00';
+      }
+      _rep.text = l.representante?.trim() ?? '';
+      _prio = l.prioridade;
+      _prioridadeDp = l.prioridadeDpEstadual;
+      _natureza = NaturezaLiminar.fromDb(l.natureza);
+      final pat = l.patrono?.trim();
+      _patrono = (pat == null || pat.isEmpty) ? null : pat;
+      _meio = l.meioRecebimento.trim();
+      _ligadaSecretarioSaudeMt = true;
+      _dataReceb = DateTime(
+        DateTime.now().year,
+        DateTime.now().month,
+        DateTime.now().day,
+      );
+      _pacienteSelecionado = pac;
+      _prioridadeManual = true;
+      _atendimentoItens
+        ..clear()
+        ..addAll(l.atendimentoItens);
+      _rebuildAcolhimentoMapFromItens();
+      _componentes.clear();
+      final comp = l.componente?.trim();
+      if (comp != null && comp.isNotEmpty) {
+        for (final p in comp.split('·')) {
+          final t = p.trim();
+          if (t.isNotEmpty) _componentes.add(t);
+        }
+      }
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+      final fe = FaixaEtariaLiminar.fromDb(l.faixaEtaria);
+      if (fe != null) _faixaEtariaLiminar = fe;
+      _faixaPorDataNascimento = pac?.dataNascimento != null;
+    });
+
+    final comAlvo = l.comarca.trim().toLowerCase();
+    LiminarComarcaTjmt? comMatch;
+    for (final c in _comarcasTj) {
+      if (c.rotulo.trim().toLowerCase() == comAlvo) {
+        comMatch = c;
+        break;
+      }
+    }
+    if (comMatch != null) {
+      await _onComarcaTjChanged(comMatch.id);
+      while (_carregandoVarasTj && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      if (!mounted) return;
+      setState(() {
+        final varaNome = l.vara.trim();
+        if (_varasTj.isNotEmpty) {
+          LiminarVaraTjmt? vMatch;
+          for (final v in _varasTj) {
+            if (v.nome.trim() == varaNome) {
+              vMatch = v;
+              break;
+            }
+          }
+          if (vMatch != null) {
+            _varaTjId = vMatch.id;
+          } else {
+            _vara.text = varaNome;
+          }
+        } else {
+          _vara.text = varaNome;
+        }
+      });
+    } else {
+      setState(() {
+        _vara.text = l.vara.trim();
+      });
+    }
+  }
+
+  Future<void> _executarDescumprimentoMesmoCnj(Liminar origem) async {
+    final nomeReg = _registranteNomeImutavel;
+    final matReg = _registranteMatriculaImutavel;
+    if (nomeReg.isEmpty || matReg.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não é possível aplicar: seu usuário precisa ter nome e matrícula cadastrados no sistema.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _salvando = true);
+    try {
+      final dto = liminarCadastroDtoFromLiminar(
+        origem,
+        ligadaSecretarioSaudeMt: true,
+        processoSigadoc: destacarProcessoSigadocComHash(origem.processoSigadoc),
+      );
+      await widget.repo.atualizarLiminarCadastro(
+        origem.id,
+        dto,
+        editorNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+            ? widget.usuarioLogado!.nome.trim()
+            : 'Usuário',
+        editorMatricula: widget.usuarioLogado?.matricula?.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      widget.onCadastrado();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao atualizar liminar: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _salvando = false);
+    }
+  }
+
   Future<void> _salvar({bool notificarAssessorParaInicioFluxo = false}) async {
+    if (widget.liminarParaEdicao == null && _liminarDescumprimento) {
+      final jo = digitosNumeroProcessoJudicial(_procJudOutra.text);
+      if (jo.length != 20) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Informe o número CNJ (20 dígitos) da liminar original em descumprimento.',
+            ),
+          ),
+        );
+        return;
+      }
+      Liminar? origem = _liminarOutraLookup;
+      origem ??= await widget.repo.liminarPorProcessoJudicialNormalizado(jo);
+      if (!mounted) return;
+      if (origem == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não há liminar cadastrada com esse CNJ. Cadastre a liminar original antes '
+              'e depois conclua o descumprimento.',
+            ),
+          ),
+        );
+        return;
+      }
+      final jp = digitosNumeroProcessoJudicial(_procJud.text);
+      if (_natureza == NaturezaLiminar.judicial &&
+          jp.length == 20 &&
+          jp == jo) {
+        await _executarDescumprimentoMesmoCnj(origem);
+        return;
+      }
+    }
+
     if (_pacienteSelecionado == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1340,63 +1576,104 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     if (!mounted) return;
 
-    if (_comarcaTjId == null || _comarcaTjId!.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selecione a comarca (TJMT).')),
-      );
-      return;
-    }
-    LiminarComarcaTjmt? comSel;
-    for (final c in _comarcasTj) {
-      if (c.id == _comarcaTjId) {
-        comSel = c;
-        break;
-      }
-    }
-    if (comSel == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content:
-                Text('Comarca inválida. Feche e abra o cadastro novamente.')),
-      );
-      return;
-    }
-    final comarcaFinal = comSel.rotulo;
+    late final String comarcaFinal;
     late final String varaFinal;
-    if (_varasTj.isNotEmpty) {
-      if (_varaTjId == null || _varaTjId!.isEmpty) {
+
+    if (_comarcaVaraObrigatorias) {
+      if (_comarcaTjId == null || _comarcaTjId!.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Selecione a vara.')),
+          const SnackBar(content: Text('Selecione a comarca (TJMT).')),
         );
         return;
       }
-      LiminarVaraTjmt? vSel;
-      for (final v in _varasTj) {
-        if (v.id == _varaTjId) {
-          vSel = v;
+      LiminarComarcaTjmt? comSel;
+      for (final c in _comarcasTj) {
+        if (c.id == _comarcaTjId) {
+          comSel = c;
           break;
         }
       }
-      if (vSel == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Vara inválida. Selecione novamente.')),
-        );
-        return;
-      }
-      varaFinal = vSel.nome;
-    } else {
-      final tv = _vara.text.trim();
-      if (tv.isEmpty) {
+      if (comSel == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Informe a vara em texto (ou aguarde cadastro das varas desta comarca no sistema).',
-            ),
-          ),
+              content:
+                  Text('Comarca inválida. Feche e abra o cadastro novamente.')),
         );
         return;
       }
-      varaFinal = tv;
+      comarcaFinal = comSel.rotulo;
+      if (_varasTj.isNotEmpty) {
+        if (_varaTjId == null || _varaTjId!.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Selecione a vara.')),
+          );
+          return;
+        }
+        LiminarVaraTjmt? vSel;
+        for (final v in _varasTj) {
+          if (v.id == _varaTjId) {
+            vSel = v;
+            break;
+          }
+        }
+        if (vSel == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Vara inválida. Selecione novamente.')),
+          );
+          return;
+        }
+        varaFinal = vSel.nome;
+      } else {
+        final tv = _vara.text.trim();
+        if (tv.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Informe a vara em texto (ou aguarde cadastro das varas desta comarca no sistema).',
+              ),
+            ),
+          );
+          return;
+        }
+        varaFinal = tv;
+      }
+    } else {
+      // Extrajudicial: comarca e vara opcionais (gravamos "—" se vazio).
+      var comarcaOut = '—';
+      var varaOut = '—';
+      if (_comarcaTjId != null && _comarcaTjId!.isNotEmpty) {
+        LiminarComarcaTjmt? comSel;
+        for (final c in _comarcasTj) {
+          if (c.id == _comarcaTjId) {
+            comSel = c;
+            break;
+          }
+        }
+        if (comSel != null) {
+          comarcaOut = comSel.rotulo;
+          if (_varasTj.isNotEmpty) {
+            if (_varaTjId != null && _varaTjId!.isNotEmpty) {
+              LiminarVaraTjmt? vSel;
+              for (final v in _varasTj) {
+                if (v.id == _varaTjId) {
+                  vSel = v;
+                  break;
+                }
+              }
+              if (vSel != null) {
+                varaOut = vSel.nome;
+              }
+            }
+          } else {
+            final tv = _vara.text.trim();
+            if (tv.isNotEmpty) {
+              varaOut = tv;
+            }
+          }
+        }
+      }
+      comarcaFinal = comarcaOut;
+      varaFinal = varaOut;
     }
 
     setState(() => _salvando = true);
@@ -1596,11 +1873,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   }
 
   Widget _buildComarcaTjDropdown(BuildContext context) {
+    final labComarca =
+        _comarcaVaraObrigatorias ? 'Comarca *' : 'Comarca (opcional)';
     if (_carregandoComarcasTj) {
-      return const InputDecorator(
+      return InputDecorator(
         decoration: InputDecoration(
-          labelText: 'Comarca *',
-          border: OutlineInputBorder(),
+          labelText: labComarca,
+          border: const OutlineInputBorder(),
         ),
         child: SizedBox(
           height: 24,
@@ -1616,23 +1895,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
     }
     if (_comarcasTj.isEmpty) {
-      return const InputDecorator(
+      return InputDecorator(
         decoration: InputDecoration(
-          labelText: 'Comarca *',
-          border: OutlineInputBorder(),
+          labelText: labComarca,
+          border: const OutlineInputBorder(),
           errorText:
               'Não foi possível carregar as comarcas. Verifique a conexão e se a migração TJMT foi aplicada.',
         ),
-        child: SizedBox(height: 8),
+        child: const SizedBox(height: 8),
       );
     }
     return DropdownButtonFormField<String?>(
       // ignore: deprecated_member_use — valor controlado ao trocar comarca; initialValue não atualiza.
       value: _comarcaTjId,
       isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Comarca *',
-        border: OutlineInputBorder(),
+      decoration: InputDecoration(
+        labelText: labComarca,
+        border: const OutlineInputBorder(),
         helperText:
             'TJMT — ordem 01 a 85. OK = há varas no cadastro; X = use o campo ao lado para descrever a vara.',
         isDense: true,
@@ -1652,7 +1931,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
       ],
       onChanged: _salvando ? null : (v) => _onComarcaTjChanged(v),
-      validator: (v) => (v == null || v.isEmpty) ? 'Obrigatório' : null,
+      validator: (v) {
+        if (!_comarcaVaraObrigatorias) return null;
+        return (v == null || v.isEmpty) ? 'Obrigatório para natureza judicial' : null;
+      },
     );
   }
 
@@ -1691,13 +1973,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   }
 
   Widget _buildVaraTjField(BuildContext context) {
+    final labVara = _comarcaVaraObrigatorias ? 'Vara *' : 'Vara (opcional)';
     if (_carregandoVarasTj) {
-      return const InputDecorator(
+      return InputDecorator(
         decoration: InputDecoration(
-          labelText: 'Vara *',
-          border: OutlineInputBorder(),
+          labelText: labVara,
+          border: const OutlineInputBorder(),
         ),
-        child: SizedBox(
+        child: const SizedBox(
           height: 24,
           child: Align(
             alignment: Alignment.centerLeft,
@@ -1711,33 +1994,44 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
     }
     if (_comarcaTjId == null) {
-      return const InputDecorator(
+      return InputDecorator(
         decoration: InputDecoration(
-          labelText: 'Vara *',
-          border: OutlineInputBorder(),
-          helperText: 'Escolha primeiro a comarca.',
+          labelText: labVara,
+          border: const OutlineInputBorder(),
+          helperText: _comarcaVaraObrigatorias
+              ? 'Escolha primeiro a comarca.'
+              : 'Opcional. Selecione a comarca à esquerda para listar ou descrever a vara.',
         ),
-        child: SizedBox(height: 8),
+        child: const SizedBox(height: 8),
       );
     }
     if (_varasTj.isEmpty) {
       return TextFormField(
         key: ValueKey<String>('vara-livre-$_comarcaTjId'),
         controller: _vara,
-        decoration: const InputDecoration(
-          labelText: 'Vara *',
-          border: OutlineInputBorder(),
+        decoration: InputDecoration(
+          labelText: labVara,
+          border: const OutlineInputBorder(),
           helperText:
               'Sem lista para esta comarca no sistema — descreva a unidade (ex.: vara ou juizado).',
         ),
-        validator: (v) =>
-            (v == null || v.trim().isEmpty) ? 'Obrigatório' : null,
+        validator: (v) {
+          if (!_comarcaVaraObrigatorias) return null;
+          return (v == null || v.trim().isEmpty)
+              ? 'Obrigatório para natureza judicial'
+              : null;
+        },
       );
     }
     return FormField<String?>(
       key: ValueKey<String>('vara-form-$_comarcaTjId'),
       initialValue: _varaTjId,
-      validator: (v) => (v == null || v.isEmpty) ? 'Obrigatório' : null,
+      validator: (v) {
+        if (!_comarcaVaraObrigatorias) return null;
+        return (v == null || v.isEmpty)
+            ? 'Obrigatório para natureza judicial'
+            : null;
+      },
       builder: (fieldState) {
         String rotuloSelecao() {
           if (_varaTjId == null || _varaTjId!.isEmpty) return 'Escolha…';
@@ -1761,7 +2055,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
         return InputDecorator(
           decoration: InputDecoration(
-            labelText: 'Vara *',
+            labelText: labVara,
             border: const OutlineInputBorder(),
             errorText: fieldState.errorText,
             helperText:
@@ -2365,6 +2659,103 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           style: TextStyle(
               fontSize: 12, height: 1.35, color: Colors.grey.shade700),
         ),
+        if (widget.liminarParaEdicao == null) ...[
+          const SizedBox(height: 16),
+          Text(
+            'É liminar de descumprimento?',
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não estiver no sistema, cadastre-a antes. '
+            'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação ao Secretário de Saúde é aplicada. '
+            'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo administrativo ganha # em destaque (laranja) e a marcação é aplicada.',
+            style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment<bool>(
+                value: false,
+                label: Text('Não'),
+                icon: Icon(Icons.remove_done_outlined, size: 18),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                label: Text('Sim'),
+                icon: Icon(Icons.warning_amber_outlined, size: 18),
+              ),
+            ],
+            selected: {_liminarDescumprimento},
+            onSelectionChanged: _salvando
+                ? null
+                : (Set<bool> s) {
+                    if (s.isEmpty) return;
+                    final v = s.first;
+                    setState(() {
+                      _liminarDescumprimento = v;
+                      if (!v) {
+                        _procJudOutra.clear();
+                        _liminarOutraLookup = null;
+                        _ultimoIdEspelhoDescumprimento = null;
+                      }
+                    });
+                  },
+            multiSelectionEnabled: false,
+            emptySelectionAllowed: false,
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor:
+                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
+              selectedForegroundColor: SisLiminarTheme.sidebarBg,
+              side: BorderSide(color: Colors.grey.shade400),
+            ),
+          ),
+          if (_liminarDescumprimento) ...[
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _procJudOutra,
+              keyboardType: TextInputType.number,
+              inputFormatters: [ProcessoJudicialCnjInputFormatter()],
+              decoration: InputDecoration(
+                labelText: 'CNJ da liminar original *',
+                border: const OutlineInputBorder(),
+                hintText: 'Ex.: 0001234-56.2025.8.11.0123',
+                helperText: _buscandoLiminarOutra
+                    ? 'Buscando liminar cadastrada...'
+                    : (_liminarOutraLookup == null &&
+                            processoJudicialCnjVinteDigitos(_procJudOutra.text)
+                        ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
+                        : (_liminarOutraLookup != null
+                            ? 'Encontrada: ${_liminarOutraLookup!.processoSigadoc} — ${_liminarOutraLookup!.nomePaciente}. '
+                                'Espelho aplicado: preencha o SES-PRO e o CNJ desta liminar (novos).'
+                            : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
+                suffixIcon: _buscandoLiminarOutra
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : null,
+              ),
+              validator: (x) {
+                if (!_liminarDescumprimento) return null;
+                final t = x?.trim() ?? '';
+                if (t.isEmpty) return 'Informe o CNJ da liminar original';
+                if (!processoJudicialCnjVinteDigitos(t)) {
+                  return 'Informe os 20 dígitos do CNJ (Res. CNJ 65/2008).';
+                }
+                return null;
+              },
+            ),
+          ],
+        ],
         const SizedBox(height: 14),
         Text(
           'Forma de recebimento *',
@@ -3147,7 +3538,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Judicial: número CNJ obrigatório. Extrajudicial: CNJ opcional (pode ser informado depois). '
+                            'Judicial: CNJ, comarca e vara obrigatórios. '
+                            'Extrajudicial: CNJ, comarca e vara opcionais (podem ficar em branco). '
                             'Em ambos os casos é gerado um protocolo de registro ao salvar.',
                             style: TextStyle(
                               fontSize: 11,
@@ -3278,8 +3670,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       Padding(
                         padding: const EdgeInsets.only(top: 6, bottom: 4),
                         child: Text(
-                          'Selecione primeiro a comarca (OK/X indica se já há varas cadastradas); '
-                          'em seguida escolha a vara ou descreva manualmente se aparecer o campo livre.',
+                          _comarcaVaraObrigatorias
+                              ? 'Selecione primeiro a comarca (OK/X indica se já há varas cadastradas); '
+                                  'em seguida escolha a vara ou descreva manualmente se aparecer o campo livre.'
+                              : 'Para natureza extrajudicial, comarca e vara são opcionais. '
+                                  'Se preencher a comarca, pode escolher ou descrever a vara; caso contrário deixe vazio.',
                           style: TextStyle(
                               fontSize: 11,
                               height: 1.35,

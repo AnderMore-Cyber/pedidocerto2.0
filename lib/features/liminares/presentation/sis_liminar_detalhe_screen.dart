@@ -8,12 +8,15 @@ import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_rules.dart';
+import '../domain/sis_liminar_perfil_operador.dart';
+import '../domain/sis_liminar_visibilidade.dart';
 import 'liminar_incluir_item_extra_dialog.dart';
 import 'liminar_trocar_vara_comarca_dialog.dart';
 import 'registrar_cumprimento_sheet.dart';
 import 'sis_liminar_nova_liminar_dialog.dart';
 import 'sis_liminar_pdf_preview_dialog.dart';
 import 'sis_liminar_theme.dart';
+import 'widgets/liminar_processo_sigadoc_label.dart';
 import 'widgets/sis_liminar_detalhe_chat_panel.dart';
 import 'widgets/sis_liminar_historico_timeline.dart';
 import 'widgets/sis_liminar_tramites_pastas_panel.dart';
@@ -26,6 +29,7 @@ class SisLiminarDetalheScreen extends StatefulWidget {
     required this.onChanged,
     this.usuarioLogado,
     this.meuSetorCompetenteId,
+    this.perfilSisLiminar,
   });
 
   final String liminarId;
@@ -33,6 +37,8 @@ class SisLiminarDetalheScreen extends StatefulWidget {
   final VoidCallback onChanged;
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
+  /// Papel no módulo (menu Administração no shell).
+  final SisLiminarPerfilOperador? perfilSisLiminar;
 
   @override
   State<SisLiminarDetalheScreen> createState() =>
@@ -86,6 +92,51 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       );
     }
 
+    return FutureBuilder<List<LiminarSetor>>(
+      future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
+      builder: (context, snapSetores) {
+        if (snapSetores.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final setores = snapSetores.data ?? const <LiminarSetor>[];
+        if (!liminarVisivelParaPerfilOperador(
+          perfil: widget.perfilSisLiminar,
+          usuarioId: widget.usuarioLogado?.id,
+          liminar: l,
+          setores: setores,
+        )) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Liminar')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Esta liminar não está na sua competência (${widget.perfilSisLiminar?.labelPt ?? 'perfil'}). '
+                  'Somente gestores e administrativos ou assessores/responsáveis das pastas citadas podem abri-la.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey.shade800, height: 1.4),
+                ),
+              ),
+            ),
+          );
+        }
+        return _corpoDetalhe(context, l, setores);
+      },
+    );
+  }
+
+  Widget _corpoDetalhe(
+      BuildContext context, Liminar l, List<LiminarSetor> setoresCache) {
+    final visaoIntegral = perfilVeLiminarIntegral(widget.perfilSisLiminar);
+    final pastasVis = pastasVisiveisNaLiminar(
+      perfil: widget.perfilSisLiminar,
+      usuarioId: widget.usuarioLogado?.id,
+      liminar: l,
+      setores: setoresCache,
+    );
+
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
     final agora = DateTime.now();
     final vencido = l.prazoFinal != null &&
@@ -110,6 +161,32 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+          if (!visaoIntegral) ...[
+            Material(
+              color: Colors.indigo.shade50,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline,
+                        color: Colors.indigo.shade800, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Visão por competência: exibindo apenas as pastas e itens do seu perfil. '
+                        'Gestor e administrativo veem a liminar completa.',
+                        style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: Colors.grey.shade900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           FutureBuilder<LiminarPaciente?>(
             future: _cargaPaciente,
             builder: (context, snap) {
@@ -177,7 +254,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                         l.prioridade == PrioridadeLiminar.emergencia)
                       _badge('Urgência', Colors.orange),
                   ];
-                  final acoes = _acoesTopo(context, l);
+                  final acoes = _acoesTopo(context, l, visaoIntegral: visaoIntegral);
                   final varaTxt = l.vara.trim();
                   final comarcaTxt = l.comarca.trim();
 
@@ -212,13 +289,27 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                 ),
                                 if (l.processoSigadoc.trim().isNotEmpty) ...[
                                   const SizedBox(height: 2),
-                                  Text(
-                                    'Protocolo administrativo: ${l.processoSigadoc.trim()}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade600,
-                                      height: 1.2,
-                                    ),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Protocolo administrativo: ',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: LiminarProcessoSigadocLabel(
+                                          l.processoSigadoc,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ],
@@ -385,7 +476,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ),
             ),
           ),
-          _kpiPastasCitadas(context, l),
+          _kpiPastasCitadas(context, l, pastasVis),
                 ],
               ),
             ),
@@ -417,10 +508,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 // Só monta o painel da aba ativa e força expandir na área disponível.
                 final Widget painel = switch (_tab.index) {
                   0 => _tabDados(l, df, agora),
-                  1 => _tabClass(l),
-                  2 => _tabFluxo(l),
+                  1 => _tabClass(l, pastasVis, setoresCache, visaoIntegral),
+                  2 => _tabFluxo(l, pastasVis, visaoIntegral),
                   3 => _tabChat(l),
-                  4 => _tabHist(l),
+                  4 => _tabHist(l, pastasVis, visaoIntegral),
                   _ => const SizedBox.shrink(),
                 };
                 return SizedBox.expand(child: painel);
@@ -471,7 +562,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   static const EdgeInsets _paddingBotoesTopo =
       EdgeInsets.symmetric(horizontal: 10, vertical: 6);
 
-  List<Widget> _acoesTopo(BuildContext context, Liminar l) {
+  List<Widget> _acoesTopo(
+    BuildContext context,
+    Liminar l, {
+    required bool visaoIntegral,
+  }) {
     const labelStyle = TextStyle(fontSize: 12);
     final temPastas = l.fluxoPastas.isNotEmpty;
     return [
@@ -515,6 +610,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             label: Text('Cumprimento por pasta', style: labelStyle),
           ),
         ),
+      if (visaoIntegral) ...[
       OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             visualDensity: VisualDensity.compact,
@@ -604,6 +700,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         icon: const Icon(Icons.delete_outline, size: 18),
         label: Text('Excluir', style: labelStyle),
       ),
+      ] else ...[
+        Tooltip(
+          message: 'Edição integral, exclusão e impressão completa ficam para gestor ou administrativo.',
+          child: Icon(Icons.lock_outline, size: 20, color: Colors.grey.shade600),
+        ),
+      ],
     ];
   }
 
@@ -784,8 +886,19 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabClass(Liminar l) {
-    final pastasTab = pastasAssessoramentoParaLiminar(l);
+  Widget _tabClass(
+    Liminar l,
+    Set<int> pastasVis,
+    List<LiminarSetor> setoresCache,
+    bool visaoIntegral,
+  ) {
+    final todasPastas = pastasAssessoramentoParaLiminar(l);
+    final pastasTab = visaoIntegral
+        ? todasPastas
+        : todasPastas.where((p) => pastasVis.contains(p.numero)).toList();
+    final itensClass = visaoIntegral
+        ? l.atendimentoItens
+        : filtrarItensPorPastas(l.atendimentoItens, pastasVis);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -797,7 +910,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             children: [
               _kv('Prioridade (clínica / SUS)', l.prioridade.labelPt),
               _kv('Prioridade DP estadual', l.prioridadeDpEstadual.tituloLinha),
-              if (l.atendimentoItens.isEmpty) ...[
+              if (itensClass.isEmpty && l.atendimentoItens.isEmpty) ...[
                 _kv('Especialidade', l.especialidade),
                 _kv('Procedimento', l.procedimento),
               ],
@@ -822,36 +935,31 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ),
             ),
             const SizedBox(height: 8),
-            FutureBuilder<List<LiminarSetor>>(
-              future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
-              builder: (context, snap) {
-                final setores = snap.data ?? const <LiminarSetor>[];
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final p in pastasTab)
-                      Chip(
-                        avatar: CircleAvatar(
-                          backgroundColor: Colors.indigo.shade100,
-                          foregroundColor: Colors.indigo.shade900,
-                          maxRadius: 14,
-                          child: Text(
-                            '${p.numero}',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        label: Text(
-                          '${p.tituloAmigavel} — ref. ${p.setorEncaminhamentoResolvido(setores)}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final p in pastasTab)
+                  Chip(
+                    avatar: CircleAvatar(
+                      backgroundColor: Colors.indigo.shade100,
+                      foregroundColor: Colors.indigo.shade900,
+                      maxRadius: 14,
+                      child: Text(
+                        '${p.numero}',
+                        style: const TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w800),
                       ),
-                  ],
-                );
-              },
+                    ),
+                    label: Text(
+                      '${p.tituloAmigavel} — ref. ${p.setorEncaminhamentoResolvido(setoresCache)}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ],
             ),
           ],
-          _painelResumoOperacionalClassificacao(l),
+          _painelResumoOperacionalClassificacao(l, pastasVis, visaoIntegral),
           const SizedBox(height: 12),
           Container(
             width: double.infinity,
@@ -890,7 +998,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ],
             ),
           ),
-          if (l.atendimentoItens.isNotEmpty) ...[
+          if (itensClass.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
               'Itens solicitados',
@@ -898,7 +1006,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   fontWeight: FontWeight.w700, color: Colors.grey.shade800),
             ),
             const SizedBox(height: 8),
-            ...l.atendimentoItens.map(
+            ...itensClass.map(
               (i) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
@@ -925,14 +1033,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   /// Resumo operacional (SAF / vaga SUS) — o trâmite assessor ↔ setor está na aba de fluxo.
-  Widget _painelResumoOperacionalClassificacao(Liminar l) {
+  Widget _painelResumoOperacionalClassificacao(
+    Liminar l,
+    Set<int> pastasVis,
+    bool visaoIntegral,
+  ) {
     if (l.fluxoPastas.isEmpty) return const SizedBox.shrink();
-    final trilhas = l.fluxoPastas
+    var trilhas = l.fluxoPastas
         .where(
           (t) =>
               pastaComFluxoOperacionalSaf(t.pasta) || pastaComFluxoOperacionalVagaSus(t.pasta),
         )
         .toList();
+    if (!visaoIntegral) {
+      trilhas =
+          trilhas.where((t) => pastasVis.contains(t.pasta.numero)).toList();
+    }
     if (trilhas.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1020,7 +1136,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabFluxo(Liminar l) {
+  Widget _tabFluxo(Liminar l, Set<int> pastasVis, bool visaoIntegral) {
     final agora = DateTime.now();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1039,6 +1155,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             },
             usuarioLogado: widget.usuarioLogado,
             meuSetorCompetenteId: widget.meuSetorCompetenteId,
+            apenasPastasNumeros: visaoIntegral ? null : pastasVis,
           ),
         ),
       ],
@@ -1123,10 +1240,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         .join(' · ');
   }
 
-  Widget _kpiPastasCitadas(BuildContext context, Liminar l) {
+  Widget _kpiPastasCitadas(
+      BuildContext context, Liminar l, Set<int> pastasVis) {
     if (l.fluxoPastas.isEmpty) return const SizedBox.shrink();
+    final pastas = l.fluxoPastas
+        .where((t) => pastasVis.contains(t.pasta.numero))
+        .toList();
+    if (pastas.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    final pastas = l.fluxoPastas;
     final resumo = _resumoPastasCitadasLinha(pastas);
     return Material(
       color: SisLiminarTheme.pageBg,
@@ -1387,33 +1508,42 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabHist(Liminar l) {
+  Widget _tabHist(Liminar l, Set<int> pastasVis, bool visaoIntegral) {
     var ordenado = List<HistoricoAlteracaoLiminar>.from(l.historico)
       ..sort((a, b) => b.quando.compareTo(a.quando));
+
+    ordenado = filtrarHistoricoPorCompetenciaPastas(
+      eventos: ordenado,
+      pastasPermitidas: pastasVis,
+      visaoIntegral: visaoIntegral,
+    );
+
     if (ordenado.isEmpty) {
-      final quando = l.registradoEm ?? l.dataRecebimento;
-      final nome = l.registranteNome?.trim() ?? '';
-      ordenado = [
-        HistoricoAlteracaoLiminar(
-          id: '${l.id}_cadastro_fallback',
-          quando: quando,
-          usuario: nome.isEmpty ? '—' : nome,
-          usuarioMatricula: l.registranteMatricula?.trim().isNotEmpty == true
-              ? l.registranteMatricula!.trim()
-              : null,
-          campo: 'cadastro',
-          valorAnterior: '',
-          valorNovo:
-              'Cadastro carregado (histórico de alterações indisponível ou ainda não sincronizado).',
-          detalhes: const [
-            HistoricoDetalheItem(
-              rotulo: 'Dica',
-              valor:
-                  'Alterações futuras e eventos de fluxo passam a ser registrados aqui. Se já existiam eventos na base, abra a lista novamente após recarregar os dados.',
-            ),
-          ],
-        ),
-      ];
+      if (visaoIntegral && l.historico.isEmpty) {
+        final quando = l.registradoEm ?? l.dataRecebimento;
+        final nome = l.registranteNome?.trim() ?? '';
+        ordenado = [
+          HistoricoAlteracaoLiminar(
+            id: '${l.id}_cadastro_fallback',
+            quando: quando,
+            usuario: nome.isEmpty ? '—' : nome,
+            usuarioMatricula: l.registranteMatricula?.trim().isNotEmpty == true
+                ? l.registranteMatricula!.trim()
+                : null,
+            campo: 'cadastro',
+            valorAnterior: '',
+            valorNovo:
+                'Cadastro carregado (histórico de alterações indisponível ou ainda não sincronizado).',
+            detalhes: const [
+              HistoricoDetalheItem(
+                rotulo: 'Dica',
+                valor:
+                    'Alterações futuras e eventos de fluxo passam a ser registrados aqui. Se já existiam eventos na base, abra a lista novamente após recarregar os dados.',
+              ),
+            ],
+          ),
+        ];
+      }
     }
     return SisLiminarHistoricoTimeline(
       key: ValueKey<Object>(Object.hash(l.id, ordenado.length)),

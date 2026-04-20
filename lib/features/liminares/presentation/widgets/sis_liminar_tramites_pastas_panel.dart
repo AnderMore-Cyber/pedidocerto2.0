@@ -19,6 +19,8 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
     required this.onChanged,
     this.usuarioLogado,
     this.meuSetorCompetenteId,
+    /// Quando não nulo, só monta trâmites destas pastas (visão assessor / responsável).
+    this.apenasPastasNumeros,
   });
 
   final Liminar liminar;
@@ -26,6 +28,7 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
   final VoidCallback onChanged;
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
+  final Set<int>? apenasPastasNumeros;
 
   @override
   State<SisLiminarTramitesPastasPanel> createState() => _SisLiminarTramitesPastasPanelState();
@@ -144,8 +147,13 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l = widget.liminar;
-    final pastas = List<LiminarTrilhaPasta>.from(l.fluxoPastas)
+    var pastas = List<LiminarTrilhaPasta>.from(l.fluxoPastas)
       ..sort((a, b) => a.pasta.numero.compareTo(b.pasta.numero));
+    final filtro = widget.apenasPastasNumeros;
+    if (filtro != null && filtro.isNotEmpty) {
+      pastas =
+          pastas.where((t) => filtro.contains(t.pasta.numero)).toList();
+    }
     final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
 
     return Material(
@@ -155,11 +163,14 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
         builder: (context, snap) {
           final setores = snap.data ?? const <LiminarSetor>[];
           if (pastas.isEmpty) {
+            final tinhaFluxo = l.fluxoPastas.isNotEmpty;
             return ListView(
               padding: const EdgeInsets.all(20),
               children: [
                 Text(
-                  'Nenhuma pasta de assessoramento citada nesta liminar. Inclua pastas no cadastro para habilitar o trâmite.',
+                  tinhaFluxo
+                      ? 'Nenhuma pasta desta liminar está na sua competência para trâmite. Gestores e o cadastro integral exibem todas as pastas.'
+                      : 'Nenhuma pasta de assessoramento citada nesta liminar. Inclua pastas no cadastro para habilitar o trâmite.',
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ],

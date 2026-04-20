@@ -3,7 +3,11 @@ import 'liminar_faixa_etaria.dart';
 import 'liminar_models.dart';
 
 /// Monta [LiminarCadastroDto] a partir de uma [Liminar] já persistida (edições pontuais / inclusões).
-LiminarCadastroDto liminarCadastroDtoFromLiminar(Liminar l) {
+LiminarCadastroDto liminarCadastroDtoFromLiminar(
+  Liminar l, {
+  String? processoSigadoc,
+  bool? ligadaSecretarioSaudeMt,
+}) {
   final pid = l.pacienteId?.trim() ?? '';
   if (pid.isEmpty) {
     throw StateError('Liminar sem paciente vinculado.');
@@ -15,7 +19,7 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(Liminar l) {
           : FaixaEtariaLiminar.adulto.dbValue);
 
   return LiminarCadastroDto(
-    processoSigadoc: l.processoSigadoc.trim(),
+    processoSigadoc: (processoSigadoc ?? l.processoSigadoc).trim(),
     pacienteId: pid,
     representante:
         l.representante == null || l.representante!.trim().isEmpty ? null : l.representante!.trim(),
@@ -57,7 +61,7 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(Liminar l) {
             ? null
             : l.classificacaoSituacaoComplemento!.trim(),
     urgencia: l.urgencia,
-    ligadaSecretarioSaudeMt: l.ligadaSecretarioSaudeMt,
+    ligadaSecretarioSaudeMt: ligadaSecretarioSaudeMt ?? l.ligadaSecretarioSaudeMt,
     notificarAssessorParaInicioFluxo: false,
   );
 }

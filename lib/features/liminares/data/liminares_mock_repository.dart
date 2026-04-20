@@ -174,7 +174,8 @@ class LiminaresMockRepository implements LiminaresRepository {
     final key = normalizarProcessoSesPro(processoSigadoc);
     if (key == null || key.isEmpty) return null;
     for (final l in _items) {
-      final ln = normalizarProcessoSesPro(l.processoSigadoc) ?? l.processoSigadoc.trim();
+      final ln = normalizarProcessoSesPro(l.processoSigadoc) ??
+          stripPrefixHashProcessoSesProParaDigitacao(l.processoSigadoc).trim();
       if (ln == key) return l;
     }
     return null;
