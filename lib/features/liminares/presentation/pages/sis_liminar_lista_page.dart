@@ -398,6 +398,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 200 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _comarca,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Comarca',
                                           border: OutlineInputBorder(),
@@ -411,7 +412,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           ...comarcas.map(
                                             (e) => DropdownMenuItem<String?>(
                                               value: e,
-                                              child: Text(e),
+                                              child: Text(
+                                                e,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -425,6 +430,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 220 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _vara,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Vara',
                                           border: OutlineInputBorder(),
@@ -438,7 +444,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           ...varas.map(
                                             (e) => DropdownMenuItem<String?>(
                                               value: e,
-                                              child: Text(e),
+                                              child: Text(
+                                                e,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -452,6 +462,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 180 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _prioridade,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Prioridade',
                                           border: OutlineInputBorder(),
@@ -479,6 +490,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 210 : double.infinity,
                                       child: DropdownButtonFormField<bool?>(
                                         initialValue: _prioridadeSecretarioSaude,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Prioridade Sec. Saúde',
                                           border: OutlineInputBorder(),
@@ -508,6 +520,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 220 : double.infinity,
                                       child: DropdownButtonFormField<int?>(
                                         initialValue: _pastaCitadaNumero,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Pasta citada',
                                           border: OutlineInputBorder(),
@@ -523,6 +536,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               value: p.numero,
                                               child: Text(
                                                 'P${p.numero} · ${p.marcaDaguaAssessoramento}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
                                           ),
