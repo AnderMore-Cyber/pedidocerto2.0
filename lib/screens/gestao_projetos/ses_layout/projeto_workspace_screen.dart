@@ -21,6 +21,9 @@ import '../projetos_form_dialogs.dart';
 import '../tap_pdf_preview_screen.dart';
 import 'ses_projetos_theme.dart';
 
+/// Papel do responsável nas tags minimalistas do Kanban (cores e tooltip).
+enum _KanbanRespPapel { etapa, entrega, homologacao, tarefa }
+
 /// Insere referência a etapa / entrega / tarefa (renderizada como destaque no texto).
 String _tokenCitacao(String tipo, String texto) {
   final safe = texto.replaceAll('[', '‹').replaceAll(']', '›');
@@ -2993,6 +2996,127 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  /// Datas da entrega (demanda) no Kanban — mesma escala de datas das tarefas.
+  Widget _kanbanDatasEntregaLinha(ProjectDemandModel d, DateFormat df) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        'Início ${df.format(d.dataInicio)} · Fim ${df.format(d.dataFim)}',
+        style: TextStyle(
+          fontSize: 10,
+          color: Colors.grey.shade600,
+          height: 1.2,
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  /// Tags de responsáveis (etapa, entrega, homologação) na swimlane do Kanban.
+  Widget _kanbanLinhaTagsResponsaveisSwimlane(
+      ProjectAreaTree at, ProjectDemandTree dt) {
+    final parts = <Widget>[];
+    void addIf(String? nome, _KanbanRespPapel papel) {
+      final n = nome?.trim();
+      if (n == null || n.isEmpty) return;
+      parts.add(_kanbanTagResponsavelMin(n, papel));
+    }
+
+    addIf(at.area.responsavelNome, _KanbanRespPapel.etapa);
+    addIf(dt.demand.responsavelNome, _KanbanRespPapel.entrega);
+    addIf(dt.demand.responsavelAprovacaoNome, _KanbanRespPapel.homologacao);
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: parts,
+      ),
+    );
+  }
+
+  /// Tag compacta com iniciais + nome (tooltip com papel e nome completo).
+  Widget _kanbanTagResponsavelMin(
+    String nome,
+    _KanbanRespPapel papel, {
+    bool dense = true,
+  }) {
+    final n = nome.trim();
+    if (n.isEmpty) return const SizedBox.shrink();
+    final ini = _iniciaisAutorComentario(n);
+    final maxNome = dense ? 86.0 : 120.0;
+    final fs = dense ? 9.5 : 11.0;
+    final r = dense ? 9.0 : 11.0;
+    final (Color bg, Color accent, String tip) = switch (papel) {
+      _KanbanRespPapel.etapa => (
+          const Color(0xFFE8EAF6),
+          const Color(0xFF5C6BC0),
+          'Responsável pela etapa: $n',
+        ),
+      _KanbanRespPapel.entrega => (
+          const Color(0xFFE0F2F1),
+          const Color(0xFF00897B),
+          'Responsável pela entrega: $n',
+        ),
+      _KanbanRespPapel.homologacao => (
+          const Color(0xFFF3E5F5),
+          const Color(0xFF8E24AA),
+          'Responsável pela homologação: $n',
+        ),
+      _KanbanRespPapel.tarefa => (
+          const Color(0xFFECEFF1),
+          const Color(0xFF546E7A),
+          'Responsável pela tarefa: $n',
+        ),
+    };
+    return Tooltip(
+      message: tip,
+      child: Container(
+        padding: const EdgeInsets.only(left: 3, right: 7, top: 2, bottom: 2),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accent.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: r,
+              backgroundColor: accent.withValues(alpha: 0.28),
+              child: Text(
+                ini,
+                style: TextStyle(
+                  fontSize: r * 0.82,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.blueGrey.shade900,
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxNome),
+              child: Text(
+                n,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: fs,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.blueGrey.shade900,
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   PopupMenuButton<String> _kanbanPopupMenuAcaoEntrega({
     required ProjectAreaTree at,
     required ProjectDemandTree dt,
@@ -3008,6 +3132,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           value: 'editar_entrega',
           child: Text('Editar entrega…'),
         ),
+        if (!demandaArq && !etapaArq && _areasAtivasDestinoMoverEntrega(at).isNotEmpty)
+          const PopupMenuItem(
+            value: 'mover_entrega_etapa',
+            child: Text('Enviar para outra etapa…'),
+          ),
         const PopupMenuDivider(),
         if (!demandaArq)
           const PopupMenuItem(
@@ -3124,6 +3253,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             fontSize: 12.5,
                           ),
                         ),
+                        _kanbanDatasEntregaLinha(dt.demand, df),
+                        _kanbanLinhaTagsResponsaveisSwimlane(at, dt),
                       ],
                     ),
                   ),
@@ -3224,6 +3355,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             fontSize: 12,
                           ),
                         ),
+                        _kanbanDatasEntregaLinha(dt.demand, df),
+                        _kanbanLinhaTagsResponsaveisSwimlane(at, dt),
                       ],
                     ),
                   ),
@@ -3749,6 +3882,148 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     return r == true;
   }
 
+  /// Etapas ativas do projeto para onde esta entrega pode ser movida.
+  List<ProjectAreaModel> _areasAtivasDestinoMoverEntrega(ProjectAreaTree atual) {
+    final tree = _tree;
+    if (tree == null) return [];
+    final out = <ProjectAreaModel>[];
+    for (final a in tree.areas) {
+      if (a.area.arquivadoAt != null) continue;
+      if (a.area.id == atual.area.id) continue;
+      out.add(a.area);
+    }
+    out.sort(
+        (x, y) => x.nome.toLowerCase().compareTo(y.nome.toLowerCase()));
+    return out;
+  }
+
+  Future<void> _moverEntregaParaOutraEtapaDialog(
+    ProjectAreaTree at,
+    ProjectDemandTree dt,
+  ) async {
+    final uid = widget.usuarioLogado?.id;
+    if (uid == null || uid.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('É necessário estar logado.')),
+        );
+      }
+      return;
+    }
+    final destinos = _areasAtivasDestinoMoverEntrega(at);
+    if (destinos.isEmpty) return;
+
+    final escolhido = await showDialog<ProjectAreaModel?>(
+      context: context,
+      builder: (ctx) {
+        ProjectAreaModel? sel =
+            destinos.length == 1 ? destinos.first : null;
+        return StatefulBuilder(
+          builder: (ctx, setSt) {
+            return AlertDialog(
+              title: const Text('Enviar entrega para outra etapa'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      dt.demand.nome,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Etapa atual: ${at.area.nome}',
+                      style: TextStyle(
+                          fontSize: 13, color: Colors.grey.shade700),
+                    ),
+                    if (dt.demand.dependsOnDemandId != null &&
+                        dt.demand.dependsOnDemandId!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Esta entrega tem vínculo de pré-requisito com outra entrega. '
+                        'Ao mudar de etapa, verifique se a ordem entre entregas continua coerente.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.deepOrange.shade900,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(
+                      'Nova etapa',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final a in destinos)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        selected: sel?.id == a.id,
+                        leading: Icon(
+                          sel?.id == a.id
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                          size: 22,
+                          color: sel?.id == a.id
+                              ? SesProjetosTheme.sidebarActive
+                              : Colors.grey.shade600,
+                        ),
+                        title: Text(
+                          a.nome,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 2,
+                        ),
+                        onTap: () => setSt(() => sel = a),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed:
+                      sel == null ? null : () => Navigator.pop(ctx, sel),
+                  child: const Text('Mover entrega'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || escolhido == null) return;
+
+    try {
+      await _repo.moverEntregaParaEtapa(
+        projectId: widget.projetoId,
+        actorId: uid,
+        demand: dt.demand,
+        areaIdNova: escolhido.id,
+        nomeEtapaAnterior: at.area.nome,
+        nomeEtapaNova: escolhido.nome,
+      );
+      await _load(blockUi: false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Entrega enviada para a etapa escolhida.')),
+        );
+      }
+    } catch (e) {
+      await _snackErro(e);
+    }
+  }
+
   Future<void> _acaoMenuEntregaKanban(
     String v,
     ProjectAreaTree at,
@@ -3768,6 +4043,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
       switch (v) {
         case 'editar_entrega':
           await _editarEntregaKanban(at, dt);
+          return;
+        case 'mover_entrega_etapa':
+          await _moverEntregaParaOutraEtapaDialog(at, dt);
           return;
         case 'arquivar_entrega':
           if (!await _confirmarDestrutivo(
@@ -3911,6 +4189,14 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             const PopupMenuItem(
                               value: 'editar_entrega',
                               child: Text('Editar entrega…'),
+                            ),
+                          if (podeEditar &&
+                              !demandaArq &&
+                              !etapaArq &&
+                              _areasAtivasDestinoMoverEntrega(at).isNotEmpty)
+                            const PopupMenuItem(
+                              value: 'mover_entrega_etapa',
+                              child: Text('Enviar para outra etapa…'),
                             ),
                           if (podeEditar) const PopupMenuDivider(),
                           if (!demandaArq)
@@ -4084,6 +4370,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     required bool podeEditar,
     required DateFormat df,
   }) {
+    final demandaArq = dt.demand.arquivadoAt != null;
+    final etapaArq = at.area.arquivadoAt != null;
     final nome = dt.demand.nome;
     return Material(
       color: Colors.blueGrey.shade50,
@@ -4124,6 +4412,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                         value: 'editar_entrega',
                         child: Text('Editar entrega…'),
                       ),
+                      if (!demandaArq &&
+                          !etapaArq &&
+                          _areasAtivasDestinoMoverEntrega(at).isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'mover_entrega_etapa',
+                          child: Text('Enviar para outra etapa…'),
+                        ),
                       const PopupMenuDivider(),
                       const PopupMenuItem(
                         value: 'arquivar_entrega',
@@ -4146,6 +4441,17 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                   ),
               ],
             ),
+            const SizedBox(height: 6),
+            Text(
+              'Início ${df.format(dt.demand.dataInicio)} · Fim ${df.format(dt.demand.dataFim)}',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Colors.blueGrey.shade800,
+                height: 1.3,
+              ),
+            ),
+            _kanbanLinhaTagsResponsaveisSwimlane(at, dt),
             const SizedBox(height: 6),
             Text(
               'Ainda não há tarefas nesta entrega. Ela aparece aqui até você incluir tarefas no plano.',
@@ -4187,47 +4493,128 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
   }
 
   Future<void> _adicionarChecklistItemUi(TaskProjetoModel task) async {
+    await _dialogChecklistItem(task, null);
+  }
+
+  Future<void> _editarChecklistItemUi(
+      TaskProjetoModel task, TaskChecklistItemModel item) async {
+    await _dialogChecklistItem(task, item);
+  }
+
+  Future<void> _dialogChecklistItem(
+    TaskProjetoModel task,
+    TaskChecklistItemModel? existing,
+  ) async {
     final uid = widget.usuarioLogado?.id;
     if (uid == null || uid.isEmpty) return;
-    final ctrl = TextEditingController();
+    final ctrlTitulo = TextEditingController(text: existing?.titulo ?? '');
+    final ctrlObs = TextEditingController(text: existing?.observacao ?? '');
+    var prazo = existing?.dataPrazo;
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Novo item do checklist'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Descrição do item',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(
+            existing == null
+                ? 'Novo item do checklist'
+                : 'Editar item do checklist',
           ),
-          maxLines: 2,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: ctrlTitulo,
+                  decoration: const InputDecoration(
+                    labelText: 'Descrição',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 2,
+                  autofocus: existing == null,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrlObs,
+                  decoration: const InputDecoration(
+                    labelText: 'Observação (opcional)',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 3,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final d = await showDatePicker(
+                      context: ctx,
+                      initialDate: prazo ?? now,
+                      firstDate: DateTime(now.year - 5),
+                      lastDate: DateTime(now.year + 15),
+                    );
+                    if (d != null) setSt(() => prazo = d);
+                  },
+                  icon: const Icon(Icons.event_outlined, size: 20),
+                  label: Text(
+                    prazo == null
+                        ? 'Definir data de prazo (opcional)'
+                        : 'Prazo: ${DateFormat('dd/MM/yyyy', 'pt_BR').format(prazo!)}',
+                  ),
+                ),
+                if (prazo != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setSt(() => prazo = null),
+                      child: const Text('Remover data de prazo'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(existing == null ? 'Adicionar' : 'Salvar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Adicionar'),
-          ),
-        ],
       ),
     );
     if (ok != true) return;
-    final titulo = ctrl.text.trim();
+    final titulo = ctrlTitulo.text.trim();
     if (titulo.isEmpty) return;
-    final ativos =
-        task.checklistItems.where((c) => c.arquivadoAt == null).length;
+    final obs = ctrlObs.text.trim();
+
     try {
-      await _repo.inserirChecklistItem(
-        projectId: widget.projetoId,
-        taskId: task.id,
-        actorId: uid,
-        titulo: titulo,
-        ordem: ativos,
-      );
+      if (existing == null) {
+        final ativos =
+            task.checklistItems.where((c) => c.arquivadoAt == null).length;
+        await _repo.inserirChecklistItem(
+          projectId: widget.projetoId,
+          taskId: task.id,
+          actorId: uid,
+          titulo: titulo,
+          ordem: ativos,
+          dataPrazo: prazo,
+          observacao: obs.isEmpty ? null : obs,
+        );
+      } else {
+        await _repo.atualizarChecklistItem(
+          existing.copyWith(
+            titulo: titulo,
+            observacao: obs.isEmpty ? null : obs,
+            clearObservacao: obs.isEmpty,
+            dataPrazo: prazo,
+            clearDataPrazo: prazo == null,
+          ),
+        );
+      }
       await _load(blockUi: false);
     } catch (e) {
       await _snackErro(e);
@@ -4250,6 +4637,9 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     if (uid == null || uid.isEmpty) return;
     try {
       switch (v) {
+        case 'edit':
+          await _editarChecklistItemUi(task, item);
+          return;
         case 'arq':
           if (!await _confirmarDestrutivo(
             'Arquivar item do checklist?',
@@ -4276,6 +4666,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             itemId: item.id,
             taskId: task.id,
             titulo: item.titulo,
+          );
+          break;
+        case 'desarq':
+          await _repo.desarquivarItemChecklist(
+            projectId: widget.projetoId,
+            actorId: uid,
+            item: item,
           );
           break;
         default:
@@ -4447,7 +4844,6 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         ? const EdgeInsets.symmetric(vertical: 6, horizontal: 5)
         : const EdgeInsets.symmetric(vertical: 2, horizontal: 3);
     final progH = amp ? 6.0 : 4.0;
-    final avatarR = amp ? 13.0 : 11.0;
     final feito = t.status == TaskStatusProjeto.concluida;
     final fluxoOk = !tf.foraDoFluxoAtivoKanban;
     final pct = (progressoUnitarioTarefa(t) * 100).round().clamp(0, 100);
@@ -4727,34 +5123,18 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                       Row(
                         children: [
                           if (t.responsavelNome != null &&
-                              t.responsavelNome!.trim().isNotEmpty) ...[
-                            CircleAvatar(
-                              radius: avatarR,
-                              backgroundColor: SesProjetosTheme.sidebarBg
-                                  .withValues(alpha: 0.2),
-                              child: Text(
-                                _iniciaisAutorComentario(t.responsavelNome!),
-                                style: TextStyle(
-                                  fontSize: amp ? 10.5 : 9,
-                                  fontWeight: FontWeight.w800,
-                                  color: SesProjetosTheme.sidebarBg,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
+                              t.responsavelNome!.trim().isNotEmpty)
                             Expanded(
-                              child: Text(
-                                t.responsavelNome!.trim(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: fsMeta,
-                                  color: Colors.grey.shade800,
-                                  fontWeight: FontWeight.w600,
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _kanbanTagResponsavelMin(
+                                  t.responsavelNome!.trim(),
+                                  _KanbanRespPapel.tarefa,
+                                  dense: !amp,
                                 ),
                               ),
-                            ),
-                          ] else
+                            )
+                          else
                             Expanded(
                               child: Text(
                                 'Sem responsável',
@@ -4918,20 +5298,68 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.only(top: 6),
-                                      child: Text(
-                                        it.titulo,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          decoration: it.concluido
-                                              ? TextDecoration.lineThrough
-                                              : null,
-                                          color: it.concluido
-                                              ? Colors.grey.shade600
-                                              : Colors.grey.shade900,
-                                        ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            it.titulo,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              decoration: it.concluido
+                                                  ? TextDecoration.lineThrough
+                                                  : null,
+                                              color: it.concluido
+                                                  ? Colors.grey.shade600
+                                                  : Colors.grey.shade900,
+                                            ),
+                                          ),
+                                          if (it.dataPrazo != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Prazo ${df.format(it.dataPrazo!)}',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.deepOrange.shade800,
+                                              ),
+                                            ),
+                                          ],
+                                          if (it.observacao != null &&
+                                              it.observacao!.trim().isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              it.observacao!.trim(),
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                height: 1.25,
+                                                color: Colors.grey.shade700,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
                                   ),
+                                  if (podeEditar && fluxoOk)
+                                    IconButton(
+                                      tooltip: 'Editar item',
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 30,
+                                        minHeight: 32,
+                                      ),
+                                      icon: Icon(
+                                        Icons.edit_outlined,
+                                        size: 18,
+                                        color: Colors.blueGrey.shade700,
+                                      ),
+                                      onPressed: () => unawaited(
+                                          _editarChecklistItemUi(t, it)),
+                                    ),
                                   if (podeEditar && fluxoOk)
                                     PopupMenuButton<String>(
                                       padding: EdgeInsets.zero,
@@ -4941,6 +5369,10 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                                       onSelected: (v) => unawaited(
                                           _menuChecklistItemUi(v, t, it)),
                                       itemBuilder: (ctx) => const [
+                                        PopupMenuItem(
+                                          value: 'edit',
+                                          child: Text('Editar item…'),
+                                        ),
                                         PopupMenuItem(
                                           value: 'arq',
                                           child: Text('Arquivar item'),
@@ -5015,14 +5447,97 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                           for (final it in itensCkArq)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                it.titulo,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.3,
-                                  color: Colors.brown.shade800,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(width: 28),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          it.titulo,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            height: 1.3,
+                                            color: Colors.brown.shade800,
+                                            decoration:
+                                                TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                        if (it.dataPrazo != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Prazo ${df.format(it.dataPrazo!)}',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color:
+                                                  Colors.deepOrange.shade800,
+                                            ),
+                                          ),
+                                        ],
+                                        if (it.observacao != null &&
+                                            it.observacao!
+                                                .trim()
+                                                .isNotEmpty) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            it.observacao!.trim(),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              height: 1.25,
+                                              color: Colors.brown.shade700,
+                                              fontStyle: FontStyle.italic,
+                                            ),
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  if (podeEditar && fluxoOk)
+                                    IconButton(
+                                      tooltip: 'Editar item',
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 30,
+                                        minHeight: 32,
+                                      ),
+                                      icon: Icon(
+                                        Icons.edit_outlined,
+                                        size: 18,
+                                        color: Colors.blueGrey.shade700,
+                                      ),
+                                      onPressed: () => unawaited(
+                                          _editarChecklistItemUi(t, it)),
+                                    ),
+                                  if (podeEditar && fluxoOk)
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(Icons.more_vert,
+                                          size: 18,
+                                          color: Colors.brown.shade600),
+                                      onSelected: (v) => unawaited(
+                                          _menuChecklistItemUi(v, t, it)),
+                                      itemBuilder: (ctx) => const [
+                                        PopupMenuItem(
+                                          value: 'edit',
+                                          child: Text('Editar item…'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'desarq',
+                                          child: Text('Restaurar item'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'del',
+                                          child: Text('Excluir item…'),
+                                        ),
+                                      ],
+                                    ),
+                                ],
                               ),
                             ),
                       ],
@@ -6685,6 +7200,8 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         return 'Entrega desarquivada';
       case 'excluir_entrega':
         return 'Entrega excluída';
+      case 'mover_entrega_etapa':
+        return 'Entrega movida de etapa';
       case 'arquivar_tarefa':
         return 'Tarefa arquivada';
       case 'desarquivar_tarefa':
@@ -6788,6 +7305,20 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
         case 'excluir_entrega':
           final n = dStr('nome') ?? _nomeEntregaNoPlanoPorId(a.entidadeId);
           return n.isEmpty ? 'Entrega excluída do plano.' : 'Entrega “$n” excluída.';
+        case 'mover_entrega_etapa':
+          final n = dStr('nome') ?? _nomeEntregaNoPlanoPorId(a.entidadeId);
+          final de = dStr('etapa_anterior');
+          final pa = dStr('etapa_nova');
+          if (de != null &&
+              de.isNotEmpty &&
+              pa != null &&
+              pa.isNotEmpty &&
+              n.isNotEmpty) {
+            return 'Entrega “$n”: etapa “$de” → “$pa”.';
+          }
+          return n.isEmpty
+              ? 'Entrega enviada para outra etapa.'
+              : 'Entrega “$n” enviada para outra etapa.';
         case 'arquivar_tarefa':
           final n = tituloTarefaNoPlano(a.entidadeId);
           return n == a.entidadeId

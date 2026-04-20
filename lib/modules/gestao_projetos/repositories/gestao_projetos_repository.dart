@@ -324,9 +324,39 @@ class GestaoProjetosRepository {
     }).eq('id', a.id);
   }
 
+  /// Move a entrega (demanda) para outra etapa (área) do mesmo projeto.
+  Future<void> moverEntregaParaEtapa({
+    required String projectId,
+    required String actorId,
+    required ProjectDemandModel demand,
+    required String areaIdNova,
+    required String nomeEtapaAnterior,
+    required String nomeEtapaNova,
+  }) async {
+    if (demand.areaId == areaIdNova) return;
+    await _c.from('project_demands').update({
+      'area_id': areaIdNova,
+    }).eq('id', demand.id);
+    await registrarAuditoriaPlano(
+      projectId: projectId,
+      actorId: actorId,
+      acao: 'mover_entrega_etapa',
+      entidadeTipo: 'demand',
+      entidadeId: demand.id,
+      detalhe: {
+        'nome': demand.nome,
+        'area_id_anterior': demand.areaId,
+        'area_id_nova': areaIdNova,
+        'etapa_anterior': nomeEtapaAnterior,
+        'etapa_nova': nomeEtapaNova,
+      },
+    );
+  }
+
   Future<void> atualizarDemanda(ProjectDemandModel d) async {
     await _c.from('project_demands').update({
       'nome': d.nome,
+      'area_id': d.areaId,
       if (d.descricao != null) 'descricao': d.descricao,
       'tipo_rito': d.tipoRito.dbValue,
       'data_inicio': d.dataInicio.toIso8601String().split('T').first,
@@ -942,11 +972,17 @@ class GestaoProjetosRepository {
     required String actorId,
     required String titulo,
     int ordem = 0,
+    DateTime? dataPrazo,
+    String? observacao,
   }) async {
+    final obs = observacao?.trim();
     final row = await _c.from('task_checklist_items').insert({
       'task_id': taskId,
       'titulo': titulo.trim(),
       'ordem': ordem,
+      if (dataPrazo != null)
+        'data_prazo': dataPrazo.toIso8601String().split('T').first,
+      if (obs != null && obs.isNotEmpty) 'observacao': obs,
     }).select('id').single();
     final id = row['id'] as String;
     await registrarAuditoriaPlano(
@@ -961,11 +997,16 @@ class GestaoProjetosRepository {
   }
 
   Future<void> atualizarChecklistItem(TaskChecklistItemModel item) async {
+    final obs = item.observacao?.trim();
     await _c.from('task_checklist_items').update({
       'titulo': item.titulo,
       'concluido': item.concluido,
       'ordem': item.ordem,
       'arquivado_at': item.arquivadoAt?.toUtc().toIso8601String(),
+      'data_prazo': item.dataPrazo != null
+          ? item.dataPrazo!.toIso8601String().split('T').first
+          : null,
+      'observacao': (obs != null && obs.isNotEmpty) ? obs : null,
     }).eq('id', item.id);
   }
 

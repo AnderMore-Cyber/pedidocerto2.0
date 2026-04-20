@@ -1184,6 +1184,8 @@ class TaskChecklistItemModel {
     this.ordem = 0,
     this.arquivadoAt,
     this.createdAt,
+    this.dataPrazo,
+    this.observacao,
   });
 
   final String id;
@@ -1193,8 +1195,19 @@ class TaskChecklistItemModel {
   final int ordem;
   final DateTime? arquivadoAt;
   final DateTime? createdAt;
+  final DateTime? dataPrazo;
+  final String? observacao;
 
   factory TaskChecklistItemModel.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDate(dynamic v) {
+      if (v == null) return null;
+      final s = v.toString();
+      if (s.length >= 10) {
+        return DateTime.tryParse(s.substring(0, 10));
+      }
+      return DateTime.tryParse(s);
+    }
+
     return TaskChecklistItemModel(
       id: json['id'] as String,
       taskId: json['task_id'] as String,
@@ -1205,6 +1218,8 @@ class TaskChecklistItemModel {
           json['arquivado_at']?.toString() ?? '')?.toUtc(),
       createdAt: DateTime.tryParse(
           json['created_at']?.toString() ?? '')?.toUtc(),
+      dataPrazo: parseDate(json['data_prazo']),
+      observacao: json['observacao'] as String?,
     );
   }
 
@@ -1216,7 +1231,11 @@ class TaskChecklistItemModel {
     int? ordem,
     DateTime? arquivadoAt,
     DateTime? createdAt,
+    DateTime? dataPrazo,
+    String? observacao,
     bool clearArquivadoAt = false,
+    bool clearDataPrazo = false,
+    bool clearObservacao = false,
   }) {
     return TaskChecklistItemModel(
       id: id ?? this.id,
@@ -1227,6 +1246,9 @@ class TaskChecklistItemModel {
       arquivadoAt:
           clearArquivadoAt ? null : (arquivadoAt ?? this.arquivadoAt),
       createdAt: createdAt ?? this.createdAt,
+      dataPrazo: clearDataPrazo ? null : (dataPrazo ?? this.dataPrazo),
+      observacao:
+          clearObservacao ? null : (observacao ?? this.observacao),
     );
   }
 }
