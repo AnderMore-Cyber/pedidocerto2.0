@@ -20,7 +20,9 @@ Future<void> showLiminarPdfPreviewDialog(
     barrierDismissible: true,
     builder: (ctx) => _LiminarPdfPreview(
       liminar: liminar,
-      emitidoPorNome: usuarioLogado?.nome.trim().isNotEmpty == true ? usuarioLogado!.nome.trim() : null,
+      emitidoPorNome: usuarioLogado?.nome.trim().isNotEmpty == true
+          ? usuarioLogado!.nome.trim()
+          : null,
       emitidoPorMatricula: usuarioLogado?.matricula?.trim().isNotEmpty == true
           ? usuarioLogado!.matricula!.trim()
           : null,
@@ -68,7 +70,9 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
 
   @override
   Widget build(BuildContext context) {
-    final sig = widget.liminar.processoSigadoc.trim().replaceAll(RegExp(r'[^\w\-/]'), '_');
+    final sig = widget.liminar.processoSigadoc
+        .trim()
+        .replaceAll(RegExp(r'[^\w\-/]'), '_');
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       clipBehavior: Clip.antiAlias,
@@ -86,7 +90,8 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
                 child: Row(
                   children: [
-                    Icon(Icons.picture_as_pdf, color: SisLiminarTheme.primaryBlue),
+                    const Icon(Icons.picture_as_pdf,
+                        color: SisLiminarTheme.primaryBlue),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -94,11 +99,13 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
                         children: [
                           const Text(
                             'Pré-visualização — impressão da liminar',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 16),
                           ),
                           Text(
                             'Revise os dados, o trâmite por pasta e o histórico antes de imprimir.',
-                            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade700),
                           ),
                         ],
                       ),
@@ -121,7 +128,8 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
                         child: Text(
                           'Não foi possível gerar o PDF: $_erro',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error),
                         ),
                       ),
                     )
@@ -129,7 +137,8 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
                       ? const Center(child: CircularProgressIndicator())
                       : PdfPreview(
                           build: (_) async => _bytes!,
-                          pdfFileName: 'liminar_${sig.isEmpty ? widget.liminar.id : sig}.pdf',
+                          pdfFileName:
+                              'liminar_${sig.isEmpty ? widget.liminar.id : sig}.pdf',
                           initialPageFormat: PdfPageFormat.a4,
                           canChangePageFormat: false,
                           canChangeOrientation: false,

@@ -84,6 +84,7 @@ class _NovaLiminarDialog extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
   final VoidCallback onCadastrado;
   final void Function(String liminarId)? onAbrirLiminarExistente;
+
   /// Quando preenchido, o diálogo funciona em modo edição (sem duplicar checagem contra o próprio id).
   final Liminar? liminarParaEdicao;
 
@@ -137,6 +138,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final List<LiminarAtendimentoItem> _atendimentoItens = [];
   NaturezaLiminar _natureza = NaturezaLiminar.judicial;
   final Set<String> _componentes = <String>{};
+
   /// Área → subitens marcados (persistidos junto ao campo `componente`).
   final Map<String, Set<String>> _acolhimentoPorCategoria = {};
   static const _componenteProcedimento = 'Procedimento';
@@ -189,18 +191,17 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   String get _registranteMatriculaImutavel =>
       widget.usuarioLogado?.matricula?.trim() ?? '';
 
-  bool get _comarcaVaraObrigatorias =>
-      _natureza == NaturezaLiminar.judicial;
+  bool get _comarcaVaraObrigatorias => _natureza == NaturezaLiminar.judicial;
 
   FaixaEtariaConsulta? get _faixaConsultaTravadaLiminar =>
       faixaConsultaTravadaParaPaciente(
-        referencia:
-            DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
+        referencia: DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
         pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
-        faixaCadastroOuLiminarSemDn: _pacienteSelecionado?.dataNascimento == null
-            ? (_faixaEtariaLiminar ??
-                _pacienteSelecionado?.faixaEtariaCadastroSemDn)
-            : null,
+        faixaCadastroOuLiminarSemDn:
+            _pacienteSelecionado?.dataNascimento == null
+                ? (_faixaEtariaLiminar ??
+                    _pacienteSelecionado?.faixaEtariaCadastroSemDn)
+                : null,
       );
 
   Future<void> _abrirHomeCareFormulario() async {
@@ -503,8 +504,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
-  int _quantidadeItensAcolhimentoNaLista() =>
-      _atendimentoItens.where((i) => i.tipo == LiminarAtendimentoTipo.acolhimento).length;
+  int _quantidadeItensAcolhimentoNaLista() => _atendimentoItens
+      .where((i) => i.tipo == LiminarAtendimentoTipo.acolhimento)
+      .length;
 
   String? _montarComponenteParaGravar() {
     final efetivos = _componentesEfetivos;
@@ -612,7 +614,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     if (c == _componenteInsumos) {
       if (!selected) {
-        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat);
+        final tem = _atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat);
         if (tem) {
           await _abrirFluxoInsumosManual();
           if (mounted) setState(() {});
@@ -667,7 +670,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     if (c == _componenteBuscaLeito) {
       if (!selected) {
-        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.buscaLeito);
+        final tem = _atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.buscaLeito);
         if (tem) {
           await _abrirBuscaLeitoFluxo();
           if (mounted) setState(() {});
@@ -746,7 +750,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     if (c == _componenteHomeCare) {
       if (!selected) {
-        final tem = _atendimentoItens.any((i) => i.tipo == LiminarAtendimentoTipo.homeCare);
+        final tem = _atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.homeCare);
         if (tem) {
           await _abrirHomeCareFormulario();
           if (mounted) setState(() {});
@@ -842,7 +847,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     );
     if (!mounted || item == null) return;
     setState(() {
-      final dup = _atendimentoItens.any((i) => liminarItensInsumoMesmaChave(i, item));
+      final dup =
+          _atendimentoItens.any((i) => liminarItensInsumoMesmaChave(i, item));
       if (!dup) _atendimentoItens.add(item);
       _sincronizarChipsComInferenciaDosItens();
       _atualizarInferenciaPrioridade();
@@ -907,11 +913,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         final dup = _atendimentoItens.any(
           (i) =>
               i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao &&
-              (i.catmedDescritivo ?? '').trim().toLowerCase() == desc.toLowerCase(),
+              (i.catmedDescritivo ?? '').trim().toLowerCase() ==
+                  desc.toLowerCase(),
         );
         if (!dup) {
           _atendimentoItens.add(
-            LiminarAtendimentoItem.medicamentoManualNaoPadronizado(descricao: desc),
+            LiminarAtendimentoItem.medicamentoManualNaoPadronizado(
+                descricao: desc),
           );
         }
         _sincronizarChipsComInferenciaDosItens();
@@ -971,7 +979,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             children: [
               Text(
                 'Competência: Pasta Procedimento (ATCRUE). Informe origem/destino ou motivo, se desejar.',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+                style: TextStyle(
+                    fontSize: 12, color: Colors.grey.shade700, height: 1.35),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -1619,7 +1628,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         }
         if (vSel == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Vara inválida. Selecione novamente.')),
+            const SnackBar(
+                content: Text('Vara inválida. Selecione novamente.')),
           );
           return;
         }
@@ -1792,9 +1802,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         prioridade: _prio,
         prioridadeDpEstadual: _prioridadeDp,
         faixaEtaria: _faixaEtariaLiminar!.dbValue,
-        processoJudicial: _natureza == NaturezaLiminar.judicial
-            ? _procJud.text.trim()
-            : '',
+        processoJudicial:
+            _natureza == NaturezaLiminar.judicial ? _procJud.text.trim() : '',
         natureza: _natureza,
         patrono: _patrono == null || _patrono!.trim().isEmpty
             ? null
@@ -1823,11 +1832,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         setorCompetente: limEd?.setorCompetente,
         setorCompetenteId: limEd?.setorCompetenteId,
         classificacaoSituacao: limEd?.classificacaoSituacao,
-        classificacaoSituacaoComplemento: limEd?.classificacaoSituacaoComplemento,
+        classificacaoSituacaoComplemento:
+            limEd?.classificacaoSituacaoComplemento,
         urgencia: limEd?.urgencia ?? false,
         ligadaSecretarioSaudeMt: _ligadaSecretarioSaudeMt,
-        notificarAssessorParaInicioFluxo: limEd == null &&
-            notificarAssessorParaInicioFluxo,
+        notificarAssessorParaInicioFluxo:
+            limEd == null && notificarAssessorParaInicioFluxo,
         assessorPastaDirecionadoUsuarioId: assMap,
         pastasDefinirAssessorDepois: defDepois,
       );
@@ -1923,7 +1933,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           labelText: labComarca,
           border: const OutlineInputBorder(),
         ),
-        child: SizedBox(
+        child: const SizedBox(
           height: 24,
           child: Align(
             alignment: Alignment.centerLeft,
@@ -1975,7 +1985,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       onChanged: _salvando ? null : (v) => _onComarcaTjChanged(v),
       validator: (v) {
         if (!_comarcaVaraObrigatorias) return null;
-        return (v == null || v.isEmpty) ? 'Obrigatório para natureza judicial' : null;
+        return (v == null || v.isEmpty)
+            ? 'Obrigatório para natureza judicial'
+            : null;
       },
     );
   }
@@ -2190,8 +2202,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           setState(() {
                             _rep.value = TextEditingValue(
                               text: r.nome,
-                              selection:
-                                  TextSelection.collapsed(offset: r.nome.length),
+                              selection: TextSelection.collapsed(
+                                  offset: r.nome.length),
                             );
                           });
                         },
@@ -2391,10 +2403,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       children: [
                         Text(
                           'Registro original (inalterável)',
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.blueGrey.shade900,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.blueGrey.shade900,
+                                  ),
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -2715,7 +2728,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não estiver no sistema, cadastre-a antes. '
             'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação ao Secretário de Saúde é aplicada. '
             'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo administrativo ganha # em destaque (laranja) e a marcação é aplicada.',
-            style: TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
+            style: TextStyle(
+                fontSize: 11, height: 1.35, color: Colors.grey.shade700),
           ),
           const SizedBox(height: 10),
           SegmentedButton<bool>(
@@ -2829,18 +2843,22 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               color: Colors.amber.shade900,
               size: 26,
             ),
-            title: const Text('Liminar diretamente ligada ao Secretário de Saúde de MT'),
+            title: const Text(
+                'Liminar diretamente ligada ao Secretário de Saúde de MT'),
             subtitle: Text(
               'Prioridade máxima no acompanhamento; o dashboard destaca quantas seguem em aberto com essa marcação.',
-              style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+              style: TextStyle(
+                  fontSize: 12, height: 1.35, color: Colors.grey.shade800),
             ),
           ),
         ),
         const SizedBox(height: 16),
         Builder(
           builder: (context) {
-            final dr = DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
-            final prazoCalc = calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
+            final dr =
+                DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
+            final prazoCalc =
+                calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
             final diasClin = _prio.diasUteisPadrao;
             final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
             final diasEf = diasCorridosPrazoFinalEfetivos(_prio, _prioridadeDp);
@@ -2849,14 +2867,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: SisLiminarTheme.sidebarBg, width: 2),
+                side: const BorderSide(
+                    color: SisLiminarTheme.sidebarBg, width: 2),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.schedule, color: SisLiminarTheme.sidebarBg, size: 28),
+                    const Icon(Icons.schedule,
+                        color: SisLiminarTheme.sidebarBg, size: 28),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -2875,7 +2895,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             'e a prioridade DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s) corrido(s)). '
                             'Prevalece o prazo mais restritivo: neste caso, $diasEf dia(s) corrido(s) '
                             'a partir da data de recebimento (calendário, incluindo fins de semana).',
-                            style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+                            style: TextStyle(
+                                fontSize: 12,
+                                height: 1.35,
+                                color: Colors.grey.shade800),
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -2927,8 +2950,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                 ? 680.0
                 : w - 28;
     // Até ~88% da altura útil (área segura + rodapé do teclado), mín. 600.
-    final maxH = (h - pad.vertical - MediaQuery.viewInsetsOf(context).bottom) *
-        0.88;
+    final maxH =
+        (h - pad.vertical - MediaQuery.viewInsetsOf(context).bottom) * 0.88;
     final maxHeight = maxH.clamp(600.0, 940.0);
 
     return Dialog(
@@ -3257,8 +3280,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                 : (v) {
                                     _onChipComponente(c, v);
                                   },
-                            selectedColor:
-                                SisLiminarTheme.sidebarActive.withValues(alpha: 0.16),
+                            selectedColor: SisLiminarTheme.sidebarActive
+                                .withValues(alpha: 0.16),
                             checkmarkColor: SisLiminarTheme.sidebarBg,
                           );
                         }).toList(),
@@ -3813,14 +3836,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                   Row(
                     children: [
                       TextButton(
-                        onPressed: _salvando ? null : () => Navigator.pop(context),
+                        onPressed:
+                            _salvando ? null : () => Navigator.pop(context),
                         child: const Text('Cancelar'),
                       ),
                       const Spacer(),
                       OutlinedButton.icon(
                         onPressed: _salvando
                             ? null
-                            : () => _salvar(notificarAssessorParaInicioFluxo: false),
+                            : () => _salvar(
+                                notificarAssessorParaInicioFluxo: false),
                         icon: const Icon(Icons.save_outlined),
                         label: Text(_salvando ? 'Aguarde…' : 'Salvar'),
                       ),

@@ -6,7 +6,8 @@ import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 
-Future<({Map<int, String> assessorPorPasta, Set<int> definirDepois})?> showDirecionarAssessoresPastasDialog(
+Future<({Map<int, String> assessorPorPasta, Set<int> definirDepois})?>
+    showDirecionarAssessoresPastasDialog(
   BuildContext context, {
   required Set<PastaAssessoramento> pastas,
   required List<LiminarSetor> setores,
@@ -25,7 +26,8 @@ Future<({Map<int, String> assessorPorPasta, Set<int> definirDepois})?> showDirec
     return null;
   }
 
-  return showDialog<({Map<int, String> assessorPorPasta, Set<int> definirDepois})>(
+  return showDialog<
+      ({Map<int, String> assessorPorPasta, Set<int> definirDepois})>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) {
@@ -56,10 +58,12 @@ class _DirecionarAssessoresPastasBody extends StatefulWidget {
   final Set<int>? definirDepoisInicial;
 
   @override
-  State<_DirecionarAssessoresPastasBody> createState() => _DirecionarAssessoresPastasBodyState();
+  State<_DirecionarAssessoresPastasBody> createState() =>
+      _DirecionarAssessoresPastasBodyState();
 }
 
-class _DirecionarAssessoresPastasBodyState extends State<_DirecionarAssessoresPastasBody> {
+class _DirecionarAssessoresPastasBodyState
+    extends State<_DirecionarAssessoresPastasBody> {
   late final Map<int, bool> _definirDepois;
   late final Map<int, String?> _selecionado;
 
@@ -137,7 +141,8 @@ class _DirecionarAssessoresPastasBodyState extends State<_DirecionarAssessoresPa
               Text(
                 'A liminar cita uma ou mais pastas de assessoramento. Indique quem acompanha cada pasta '
                 'ou use «Definir depois» quando ainda não houver assessor cadastrado na pasta.',
-                style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade800),
+                style: TextStyle(
+                    fontSize: 13, height: 1.35, color: Colors.grey.shade800),
               ),
               const SizedBox(height: 16),
               for (final p in widget.pastasOrdenadas) ...[
@@ -195,7 +200,8 @@ class _DirecionarAssessoresPastasBodyState extends State<_DirecionarAssessoresPa
             children: [
               Text(
                 'Pasta $n · ${p.tituloAmigavel}',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               Text(
@@ -213,7 +219,7 @@ class _DirecionarAssessoresPastasBodyState extends State<_DirecionarAssessoresPa
                 )
               else
                 DropdownButtonFormField<String>(
-                  value: _valorDropdownValido(p),
+                  initialValue: _valorDropdownValido(p),
                   decoration: const InputDecoration(
                     labelText: 'Assessor da pasta',
                     isDense: true,
@@ -223,7 +229,9 @@ class _DirecionarAssessoresPastasBodyState extends State<_DirecionarAssessoresPa
                     for (final uid in ids)
                       DropdownMenuItem(
                         value: uid,
-                        child: Text(_nomeUsuario(uid).isEmpty ? uid : _nomeUsuario(uid)),
+                        child: Text(_nomeUsuario(uid).isEmpty
+                            ? uid
+                            : _nomeUsuario(uid)),
                       ),
                   ],
                   onChanged: def

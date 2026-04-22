@@ -62,7 +62,8 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
   final void Function(String liminarId) onAbrirLiminar;
 
   @override
-  State<SisLiminarPastaEquipePage> createState() => _SisLiminarPastaEquipePageState();
+  State<SisLiminarPastaEquipePage> createState() =>
+      _SisLiminarPastaEquipePageState();
 }
 
 class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
@@ -105,12 +106,15 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
       }).toList();
     }
     if (_filtroStatus != null) {
-      out = out.where((l) => statusParaExibicao(l, agora) == _filtroStatus).toList();
+      out = out
+          .where((l) => statusParaExibicao(l, agora) == _filtroStatus)
+          .toList();
     }
     out = out.where((l) => _passaPrazo(l, agora)).toList();
     if (_filtroAssessorChave != null && _filtroAssessorChave!.isNotEmpty) {
       out = out
-          .where((l) => _chaveAgrupamento(l, widget.pasta) == _filtroAssessorChave)
+          .where(
+              (l) => _chaveAgrupamento(l, widget.pasta) == _filtroAssessorChave)
           .toList();
     }
     return out;
@@ -127,7 +131,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(titulo, style: TextStyle(fontSize: 11, color: Colors.grey.shade800)),
+          Text(titulo,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade800)),
           Text(
             '$valor',
             style: const TextStyle(
@@ -150,7 +155,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     return Scaffold(
       backgroundColor: SisLiminarTheme.pageBg,
       appBar: AppBar(
-        title: Text('${widget.pasta.tipoBadge} · ${widget.pasta.tituloAmigavel}'),
+        title:
+            Text('${widget.pasta.tipoBadge} · ${widget.pasta.tituloAmigavel}'),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
       ),
@@ -160,7 +166,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             List<UsuarioModel> usuarios,
           })>(
         future: () async {
-          final setores = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+          final setores =
+              await widget.repo.listarSetoresLiminar(apenasAtivos: true);
           final usuarios = await UsuarioRepository().getUsuarios();
           return (setores: setores, usuarios: usuarios);
         }(),
@@ -172,13 +179,15 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           final usuarios = snap.data!.usuarios;
           final setorPasta = () {
             for (final s in setores) {
-              if (s.ativo && s.assessoramentoPasta == widget.pasta.numero) return s;
+              if (s.ativo && s.assessoramentoPasta == widget.pasta.numero)
+                return s;
             }
             return null;
           }();
 
           final liminaresBase = widget.repo.all
-              .where((l) => pastasAssessoramentoParaLiminar(l).contains(widget.pasta))
+              .where((l) =>
+                  pastasAssessoramentoParaLiminar(l).contains(widget.pasta))
               .toList()
             ..sort((a, b) => _compareUrg(a, b, agora));
 
@@ -234,14 +243,18 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                   children: [
                     Text(
                       'Encaminhamento e equipe',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'As notificações ao salvar/enviar consideram os assessores vinculados ao setor da pasta. '
                       'No cadastro da liminar é possível direcionar um assessor por pasta; abaixo as liminares '
                       'aparecem agrupadas por esse direcionamento.',
-                      style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade800),
+                      style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: Colors.grey.shade800),
                     ),
                     const SizedBox(height: 16),
                     Card(
@@ -252,51 +265,69 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           children: [
                             Text(
                               'Setor de referência: ${widget.pasta.setorEncaminhamentoResolvido(setores)}',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
                             ),
                             if (setorPasta != null) ...[
                               const SizedBox(height: 8),
-                              Text('Sigla: ${setorPasta.sigla} · ${setorPasta.descricao}',
-                                  style: TextStyle(fontSize: 13, color: Colors.grey.shade800)),
+                              Text(
+                                  'Sigla: ${setorPasta.sigla} · ${setorPasta.descricao}',
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.grey.shade800)),
                               const SizedBox(height: 12),
-                              if (setorPasta.assessoresPastaUsuarioIds.isNotEmpty) ...[
-                                Text('Assessores cadastrados na pasta (setores)',
+                              if (setorPasta
+                                  .assessoresPastaUsuarioIds.isNotEmpty) ...[
+                                Text(
+                                    'Assessores cadastrados na pasta (setores)',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
                                         color: Colors.indigo.shade900)),
                                 const SizedBox(height: 4),
-                                for (final uid in setorPasta.assessoresPastaUsuarioIds)
+                                for (final uid
+                                    in setorPasta.assessoresPastaUsuarioIds)
                                   ListTile(
                                     dense: true,
                                     contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(Icons.person_search_outlined, size: 20),
-                                    title: Text(_nomeUsuario(usuarios, uid) ?? uid),
+                                    leading: const Icon(
+                                        Icons.person_search_outlined,
+                                        size: 20),
+                                    title: Text(
+                                        _nomeUsuario(usuarios, uid) ?? uid),
                                   ),
                               ] else
                                 Text(
                                   'Nenhum assessor vinculado ao setor desta pasta — configure em Configurações do SisLiminar.',
-                                  style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.orange.shade900),
                                 ),
-                              if (setorPasta.responsaveisSetorUsuarioIds.isNotEmpty) ...[
+                              if (setorPasta
+                                  .responsaveisSetorUsuarioIds.isNotEmpty) ...[
                                 const SizedBox(height: 8),
                                 Text('Responsáveis do setor',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
                                         color: Colors.teal.shade900)),
-                                for (final uid in setorPasta.responsaveisSetorUsuarioIds)
+                                for (final uid
+                                    in setorPasta.responsaveisSetorUsuarioIds)
                                   ListTile(
                                     dense: true,
                                     contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(Icons.engineering_outlined, size: 20),
-                                    title: Text(_nomeUsuario(usuarios, uid) ?? uid),
+                                    leading: const Icon(
+                                        Icons.engineering_outlined,
+                                        size: 20),
+                                    title: Text(
+                                        _nomeUsuario(usuarios, uid) ?? uid),
                                   ),
                               ],
                             ] else
                               Text(
                                 'Não há setor com pasta ${widget.pasta.numero} no cadastro — use Configurações → Setores.',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.grey.shade700),
                               ),
                           ],
                         ),
@@ -305,21 +336,25 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     const SizedBox(height: 20),
                     Text(
                       'Painel da competência',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       'KPIs conforme filtros ativos (${filtradas.length} de ${liminaresBase.length} liminares).',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _kpiChip('Total', filtradas.length, SisLiminarTheme.primaryBlue),
+                        _kpiChip('Total', filtradas.length,
+                            SisLiminarTheme.primaryBlue),
                         _kpiChip('Atrasadas', nAtraso, SisLiminarTheme.danger),
-                        _kpiChip('A cumprir', nACumprir, SisLiminarTheme.warning),
+                        _kpiChip(
+                            'A cumprir', nACumprir, SisLiminarTheme.warning),
                         _kpiChip('Em cumprimento', nEm, SisLiminarTheme.purple),
                         _kpiChip('Cumpridas', nCump, SisLiminarTheme.success),
                         _kpiChip('Aguard. manifestação', nAg, Colors.blueGrey),
@@ -341,7 +376,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<StatusLiminar?>(
-                            value: _filtroStatus,
+                            initialValue: _filtroStatus,
                             decoration: const InputDecoration(
                               labelText: 'Status',
                               border: OutlineInputBorder(),
@@ -364,7 +399,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: DropdownButtonFormField<_FiltroPrazo>(
-                            value: _filtroPrazo,
+                            initialValue: _filtroPrazo,
                             decoration: const InputDecoration(
                               labelText: 'Prazo',
                               border: OutlineInputBorder(),
@@ -393,7 +428,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
-                      value: _filtroAssessorChave,
+                      initialValue: _filtroAssessorChave,
                       decoration: const InputDecoration(
                         labelText: 'Direcionamento (cadastro)',
                         border: OutlineInputBorder(),
@@ -412,12 +447,14 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             child: Text(_rotuloAgrupamento(c, usuarios)),
                           ),
                       ],
-                      onChanged: (v) => setState(() => _filtroAssessorChave = v),
+                      onChanged: (v) =>
+                          setState(() => _filtroAssessorChave = v),
                     ),
                     const SizedBox(height: 20),
                     Text(
                       'Liminares por assessor direcionado (${filtradas.length})',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 8),
                     if (filtradas.isEmpty)
@@ -436,12 +473,15 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           padding: const EdgeInsets.only(bottom: 6, top: 10),
                           child: Row(
                             children: [
-                              Icon(Icons.folder_shared_outlined, size: 18, color: Colors.indigo.shade800),
+                              Icon(Icons.folder_shared_outlined,
+                                  size: 18, color: Colors.indigo.shade800),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   _rotuloAgrupamento(ch, usuarios),
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14),
                                 ),
                               ),
                               Text(
@@ -460,8 +500,11 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             margin: const EdgeInsets.only(bottom: 8),
                             child: ListTile(
                               title: Text(
-                                l.processoJudicial.trim().isEmpty ? l.processoSigadoc : l.processoJudicial,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
+                                l.processoJudicial.trim().isEmpty
+                                    ? l.processoSigadoc
+                                    : l.processoJudicial,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
                               ),
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -476,7 +519,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                     'Prazo ${l.prazoFinal != null ? df.format(l.prazoFinal!) : "—"} · '
                                     '${statusParaExibicao(l, agora).labelPt} · '
                                     'Prioridade ${l.prioridade.labelPt}',
-                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey.shade700),
                                   ),
                                 ],
                               ),

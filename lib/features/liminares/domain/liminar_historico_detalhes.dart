@@ -34,42 +34,60 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
   required String nomePaciente,
 }) {
   final pastas = pastasAssessoramentoParaCadastroDto(dto);
-  final pastasTxt = pastas.map((p) => 'Pasta ${p.numero} · ${p.tituloAmigavel}').join('; ');
+  final pastasTxt =
+      pastas.map((p) => 'Pasta ${p.numero} · ${p.tituloAmigavel}').join('; ');
   final itens = dto.atendimentoItens.length;
   final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
   final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
   final out = <HistoricoDetalheItem>[
-    HistoricoDetalheItem(rotulo: 'Processo (SES-PRO)', valor: dto.processoSigadoc.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Processo (SES-PRO)', valor: dto.processoSigadoc.trim()),
     HistoricoDetalheItem(rotulo: 'Paciente', valor: nomePaciente.trim()),
     HistoricoDetalheItem(
       rotulo: 'Data de recebimento',
       valor: _fmtDataD(
-        DateTime(dto.dataRecebimento.year, dto.dataRecebimento.month, dto.dataRecebimento.day),
+        DateTime(dto.dataRecebimento.year, dto.dataRecebimento.month,
+            dto.dataRecebimento.day),
       ),
     ),
-    HistoricoDetalheItem(rotulo: 'Meio de recebimento', valor: dto.meioRecebimento.trim()),
-    HistoricoDetalheItem(rotulo: 'Prioridade (cadastro)', valor: dto.prioridade.labelPt),
-    HistoricoDetalheItem(rotulo: 'Prioridade DP estadual', valor: dto.prioridadeDpEstadual.tituloLinha),
+    HistoricoDetalheItem(
+        rotulo: 'Meio de recebimento', valor: dto.meioRecebimento.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Prioridade (cadastro)', valor: dto.prioridade.labelPt),
+    HistoricoDetalheItem(
+        rotulo: 'Prioridade DP estadual',
+        valor: dto.prioridadeDpEstadual.tituloLinha),
     HistoricoDetalheItem(
       rotulo: 'Faixa etária',
-      valor: FaixaEtariaLiminar.fromDb(dto.faixaEtaria)?.labelPt ?? dto.faixaEtaria.trim(),
+      valor: FaixaEtariaLiminar.fromDb(dto.faixaEtaria)?.labelPt ??
+          dto.faixaEtaria.trim(),
     ),
-    HistoricoDetalheItem(rotulo: 'Prazo final calculado', valor: _fmtDataD(prazoFinal)),
+    HistoricoDetalheItem(
+        rotulo: 'Prazo final calculado', valor: _fmtDataD(prazoFinal)),
     HistoricoDetalheItem(rotulo: 'Natureza', valor: dto.natureza.labelPt),
     HistoricoDetalheItem(rotulo: 'Comarca', valor: dto.comarca.trim()),
     HistoricoDetalheItem(rotulo: 'Vara / juízo', valor: dto.vara.trim()),
-    HistoricoDetalheItem(rotulo: 'Valor da causa', valor: _fmtMoeda(dto.valorCausa)),
-    HistoricoDetalheItem(rotulo: 'Urgência (marcação)', valor: dto.urgencia ? 'Sim' : 'Não'),
+    HistoricoDetalheItem(
+        rotulo: 'Valor da causa', valor: _fmtMoeda(dto.valorCausa)),
+    HistoricoDetalheItem(
+        rotulo: 'Urgência (marcação)', valor: dto.urgencia ? 'Sim' : 'Não'),
     HistoricoDetalheItem(
       rotulo: 'Ligação Secretário Saúde MT',
       valor: dto.ligadaSecretarioSaudeMt ? 'Sim — prioridade máxima' : 'Não',
     ),
-    HistoricoDetalheItem(rotulo: 'Especialidade (resumo)', valor: resEsp.isEmpty ? '—' : resEsp),
-    HistoricoDetalheItem(rotulo: 'Procedimento (resumo)', valor: resProc.isEmpty ? '—' : resProc),
-    HistoricoDetalheItem(rotulo: 'Itens de atendimento', valor: '$itens item(ns) registrado(s)'),
-    HistoricoDetalheItem(rotulo: 'Pastas de assessoramento', valor: pastasTxt.isEmpty ? '—' : pastasTxt),
+    HistoricoDetalheItem(
+        rotulo: 'Especialidade (resumo)', valor: resEsp.isEmpty ? '—' : resEsp),
+    HistoricoDetalheItem(
+        rotulo: 'Procedimento (resumo)',
+        valor: resProc.isEmpty ? '—' : resProc),
+    HistoricoDetalheItem(
+        rotulo: 'Itens de atendimento', valor: '$itens item(ns) registrado(s)'),
+    HistoricoDetalheItem(
+        rotulo: 'Pastas de assessoramento',
+        valor: pastasTxt.isEmpty ? '—' : pastasTxt),
   ];
-  if (dto.pastasDefinirAssessorDepois.isNotEmpty || dto.assessorPastaDirecionadoUsuarioId.isNotEmpty) {
+  if (dto.pastasDefinirAssessorDepois.isNotEmpty ||
+      dto.assessorPastaDirecionadoUsuarioId.isNotEmpty) {
     final buf = <String>[];
     for (final p in pastas) {
       final n = p.numero;
@@ -83,7 +101,8 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
       }
     }
     if (buf.isNotEmpty) {
-      out.add(HistoricoDetalheItem(rotulo: 'Direcionamento por pasta', valor: buf.join('; ')));
+      out.add(HistoricoDetalheItem(
+          rotulo: 'Direcionamento por pasta', valor: buf.join('; ')));
     }
   }
   final pj = dto.processoJudicial.trim();
@@ -120,43 +139,56 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
   }
   final csc = dto.classificacaoSituacaoComplemento?.trim();
   if (csc != null && csc.isNotEmpty) {
-    out.add(HistoricoDetalheItem(rotulo: 'Complemento da situação', valor: csc));
+    out.add(
+        HistoricoDetalheItem(rotulo: 'Complemento da situação', valor: csc));
   }
   return out;
 }
 
 /// Campos da comunicação assessor ↔ setor na pasta (espelha o formulário).
-List<HistoricoDetalheItem> historicoDetalhesComunicacaoTrilha(RegistroComunicacaoTrilhaDto dto) {
-  final papel = dto.papel.trim().toLowerCase() == 'setor' ? 'Setor' : 'Assessor';
+List<HistoricoDetalheItem> historicoDetalhesComunicacaoTrilha(
+    RegistroComunicacaoTrilhaDto dto) {
+  final papel =
+      dto.papel.trim().toLowerCase() == 'setor' ? 'Setor' : 'Assessor';
   final out = <HistoricoDetalheItem>[
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '${dto.pastaNumero}'),
     HistoricoDetalheItem(rotulo: 'Quem registrou', valor: papel),
   ];
   if (dto.documentoElaborado?.trim().isNotEmpty == true) {
-    out.add(HistoricoDetalheItem(rotulo: 'Documento elaborado', valor: dto.documentoElaborado!.trim()));
+    out.add(HistoricoDetalheItem(
+        rotulo: 'Documento elaborado', valor: dto.documentoElaborado!.trim()));
   }
   if (dto.situacao?.trim().isNotEmpty == true) {
-    out.add(HistoricoDetalheItem(rotulo: 'Situação', valor: dto.situacao!.trim()));
+    out.add(
+        HistoricoDetalheItem(rotulo: 'Situação', valor: dto.situacao!.trim()));
   }
-  final nums =
-      dto.numerosDocumento.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  final nums = dto.numerosDocumento
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
   if (nums.isNotEmpty) {
-    out.add(HistoricoDetalheItem(rotulo: 'Nº documento(s)', valor: nums.join(', ')));
+    out.add(HistoricoDetalheItem(
+        rotulo: 'Nº documento(s)', valor: nums.join(', ')));
   }
   if (dto.solicitadoProvidenciasSetor) {
-    out.add(const HistoricoDetalheItem(rotulo: 'Solicitado providências ao setor', valor: 'Sim'));
+    out.add(const HistoricoDetalheItem(
+        rotulo: 'Solicitado providências ao setor', valor: 'Sim'));
   }
   if (dto.texto.trim().isNotEmpty) {
-    out.add(HistoricoDetalheItem(rotulo: 'Detalhe / complemento', valor: dto.texto.trim()));
+    out.add(HistoricoDetalheItem(
+        rotulo: 'Detalhe / complemento', valor: dto.texto.trim()));
   }
   if (dto.observacaoSetor?.trim().isNotEmpty == true) {
-    out.add(HistoricoDetalheItem(rotulo: 'Observação do setor', valor: dto.observacaoSetor!.trim()));
+    out.add(HistoricoDetalheItem(
+        rotulo: 'Observação do setor', valor: dto.observacaoSetor!.trim()));
   }
   if (dto.liminarConcluida != null) {
     out.add(
       HistoricoDetalheItem(
         rotulo: 'Situação do cumprimento nesta pasta',
-        valor: dto.liminarConcluida! ? 'Concluída nesta pasta' : 'Ainda não cumprida integralmente',
+        valor: dto.liminarConcluida!
+            ? 'Concluída nesta pasta'
+            : 'Ainda não cumprida integralmente',
       ),
     );
   }
@@ -172,21 +204,27 @@ List<HistoricoDetalheItem> historicoDetalhesComunicacaoTrilha(RegistroComunicaca
   return out;
 }
 
-List<HistoricoDetalheItem> historicoDetalhesCumprimento(RegistroCumprimentoDto dto) {
+List<HistoricoDetalheItem> historicoDetalhesCumprimento(
+    RegistroCumprimentoDto dto) {
   final pasta = dto.pastaNumero;
   final titulo = dto.pastaTitulo?.trim();
   return [
     if (pasta != null)
       HistoricoDetalheItem(
         rotulo: 'Pasta',
-        valor: titulo != null && titulo.isNotEmpty ? '$pasta · $titulo' : '$pasta',
+        valor:
+            titulo != null && titulo.isNotEmpty ? '$pasta · $titulo' : '$pasta',
       ),
-    HistoricoDetalheItem(rotulo: 'Data do cumprimento', valor: _fmtDataD(dto.dataCumprimento)),
+    HistoricoDetalheItem(
+        rotulo: 'Data do cumprimento', valor: _fmtDataD(dto.dataCumprimento)),
     HistoricoDetalheItem(rotulo: 'Tipo', valor: dto.tipoCumprimento.trim()),
-    HistoricoDetalheItem(rotulo: 'Protocolo', valor: dto.numeroProtocolo.trim()),
-    HistoricoDetalheItem(rotulo: 'Setor responsável', valor: dto.setorResponsavel.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Protocolo', valor: dto.numeroProtocolo.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Setor responsável', valor: dto.setorResponsavel.trim()),
     if (dto.observacoes?.trim().isNotEmpty == true)
-      HistoricoDetalheItem(rotulo: 'Observações', valor: dto.observacoes!.trim()),
+      HistoricoDetalheItem(
+          rotulo: 'Observações', valor: dto.observacoes!.trim()),
   ];
 }
 
@@ -208,7 +246,7 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteNotificarAssessor({
 }) {
   return [
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
-    HistoricoDetalheItem(
+    const HistoricoDetalheItem(
       rotulo: 'Efeito',
       valor:
           'O assessor da pasta deve preencher processo, situação do processo e observação; em seguida enviar ao setor responsável.',
@@ -225,12 +263,16 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteAssessorParaSetor({
 }) {
   return [
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
-    HistoricoDetalheItem(rotulo: 'Processo (referência)', valor: processoRef.trim().isEmpty ? '—' : processoRef.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Processo (referência)',
+        valor: processoRef.trim().isEmpty ? '—' : processoRef.trim()),
     HistoricoDetalheItem(
       rotulo: 'Situação do processo',
       valor: situacaoProcesso.trim().isEmpty ? '—' : situacaoProcesso.trim(),
     ),
-    HistoricoDetalheItem(rotulo: 'Observação (assessor)', valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Observação (assessor)',
+        valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
   ];
 }
 
@@ -241,6 +283,8 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteSetorParaAssessor({
 }) {
   return [
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
-    HistoricoDetalheItem(rotulo: 'Observação (setor)', valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
+    HistoricoDetalheItem(
+        rotulo: 'Observação (setor)',
+        valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
   ];
 }

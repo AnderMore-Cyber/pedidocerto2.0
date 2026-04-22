@@ -41,7 +41,10 @@ class GestaoProjetosRepository {
 
   /// Projetos não excluídos (soft delete); sem filtro quando coluna [deleted_at] não existir no JSON.
   Future<List<ProjectTree>> carregarArvoreCompleta() async {
-    final res = await _c.from('projects').select(_selTree).order('data_inicio', ascending: true);
+    final res = await _c
+        .from('projects')
+        .select(_selTree)
+        .order('data_inicio', ascending: true);
     final list = res as List<dynamic>;
     final out = <ProjectTree>[];
     for (final e in list) {
@@ -63,7 +66,8 @@ class GestaoProjetosRepository {
             ProjectRiscoMatrizModel.fromJson(Map<String, dynamic>.from(r)));
       }
     }
-    riscosMatriz.sort((a, b) => a.descricaoDoRisco.compareTo(b.descricaoDoRisco));
+    riscosMatriz
+        .sort((a, b) => a.descricaoDoRisco.compareTo(b.descricaoDoRisco));
     final rawAreas = json['project_areas'];
     final areas = <ProjectAreaTree>[];
     if (rawAreas is List) {
@@ -83,14 +87,16 @@ class GestaoProjetosRepository {
             if (rawTasks is List) {
               for (final t in rawTasks) {
                 if (t is! Map) continue;
-                tasks.add(TaskProjetoModel.fromJson(Map<String, dynamic>.from(t)));
+                tasks.add(
+                    TaskProjetoModel.fromJson(Map<String, dynamic>.from(t)));
               }
             }
             tasks.sort((a, b) => a.dataInicio.compareTo(b.dataInicio));
             demands.add(ProjectDemandTree(demand: demand, tasks: tasks));
           }
         }
-        demands.sort((a, b) => a.demand.dataInicio.compareTo(b.demand.dataInicio));
+        demands
+            .sort((a, b) => a.demand.dataInicio.compareTo(b.demand.dataInicio));
         areas.add(ProjectAreaTree(area: area, demands: demands));
       }
     }
@@ -214,9 +220,14 @@ class GestaoProjetosRepository {
 
   /// Cria projeto. Se o banco ainda não tiver as colunas de prioridade/GUT, grava sem elas
   /// e retorna [prioridadeGravada] == false (rode a migration SQL no Supabase).
-  Future<({String id, bool prioridadeGravada})> criarProjeto(ProjectModel p) async {
+  Future<({String id, bool prioridadeGravada})> criarProjeto(
+      ProjectModel p) async {
     try {
-      final row = await _c.from('projects').insert(p.toJsonInsert()).select('id').single();
+      final row = await _c
+          .from('projects')
+          .insert(p.toJsonInsert())
+          .select('id')
+          .single();
       return (id: row['id'] as String, prioridadeGravada: true);
     } catch (e) {
       if (_prioridadePortfolioColunasAusentes(e)) {
@@ -254,7 +265,8 @@ class GestaoProjetosRepository {
     }).eq('id', projectId);
   }
 
-  Future<List<ProjectTeamMemberModel>> listarEquipeProjeto(String projectId) async {
+  Future<List<ProjectTeamMemberModel>> listarEquipeProjeto(
+      String projectId) async {
     try {
       final res = await _c
           .from('project_team_members')
@@ -263,25 +275,37 @@ class GestaoProjetosRepository {
           .order('papel');
       final list = res as List<dynamic>;
       return list
-          .map((e) => ProjectTeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) => ProjectTeamMemberModel.fromJson(
+              Map<String, dynamic>.from(e as Map)))
           .toList();
     } catch (_) {
-      final res = await _c.from('project_team_members').select().eq('project_id', projectId).order('papel');
+      final res = await _c
+          .from('project_team_members')
+          .select()
+          .eq('project_id', projectId)
+          .order('papel');
       final list = res as List<dynamic>;
       return list
-          .map((e) => ProjectTeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) => ProjectTeamMemberModel.fromJson(
+              Map<String, dynamic>.from(e as Map)))
           .toList();
     }
   }
 
   Future<String> adicionarMembroProjeto(ProjectTeamMemberModel m) async {
-    final row =
-        await _c.from('project_team_members').insert(m.toJsonInsert()).select('id').single();
+    final row = await _c
+        .from('project_team_members')
+        .insert(m.toJsonInsert())
+        .select('id')
+        .single();
     return row['id'] as String;
   }
 
   Future<void> atualizarMembroProjeto(ProjectTeamMemberModel m) async {
-    await _c.from('project_team_members').update(m.toJsonUpdate()).eq('id', m.id);
+    await _c
+        .from('project_team_members')
+        .update(m.toJsonUpdate())
+        .eq('id', m.id);
   }
 
   Future<void> removerMembroProjeto(String membroId) async {
@@ -289,13 +313,20 @@ class GestaoProjetosRepository {
   }
 
   Future<String> criarArea(ProjectAreaModel a) async {
-    final row =
-        await _c.from('project_areas').insert(a.toJsonInsert()).select('id').single();
+    final row = await _c
+        .from('project_areas')
+        .insert(a.toJsonInsert())
+        .select('id')
+        .single();
     return row['id'] as String;
   }
 
   Future<String> criarDemanda(ProjectDemandModel d) async {
-    final row = await _c.from('project_demands').insert(d.toJsonInsert()).select('id').single();
+    final row = await _c
+        .from('project_demands')
+        .insert(d.toJsonInsert())
+        .select('id')
+        .single();
     return row['id'] as String;
   }
 
@@ -362,9 +393,10 @@ class GestaoProjetosRepository {
       'data_inicio': d.dataInicio.toIso8601String().split('T').first,
       'data_fim': d.dataFim.toIso8601String().split('T').first,
       'responsavel_id': d.responsavelId,
-      'criterios_de_aceite': d.criteriosDeAceite == null || d.criteriosDeAceite!.trim().isEmpty
-          ? null
-          : d.criteriosDeAceite!.trim(),
+      'criterios_de_aceite':
+          d.criteriosDeAceite == null || d.criteriosDeAceite!.trim().isEmpty
+              ? null
+              : d.criteriosDeAceite!.trim(),
       'responsavel_aprovacao_id': d.responsavelAprovacaoId,
       'data_limite': d.dataLimite == null
           ? null
@@ -377,7 +409,8 @@ class GestaoProjetosRepository {
   }
 
   Future<String> criarTarefa(TaskProjetoModel t) async {
-    final row = await _c.from('tasks').insert(t.toJsonInsert()).select('id').single();
+    final row =
+        await _c.from('tasks').insert(t.toJsonInsert()).select('id').single();
     return row['id'] as String;
   }
 
@@ -434,7 +467,8 @@ class GestaoProjetosRepository {
   }
 
   /// Aprovação do TAP [em_analise] → projeto [em_execucao] (patrocinador, admin ou time **Alta Gestão**).
-  Future<void> aprovarTapIniciarExecucao(String projectId, String aprovadorUsuarioId) async {
+  Future<void> aprovarTapIniciarExecucao(
+      String projectId, String aprovadorUsuarioId) async {
     await _c.from('projects').update({
       'status': StatusProjetoPublico.emExecucao.dbValue,
       'tap_aprovado_em': DateTime.now().toUtc().toIso8601String(),
@@ -444,10 +478,14 @@ class GestaoProjetosRepository {
 
   /// Devolve TAP de [em_analise] para [rascunho] (ex.: reprovação pela Alta Gestão).
   Future<void> devolverTapAoRascunho(String projectId) async {
-    await _c.from('projects').update({
-      'status': StatusProjetoPublico.rascunho.dbValue,
-      'tap_enviado_em': null,
-    }).eq('id', projectId).eq('status', StatusProjetoPublico.emAnalise.dbValue);
+    await _c
+        .from('projects')
+        .update({
+          'status': StatusProjetoPublico.rascunho.dbValue,
+          'tap_enviado_em': null,
+        })
+        .eq('id', projectId)
+        .eq('status', StatusProjetoPublico.emAnalise.dbValue);
   }
 
   /// Devolve o TAP e registra escopo + solicitações (chat) da Alta Gestão no mesmo update.
@@ -505,7 +543,8 @@ class GestaoProjetosRepository {
     } catch (_) {}
   }
 
-  Future<void> marcarInclusaoAltaGestaoDemanda(String demandId, bool valor) async {
+  Future<void> marcarInclusaoAltaGestaoDemanda(
+      String demandId, bool valor) async {
     try {
       await _c
           .from('project_demands')
@@ -515,12 +554,15 @@ class GestaoProjetosRepository {
 
   Future<void> marcarInclusaoAltaGestaoTarefa(String taskId, bool valor) async {
     try {
-      await _c.from('tasks').update({'incluido_alta_gestao': valor}).eq('id', taskId);
+      await _c
+          .from('tasks')
+          .update({'incluido_alta_gestao': valor}).eq('id', taskId);
     } catch (_) {}
   }
 
   /// Projetos em que o usuário figura na equipe formal (RACI / `project_team_members`).
-  Future<Set<String>> listarIdsProjetosComUsuarioNaEquipeRaci(String usuarioId) async {
+  Future<Set<String>> listarIdsProjetosComUsuarioNaEquipeRaci(
+      String usuarioId) async {
     if (usuarioId.isEmpty) return {};
     try {
       final res = await _c
@@ -540,7 +582,8 @@ class GestaoProjetosRepository {
   }
 
   /// Projetos em que o usuário é responsável por pelo menos uma tarefa (ex.: “Meu trabalho”).
-  Future<Set<String>> listarIdsProjetosComTarefaDoUsuario(String usuarioId) async {
+  Future<Set<String>> listarIdsProjetosComTarefaDoUsuario(
+      String usuarioId) async {
     if (usuarioId.isEmpty) return {};
     try {
       final resT = await _c
@@ -615,11 +658,14 @@ class GestaoProjetosRepository {
   Future<List<TeamModel>> listarTimes() async {
     final res = await _c.from('teams').select().order('nome');
     final list = res as List<dynamic>;
-    return list.map((e) => TeamModel.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    return list
+        .map((e) => TeamModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
   }
 
   Future<String> criarTime(TeamModel t) async {
-    final row = await _c.from('teams').insert(t.toJsonInsert()).select('id').single();
+    final row =
+        await _c.from('teams').insert(t.toJsonInsert()).select('id').single();
     return row['id'] as String;
   }
 
@@ -634,10 +680,14 @@ class GestaoProjetosRepository {
   Future<List<TeamMemberModel>> membrosDoTime(String teamId) async {
     final res = await _c.from('team_members').select().eq('team_id', teamId);
     final list = res as List<dynamic>;
-    return list.map((e) => TeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    return list
+        .map((e) =>
+            TeamMemberModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
   }
 
-  Future<void> adicionarMembro(String teamId, String usuarioId, {String papel = 'membro'}) async {
+  Future<void> adicionarMembro(String teamId, String usuarioId,
+      {String papel = 'membro'}) async {
     await _c.from('team_members').insert({
       'team_id': teamId,
       'usuario_id': usuarioId,
@@ -646,7 +696,11 @@ class GestaoProjetosRepository {
   }
 
   Future<void> removerMembro(String teamId, String usuarioId) async {
-    await _c.from('team_members').delete().eq('team_id', teamId).eq('usuario_id', usuarioId);
+    await _c
+        .from('team_members')
+        .delete()
+        .eq('team_id', teamId)
+        .eq('usuario_id', usuarioId);
   }
 
   /// Usuários que aparecem em pelo menos um time (`team_members`) — crivo para TAP / RACI / responsáveis.
@@ -664,7 +718,11 @@ class GestaoProjetosRepository {
 
   /// Árvore de um único projeto (detalhe / workspace).
   Future<ProjectTree?> carregarArvoreProjeto(String projectId) async {
-    final row = await _c.from('projects').select(_selTree).eq('id', projectId).maybeSingle();
+    final row = await _c
+        .from('projects')
+        .select(_selTree)
+        .eq('id', projectId)
+        .maybeSingle();
     if (row == null) return null;
     final m = Map<String, dynamic>.from(row);
     if (m['deleted_at'] != null) return null;
@@ -672,7 +730,8 @@ class GestaoProjetosRepository {
   }
 
   /// Tarefas em que o usuário é responsável (Meu trabalho).
-  Future<List<TarefaComContexto>> listarTarefasDoUsuario(String usuarioId) async {
+  Future<List<TarefaComContexto>> listarTarefasDoUsuario(
+      String usuarioId) async {
     final trees = await carregarArvoreCompleta();
     final out = <TarefaComContexto>[];
     for (final t in trees) {
@@ -697,7 +756,8 @@ class GestaoProjetosRepository {
   }
 
   /// Comentários do workspace (aba Comentários), do mais antigo ao mais recente.
-  Future<List<ProjectCommentModel>> listarComentariosProjeto(String projectId) async {
+  Future<List<ProjectCommentModel>> listarComentariosProjeto(
+      String projectId) async {
     final res = await _c
         .from('project_comments')
         .select('id, project_id, author_id, body, created_at')
@@ -751,11 +811,15 @@ class GestaoProjetosRepository {
     required String body,
     List<String> mentionedUserIds = const [],
   }) async {
-    final row = await _c.from('project_comments').insert({
-      'project_id': projectId,
-      'author_id': authorId,
-      'body': body,
-    }).select('id').single();
+    final row = await _c
+        .from('project_comments')
+        .insert({
+          'project_id': projectId,
+          'author_id': authorId,
+          'body': body,
+        })
+        .select('id')
+        .single();
     final cid = row['id'] as String;
     final alvo = mentionedUserIds.toSet()..remove(authorId);
     if (alvo.isEmpty) return;
@@ -809,8 +873,10 @@ class GestaoProjetosRepository {
   }) async {
     if (usuarioId.isEmpty) return;
     try {
-      final res =
-          await _c.from('project_comments').select('id').eq('project_id', projectId);
+      final res = await _c
+          .from('project_comments')
+          .select('id')
+          .eq('project_id', projectId);
       final ids = <String>[];
       for (final e in res as List<dynamic>) {
         if (e is! Map) continue;
@@ -976,14 +1042,18 @@ class GestaoProjetosRepository {
     String? observacao,
   }) async {
     final obs = observacao?.trim();
-    final row = await _c.from('task_checklist_items').insert({
-      'task_id': taskId,
-      'titulo': titulo.trim(),
-      'ordem': ordem,
-      if (dataPrazo != null)
-        'data_prazo': dataPrazo.toIso8601String().split('T').first,
-      if (obs != null && obs.isNotEmpty) 'observacao': obs,
-    }).select('id').single();
+    final row = await _c
+        .from('task_checklist_items')
+        .insert({
+          'task_id': taskId,
+          'titulo': titulo.trim(),
+          'ordem': ordem,
+          if (dataPrazo != null)
+            'data_prazo': dataPrazo.toIso8601String().split('T').first,
+          if (obs != null && obs.isNotEmpty) 'observacao': obs,
+        })
+        .select('id')
+        .single();
     final id = row['id'] as String;
     await registrarAuditoriaPlano(
       projectId: projectId,
@@ -1003,9 +1073,7 @@ class GestaoProjetosRepository {
       'concluido': item.concluido,
       'ordem': item.ordem,
       'arquivado_at': item.arquivadoAt?.toUtc().toIso8601String(),
-      'data_prazo': item.dataPrazo != null
-          ? item.dataPrazo!.toIso8601String().split('T').first
-          : null,
+      'data_prazo': item.dataPrazo?.toIso8601String().split('T').first,
       'observacao': (obs != null && obs.isNotEmpty) ? obs : null,
     }).eq('id', item.id);
   }

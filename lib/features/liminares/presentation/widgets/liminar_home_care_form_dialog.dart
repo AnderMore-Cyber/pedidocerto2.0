@@ -31,7 +31,8 @@ class _LiminarHomeCareFormBody extends StatefulWidget {
   final LiminarHomeCareForm? initial;
 
   @override
-  State<_LiminarHomeCareFormBody> createState() => _LiminarHomeCareFormBodyState();
+  State<_LiminarHomeCareFormBody> createState() =>
+      _LiminarHomeCareFormBodyState();
 }
 
 class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
@@ -131,7 +132,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
     if (v == null) return;
     setState(() {
       final o = _equipeLinhas[i];
-      _equipeLinhas[i] = HomeCareEquipeLinha(cargo: v, frequenciaPrevista: o.frequenciaPrevista);
+      _equipeLinhas[i] = HomeCareEquipeLinha(
+          cargo: v, frequenciaPrevista: o.frequenciaPrevista);
     });
   }
 
@@ -139,21 +141,26 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
     if (v == null) return;
     setState(() {
       final o = _equipeLinhas[i];
-      _equipeLinhas[i] = HomeCareEquipeLinha(cargo: o.cargo, frequenciaPrevista: v);
+      _equipeLinhas[i] =
+          HomeCareEquipeLinha(cargo: o.cargo, frequenciaPrevista: v);
     });
   }
 
   String _valorDropdownCargo(int i) {
     final linha = _equipeLinhas[i];
-    final opts = HomeCareEquipeCatalogo.opcoesProfissaoComValorLegado(linha.cargo);
-    if (linha.cargo.trim().isNotEmpty && opts.contains(linha.cargo)) return linha.cargo;
+    final opts =
+        HomeCareEquipeCatalogo.opcoesProfissaoComValorLegado(linha.cargo);
+    if (linha.cargo.trim().isNotEmpty && opts.contains(linha.cargo))
+      return linha.cargo;
     return opts.first;
   }
 
   String _valorDropdownFrequencia(int i) {
     final linha = _equipeLinhas[i];
-    final opts = HomeCareEquipeCatalogo.opcoesFrequenciaComValorLegado(linha.frequenciaPrevista);
-    if (linha.frequenciaPrevista.trim().isNotEmpty && opts.contains(linha.frequenciaPrevista)) {
+    final opts = HomeCareEquipeCatalogo.opcoesFrequenciaComValorLegado(
+        linha.frequenciaPrevista);
+    if (linha.frequenciaPrevista.trim().isNotEmpty &&
+        opts.contains(linha.frequenciaPrevista)) {
       return linha.frequenciaPrevista;
     }
     return opts.first;
@@ -198,7 +205,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
     setState(() {
       if (pick.catmed != null) {
         final m = pick.catmed!;
-        final nome = (m.descritivoTecnico != null && m.descritivoTecnico!.trim().isNotEmpty)
+        final nome = (m.descritivoTecnico != null &&
+                m.descritivoTecnico!.trim().isNotEmpty)
             ? m.descritivoTecnico!.trim()
             : (m.exemplos != null && m.exemplos!.trim().isNotEmpty
                 ? m.exemplos!.trim()
@@ -251,14 +259,18 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
 
   LiminarHomeCareForm _montarFormulario() {
     final equipe = _equipeLinhas
-        .where((e) => e.cargo.trim().isNotEmpty && e.frequenciaPrevista.trim().isNotEmpty)
-        .map((e) => HomeCareEquipeLinha(cargo: e.cargo.trim(), frequenciaPrevista: e.frequenciaPrevista.trim()))
+        .where((e) =>
+            e.cargo.trim().isNotEmpty && e.frequenciaPrevista.trim().isNotEmpty)
+        .map((e) => HomeCareEquipeLinha(
+            cargo: e.cargo.trim(),
+            frequenciaPrevista: e.frequenciaPrevista.trim()))
         .toList();
     final meds = <HomeCareMedicamentoLinha>[];
     for (var i = 0; i < _medNome.length; i++) {
       final freqT = _medFreqSel[i]?.trim();
       meds.add(HomeCareMedicamentoLinha(
-        medicamento: _medNome[i].text.trim().isEmpty ? null : _medNome[i].text.trim(),
+        medicamento:
+            _medNome[i].text.trim().isEmpty ? null : _medNome[i].text.trim(),
         posologiaFrequencia: freqT == null || freqT.isEmpty ? null : freqT,
         medicamentoFonte: _medFonte[i],
         catmedCodigoSiag: _medCatmedSiag[i],
@@ -272,8 +284,10 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
         tipoItem: n.tipoItem,
         opcoesTipo: n.opcoesTipo,
         dietaEnteralOuParenteral: _nutDietaTipo[i],
-        especificacaoMarca: _nutEsp[i].text.trim().isEmpty ? null : _nutEsp[i].text.trim(),
-        volumeFrequencia: _nutVol[i].text.trim().isEmpty ? null : _nutVol[i].text.trim(),
+        especificacaoMarca:
+            _nutEsp[i].text.trim().isEmpty ? null : _nutEsp[i].text.trim(),
+        volumeFrequencia:
+            _nutVol[i].text.trim().isEmpty ? null : _nutVol[i].text.trim(),
       ));
     }
     final mat = <HomeCareMaterialLinha>[];
@@ -329,10 +343,15 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
               Expanded(
                 child: Text(
                   'Home Care — formulário',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
-              IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context)),
             ],
           ),
         ),
@@ -350,12 +369,18 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
-                _secao(context, '2. Cronograma da Equipe Multidisciplinar', _buildEquipe()),
-                _secao(context, '3. Plano de Medicamentos (Prescrição Médica)', _buildMedicamentos()),
-                _secao(context, '4. Nutrição e Dietas (Enteral / Parenteral)', _buildNutricao()),
-                _secao(context, '5. Materiais e Insumos Hospitalares', _buildMateriais()),
-                _secao(context, '6. Equipamentos e Mobiliários', _buildEquipamentos()),
-                _secao(context, '7. Requisitos Operacionais (Checklist)', _buildChecklist()),
+                _secao(context, '2. Cronograma da Equipe Multidisciplinar',
+                    _buildEquipe()),
+                _secao(context, '3. Plano de Medicamentos (Prescrição Médica)',
+                    _buildMedicamentos()),
+                _secao(context, '4. Nutrição e Dietas (Enteral / Parenteral)',
+                    _buildNutricao()),
+                _secao(context, '5. Materiais e Insumos Hospitalares',
+                    _buildMateriais()),
+                _secao(context, '6. Equipamentos e Mobiliários',
+                    _buildEquipamentos()),
+                _secao(context, '7. Requisitos Operacionais (Checklist)',
+                    _buildChecklist()),
               ],
             ),
           ),
@@ -364,7 +389,9 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancelar')),
               const Spacer(),
               FilledButton(
                 onPressed: () => Navigator.pop(context, _montarFormulario()),
@@ -385,7 +412,9 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            Text(titulo,
+                style:
+                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
             const SizedBox(height: 10),
             child,
           ],
@@ -431,8 +460,10 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
               TableRow(
                 decoration: BoxDecoration(color: Colors.grey.shade200),
                 children: [
-                  _cellPad(const Text('Profissional', style: TextStyle(fontWeight: FontWeight.w700))),
-                  _cellPad(const Text('Frequência prevista', style: TextStyle(fontWeight: FontWeight.w700))),
+                  _cellPad(const Text('Profissional',
+                      style: TextStyle(fontWeight: FontWeight.w700))),
+                  _cellPad(const Text('Frequência prevista',
+                      style: TextStyle(fontWeight: FontWeight.w700))),
                   _cellPad(const SizedBox.shrink()),
                 ],
               ),
@@ -443,17 +474,22 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                       DropdownButtonFormField<String>(
                         isDense: true,
                         isExpanded: true,
-                        value: _valorDropdownCargo(i),
+                        initialValue: _valorDropdownCargo(i),
                         items: [
-                          for (final p
-                              in HomeCareEquipeCatalogo.opcoesProfissaoComValorLegado(_equipeLinhas[i].cargo))
-                            DropdownMenuItem(value: p, child: Text(p, overflow: TextOverflow.ellipsis)),
+                          for (final p in HomeCareEquipeCatalogo
+                              .opcoesProfissaoComValorLegado(
+                                  _equipeLinhas[i].cargo))
+                            DropdownMenuItem(
+                                value: p,
+                                child:
+                                    Text(p, overflow: TextOverflow.ellipsis)),
                         ],
                         onChanged: (v) => _setEquipeCargo(i, v),
                         decoration: const InputDecoration(
                           isDense: true,
                           border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                         ),
                       ),
                     ),
@@ -461,17 +497,22 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                       DropdownButtonFormField<String>(
                         isDense: true,
                         isExpanded: true,
-                        value: _valorDropdownFrequencia(i),
+                        initialValue: _valorDropdownFrequencia(i),
                         items: [
-                          for (final f
-                              in HomeCareEquipeCatalogo.opcoesFrequenciaComValorLegado(_equipeLinhas[i].frequenciaPrevista))
-                            DropdownMenuItem(value: f, child: Text(f, overflow: TextOverflow.ellipsis)),
+                          for (final f in HomeCareEquipeCatalogo
+                              .opcoesFrequenciaComValorLegado(
+                                  _equipeLinhas[i].frequenciaPrevista))
+                            DropdownMenuItem(
+                                value: f,
+                                child:
+                                    Text(f, overflow: TextOverflow.ellipsis)),
                         ],
                         onChanged: (v) => _setEquipeFrequencia(i, v),
                         decoration: const InputDecoration(
                           isDense: true,
                           border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                         ),
                       ),
                     ),
@@ -481,7 +522,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                         icon: const Icon(Icons.remove_circle_outline, size: 22),
                         tooltip: 'Remover',
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 36),
                       ),
                     ),
                   ],
@@ -492,7 +534,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
     );
   }
 
-  Widget _cellPad(Widget w) => Padding(padding: const EdgeInsets.all(6), child: w);
+  Widget _cellPad(Widget w) =>
+      Padding(padding: const EdgeInsets.all(6), child: w);
 
   Widget _buildMedicamentos() {
     return Column(
@@ -536,12 +579,14 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                                   ? IconButton(
                                       icon: const Icon(Icons.clear, size: 20),
                                       tooltip: 'Limpar medicamento',
-                                      onPressed: () => _limparMedicamentoHomeCare(i),
+                                      onPressed: () =>
+                                          _limparMedicamentoHomeCare(i),
                                     )
                                   : IconButton(
                                       icon: const Icon(Icons.search, size: 20),
                                       tooltip: 'Buscar',
-                                      onPressed: () => _buscarMedicamentoHomeCare(i),
+                                      onPressed: () =>
+                                          _buscarMedicamentoHomeCare(i),
                                     ),
                             ),
                             child: Text(
@@ -551,7 +596,9 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: _medNome[i].text.isEmpty ? Colors.grey.shade600 : null,
+                                color: _medNome[i].text.isEmpty
+                                    ? Colors.grey.shade600
+                                    : null,
                                 fontSize: 13,
                               ),
                             ),
@@ -562,7 +609,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                         const SizedBox(height: 6),
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
                             color: Colors.orange.shade50,
                             borderRadius: BorderRadius.circular(6),
@@ -571,12 +619,16 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.warning_amber_rounded, size: 18, color: Colors.orange.shade900),
+                              Icon(Icons.warning_amber_rounded,
+                                  size: 18, color: Colors.orange.shade900),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   'Não padronizado — item fora do CATMED/SIGTAP; requer atenção de técnico da área.',
-                                  style: TextStyle(fontSize: 11, height: 1.3, color: Colors.orange.shade900),
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.3,
+                                      color: Colors.orange.shade900),
                                 ),
                               ),
                             ],
@@ -588,7 +640,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                           _medFonte[i] == 'catmed'
                               ? 'CATMED · SIAG ${_medCatmedSiag[i] ?? ''}'
                               : 'SIGTAP · ${_medSigtapCo[i] ?? ''}',
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade700),
                         ),
                       ],
                     ],
@@ -600,9 +653,10 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                   child: DropdownButtonFormField<String?>(
                     isDense: true,
                     isExpanded: true,
-                    value: _valorPosologiaMedicamento(i),
+                    initialValue: _valorPosologiaMedicamento(i),
                     items: [
-                      for (final op in HomeCareMedicamentoCatalogo.opcoesPosologiaComValorLegado(_medFreqSel[i]))
+                      for (final op in HomeCareMedicamentoCatalogo
+                          .opcoesPosologiaComValorLegado(_medFreqSel[i]))
                         DropdownMenuItem<String?>(
                           value: op,
                           child: Text(
@@ -637,7 +691,8 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
         for (var i = 0; i < _base.nutricao.length; i++) ...[
           Align(
             alignment: Alignment.centerLeft,
-            child: Text(_base.nutricao[i].tipoItem, style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(_base.nutricao[i].tipoItem,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
           if (_base.nutricao[i].opcoesTipo.isNotEmpty)
             Padding(
@@ -666,12 +721,18 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
             ),
           TextField(
             controller: _nutEsp[i],
-            decoration: const InputDecoration(labelText: 'Especificação / marca', border: OutlineInputBorder(), isDense: true),
+            decoration: const InputDecoration(
+                labelText: 'Especificação / marca',
+                border: OutlineInputBorder(),
+                isDense: true),
           ),
           const SizedBox(height: 6),
           TextField(
             controller: _nutVol[i],
-            decoration: const InputDecoration(labelText: 'Volume e frequência', border: OutlineInputBorder(), isDense: true),
+            decoration: const InputDecoration(
+                labelText: 'Volume e frequência',
+                border: OutlineInputBorder(),
+                isDense: true),
           ),
           const Divider(height: 20),
         ],
@@ -691,19 +752,24 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
         TableRow(
           decoration: BoxDecoration(color: Colors.grey.shade200),
           children: [
-            _cellPad(const Text('Categoria', style: TextStyle(fontWeight: FontWeight.w700))),
-            _cellPad(const Text('Itens necessários (referência)', style: TextStyle(fontWeight: FontWeight.w700))),
-            _cellPad(const Text('Qtd. mês', style: TextStyle(fontWeight: FontWeight.w700))),
+            _cellPad(const Text('Categoria',
+                style: TextStyle(fontWeight: FontWeight.w700))),
+            _cellPad(const Text('Itens necessários (referência)',
+                style: TextStyle(fontWeight: FontWeight.w700))),
+            _cellPad(const Text('Qtd. mês',
+                style: TextStyle(fontWeight: FontWeight.w700))),
           ],
         ),
         for (var i = 0; i < _base.materiais.length; i++)
           TableRow(
             children: [
               _cellPad(Text(_base.materiais[i].categoria)),
-              _cellPad(Text(_base.materiais[i].itensReferencia, style: const TextStyle(fontSize: 12))),
+              _cellPad(Text(_base.materiais[i].itensReferencia,
+                  style: const TextStyle(fontSize: 12))),
               _cellPad(TextField(
                 controller: _matQtd[i],
-                decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    isDense: true, border: OutlineInputBorder()),
                 keyboardType: TextInputType.text,
               )),
             ],
@@ -724,10 +790,12 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_base.equipamentos[i].equipamento, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(_base.equipamentos[i].equipamento,
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       _base.equipamentos[i].modeloReferencia,
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
                     if (_base.equipamentos[i].permiteTipoCama) ...[
                       Row(

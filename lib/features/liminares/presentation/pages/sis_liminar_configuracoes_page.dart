@@ -33,13 +33,15 @@ String _siglaSetorNormalizada(String sigla) {
 }
 
 bool _setorEhReferenciaPastaAssessoramento(LiminarSetor s) {
-  return _kSetoresRefPastasAssessoramento.contains(_siglaSetorNormalizada(s.sigla));
+  return _kSetoresRefPastasAssessoramento
+      .contains(_siglaSetorNormalizada(s.sigla));
 }
 
 /// Um vínculo deste usuário em um setor (pode haver dois por setor: assessor + responsável).
 typedef _VinculoUsuarioSetor = ({LiminarSetor setor, _PapelVinculo papel});
 
-List<_VinculoUsuarioSetor> _vinculosDoUsuario(String uid, List<LiminarSetor> setores) {
+List<_VinculoUsuarioSetor> _vinculosDoUsuario(
+    String uid, List<LiminarSetor> setores) {
   final out = <_VinculoUsuarioSetor>[];
   for (final s in setores) {
     if (s.assessoresPastaUsuarioIds.contains(uid)) {
@@ -58,8 +60,9 @@ List<_VinculoUsuarioSetor> _vinculosDoUsuario(String uid, List<LiminarSetor> set
 }
 
 String _rotuloChipVinculo(LiminarSetor s, _PapelVinculo papel) {
-  final papelTxt =
-      papel == _PapelVinculo.assessorPasta ? 'Assessor da pasta' : 'Responsável do setor';
+  final papelTxt = papel == _PapelVinculo.assessorPasta
+      ? 'Assessor da pasta'
+      : 'Responsável do setor';
   final p = s.assessoramentoPasta;
   final onde = p != null ? '${s.sigla} · Pasta $p' : s.sigla;
   return '$papelTxt · $onde';
@@ -75,8 +78,10 @@ class SisLiminarConfiguracoesPage extends StatefulWidget {
   });
 
   final LiminaresRepository? repo;
+
   /// Quem está na tela (admin global ou admin do módulo jurídico).
   final UsuarioModel? usuarioLogado;
+
   /// Após gravar [UsuarioModel.sisLiminarGerenteModulo] (ex.: recarregar rodapé do shell).
   final VoidCallback? onGerenteModuloAlterado;
 
@@ -85,7 +90,8 @@ class SisLiminarConfiguracoesPage extends StatefulWidget {
       _SisLiminarConfiguracoesPageState();
 }
 
-class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPage> {
+class _SisLiminarConfiguracoesPageState
+    extends State<SisLiminarConfiguracoesPage> {
   String _antec = '24';
   bool e = true, u = true, el = true;
   bool just = true;
@@ -106,7 +112,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
     if (widget.repo == null) {
       return _AssessoresSnapshot(usuarios: usuarios, setores: null);
     }
-    final setores = await widget.repo!.listarSetoresLiminar(apenasAtivos: false);
+    final setores =
+        await widget.repo!.listarSetoresLiminar(apenasAtivos: false);
     return _AssessoresSnapshot(usuarios: usuarios, setores: setores);
   }
 
@@ -149,7 +156,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       showDragHandle: true,
       backgroundColor: SisLiminarTheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(SisLiminarTheme.radiusLg)),
+        borderRadius: BorderRadius.vertical(
+            top: Radius.circular(SisLiminarTheme.radiusLg)),
       ),
       builder: (ctx) {
         final ordenados = [...setoresFiltrados]
@@ -165,7 +173,10 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                   papel == _PapelVinculo.assessorPasta
                       ? 'Vincular como assessor da pasta'
                       : 'Vincular como responsável do setor',
-                  style: Theme.of(ctx).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
               Padding(
@@ -176,21 +187,25 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                 ),
               ),
               SizedBox(
-                height: (MediaQuery.sizeOf(ctx).height * 0.42).clamp(220.0, 420.0),
+                height:
+                    (MediaQuery.sizeOf(ctx).height * 0.42).clamp(220.0, 420.0),
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
                   itemCount: ordenados.length,
-                  separatorBuilder: (_, __) => Divider(height: 1, color: SisLiminarTheme.outline),
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: SisLiminarTheme.outline),
                   itemBuilder: (c, i) {
                     final s = ordenados[i];
                     final ja = papel == _PapelVinculo.assessorPasta
                         ? s.assessoresPastaUsuarioIds.contains(uid)
                         : s.responsaveisSetorUsuarioIds.contains(uid);
                     return ListTile(
-                      title: Text(s.sigla, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      title: Text(s.sigla,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text(_rotuloSetorLista(s)),
                       trailing: ja
-                          ? Icon(Icons.check_circle, color: SisLiminarTheme.success, size: 22)
+                          ? const Icon(Icons.check_circle,
+                              color: SisLiminarTheme.success, size: 22)
                           : null,
                       onTap: () => Navigator.pop(ctx, s),
                     );
@@ -218,12 +233,14 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
 
     if (papel == _PapelVinculo.assessorPasta) {
       if (setor.assessoresPastaUsuarioIds.contains(uid)) {
-        _snackAviso(context, '${usuario.nome.split(' ').first} já é assessor da pasta em ${setor.sigla}.');
+        _snackAviso(context,
+            '${usuario.nome.split(' ').first} já é assessor da pasta em ${setor.sigla}.');
         return;
       }
     } else {
       if (setor.responsaveisSetorUsuarioIds.contains(uid)) {
-        _snackAviso(context, '${usuario.nome.split(' ').first} já é responsável do setor em ${setor.sigla}.');
+        _snackAviso(context,
+            '${usuario.nome.split(' ').first} já é responsável do setor em ${setor.sigla}.');
         return;
       }
     }
@@ -391,7 +408,9 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       SnackBar(
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFF166534),
-        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+        content: Text(texto,
+            style:
+                const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
       ),
     );
   }
@@ -401,7 +420,9 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       SnackBar(
         behavior: SnackBarBehavior.floating,
         backgroundColor: SisLiminarTheme.sidebarBg,
-        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+        content: Text(texto,
+            style:
+                const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
       ),
     );
   }
@@ -412,7 +433,9 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFFB91C1C),
         duration: const Duration(seconds: 8),
-        content: Text(texto, style: const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
+        content: Text(texto,
+            style:
+                const TextStyle(color: SisLiminarTheme.onDark, height: 1.35)),
       ),
     );
   }
@@ -492,17 +515,19 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                     style: FilledButton.styleFrom(
                       backgroundColor: SisLiminarTheme.sidebarBg,
                       foregroundColor: SisLiminarTheme.onDark,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 14),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusMd),
                       ),
                     ),
                     onPressed: () {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
+                        const SnackBar(
                           behavior: SnackBarBehavior.floating,
                           backgroundColor: SisLiminarTheme.sidebarBg,
-                          content: const Text(
+                          content: Text(
                             'Preferências locais da tela salvas. '
                             'Dados de liminares ficam no Supabase (`liminares`).',
                             style: TextStyle(
@@ -557,7 +582,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       context,
       icon: Icons.apartment_outlined,
       title: 'Setores das pastas',
-      subtitle: 'SAF, ATCRUE, HOME CARE, CRIDAC e NAJ — vínculo com pastas de assessoramento 1–5.',
+      subtitle:
+          'SAF, ATCRUE, HOME CARE, CRIDAC e NAJ — vínculo com pastas de assessoramento 1–5.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -566,7 +592,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
             icon: Icons.groups_outlined,
             iconBg: const Color(0xFFBEE3F8),
             title: 'Gerenciar setores e assessores',
-            subtitle: 'Pastas, descrição, competências, assessores e responsáveis.',
+            subtitle:
+                'Pastas, descrição, competências, assessores e responsáveis.',
             onTap: () {
               Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
@@ -581,11 +608,13 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
             icon: Icons.inventory_2_outlined,
             iconBg: const Color(0xFFFDE68A),
             title: 'Padronizar insumos (manual)',
-            subtitle: 'Corrigir texto em todas as liminares e unificar duplicatas.',
+            subtitle:
+                'Corrigir texto em todas as liminares e unificar duplicatas.',
             onTap: () {
               Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
-                  builder: (ctx) => SisLiminarInsumoPadronizacaoPage(repo: widget.repo!),
+                  builder: (ctx) =>
+                      SisLiminarInsumoPadronizacaoPage(repo: widget.repo!),
                 ),
               );
             },
@@ -600,7 +629,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       context,
       icon: Icons.notifications_active_outlined,
       title: 'Alertas',
-      subtitle: 'Antecedência e horários de verificação (preferências locais desta tela).',
+      subtitle:
+          'Antecedência e horários de verificação (preferências locais desta tela).',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -647,7 +677,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF065F46),
                 ),
-                side: BorderSide(color: SisLiminarTheme.success.withValues(alpha: 0.45)),
+                side: BorderSide(
+                    color: SisLiminarTheme.success.withValues(alpha: 0.45)),
                 onSelected: (_) {},
               );
             }),
@@ -696,7 +727,9 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
           const SizedBox(height: 12),
           _diaRow('Eletivo', '10', el, (v) => setState(() => el = v)),
           const SizedBox(height: 8),
-          Divider(height: 28, color: SisLiminarTheme.outline.withValues(alpha: 0.8)),
+          Divider(
+              height: 28,
+              color: SisLiminarTheme.outline.withValues(alpha: 0.8)),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: just,
@@ -760,11 +793,16 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                 InputChip(
                   label: Text(
                     _rotuloChipVinculo(item.setor, item.papel),
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, height: 1.25),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25),
                   ),
-                  deleteIcon: podeEditar ? const Icon(Icons.close, size: 16) : null,
+                  deleteIcon:
+                      podeEditar ? const Icon(Icons.close, size: 16) : null,
                   onDeleted: podeEditar
-                      ? () => _removerVinculo(context, u, item.setor, item.papel)
+                      ? () =>
+                          _removerVinculo(context, u, item.setor, item.papel)
                       : null,
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -790,8 +828,7 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       context,
       icon: Icons.badge_outlined,
       title: 'Assessores (Gestão Jurídica)',
-      subtitle:
-          'Usuários com cadastro aprovado e módulo liberado. '
+      subtitle: 'Usuários com cadastro aprovado e módulo liberado. '
           'Administradores podem atribuir o perfil Gerente do módulo (visão integral) ou vínculos por setor. '
           'Assessor / responsável: chips abaixo com ✕ para remover.',
       child: FutureBuilder<_AssessoresSnapshot>(
@@ -834,11 +871,15 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     'Vínculo rápido a setores requer o repositório de liminares (tela disponível apenas no contexto completo do SisLiminar).',
-                    style: TextStyle(fontSize: 12, height: 1.35, color: Colors.orange.shade900),
+                    style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: Colors.orange.shade900),
                   ),
                 ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
@@ -846,7 +887,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.verified_outlined, size: 18, color: SisLiminarTheme.primaryBlue),
+                    const Icon(Icons.verified_outlined,
+                        size: 18, color: SisLiminarTheme.primaryBlue),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -876,7 +918,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                     itemBuilder: (context, i) {
                       final u = list[i];
                       return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 10, horizontal: 4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -885,7 +928,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                               children: [
                                 CircleAvatar(
                                   radius: 22,
-                                  backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
+                                  backgroundColor: SisLiminarTheme.primaryBlue
+                                      .withValues(alpha: 0.12),
                                   child: Text(
                                     _iniciais(u.nome),
                                     style: const TextStyle(
@@ -898,17 +942,24 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         u.nome,
-                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15),
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
                                         [
-                                          if (u.email != null && u.email!.isNotEmpty) u.email!,
-                                          if (u.cargo != null && u.cargo!.isNotEmpty) u.cargo!,
+                                          if (u.email != null &&
+                                              u.email!.isNotEmpty)
+                                            u.email!,
+                                          if (u.cargo != null &&
+                                              u.cargo!.isNotEmpty)
+                                            u.cargo!,
                                         ].join(' · '),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
@@ -923,8 +974,11 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                 ),
                                 Chip(
                                   label: const Text('Jurídico'),
-                                  backgroundColor: SisLiminarTheme.success.withValues(alpha: 0.15),
-                                  side: BorderSide(color: SisLiminarTheme.success.withValues(alpha: 0.4)),
+                                  backgroundColor: SisLiminarTheme.success
+                                      .withValues(alpha: 0.15),
+                                  side: BorderSide(
+                                      color: SisLiminarTheme.success
+                                          .withValues(alpha: 0.4)),
                                   labelStyle: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
@@ -967,10 +1021,11 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                             false,
                                           )
                                       : null,
-                                  backgroundColor:
-                                      Colors.amber.shade50.withValues(alpha: 0.85),
+                                  backgroundColor: Colors.amber.shade50
+                                      .withValues(alpha: 0.85),
                                   side: BorderSide(
-                                    color: Colors.amber.shade800.withValues(alpha: 0.45),
+                                    color: Colors.amber.shade800
+                                        .withValues(alpha: 0.45),
                                   ),
                                   visualDensity: VisualDensity.compact,
                                   materialTapTargetSize:
@@ -998,8 +1053,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                     label: const Text('Gerente do módulo'),
                                     style: FilledButton.styleFrom(
                                       foregroundColor: Colors.grey.shade900,
-                                      backgroundColor:
-                                          Colors.amber.shade50.withValues(alpha: 0.95),
+                                      backgroundColor: Colors.amber.shade50
+                                          .withValues(alpha: 0.95),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
                                         vertical: 10,
@@ -1018,15 +1073,22 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                   icon: Icon(
                                     Icons.folder_shared_outlined,
                                     size: 18,
-                                    color: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    color: podeVincular
+                                        ? SisLiminarTheme.sidebarBg
+                                        : Colors.grey,
                                   ),
                                   label: const Text('Assessor da pasta'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    foregroundColor: podeVincular
+                                        ? SisLiminarTheme.sidebarBg
+                                        : Colors.grey,
                                     side: BorderSide(
-                                      color: podeVincular ? SisLiminarTheme.outline : Colors.grey.shade300,
+                                      color: podeVincular
+                                          ? SisLiminarTheme.outline
+                                          : Colors.grey.shade300,
                                     ),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
                                   ),
                                 ),
                                 OutlinedButton.icon(
@@ -1041,15 +1103,22 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                                   icon: Icon(
                                     Icons.manage_accounts_outlined,
                                     size: 18,
-                                    color: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    color: podeVincular
+                                        ? SisLiminarTheme.sidebarBg
+                                        : Colors.grey,
                                   ),
                                   label: const Text('Responsável do setor'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: podeVincular ? SisLiminarTheme.sidebarBg : Colors.grey,
+                                    foregroundColor: podeVincular
+                                        ? SisLiminarTheme.sidebarBg
+                                        : Colors.grey,
                                     side: BorderSide(
-                                      color: podeVincular ? SisLiminarTheme.outline : Colors.grey.shade300,
+                                      color: podeVincular
+                                          ? SisLiminarTheme.outline
+                                          : Colors.grey.shade300,
                                     ),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
                                   ),
                                 ),
                               ],
@@ -1116,7 +1185,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
       value: value,
       onChanged: onChanged,
       controlAffinity: ListTileControlAffinity.leading,
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14)),
+      title: Text(title,
+          style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14)),
     );
   }
 
@@ -1154,9 +1224,11 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                    borderRadius:
+                        BorderRadius.circular(SisLiminarTheme.radiusSm),
                   ),
-                  child: Icon(icon, color: SisLiminarTheme.primaryBlue, size: 22),
+                  child:
+                      Icon(icon, color: SisLiminarTheme.primaryBlue, size: 22),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -1165,10 +1237,11 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
                     children: [
                       Text(
                         title,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF0F172A),
-                            ),
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A),
+                                ),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -1185,7 +1258,9 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
               ],
             ),
             const SizedBox(height: 20),
-            Divider(height: 1, color: SisLiminarTheme.outline.withValues(alpha: 0.85)),
+            Divider(
+                height: 1,
+                color: SisLiminarTheme.outline.withValues(alpha: 0.85)),
             const SizedBox(height: 18),
             child,
           ],
@@ -1262,15 +1337,16 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
           : const Color(0xFFF8FAFC),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
-        borderSide: BorderSide(color: SisLiminarTheme.outline),
+        borderSide: const BorderSide(color: SisLiminarTheme.outline),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
-        borderSide: BorderSide(color: SisLiminarTheme.outline),
+        borderSide: const BorderSide(color: SisLiminarTheme.outline),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
-        borderSide: const BorderSide(color: SisLiminarTheme.primaryBlue, width: 1.5),
+        borderSide:
+            const BorderSide(color: SisLiminarTheme.primaryBlue, width: 1.5),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
     );
@@ -1295,7 +1371,8 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
               isDense: true,
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
               ),
@@ -1314,7 +1391,12 @@ class _SisLiminarConfiguracoesPageState extends State<SisLiminarConfiguracoesPag
   }
 
   String _iniciais(String nome) {
-    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    final p = nome
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .toList();
     if (p.isEmpty) return '?';
     return p.map((e) => e[0].toUpperCase()).join();
   }

@@ -61,7 +61,9 @@ String _mensagemErroSalvarSetor(Object e) {
   }
   var s = e.toString();
   if (s.startsWith('Exception: ')) s = s.substring(11);
-  return s.trim().isNotEmpty ? s.trim() : 'Erro desconhecido ao salvar o setor.';
+  return s.trim().isNotEmpty
+      ? s.trim()
+      : 'Erro desconhecido ao salvar o setor.';
 }
 
 /// Resultado do diálogo de edição (campos persistidos em `liminar_setores`).
@@ -107,7 +109,8 @@ class _LiminarSetorEditorDialog extends StatefulWidget {
   final List<UsuarioModel> todosUsuariosParaNome;
 
   @override
-  State<_LiminarSetorEditorDialog> createState() => _LiminarSetorEditorDialogState();
+  State<_LiminarSetorEditorDialog> createState() =>
+      _LiminarSetorEditorDialogState();
 }
 
 class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
@@ -126,7 +129,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
   bool _salvando = false;
 
   bool get _bloqueiaEstrutura =>
-      widget.existente != null && _setorEstruturaOficial(widget.existente!.sigla);
+      widget.existente != null &&
+      _setorEstruturaOficial(widget.existente!.sigla);
 
   @override
   void initState() {
@@ -137,11 +141,15 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
     _comp = TextEditingController(text: e?.competencias ?? '');
     _cat = TextEditingController(text: e?.categoria ?? '');
     _ord = TextEditingController(text: e != null ? '${e.sortOrder}' : '0');
-    _contatoNome = TextEditingController(text: e?.assessorPastaContatoNome ?? '');
-    _contatoEmail = TextEditingController(text: e?.assessorPastaContatoEmail ?? '');
+    _contatoNome =
+        TextEditingController(text: e?.assessorPastaContatoNome ?? '');
+    _contatoEmail =
+        TextEditingController(text: e?.assessorPastaContatoEmail ?? '');
     _pasta = e?.assessoramentoPasta;
-    _assessoresIds = List<String>.from(e?.assessoresPastaUsuarioIds ?? const []);
-    _responsaveisIds = List<String>.from(e?.responsaveisSetorUsuarioIds ?? const []);
+    _assessoresIds =
+        List<String>.from(e?.assessoresPastaUsuarioIds ?? const []);
+    _responsaveisIds =
+        List<String>.from(e?.responsaveisSetorUsuarioIds ?? const []);
     _ativo = e?.ativo ?? true;
   }
 
@@ -163,7 +171,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
     required void Function(String id) onAdd,
   }) async {
     final dispo = widget.usuariosJuridico
-        .where((u) => u.id != null && u.id!.isNotEmpty && !jaEscolhidos.contains(u.id))
+        .where((u) =>
+            u.id != null && u.id!.isNotEmpty && !jaEscolhidos.contains(u.id))
         .toList();
     if (dispo.isEmpty) {
       if (mounted) {
@@ -193,7 +202,10 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
                 titulo,
-                style: Theme.of(ctx).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                style: Theme.of(ctx)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
             SizedBox(
@@ -205,7 +217,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   return ListTile(
                     title: Text(u.nome),
                     subtitle: u.email != null && u.email!.trim().isNotEmpty
-                        ? Text(u.email!, maxLines: 1, overflow: TextOverflow.ellipsis)
+                        ? Text(u.email!,
+                            maxLines: 1, overflow: TextOverflow.ellipsis)
                         : null,
                     onTap: () => Navigator.pop(ctx, u.id),
                   );
@@ -326,12 +339,16 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
       children: [
         Text(
           titulo,
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF0F172A)),
+          style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 4),
         Text(
           subtitulo,
-          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700),
+          style: TextStyle(
+              fontSize: 12, height: 1.35, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 10),
         Container(
@@ -345,7 +362,10 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
           child: ids.isEmpty
               ? Text(
                   'Nenhum selecionado.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                      fontStyle: FontStyle.italic),
                 )
               : Wrap(
                   spacing: 6,
@@ -353,7 +373,9 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   children: [
                     for (final id in ids)
                       InputChip(
-                        label: Text(_nomeUsuario(widget.todosUsuariosParaNome, id) ?? id),
+                        label: Text(
+                            _nomeUsuario(widget.todosUsuariosParaNome, id) ??
+                                id),
                         onDeleted: () => setState(() => onRemover(id)),
                       ),
                   ],
@@ -368,7 +390,7 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
             label: const Text('Adicionar'),
             style: OutlinedButton.styleFrom(
               foregroundColor: SisLiminarTheme.sidebarBg,
-              side: BorderSide(color: SisLiminarTheme.outline),
+              side: const BorderSide(color: SisLiminarTheme.outline),
             ),
           ),
         ),
@@ -380,7 +402,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg)),
       backgroundColor: SisLiminarTheme.surface,
       titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
       contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
@@ -395,7 +418,9 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
               borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
             ),
             child: Icon(
-              widget.existente == null ? Icons.add_circle_outline : Icons.edit_outlined,
+              widget.existente == null
+                  ? Icons.add_circle_outline
+                  : Icons.edit_outlined,
               color: SisLiminarTheme.primaryBlue,
               size: 22,
             ),
@@ -449,7 +474,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   ),
                   textCapitalization: TextCapitalization.characters,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Informe a sigla.';
+                    if (v == null || v.trim().isEmpty)
+                      return 'Informe a sigla.';
                     return null;
                   },
                 ),
@@ -462,7 +488,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                     border: OutlineInputBorder(),
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Informe a descrição.';
+                    if (v == null || v.trim().isEmpty)
+                      return 'Informe a descrição.';
                     return null;
                   },
                 ),
@@ -498,13 +525,17 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   decoration: InputDecoration(
                     labelText: 'Ordem de exibição',
                     border: const OutlineInputBorder(),
-                    helperText: _bloqueiaEstrutura ? 'Ordem fixa para setor oficial.' : null,
+                    helperText: _bloqueiaEstrutura
+                        ? 'Ordem fixa para setor oficial.'
+                        : null,
                   ),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Informe um número.';
-                    if (int.tryParse(v.trim()) == null) return 'Número inválido.';
+                    if (v == null || v.trim().isEmpty)
+                      return 'Informe um número.';
+                    if (int.tryParse(v.trim()) == null)
+                      return 'Número inválido.';
                     return null;
                   },
                 ),
@@ -521,20 +552,30 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   ),
                   items: const [
                     DropdownMenuItem<int?>(value: null, child: Text('Nenhuma')),
-                    DropdownMenuItem(value: 1, child: Text('Pasta 1 — Medicamentos e Insumos')),
-                    DropdownMenuItem(value: 2, child: Text('Pasta 2 — Procedimento')),
-                    DropdownMenuItem(value: 3, child: Text('Pasta 3 — Home Care')),
-                    DropdownMenuItem(value: 4, child: Text('Pasta 4 — Acolhimento')),
-                    DropdownMenuItem(value: 5, child: Text('Pasta 5 — Especialidade Médica')),
+                    DropdownMenuItem(
+                        value: 1,
+                        child: Text('Pasta 1 — Medicamentos e Insumos')),
+                    DropdownMenuItem(
+                        value: 2, child: Text('Pasta 2 — Procedimento')),
+                    DropdownMenuItem(
+                        value: 3, child: Text('Pasta 3 — Home Care')),
+                    DropdownMenuItem(
+                        value: 4, child: Text('Pasta 4 — Acolhimento')),
+                    DropdownMenuItem(
+                        value: 5,
+                        child: Text('Pasta 5 — Especialidade Médica')),
                   ],
-                  onChanged: _bloqueiaEstrutura ? null : (v) => setState(() => _pasta = v),
+                  onChanged: _bloqueiaEstrutura
+                      ? null
+                      : (v) => setState(() => _pasta = v),
                 ),
                 const SizedBox(height: 20),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                    borderRadius:
+                        BorderRadius.circular(SisLiminarTheme.radiusSm),
                     border: Border.all(color: SisLiminarTheme.outline),
                   ),
                   child: Column(
@@ -552,7 +593,10 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                         'Lista restrita a quem tem acesso a «${ModuloSistema.titulo(ModuloSistema.juridicaSes)}» '
                         '(${ModuloSistema.juridicaSes}). O assessor da pasta acompanha e encaminha; o responsável '
                         'do setor responde formalmente na pasta.',
-                        style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade800),
+                        style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: Colors.grey.shade800),
                       ),
                     ],
                   ),
@@ -560,7 +604,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                 const SizedBox(height: 14),
                 _secaoMultiplos(
                   titulo: 'Assessores da pasta',
-                  subtitulo: 'Podem registrar leitura da pasta ao abrir a liminar.',
+                  subtitulo:
+                      'Podem registrar leitura da pasta ao abrir a liminar.',
                   ids: _assessoresIds,
                   onAdicionar: () => _escolherUsuario(
                     titulo: 'Adicionar assessor da pasta',
@@ -572,14 +617,16 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                 const SizedBox(height: 16),
                 _secaoMultiplos(
                   titulo: 'Responsáveis do setor (nesta pasta)',
-                  subtitulo: 'Podem registrar recebimento da pasta ao abrir a liminar.',
+                  subtitulo:
+                      'Podem registrar recebimento da pasta ao abrir a liminar.',
                   ids: _responsaveisIds,
                   onAdicionar: () => _escolherUsuario(
                     titulo: 'Adicionar responsável do setor',
                     jaEscolhidos: _responsaveisIds,
                     onAdd: (id) => setState(() => _responsaveisIds.add(id)),
                   ),
-                  onRemover: (id) => setState(() => _responsaveisIds.remove(id)),
+                  onRemover: (id) =>
+                      setState(() => _responsaveisIds.remove(id)),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -602,7 +649,8 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Ativo'),
-                  subtitle: const Text('Setores inativos não aparecem na nova liminar.'),
+                  subtitle: const Text(
+                      'Setores inativos não aparecem na nova liminar.'),
                   value: _ativo,
                   onChanged: (b) => setState(() => _ativo = b),
                 ),
@@ -658,7 +706,8 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
     _future = _carregar();
   }
 
-  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})> _carregar() async {
+  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})>
+      _carregar() async {
     final setores = await widget.repo.listarSetoresLiminar(apenasAtivos: false);
     final usuarios = await UsuarioRepository().getUsuarios();
     return (setores: setores, usuarios: usuarios);
@@ -692,10 +741,10 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
     if (salvou != true || !mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF2E7D32),
+      const SnackBar(
+        backgroundColor: Color(0xFF2E7D32),
         behavior: SnackBarBehavior.floating,
-        content: const Text(
+        content: Text(
           'Setor salvo.',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
@@ -730,7 +779,9 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                   width: 4,
                   margin: const EdgeInsets.only(right: 14),
                   decoration: BoxDecoration(
-                    color: s.ativo ? SisLiminarTheme.primaryBlue : Colors.grey.shade400,
+                    color: s.ativo
+                        ? SisLiminarTheme.primaryBlue
+                        : Colors.grey.shade400,
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -747,18 +798,22 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 17,
-                                color: s.ativo ? const Color(0xFF0F172A) : Colors.grey,
+                                color: s.ativo
+                                    ? const Color(0xFF0F172A)
+                                    : Colors.grey,
                                 letterSpacing: -0.02,
                               ),
                             ),
                           ),
                           if (!s.ativo)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
                                 color: Colors.orange.shade50,
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.orange.shade200),
+                                border:
+                                    Border.all(color: Colors.orange.shade200),
                               ),
                               child: Text(
                                 'Inativo',
@@ -787,22 +842,29 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                         children: [
                           if (s.categoria != null && s.categoria!.isNotEmpty)
                             Chip(
-                              label: Text(s.categoria!, style: const TextStyle(fontSize: 11)),
+                              label: Text(s.categoria!,
+                                  style: const TextStyle(fontSize: 11)),
                               visualDensity: VisualDensity.compact,
                               backgroundColor: SisLiminarTheme.pageBg,
-                              side: BorderSide(color: SisLiminarTheme.outline),
+                              side: const BorderSide(
+                                  color: SisLiminarTheme.outline),
                               padding: EdgeInsets.zero,
                             ),
                           if (s.assessoramentoPasta != null)
                             Chip(
-                              avatar: Icon(Icons.folder_open_outlined, size: 14, color: SisLiminarTheme.primaryBlue),
+                              avatar: const Icon(Icons.folder_open_outlined,
+                                  size: 14, color: SisLiminarTheme.primaryBlue),
                               label: Text(
                                 'Pasta ${s.assessoramentoPasta}',
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w700),
                               ),
                               visualDensity: VisualDensity.compact,
-                              backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.08),
-                              side: BorderSide(color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.25)),
+                              backgroundColor: SisLiminarTheme.primaryBlue
+                                  .withValues(alpha: 0.08),
+                              side: BorderSide(
+                                  color: SisLiminarTheme.primaryBlue
+                                      .withValues(alpha: 0.25)),
                               padding: EdgeInsets.zero,
                             ),
                         ],
@@ -823,12 +885,16 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                         titulo: 'Responsáveis do setor',
                         texto: nr,
                       ),
-                      if (s.assessorPastaContatoNome != null && s.assessorPastaContatoNome!.isNotEmpty) ...[
+                      if (s.assessorPastaContatoNome != null &&
+                          s.assessorPastaContatoNome!.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
                           'Contato: ${s.assessorPastaContatoNome}'
                           '${(s.assessorPastaContatoEmail != null && s.assessorPastaContatoEmail!.isNotEmpty) ? ' · ${s.assessorPastaContatoEmail}' : ''}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.35),
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
+                              height: 1.35),
                         ),
                       ],
                     ],
@@ -843,7 +909,8 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                       showDragHandle: true,
                       backgroundColor: SisLiminarTheme.surface,
                       shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(SisLiminarTheme.radiusLg)),
+                        borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(SisLiminarTheme.radiusLg)),
                       ),
                       builder: (ctx) => Padding(
                         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
@@ -853,14 +920,20 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                             children: [
                               Text(
                                 s.sigla,
-                                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                                style: Theme.of(ctx)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w800),
                               ),
                               const SizedBox(height: 12),
-                              Text(s.descricao, style: const TextStyle(height: 1.4)),
+                              Text(s.descricao,
+                                  style: const TextStyle(height: 1.4)),
                               const SizedBox(height: 16),
                               Text(
                                 'Competências',
-                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade800),
                               ),
                               const SizedBox(height: 6),
                               Text(
@@ -870,14 +943,18 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                               const SizedBox(height: 16),
                               Text(
                                 'Assessores da pasta',
-                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade800),
                               ),
                               const SizedBox(height: 6),
                               Text(na, style: const TextStyle(height: 1.45)),
                               const SizedBox(height: 12),
                               Text(
                                 'Responsáveis do setor',
-                                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.grey.shade800),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade800),
                               ),
                               const SizedBox(height: 6),
                               Text(nr, style: const TextStyle(height: 1.45)),
@@ -976,8 +1053,11 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
           final list = List<LiminarSetor>.from(data?.setores ?? []);
           final usuarios = data?.usuarios ?? const <UsuarioModel>[];
 
-          final responsaveis = list.where((s) => s.assessoramentoPasta != null).toList()
-            ..sort((a, b) => a.assessoramentoPasta!.compareTo(b.assessoramentoPasta!));
+          final responsaveis = list
+              .where((s) => s.assessoramentoPasta != null)
+              .toList()
+            ..sort((a, b) =>
+                a.assessoramentoPasta!.compareTo(b.assessoramentoPasta!));
 
           if (list.isEmpty) {
             return Center(
@@ -1042,14 +1122,16 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: SisLiminarTheme.surface,
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                    borderRadius:
+                        BorderRadius.circular(SisLiminarTheme.radiusMd),
                     border: Border.all(color: SisLiminarTheme.outline),
                     boxShadow: SisLiminarTheme.cardShadow,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.info_outline_rounded, color: SisLiminarTheme.primaryBlue, size: 22),
+                      const Icon(Icons.info_outline_rounded,
+                          color: SisLiminarTheme.primaryBlue, size: 22),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -1073,18 +1155,23 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusSm),
                         border: Border.all(color: Colors.orange.shade200),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.warning_amber_rounded, color: Colors.orange.shade900, size: 20),
+                          Icon(Icons.warning_amber_rounded,
+                              color: Colors.orange.shade900, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Nenhum usuário com módulo ${ModuloSistema.titulo(ModuloSistema.juridicaSes)} — '
                               'libere o módulo em cadastro/aprovação para preencher os papéis.',
-                              style: TextStyle(fontSize: 12.5, height: 1.4, color: Colors.orange.shade900),
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  color: Colors.orange.shade900),
                             ),
                           ),
                         ],
@@ -1092,7 +1179,8 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                     ),
                   ),
                 const SizedBox(height: 18),
-                ...responsaveis.expand((s) => [_setorCard(s, usuarios), const SizedBox(height: 12)]),
+                ...responsaveis.expand((s) =>
+                    [_setorCard(s, usuarios), const SizedBox(height: 12)]),
               ],
             ),
           );

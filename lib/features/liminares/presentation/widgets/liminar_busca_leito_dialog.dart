@@ -4,7 +4,8 @@ import '../../domain/liminar_busca_leito.dart';
 import '../sis_liminar_theme.dart';
 
 /// Fluxo **Busca por leito** → dados classificados por CNES; pasta de assessoramento 2 (ATCRUE).
-Future<LiminarBuscaLeitoSelecao?> showLiminarBuscaLeitoDialog(BuildContext context) {
+Future<LiminarBuscaLeitoSelecao?> showLiminarBuscaLeitoDialog(
+    BuildContext context) {
   return showDialog<LiminarBuscaLeitoSelecao>(
     context: context,
     barrierDismissible: false,
@@ -16,7 +17,8 @@ class _LiminarBuscaLeitoDialog extends StatefulWidget {
   const _LiminarBuscaLeitoDialog();
 
   @override
-  State<_LiminarBuscaLeitoDialog> createState() => _LiminarBuscaLeitoDialogState();
+  State<_LiminarBuscaLeitoDialog> createState() =>
+      _LiminarBuscaLeitoDialogState();
 }
 
 class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
@@ -24,7 +26,13 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
 
   LiminarBuscaLeitoInternacaoLinha? _internacaoSel;
 
-  ({String id, String nome, String? aplicacao, bool pedeNivelUt, bool pedeUco})? _compSel;
+  ({
+    String id,
+    String nome,
+    String? aplicacao,
+    bool pedeNivelUt,
+    bool pedeUco
+  })? _compSel;
   String? _utiNivel;
   String? _ucoVariante;
 
@@ -48,24 +56,25 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
               Text(
                 'Escolha o grupo de leito conforme o CNES. A solicitação seguirá para a pasta '
                 'Procedimento (ATCRUE).',
-                style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+                style: TextStyle(
+                    fontSize: 12, height: 1.35, color: Colors.grey.shade800),
               ),
               const SizedBox(height: 12),
               SegmentedButton<LiminarBuscaLeitoMacro>(
-                segments: [
+                segments: const [
                   ButtonSegment(
                     value: LiminarBuscaLeitoMacro.internacao,
-                    label: const Text('Internação', style: TextStyle(fontSize: 11)),
+                    label: Text('Internação', style: TextStyle(fontSize: 11)),
                     tooltip: 'Grupos 01–05',
                   ),
                   ButtonSegment(
                     value: LiminarBuscaLeitoMacro.complementarCritico,
-                    label: const Text('Críticos', style: TextStyle(fontSize: 11)),
+                    label: Text('Críticos', style: TextStyle(fontSize: 11)),
                     tooltip: 'UTI / UCI / UCIN',
                   ),
                   ButtonSegment(
                     value: LiminarBuscaLeitoMacro.hospitalDia,
-                    label: const Text('Hosp. Dia', style: TextStyle(fontSize: 11)),
+                    label: Text('Hosp. Dia', style: TextStyle(fontSize: 11)),
                     tooltip: 'Grupo 06',
                   ),
                 ],
@@ -82,18 +91,26 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
                 },
               ),
               const SizedBox(height: 14),
-              if (_macro == LiminarBuscaLeitoMacro.internacao) _buildInternacao(),
-              if (_macro == LiminarBuscaLeitoMacro.complementarCritico) _buildComplementar(),
-              if (_macro == LiminarBuscaLeitoMacro.hospitalDia) _buildHospitalDia(),
+              if (_macro == LiminarBuscaLeitoMacro.internacao)
+                _buildInternacao(),
+              if (_macro == LiminarBuscaLeitoMacro.complementarCritico)
+                _buildComplementar(),
+              if (_macro == LiminarBuscaLeitoMacro.hospitalDia)
+                _buildHospitalDia(),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
         FilledButton(
-          onPressed: _podeConfirmar ? () => Navigator.pop(context, _montarSelecao()) : null,
-          style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.sidebarBg),
+          onPressed: _podeConfirmar
+              ? () => Navigator.pop(context, _montarSelecao())
+              : null,
+          style: FilledButton.styleFrom(
+              backgroundColor: SisLiminarTheme.sidebarBg),
           child: const Text('Incluir'),
         ),
       ],
@@ -151,7 +168,10 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
       children: [
         Text(
           'Leitos de internação — código do grupo e especialidade',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Colors.grey.shade900),
+          style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              color: Colors.grey.shade900),
         ),
         const SizedBox(height: 8),
         ...LiminarBuscaLeitoCatalogo.internacao.map((linha) {
@@ -159,7 +179,9 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Material(
-              color: sel ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.12) : Colors.grey.shade50,
+              color: sel
+                  ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.12)
+                  : Colors.grey.shade50,
               borderRadius: BorderRadius.circular(8),
               child: InkWell(
                 onTap: () => setState(() => _internacaoSel = linha),
@@ -171,12 +193,16 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
                     children: [
                       Text(
                         'Grupo ${linha.codigoGrupo} · ${linha.tipoLeito}',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 13),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         linha.especialidadeDescricao,
-                        style: TextStyle(fontSize: 11, height: 1.3, color: Colors.grey.shade800),
+                        style: TextStyle(
+                            fontSize: 11,
+                            height: 1.3,
+                            color: Colors.grey.shade800),
                       ),
                     ],
                   ),
@@ -195,7 +221,10 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
       children: [
         Text(
           'Leitos complementares (críticos) — maior demanda em liminares',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Colors.grey.shade900),
+          style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              color: Colors.grey.shade900),
         ),
         const SizedBox(height: 8),
         ...LiminarBuscaLeitoCatalogo.complementar.map((c) {
@@ -203,7 +232,9 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Material(
-              color: sel ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.12) : Colors.grey.shade50,
+              color: sel
+                  ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.12)
+                  : Colors.grey.shade50,
               borderRadius: BorderRadius.circular(8),
               child: InkWell(
                 onTap: () => setState(() {
@@ -217,12 +248,17 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(c.nome, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                      Text(c.nome,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 13)),
                       if (c.aplicacao != null) ...[
                         const SizedBox(height: 4),
                         Text(
                           c.aplicacao!,
-                          style: TextStyle(fontSize: 11, height: 1.3, color: Colors.grey.shade800),
+                          style: TextStyle(
+                              fontSize: 11,
+                              height: 1.3,
+                              color: Colors.grey.shade800),
                         ),
                       ],
                     ],
@@ -234,7 +270,8 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
         }),
         if (_compSel != null && _compSel!.pedeNivelUt) ...[
           const SizedBox(height: 10),
-          Text('Nível do leito (UTI)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+          const Text('Nível do leito (UTI)',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
           const SizedBox(height: 6),
           SegmentedButton<String>(
             segments: const [
@@ -244,12 +281,14 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
             ],
             selected: _utiNivel != null ? {_utiNivel!} : {},
             emptySelectionAllowed: true,
-            onSelectionChanged: (s) => setState(() => _utiNivel = s.isEmpty ? null : s.first),
+            onSelectionChanged: (s) =>
+                setState(() => _utiNivel = s.isEmpty ? null : s.first),
           ),
         ],
         if (_compSel != null && _compSel!.pedeUco) ...[
           const SizedBox(height: 10),
-          Text('UCO (UTI coronariana)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+          const Text('UCO (UTI coronariana)',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
           const SizedBox(height: 6),
           SegmentedButton<String>(
             segments: const [
@@ -258,7 +297,8 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
             ],
             selected: _ucoVariante != null ? {_ucoVariante!} : {},
             emptySelectionAllowed: true,
-            onSelectionChanged: (s) => setState(() => _ucoVariante = s.isEmpty ? null : s.first),
+            onSelectionChanged: (s) =>
+                setState(() => _ucoVariante = s.isEmpty ? null : s.first),
           ),
         ],
       ],
@@ -276,7 +316,8 @@ class _LiminarBuscaLeitoDialogState extends State<_LiminarBuscaLeitoDialog> {
         const SizedBox(height: 8),
         Text(
           LiminarBuscaLeitoCatalogo.hospitalDia.usoPrincipal,
-          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+          style: TextStyle(
+              fontSize: 12, height: 1.35, color: Colors.grey.shade800),
         ),
       ],
     );

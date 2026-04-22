@@ -19,8 +19,12 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
     required this.onChanged,
     this.usuarioLogado,
     this.meuSetorCompetenteId,
+
     /// Quando não nulo, só monta trâmites destas pastas (visão assessor / responsável).
     this.apenasPastasNumeros,
+
+    /// Reduz dicas, paddings e campos (ex.: sub-aba de uma única pasta).
+    this.layoutCompacto = false,
   });
 
   final Liminar liminar;
@@ -29,12 +33,15 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
   final Set<int>? apenasPastasNumeros;
+  final bool layoutCompacto;
 
   @override
-  State<SisLiminarTramitesPastasPanel> createState() => _SisLiminarTramitesPastasPanelState();
+  State<SisLiminarTramitesPastasPanel> createState() =>
+      _SisLiminarTramitesPastasPanelState();
 }
 
-class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastasPanel> {
+class _SisLiminarTramitesPastasPanelState
+    extends State<SisLiminarTramitesPastasPanel> {
   final Map<int, TextEditingController> _proc = {};
   final Map<int, TextEditingController> _sit = {};
   final Map<int, TextEditingController> _obsA = {};
@@ -151,8 +158,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
       ..sort((a, b) => a.pasta.numero.compareTo(b.pasta.numero));
     final filtro = widget.apenasPastasNumeros;
     if (filtro != null && filtro.isNotEmpty) {
-      pastas =
-          pastas.where((t) => filtro.contains(t.pasta.numero)).toList();
+      pastas = pastas.where((t) => filtro.contains(t.pasta.numero)).toList();
     }
     final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
 
@@ -171,46 +177,62 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                   tinhaFluxo
                       ? 'Nenhuma pasta desta liminar está na sua competência para trâmite. Gerente e cadastro integral exibem todas as pastas.'
                       : 'Nenhuma pasta de assessoramento citada nesta liminar. Inclua pastas no cadastro para habilitar o trâmite.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ],
             );
           }
+          final edgePad = widget.layoutCompacto ? 8.0 : 16.0;
+          final betweenPad = widget.layoutCompacto ? 6.0 : 12.0;
           return ListView.separated(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(edgePad, edgePad, edgePad, edgePad + 4),
             itemCount: pastas.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            separatorBuilder: (_, __) => SizedBox(height: betweenPad),
             itemBuilder: (context, i) {
               if (i == 0) {
                 return Card(
                   elevation: 0,
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  color: theme.colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.4),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                   child: Padding(
-                    padding: const EdgeInsets.all(14),
+                    padding: EdgeInsets.all(widget.layoutCompacto ? 8 : 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.route_outlined, color: SisLiminarTheme.sidebarBg),
-                            const SizedBox(width: 12),
+                            Icon(
+                                Icons.route_outlined,
+                                color: SisLiminarTheme.sidebarBg,
+                                size: widget.layoutCompacto ? 16 : 22),
+                            SizedBox(width: widget.layoutCompacto ? 8 : 12),
                             Expanded(
                               child: Text(
-                                'Cada pasta citada tem o seu fluxo abaixo. O histórico da liminar permanece único (aba Histórico). '
-                                'Registre o cumprimento por pasta; a liminar só fica «Cumprida» quando todas as pastas tiverem cumprimento.',
-                                style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                                widget.layoutCompacto && pastas.length == 1
+                                    ? 'Conclua o trâmite abaixo. A liminar só fica «Cumprida» quando todas as pastas estiverem concluídas (aba Histórico único).'
+                                    : 'Cada pasta citada tem o seu fluxo abaixo. O histórico da liminar permanece único (aba Histórico). '
+                                        'Registre o cumprimento por pasta; a liminar só fica «Cumprida» quando todas as pastas tiverem cumprimento.',
+                                style: theme.textTheme.bodySmall
+                                    ?.copyWith(
+                                  height: 1.3,
+                                  fontSize:
+                                      widget.layoutCompacto ? 11.5 : null,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        if (l.fluxoPastas.length > 1 && l.cumprimentoParcial) ...[
-                          const SizedBox(height: 10),
+                        if (l.fluxoPastas.length > 1 &&
+                            l.cumprimentoParcial) ...[
+                          const SizedBox(height: 8),
                           Text(
                             'Cumprida parcialmente — ainda falta(m): ${l.titulosPastasPendentesCumprimento.join(', ')}',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               height: 1.35,
                               fontWeight: FontWeight.w700,
                               color: Colors.teal.shade900,
@@ -232,7 +254,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
               final uid = widget.usuarioLogado?.id;
               final adm = widget.usuarioLogado?.isAdministrador == true;
               final ehAssessor = adm ||
-                  usuarioEhAssessorDaPastaNaTrilha(trilha: t, setores: setores, usuarioId: uid);
+                  usuarioEhAssessorDaPastaNaTrilha(
+                      trilha: t, setores: setores, usuarioId: uid);
               final ehSetor = adm ||
                   usuarioEhResponsavelSetorNaTrilha(
                     trilha: t,
@@ -256,63 +279,64 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                 statusTxt = 'Sem pendência de trâmite';
               }
 
-              final cumpridaPasta = t.situacaoCumprimento == SituacaoGeralLiminar.cumprido;
+              final cumpridaPasta =
+                  t.situacaoCumprimento == SituacaoGeralLiminar.cumprido;
               final refCump = t.cumprimentoRegistradoEm;
               final protoCump = t.cumprimentoProtocoloResumo?.trim();
 
+              final trilhaPad = widget.layoutCompacto ? 10.0 : 14.0;
               return Card(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45)),
+                  side: BorderSide(
+                      color: theme.colorScheme.outlineVariant
+                          .withValues(alpha: 0.45)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: EdgeInsets.all(trilhaPad),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
                           CircleAvatar(
-                            backgroundColor: SisLiminarTheme.primaryBlue.withValues(alpha: 0.15),
+                            radius: widget.layoutCompacto ? 18 : 20,
+                            backgroundColor: SisLiminarTheme.primaryBlue
+                                .withValues(alpha: 0.15),
                             child: Text(
                               '$n',
-                              style: const TextStyle(fontWeight: FontWeight.w900, color: SisLiminarTheme.sidebarBg),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: SisLiminarTheme.sidebarBg),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  t.pasta.tituloAmigavel,
-                                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-                                ),
-                                Text(
-                                  statusTxt,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  'Ref. setor: $setorRef',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.outline,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              t.pasta.tituloAmigavel,
+                              style: theme.textTheme.titleSmall
+                                  ?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                fontSize: widget.layoutCompacto ? 14 : null,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: widget.layoutCompacto ? 6 : 8),
+                      _BannerPendenciaTramite(
+                        notificado: notificado,
+                        pend: pend,
+                        statusTxt: statusTxt,
+                        setorRef: setorRef,
+                      ),
+                      SizedBox(height: widget.layoutCompacto ? 8 : 12),
                       if (cumpridaPasta && refCump != null) ...[
                         Row(
                           children: [
-                            Icon(Icons.check_circle, size: 18, color: SisLiminarTheme.success),
+                            const Icon(Icons.check_circle,
+                                size: 18, color: SisLiminarTheme.success),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -339,8 +363,12 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                                     repo: widget.repo,
                                     pastaNumero: n,
                                     pastaTitulo: t.pasta.tituloAmigavel,
-                                    usuarioRegistroNome: widget.usuarioLogado?.nome,
-                                    setorResponsavelInicial: setorRef.isNotEmpty && setorRef != '—' ? setorRef : null,
+                                    usuarioRegistroNome:
+                                        widget.usuarioLogado?.nome,
+                                    setorResponsavelInicial:
+                                        setorRef.isNotEmpty && setorRef != '—'
+                                            ? setorRef
+                                            : null,
                                     onConcluido: () {
                                       widget.onChanged();
                                       setState(() {});
@@ -348,7 +376,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                                   );
                                 },
                           icon: const Icon(Icons.task_alt_outlined, size: 18),
-                          label: const Text('Registrar cumprimento desta pasta'),
+                          label:
+                              const Text('Registrar cumprimento desta pasta'),
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -357,16 +386,20 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                           onPressed: _busy
                               ? null
                               : () => _run(() async {
-                                    await widget.repo.tramitarNotificarAssessorPasta(
+                                    await widget.repo
+                                        .tramitarNotificarAssessorPasta(
                                       TramiteNotificarAssessorPastaDto(
                                         liminarId: l.id,
                                         pastaNumero: n,
                                         usuarioNome: _nomeUsuario(),
-                                        usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                        usuarioMatricula: widget
+                                            .usuarioLogado?.matricula
+                                            ?.trim(),
                                       ),
                                     );
                                   }),
-                          icon: const Icon(Icons.forward_to_inbox_outlined, size: 20),
+                          icon: const Icon(Icons.forward_to_inbox_outlined,
+                              size: 20),
                           label: const Text('Enviar ao assessor da pasta'),
                           style: FilledButton.styleFrom(
                             backgroundColor: SisLiminarTheme.sidebarBg,
@@ -384,14 +417,20 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                           ),
                           const SizedBox(height: 6),
                           if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Processo', t.tramiteProcessoRef!),
-                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Situação do processo', t.tramiteSituacaoProcesso!),
-                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Observação (assessor)', t.tramiteObservacaoAssessor!),
+                            _linhaLeitura(
+                                theme, 'Processo', t.tramiteProcessoRef!),
+                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty ==
+                              true)
+                            _linhaLeitura(theme, 'Situação do processo',
+                                t.tramiteSituacaoProcesso!),
+                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty ==
+                              true)
+                            _linhaLeitura(theme, 'Observação (assessor)',
+                                t.tramiteObservacaoAssessor!),
                           const SizedBox(height: 10),
                         ],
-                        if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true &&
+                        if (t.tramiteObservacaoSetor?.trim().isNotEmpty ==
+                                true &&
                             t.tramiteUltimoRetornoAoAssessorEm != null) ...[
                           Text(
                             'Último retorno do setor',
@@ -401,7 +440,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                             ),
                           ),
                           const SizedBox(height: 6),
-                          _linhaLeitura(theme, 'Observação (setor)', t.tramiteObservacaoSetor!),
+                          _linhaLeitura(theme, 'Observação (setor)',
+                              t.tramiteObservacaoSetor!),
                           const SizedBox(height: 10),
                         ],
                         Text(
@@ -421,7 +461,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                           ),
                           maxLines: 2,
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: widget.layoutCompacto ? 6 : 8),
                         TextField(
                           controller: _sit[n],
                           decoration: const InputDecoration(
@@ -431,7 +471,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                           ),
                           maxLines: 2,
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: widget.layoutCompacto ? 6 : 8),
                         TextField(
                           controller: _obsA[n],
                           decoration: const InputDecoration(
@@ -439,7 +479,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
-                          maxLines: 3,
+                          maxLines: widget.layoutCompacto ? 2 : 3,
                         ),
                         const SizedBox(height: 10),
                         _acoesTramiteRow(
@@ -453,7 +493,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                                 liminarId: l.id,
                                 pastaNumero: n,
                                 usuarioNome: _nomeUsuario(),
-                                usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                usuarioMatricula:
+                                    widget.usuarioLogado?.matricula?.trim(),
                                 processoRef: _proc[n]!.text,
                                 situacaoProcesso: _sit[n]!.text,
                                 observacao: _obsA[n]!.text,
@@ -465,7 +506,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                           hintAssessor: 'Só após o setor responder',
                         ),
                       ] else if (pend == 'setor' && ehSetor) ...[
-                        if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true) ...[
+                        if (t.tramiteObservacaoAssessor?.trim().isNotEmpty ==
+                            true) ...[
                           Text(
                             'Última observação do assessor neste envio',
                             style: theme.textTheme.labelLarge?.copyWith(
@@ -474,7 +516,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                             ),
                           ),
                           const SizedBox(height: 6),
-                          _linhaLeitura(theme, 'Observação', t.tramiteObservacaoAssessor!),
+                          _linhaLeitura(theme, 'Observação',
+                              t.tramiteObservacaoAssessor!),
                           const SizedBox(height: 10),
                         ],
                         Text(
@@ -492,7 +535,7 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
-                          maxLines: 4,
+                          maxLines: widget.layoutCompacto ? 3 : 4,
                         ),
                         const SizedBox(height: 10),
                         _acoesTramiteRow(
@@ -507,7 +550,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                                 liminarId: l.id,
                                 pastaNumero: n,
                                 usuarioNome: _nomeUsuario(),
-                                usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+                                usuarioMatricula:
+                                    widget.usuarioLogado?.matricula?.trim(),
                                 observacao: _obsS[n]!.text,
                               ),
                             );
@@ -518,13 +562,20 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                       ] else ...[
                         if (notificado) ...[
                           if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Processo', t.tramiteProcessoRef!),
-                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Situação do processo', t.tramiteSituacaoProcesso!),
-                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Observação (assessor)', t.tramiteObservacaoAssessor!),
-                          if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true)
-                            _linhaLeitura(theme, 'Observação (setor)', t.tramiteObservacaoSetor!),
+                            _linhaLeitura(
+                                theme, 'Processo', t.tramiteProcessoRef!),
+                          if (t.tramiteSituacaoProcesso?.trim().isNotEmpty ==
+                              true)
+                            _linhaLeitura(theme, 'Situação do processo',
+                                t.tramiteSituacaoProcesso!),
+                          if (t.tramiteObservacaoAssessor?.trim().isNotEmpty ==
+                              true)
+                            _linhaLeitura(theme, 'Observação (assessor)',
+                                t.tramiteObservacaoAssessor!),
+                          if (t.tramiteObservacaoSetor?.trim().isNotEmpty ==
+                              true)
+                            _linhaLeitura(theme, 'Observação (setor)',
+                                t.tramiteObservacaoSetor!),
                           const SizedBox(height: 8),
                           Text(
                             ehAssessor || ehSetor
@@ -534,7 +585,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
                                         ? 'Aguardando ação do setor responsável.'
                                         : 'Use o histórico para acompanhar as interações.')
                                 : 'Sem permissão para esta etapa ou aguardando outro perfil.',
-                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline),
+                            style: theme.textTheme.labelSmall
+                                ?.copyWith(color: theme.colorScheme.outline),
                           ),
                           const SizedBox(height: 10),
                           _acoesTramiteRow(
@@ -583,7 +635,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
           onPressed: busy ? null : onSetor,
           icon: icon,
           label: label,
-          style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.success),
+          style:
+              FilledButton.styleFrom(backgroundColor: SisLiminarTheme.success),
         );
       }
       return Tooltip(
@@ -604,7 +657,8 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
           onPressed: busy ? null : onAssessor,
           icon: icon,
           label: label,
-          style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.primaryBlue),
+          style: FilledButton.styleFrom(
+              backgroundColor: SisLiminarTheme.primaryBlue),
         );
       }
       return Tooltip(
@@ -633,9 +687,104 @@ class _SisLiminarTramitesPastasPanelState extends State<SisLiminarTramitesPastas
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(r, style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(r,
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(fontWeight: FontWeight.w700)),
           Text(v, style: theme.textTheme.bodySmall?.copyWith(height: 1.3)),
         ],
+      ),
+    );
+  }
+}
+
+/// Faixa de status da etapa do trâmite (alto contraste, sobretudo setor aguardado).
+class _BannerPendenciaTramite extends StatelessWidget {
+  const _BannerPendenciaTramite({
+    required this.notificado,
+    required this.pend,
+    required this.statusTxt,
+    required this.setorRef,
+  });
+
+  final bool notificado;
+  final String? pend;
+  final String statusTxt;
+  final String setorRef;
+
+  @override
+  Widget build(BuildContext context) {
+    late final Color bg;
+    late final Color border;
+    late final Color fg;
+    late final IconData icon;
+
+    if (!notificado) {
+      bg = Colors.blueGrey.shade50;
+      border = Colors.blueGrey.shade200;
+      fg = Colors.blueGrey.shade900;
+      icon = Icons.mark_email_unread_outlined;
+    } else if (pend == 'assessor') {
+      bg = Colors.indigo.shade50;
+      border = Colors.indigo.shade200;
+      fg = Colors.indigo.shade900;
+      icon = Icons.support_agent;
+    } else if (pend == 'setor') {
+      bg = Colors.deepOrange.shade50;
+      border = Colors.deepOrange.shade300;
+      fg = Colors.deepOrange.shade900;
+      icon = Icons.apartment;
+    } else {
+      bg = Colors.green.shade50;
+      border = Colors.green.shade200;
+      fg = Colors.green.shade900;
+      icon = Icons.check_circle_outline;
+    }
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: border, width: 1.2),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    statusTxt,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: fg,
+                      height: 1.25,
+                    ),
+                  ),
+                  if (setorRef.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Setor de referência: $setorRef',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: fg.withValues(alpha: 0.88),
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
