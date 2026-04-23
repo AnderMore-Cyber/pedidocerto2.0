@@ -151,6 +151,7 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       tramiteUltimoEnvioAoSetorEm: _parseTs(m['tramite_ultimo_envio_ao_setor_em']),
       tramiteUltimoRetornoAoAssessorEm: _parseTs(m['tramite_ultimo_retorno_ao_assessor_em']),
       tramiteProcessoRef: m['tramite_processo_ref']?.toString(),
+      processoSesProPasta: m['processo_ses_pro_pasta']?.toString(),
       tramiteSituacaoProcesso: m['tramite_situacao_processo']?.toString(),
       tramiteObservacaoAssessor: m['tramite_observacao_assessor']?.toString(),
       tramiteObservacaoSetor: m['tramite_observacao_setor']?.toString(),
@@ -291,6 +292,8 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
             t.tramiteUltimoRetornoAoAssessorEm?.toUtc().toIso8601String(),
         if (t.tramiteProcessoRef?.trim().isNotEmpty == true)
           'tramite_processo_ref': t.tramiteProcessoRef!.trim(),
+        if (t.processoSesProPasta?.trim().isNotEmpty == true)
+          'processo_ses_pro_pasta': t.processoSesProPasta!.trim(),
         if (t.tramiteSituacaoProcesso?.trim().isNotEmpty == true)
           'tramite_situacao_processo': t.tramiteSituacaoProcesso!.trim(),
         if (t.tramiteObservacaoAssessor?.trim().isNotEmpty == true)
@@ -632,7 +635,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   final trilhasIni = trilhasIniciaisParaPastas(pastasCad, dto.registradoEm);
   aplicarDirecionamentoAssessoresPastasCadastro(trilhasIni, dto);
   final row = <String, dynamic>{
-    'processo_sigadoc': dto.processoSigadoc.trim(),
+    'processo_sigadoc': _nullIfEmpty(dto.processoSigadoc.trim()),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
     'valor_causa': dto.valorCausa,
     'nome_paciente': nomePac,
@@ -708,7 +711,7 @@ Map<String, dynamic> liminarCadastroToUpdateRow(
   final resEsp = resumoEspecialidadesColuna(dto.atendimentoItens).trim();
   final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
   return <String, dynamic>{
-    'processo_sigadoc': dto.processoSigadoc.trim(),
+    'processo_sigadoc': _nullIfEmpty(dto.processoSigadoc.trim()),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
     'valor_causa': dto.valorCausa,
     'nome_paciente': nomePac,

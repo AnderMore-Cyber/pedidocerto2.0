@@ -5,9 +5,12 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_fluxo_pasta.dart';
+import '../domain/liminar_historico_visual.dart';
 import '../domain/liminar_models.dart';
+import '../domain/sis_liminar_visibilidade.dart';
 
 /// Cores institucionais (PDF não usa o tema Flutter).
 const PdfColor _pdfAzulCabecalho = PdfColor.fromInt(0xFF0D47A1);
@@ -24,12 +27,18 @@ String _tituloHistoricoPdf(HistoricoAlteracaoLiminar h) {
     final m = RegExp(r'tramite\.pasta\.(\d+)\.(.+)').firstMatch(c);
     final n = m?.group(1) ?? '?';
     final ac = m?.group(2) ?? '';
-    if (ac == 'notificar_assessor')
+    if (ac == 'notificar_assessor') {
       return 'Trâmite | Pasta $n | envio ao assessor';
-    if (ac == 'assessor_para_setor')
+    }
+    if (ac == 'assessor_para_setor') {
       return 'Trâmite | Pasta $n | assessor para setor';
-    if (ac == 'setor_para_assessor')
+    }
+    if (ac == 'setor_para_assessor') {
       return 'Trâmite | Pasta $n | setor para assessor';
+    }
+    if (ac == 'setor_inicio_sem_envio_assessor') {
+      return 'Trâmite | Pasta $n | setor iniciou sem envio do assessor';
+    }
     return 'Trâmite | Pasta $n';
   }
   if (c == 'cadastro') return 'Cadastro inicial';
@@ -43,14 +52,59 @@ String _tituloHistoricoPdf(HistoricoAlteracaoLiminar h) {
   if (c == 'chat.interno') return 'Chat interno da pasta';
   if (c.startsWith('fluxo.envio_assessor')) return 'Envio ao assessor jurídico';
   if (c.startsWith('fluxo.comunicacao_pasta_')) return 'Comunicação na pasta';
+  if (c == 'atendimento.transferir_pasta') {
+    return 'Item solicitado · transferência de competência entre pastas';
+  }
+  final emCump =
+      RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
+  if (emCump != null) {
+    return 'Trâmite | Pasta ${emCump.group(1)} | em cumprimento';
+  }
   if (c.startsWith('fluxo')) return 'Fluxo';
   return c;
+}
+
+String _protocolosAdministrativosPorPastaPdf(Liminar l) {
+  final partes = <String>[];
+  for (final t in l.fluxoPastas) {
+    final p = t.processoSesProPasta?.trim();
+    if (p != null && p.isNotEmpty) {
+      partes.add('Pasta ${t.pasta.numero}: $p');
+    }
+  }
+  if (partes.isEmpty) {
+    return 'Nenhum protocolo administrativo (SES-PRO) registrado nas pastas — use o trâmite de cada pasta.';
+  }
+  return partes.join(' · ');
 }
 
 String _sufixoMatriculaPdf(String? m) {
   final t = m?.trim();
   if (t == null || t.isEmpty) return '';
   return ' | Mat.: $t';
+}
+
+PdfColor _corBarraLateralHistoricoPdf(HistoricoAlteracaoLiminar h) {
+  final c = h.campo;
+  if (c.startsWith('tramite.pasta.')) {
+    final n = numeroPastaEmCampoHistorico(c);
+    return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(n));
+  }
+  if (c == 'atendimento.transferir_pasta') {
+    final d = liminarHistoricoBlocoVisualDe(h).pastaDestinoTransferencia;
+    return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(d));
+  }
+  if (RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').hasMatch(c)) {
+    final m =
+        RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
+    final n = int.tryParse(m?.group(1) ?? '');
+    return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(n));
+  }
+  if (c.startsWith('cumprimento.pasta.')) {
+    final n = numeroPastaEmCampoHistorico(c);
+    return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(n));
+  }
+  return _pdfAzulCabecalho;
 }
 
 /// Gera PDF com dados da liminar, itens, trâmites por pasta e histórico.
@@ -88,10 +142,9 @@ Future<Uint8List> gerarPdfLiminarResumo(
     return pw.Container(
       width: double.infinity,
       padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: pw.BoxDecoration(
+      decoration: const pw.BoxDecoration(
         color: _pdfAzulCabecalho,
-        borderRadius:
-            const pw.BorderRadius.vertical(bottom: pw.Radius.circular(6)),
+        borderRadius: pw.BorderRadius.vertical(bottom: pw.Radius.circular(6)),
       ),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -138,13 +191,13 @@ Future<Uint8List> gerarPdfLiminarResumo(
           ] else ...[
             pw.Text(
               'Emitido por: (não identificado no sistema)',
-              style: pw.TextStyle(fontSize: 9, color: _pdfCinzaTexto),
+              style: const pw.TextStyle(fontSize: 9, color: _pdfCinzaTexto),
             ),
           ],
           pw.SizedBox(height: 6),
           pw.Text(
             'Data e hora de geração: ${dtf.format(agoraGeracao)}',
-            style: pw.TextStyle(fontSize: 9, color: _pdfCinzaTexto),
+            style: const pw.TextStyle(fontSize: 9, color: _pdfCinzaTexto),
           ),
         ],
       ),
@@ -207,7 +260,7 @@ Future<Uint8List> gerarPdfLiminarResumo(
         margin: const pw.EdgeInsets.only(top: 8),
         child: pw.Text(
           'Pag. ${ctx.pageNumber} / ${ctx.pagesCount} | SisLiminar',
-          style: pw.TextStyle(fontSize: 7.5, color: _pdfCinzaTexto),
+          style: const pw.TextStyle(fontSize: 7.5, color: _pdfCinzaTexto),
         ),
       ),
       build: (context) {
@@ -215,8 +268,15 @@ Future<Uint8List> gerarPdfLiminarResumo(
           faixaCabecalhoDocumento(),
           cartaoEmitenteEData(),
           bloco('Identificação', [
+            if (l.processoSigadoc.trim().isNotEmpty)
+              linha(
+                'Protocolo administrativo (legado no cadastro)',
+                l.processoSigadoc.trim(),
+              ),
             linha(
-                'Processo administrativo (SES-PRO)', l.processoSigadoc.trim()),
+                'Protocolos administrativos (por pasta)',
+                _protocolosAdministrativosPorPastaPdf(l),
+              ),
             linha(
                 'Processo judicial (CNJ)',
                 l.processoJudicial.trim().isEmpty
@@ -323,6 +383,19 @@ pw.Widget _blocoTrilhaPdf(LiminarTrilhaPasta t, DateFormat dtf) {
               color: _pdfAzulCabecalho),
         ),
         pw.SizedBox(height: 6),
+        if (t.processoSesProPasta != null &&
+            t.processoSesProPasta!.trim().isNotEmpty)
+          pw.Text(
+            'Protocolo administrativo (SES-PRO desta pasta): ${t.processoSesProPasta!.trim()}',
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+              color: _pdfCinzaTexto,
+            ),
+          ),
+        if (t.processoSesProPasta != null &&
+            t.processoSesProPasta!.trim().isNotEmpty)
+          pw.SizedBox(height: 4),
         pw.Text('Situação cumprimento: ${t.situacaoCumprimento.labelPt}',
             style: const pw.TextStyle(fontSize: 8)),
         if (t.tramiteProcessoRef != null &&
@@ -368,16 +441,111 @@ pw.Widget _blocoTrilhaPdf(LiminarTrilhaPasta t, DateFormat dtf) {
 
 pw.Widget _blocoHistoricoPdf(HistoricoAlteracaoLiminar h, DateFormat dtf) {
   final tit = _tituloHistoricoPdf(h);
-  final det = h.detalhes.map((d) => '${d.rotulo}: ${d.valor}').join(' | ');
+  final vis = liminarHistoricoBlocoVisualDe(h);
+  final corBarra = _corBarraLateralHistoricoPdf(h);
+  final detalhesFiltrados = h.campo == 'atendimento.transferir_pasta'
+      ? h.detalhes
+          .where((d) => !historicoDetalheEhPastaOrigemOuDestinoTransferencia(d))
+          .toList()
+      : h.detalhes;
+  final det =
+      detalhesFiltrados.map((d) => '${d.rotulo}: ${d.valor}').join(' | ');
+
+  final faixaTransf = (vis.exibirFaixaTransferencia &&
+          vis.pastaOrigemTransferencia != null &&
+          vis.pastaDestinoTransferencia != null)
+      ? pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 6, bottom: 4),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(6),
+                  decoration: pw.BoxDecoration(
+                    color: PdfColors.blue50,
+                    borderRadius: pw.BorderRadius.circular(4),
+                    border: pw.Border.all(color: _pdfCinzaBorda, width: 0.4),
+                  ),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'Origem (envia)',
+                        style: pw.TextStyle(
+                          fontSize: 7,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _pdfCinzaTexto,
+                        ),
+                      ),
+                      pw.Text(
+                        '${siglaMarcaDaguaPorNumeroPasta(vis.pastaOrigemTransferencia)} · P${vis.pastaOrigemTransferencia}',
+                        style: pw.TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.grey900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.fromLTRB(5, 10, 5, 0),
+                child: pw.Text(
+                  '>',
+                  style: pw.TextStyle(
+                    fontSize: 11,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _pdfAzulCabecalho,
+                  ),
+                ),
+              ),
+              pw.Expanded(
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.all(6),
+                  decoration: pw.BoxDecoration(
+                    color: const PdfColor.fromInt(0xFFE8F5E9),
+                    borderRadius: pw.BorderRadius.circular(4),
+                    border: pw.Border.all(
+                        color: const PdfColor.fromInt(0xFF81C784), width: 0.5),
+                  ),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'Destino (recebe)',
+                        style: pw.TextStyle(
+                          fontSize: 7,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _pdfAzulCabecalho,
+                        ),
+                      ),
+                      pw.Text(
+                        '${siglaMarcaDaguaPorNumeroPasta(vis.pastaDestinoTransferencia)} · P${vis.pastaDestinoTransferencia}',
+                        style: pw.TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.grey900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        )
+      : null;
+
   return pw.Container(
     margin: const pw.EdgeInsets.only(bottom: 8),
-    padding: const pw.EdgeInsets.all(10),
     decoration: pw.BoxDecoration(
       border: pw.Border(
-        left: pw.BorderSide(color: _pdfAzulCabecalho, width: 3),
+        left: pw.BorderSide(color: corBarra, width: 3),
       ),
       color: PdfColors.white,
-      boxShadow: const [
+      boxShadow: [
         pw.BoxShadow(
           color: PdfColors.grey300,
           offset: PdfPoint(0, 1),
@@ -385,40 +553,82 @@ pw.Widget _blocoHistoricoPdf(HistoricoAlteracaoLiminar h, DateFormat dtf) {
         ),
       ],
     ),
-    child: pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
+    child: pw.Stack(
       children: [
-        pw.Text(
-          'Responsável: ${h.usuario}${_sufixoMatriculaPdf(h.usuarioMatricula)}',
-          style: pw.TextStyle(
-              fontSize: 9,
-              fontWeight: pw.FontWeight.bold,
-              color: PdfColors.grey900),
+        pw.Positioned(
+          right: 6,
+          bottom: 8,
+          child: pw.Opacity(
+            opacity: 0.1,
+            child: pw.Text(
+              vis.textoMarcaDagua,
+              style: pw.TextStyle(
+                fontSize: 26,
+                fontWeight: pw.FontWeight.bold,
+                color: corBarra,
+              ),
+            ),
+          ),
         ),
-        pw.SizedBox(height: 4),
-        pw.Text(
-          'Data e hora do evento: ${dtf.format(h.quando.toLocal())}',
-          style: pw.TextStyle(fontSize: 8.5, color: _pdfCinzaTexto),
+        pw.Padding(
+          padding: const pw.EdgeInsets.all(10),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'Responsável: ${h.usuario}${_sufixoMatriculaPdf(h.usuarioMatricula)}',
+                style: pw.TextStyle(
+                    fontSize: 9,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.grey900),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Text(
+                'Data e hora do evento: ${dtf.format(h.quando.toLocal())}',
+                style: const pw.TextStyle(fontSize: 8.5, color: _pdfCinzaTexto),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (vis.exibirCheckCumprimento)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(right: 5, top: 0),
+                      child: pw.Text(
+                        String.fromCharCode(0x2713),
+                        style: pw.TextStyle(
+                          fontSize: 11,
+                          fontWeight: pw.FontWeight.bold,
+                          color: const PdfColor.fromInt(0xFF2E7D32),
+                        ),
+                      ),
+                    ),
+                  pw.Expanded(
+                    child: pw.Text(
+                      'Evento: $tit',
+                      style: pw.TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: corBarra),
+                    ),
+                  ),
+                ],
+              ),
+              if (faixaTransf != null) faixaTransf,
+              if (h.valorNovo.trim().isNotEmpty) ...[
+                pw.SizedBox(height: 4),
+                pw.Text(h.valorNovo,
+                    style: const pw.TextStyle(fontSize: 8.5, height: 1.25)),
+              ],
+              if (det.isNotEmpty) ...[
+                pw.SizedBox(height: 4),
+                pw.Text(det,
+                    style: const pw.TextStyle(
+                        fontSize: 7.5, color: PdfColors.grey800, height: 1.3)),
+              ],
+            ],
+          ),
         ),
-        pw.SizedBox(height: 4),
-        pw.Text(
-          'Evento: $tit',
-          style: pw.TextStyle(
-              fontSize: 8.5,
-              fontWeight: pw.FontWeight.bold,
-              color: _pdfAzulCabecalho),
-        ),
-        if (h.valorNovo.trim().isNotEmpty) ...[
-          pw.SizedBox(height: 4),
-          pw.Text(h.valorNovo,
-              style: const pw.TextStyle(fontSize: 8.5, height: 1.25)),
-        ],
-        if (det.isNotEmpty) ...[
-          pw.SizedBox(height: 4),
-          pw.Text(det,
-              style: const pw.TextStyle(
-                  fontSize: 7.5, color: PdfColors.grey800, height: 1.3)),
-        ],
       ],
     ),
   );

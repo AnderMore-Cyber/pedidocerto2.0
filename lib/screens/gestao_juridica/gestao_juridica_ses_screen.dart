@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../features/liminares/data/liminares_mock_repository.dart';
@@ -5,6 +7,7 @@ import '../../features/liminares/data/liminares_repository.dart';
 import '../../features/liminares/data/liminares_supabase_repository.dart';
 import '../../features/liminares/presentation/sis_liminar_shell.dart';
 import '../../modules/sistema/modulo_sistema.dart';
+import '../../services/offline/connectivity_listenable.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../theme/pedido_certo_theme.dart';
 
@@ -29,10 +32,24 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
   LiminaresRepository? _repo;
   bool _carregando = true;
 
+  void _onConnectivityForSync() {
+    if (!pedidoCertoOnline.value) return;
+    final r = _repo;
+    if (r != null) unawaited(r.syncPendingOfflineOperations());
+  }
+
   @override
   void initState() {
     super.initState();
+    ensurePedidoCertoConnectivityHooked();
+    pedidoCertoOnline.addListener(_onConnectivityForSync);
     _bootstrapRepo();
+  }
+
+  @override
+  void dispose() {
+    pedidoCertoOnline.removeListener(_onConnectivityForSync);
+    super.dispose();
   }
 
   Future<void> _bootstrapRepo() async {
@@ -48,6 +65,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
         _repo = r;
         _carregando = false;
       });
+      unawaited(r.syncPendingOfflineOperations());
     } catch (_) {
       final r = LiminaresMockRepository(onChanged: onDataChanged);
       await r.init();
@@ -56,6 +74,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
         _repo = r;
         _carregando = false;
       });
+      unawaited(r.syncPendingOfflineOperations());
     }
   }
 

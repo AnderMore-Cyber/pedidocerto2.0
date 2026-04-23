@@ -39,7 +39,7 @@ List<EtapaFluxoLiminar> etapasFluxoDe(Liminar l, [DateTime? agoraRef]) {
       titulo: 'Envio ao assessor jurídico',
       subtitulo: env != null
           ? 'Enviado em ${env.day}/${env.month}/${env.year} ${env.hour.toString().padLeft(2, '0')}:${env.minute.toString().padLeft(2, '0')}'
-          : 'Aguardando envio (use Salvar e enviar no cadastro)',
+          : 'Aguardando envio (registrado ao salvar a liminar)',
       dataRealizada: env,
       situacao: sit(env != null, false, atrasGeral && env == null && r2 == null),
     ),

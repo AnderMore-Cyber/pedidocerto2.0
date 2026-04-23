@@ -150,8 +150,9 @@ class _LiminarHomeCareFormBodyState extends State<_LiminarHomeCareFormBody> {
     final linha = _equipeLinhas[i];
     final opts =
         HomeCareEquipeCatalogo.opcoesProfissaoComValorLegado(linha.cargo);
-    if (linha.cargo.trim().isNotEmpty && opts.contains(linha.cargo))
+    if (linha.cargo.trim().isNotEmpty && opts.contains(linha.cargo)) {
       return linha.cargo;
+    }
     return opts.first;
   }
 

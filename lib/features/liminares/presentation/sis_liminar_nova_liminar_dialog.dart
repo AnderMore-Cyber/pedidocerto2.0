@@ -94,7 +94,6 @@ class _NovaLiminarDialog extends StatefulWidget {
 
 class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _sigadoc = TextEditingController();
   final _buscaPac = TextEditingController();
   final _procJud = TextEditingController();
   final _vara = TextEditingController();
@@ -123,7 +122,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   List<LiminarPaciente> _resultadosPaciente = [];
   bool _buscandoPaciente = false;
   String _meio = 'SigaDoc';
-  DateTime _dataReceb = DateTime.now();
+  /// Nova liminar: inicia vazia (obrigatório escolher no calendário). Edição: preenchida em [_inicializarEdicao].
+  DateTime? _dataReceb;
   Timer? _relogioRegistro;
   bool _salvando = false;
   bool _ligadaSecretarioSaudeMt = false;
@@ -193,16 +193,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   bool get _comarcaVaraObrigatorias => _natureza == NaturezaLiminar.judicial;
 
-  FaixaEtariaConsulta? get _faixaConsultaTravadaLiminar =>
-      faixaConsultaTravadaParaPaciente(
-        referencia: DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
-        pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
-        faixaCadastroOuLiminarSemDn:
-            _pacienteSelecionado?.dataNascimento == null
-                ? (_faixaEtariaLiminar ??
-                    _pacienteSelecionado?.faixaEtariaCadastroSemDn)
-                : null,
-      );
+  FaixaEtariaConsulta? get _faixaConsultaTravadaLiminar {
+    final dr = _dataReceb;
+    if (dr == null) return null;
+    return faixaConsultaTravadaParaPaciente(
+      referencia: DateTime(dr.year, dr.month, dr.day),
+      pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
+      faixaCadastroOuLiminarSemDn:
+          _pacienteSelecionado?.dataNascimento == null
+              ? (_faixaEtariaLiminar ??
+                  _pacienteSelecionado?.faixaEtariaCadastroSemDn)
+              : null,
+    );
+  }
 
   Future<void> _abrirHomeCareFormulario() async {
     final form = await showLiminarHomeCareFormDialog(context);
@@ -265,8 +268,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     setState(() {
       _prioridadeManual = true;
-      _sigadoc.text =
-          stripPrefixHashProcessoSesProParaDigitacao(l.processoSigadoc);
       _procJud.text = l.processoJudicial;
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
@@ -1037,7 +1038,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _debounceOutraLiminar?.cancel();
     _procJudOutra.removeListener(_onProcJudOutraChanged);
     _procJudOutra.dispose();
-    _sigadoc.dispose();
     _buscaPac.dispose();
     _procJud.dispose();
     _vara.dispose();
@@ -1095,7 +1095,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _faixaPorDataNascimento = false;
       return;
     }
-    final ref = DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
+    final dr = _dataReceb;
+    if (dr == null) {
+      if (p.faixaEtariaCadastroSemDn != null) {
+        _faixaEtariaLiminar = p.faixaEtariaCadastroSemDn;
+        _faixaPorDataNascimento = false;
+      } else {
+        _faixaEtariaLiminar = null;
+        _faixaPorDataNascimento = false;
+      }
+      return;
+    }
+    final ref = DateTime(dr.year, dr.month, dr.day);
     if (p.dataNascimento != null) {
       _faixaEtariaLiminar =
           FaixaEtariaLiminar.inferirPorDataNascimento(p.dataNascimento!, ref);
@@ -1337,7 +1348,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (!mounted) return;
 
     setState(() {
-      _sigadoc.clear();
       _procJud.clear();
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
@@ -1355,11 +1365,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _patrono = (pat == null || pat.isEmpty) ? null : pat;
       _meio = l.meioRecebimento.trim();
       _ligadaSecretarioSaudeMt = true;
-      _dataReceb = DateTime(
-        DateTime.now().year,
-        DateTime.now().month,
-        DateTime.now().day,
-      );
+      _dataReceb = null;
       _pacienteSelecionado = pac;
       _prioridadeManual = true;
       _atendimentoItens
@@ -1463,7 +1469,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
-  Future<void> _salvar({bool notificarAssessorParaInicioFluxo = false}) async {
+  Future<void> _salvar() async {
     if (widget.liminarParaEdicao == null && _liminarDescumprimento) {
       final jo = digitosNumeroProcessoJudicial(_procJudOutra.text);
       if (jo.length != 20) {
@@ -1505,6 +1511,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         const SnackBar(
           content: Text(
               'Selecione um paciente (busca) ou cadastre um novo antes de salvar a liminar.'),
+        ),
+      );
+      return;
+    }
+    if (_dataReceb == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Informe a data de recebimento (campo obrigatório).'),
         ),
       );
       return;
@@ -1554,23 +1568,20 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
       return;
     }
-    final procNorm = normalizarProcessoSesPro(_sigadoc.text);
-    if (procNorm == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Processo inválido: informe ano (4 dígitos) e o número após a barra.'),
-        ),
-      );
-      return;
+    final limEdPre = widget.liminarParaEdicao;
+    final processoSigadocDto =
+        limEdPre == null ? '' : limEdPre.processoSigadoc.trim();
+    if (processoSigadocDto.isNotEmpty) {
+      final key = normalizarProcessoSesPro(processoSigadocDto) ??
+          processoSigadocDto;
+      final jaExisteSig = await widget.repo.liminarPorProcessoSigadoc(key);
+      if (jaExisteSig != null && jaExisteSig.id != limEdPre?.id) {
+        await _oferecerAbrirLiminarExistente(key, jaExisteSig);
+        return;
+      }
     }
 
-    final idEdicao = widget.liminarParaEdicao?.id;
-    final jaExiste = await widget.repo.liminarPorProcessoSigadoc(procNorm);
-    if (jaExiste != null && jaExiste.id != idEdicao) {
-      await _oferecerAbrirLiminarExistente(procNorm, jaExiste);
-      return;
-    }
+    final idEdicao = limEdPre?.id;
 
     if (_natureza == NaturezaLiminar.judicial) {
       final judNorm = digitosNumeroProcessoJudicial(_procJud.text);
@@ -1794,7 +1805,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       final registranteMatriculaDto =
           limEd == null ? matReg : (limEd.registranteMatricula?.trim() ?? '');
       final dto = LiminarCadastroDto(
-        processoSigadoc: procNorm,
+        processoSigadoc: processoSigadocDto,
         pacienteId: _pacienteSelecionado!.id,
         representante: repGravar,
         componente: _montarComponenteParaGravar(),
@@ -1820,8 +1831,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             : (limEd.assessorJuridicoNome.trim().isEmpty
                 ? '—'
                 : limEd.assessorJuridicoNome.trim()),
-        dataRecebimento:
-            DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day),
+        dataRecebimento: DateTime(
+            _dataReceb!.year, _dataReceb!.month, _dataReceb!.day),
         meioRecebimento: _meio,
         situacaoGeral: SituacaoGeralLiminar.naoCumprido,
         registradoEm: registradoEm,
@@ -1836,8 +1847,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             limEd?.classificacaoSituacaoComplemento,
         urgencia: limEd?.urgencia ?? false,
         ligadaSecretarioSaudeMt: _ligadaSecretarioSaudeMt,
-        notificarAssessorParaInicioFluxo:
-            limEd == null && notificarAssessorParaInicioFluxo,
+        notificarAssessorParaInicioFluxo: limEd == null,
         assessorPastaDirecionadoUsuarioId: assMap,
         pastasDefinirAssessorDepois: defDepois,
       );
@@ -1862,18 +1872,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       widget.onCadastrado();
     } on PostgrestException catch (e) {
       if (!mounted) return;
-      final dup = e.message.contains('liminares_processo_sigadoc_unique') ||
-          e.message.toLowerCase().contains('duplicate') ||
+      final dup = e.message.toLowerCase().contains('duplicate') ||
           e.code == '23505';
       if (dup) {
-        final procNorm = normalizarProcessoSesPro(_sigadoc.text);
-        if (procNorm != null) {
-          final ex = await widget.repo.liminarPorProcessoSigadoc(procNorm);
-          if (ex != null) {
-            await _oferecerAbrirLiminarExistente(procNorm, ex);
-            return;
-          }
-        }
         final jud = digitosNumeroProcessoJudicial(_procJud.text);
         if (jud.length == 20) {
           final exJ =
@@ -1887,7 +1888,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Já existe liminar com este número (SIGADOC ou processo judicial CNJ).',
+              'Já existe liminar com este processo judicial (CNJ) ou conflito de unicidade no cadastro.',
             ),
           ),
         );
@@ -1910,11 +1911,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   }
 
   Future<void> _pickData() async {
+    final hoje = DateTime.now();
     final d = await showDatePicker(
       context: context,
-      initialDate: _dataReceb,
+      initialDate: _dataReceb ?? hoje,
       firstDate: DateTime(2018),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: hoje.add(const Duration(days: 365)),
     );
     if (d != null) {
       setState(() {
@@ -2786,8 +2788,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             processoJudicialCnjVinteDigitos(_procJudOutra.text)
                         ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
                         : (_liminarOutraLookup != null
-                            ? 'Encontrada: ${_liminarOutraLookup!.processoSigadoc} — ${_liminarOutraLookup!.nomePaciente}. '
-                                'Espelho aplicado: preencha o SES-PRO e o CNJ desta liminar (novos).'
+                            ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
+                                'Espelho aplicado: complete os dados desta nova liminar (incluindo CNJ, se judicial).'
                             : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
                 suffixIcon: _buscandoLiminarOutra
                     ? const Padding(
@@ -2855,13 +2857,58 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         const SizedBox(height: 16),
         Builder(
           builder: (context) {
-            final dr =
-                DateTime(_dataReceb.year, _dataReceb.month, _dataReceb.day);
-            final prazoCalc =
-                calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
             final diasClin = _prio.diasUteisPadrao;
             final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
             final diasEf = diasCorridosPrazoFinalEfetivos(_prio, _prioridadeDp);
+            final dr0 = _dataReceb;
+            if (dr0 == null) {
+              return Card(
+                margin: EdgeInsets.zero,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.schedule, color: Colors.grey.shade700, size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Prazo final (calculado após a data de recebimento)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Informe a data de recebimento abaixo. O sistema usará a prioridade no cadastro '
+                              '(${_prio.labelPt}: $diasClin dia(s) corrido(s)) e a DP estadual '
+                              '(${_prioridadeDp.dbValue}: $diasDp dia(s) corrido(s)); prevalece o prazo mais restritivo '
+                              '($diasEf dia(s) corrido(s) a partir da data informada).',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.35,
+                                  color: Colors.grey.shade800),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            final dr = DateTime(dr0.year, dr0.month, dr0.day);
+            final prazoCalc =
+                calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
             return Card(
               margin: EdgeInsets.zero,
               elevation: 0,
@@ -2922,7 +2969,15 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Data de recebimento *'),
-          subtitle: Text(dfData.format(_dataReceb)),
+          subtitle: Text(
+            _dataReceb == null
+                ? 'Obrigatório — toque no calendário para informar'
+                : dfData.format(_dataReceb!),
+            style: TextStyle(
+              color: _dataReceb == null ? Colors.orange.shade900 : null,
+              fontWeight: _dataReceb == null ? FontWeight.w600 : null,
+            ),
+          ),
           trailing: IconButton(
             icon: const Icon(Icons.calendar_today_outlined),
             onPressed: _salvando ? null : _pickData,
@@ -3002,30 +3057,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       _blocoMetadadosRegistro(context),
                       const SizedBox(height: 20),
                       _blocoInicioFormularioLiminar(context),
-                      TextFormField(
-                        controller: _sigadoc,
-                        decoration: InputDecoration(
-                          labelText: 'Número do processo (SES-PRO) *',
-                          border: const OutlineInputBorder(),
-                          hintText:
-                              'Digite só números · ex.: 202616052 → SES-PRO-2026/16052',
-                          helperText: widget.liminarParaEdicao == null
-                              ? 'Formato automático SES-PRO-AAAA/número. Não é permitido cadastro duplicado.'
-                              : 'Alterar só se o número SES-PRO estiver incorreto; não pode coincidir com outra liminar.',
-                        ),
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [SesProProcessoInputFormatter()],
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Obrigatório';
-                          }
-                          if (normalizarProcessoSesPro(v) == null) {
-                            return 'Informe ano (4 dígitos) e a inscrição (após a /), só números.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 16),
                       Text(
                         'Paciente *',
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -3817,8 +3848,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                 children: [
                   if (widget.liminarParaEdicao == null)
                     Text(
-                      'Salvar apenas grava o cadastro. “Salvar e enviar” notifica o assessor jurídico '
-                      'e registra o envio com data e hora.',
+                      'Ao salvar uma nova liminar, o envio ao assessor jurídico e o início do fluxo são registrados automaticamente.',
                       style: TextStyle(
                           fontSize: 11,
                           height: 1.35,
@@ -3841,37 +3871,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         child: const Text('Cancelar'),
                       ),
                       const Spacer(),
-                      OutlinedButton.icon(
-                        onPressed: _salvando
-                            ? null
-                            : () => _salvar(
-                                notificarAssessorParaInicioFluxo: false),
-                        icon: const Icon(Icons.save_outlined),
-                        label: Text(_salvando ? 'Aguarde…' : 'Salvar'),
-                      ),
-                      if (widget.liminarParaEdicao == null) ...[
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          onPressed: _salvando
-                              ? null
-                              : () => _salvar(
-                                  notificarAssessorParaInicioFluxo: true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SisLiminarTheme.sidebarBg,
-                          ),
-                          icon: _salvando
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Icons.send_outlined),
-                          label: Text(
-                            _salvando ? 'Salvando...' : 'Salvar e enviar',
-                          ),
+                      FilledButton.icon(
+                        onPressed: _salvando ? null : _salvar,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SisLiminarTheme.sidebarBg,
                         ),
-                      ],
+                        icon: _salvando
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.save_outlined),
+                        label: Text(
+                          _salvando ? 'Salvando...' : 'Salvar',
+                        ),
+                      ),
                     ],
                   ),
                 ],

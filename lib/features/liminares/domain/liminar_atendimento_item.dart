@@ -174,6 +174,8 @@ class LiminarAtendimentoItem {
   LiminarAtendimentoItem({
     required this.id,
     required this.tipo,
+    /// Quando preenchido (1–5), sobrescreve a pasta de competência padrão do [tipo].
+    this.pastaCompetenciaNumero,
     this.coProcedimento,
     this.noProcedimento,
     this.customProcedimentoId,
@@ -197,6 +199,8 @@ class LiminarAtendimentoItem {
 
   final String id;
   final LiminarAtendimentoTipo tipo;
+  /// Pasta de assessoramento efetiva (1–5); `null` = derivar do [tipo].
+  final int? pastaCompetenciaNumero;
   final String? coProcedimento;
   final String? noProcedimento;
   final String? customProcedimentoId;
@@ -296,6 +300,10 @@ class LiminarAtendimentoItem {
     return <String, dynamic>{
       'id': id,
       'tipo': tipo.dbValue,
+      if (pastaCompetenciaNumero != null &&
+          pastaCompetenciaNumero! >= 1 &&
+          pastaCompetenciaNumero! <= 5)
+        'pasta_competencia_numero': pastaCompetenciaNumero,
       if (coProcedimento != null) 'co_procedimento': coProcedimento,
       if (noProcedimento != null) 'no_procedimento': noProcedimento,
       if (customProcedimentoId != null) 'custom_procedimento_id': customProcedimentoId,
@@ -326,9 +334,13 @@ class LiminarAtendimentoItem {
         LiminarAtendimentoTipo.procedimentoSigtap;
     var id = m['id']?.toString() ?? '';
     if (id.isEmpty) id = const Uuid().v4();
+    final pcRaw = m['pasta_competencia_numero'];
+    final pc = pcRaw is int ? pcRaw : int.tryParse(pcRaw?.toString() ?? '');
+    final pastaOk = pc != null && pc >= 1 && pc <= 5 ? pc : null;
     return LiminarAtendimentoItem(
       id: id,
       tipo: tipo,
+      pastaCompetenciaNumero: pastaOk,
       coProcedimento: m['co_procedimento']?.toString(),
       noProcedimento: m['no_procedimento']?.toString(),
       customProcedimentoId: m['custom_procedimento_id']?.toString(),
@@ -352,6 +364,35 @@ class LiminarAtendimentoItem {
       buscaLeitoJson: m['busca_leito'] is Map
           ? Map<String, dynamic>.from(m['busca_leito'] as Map)
           : null,
+    );
+  }
+
+  /// Redireciona o item para outra pasta de assessoramento (1–5), p.ex. após transferência registrada no fluxo.
+  LiminarAtendimentoItem copyWithPastaCompetencia(int pastaNumero) {
+    assert(pastaNumero >= 1 && pastaNumero <= 5);
+    return LiminarAtendimentoItem(
+      id: id,
+      tipo: tipo,
+      pastaCompetenciaNumero: pastaNumero,
+      coProcedimento: coProcedimento,
+      noProcedimento: noProcedimento,
+      customProcedimentoId: customProcedimentoId,
+      customProcedimentoNome: customProcedimentoNome,
+      especialidadeId: especialidadeId,
+      especialidadeNome: especialidadeNome,
+      faixaConsulta: faixaConsulta,
+      cirurgiaDescricao: cirurgiaDescricao,
+      acolhimentoAreaTitulo: acolhimentoAreaTitulo,
+      acolhimentoSubitem: acolhimentoSubitem,
+      catmedCodigoSiag: catmedCodigoSiag,
+      catmedDescritivo: catmedDescritivo,
+      catmatCodigoItem: catmatCodigoItem,
+      catmatDescricaoItem: catmatDescricaoItem,
+      catmatCodigoPdm: catmatCodigoPdm,
+      catmatNomePdm: catmatNomePdm,
+      catmatCodigoNcm: catmatCodigoNcm,
+      homeCareJson: homeCareJson,
+      buscaLeitoJson: buscaLeitoJson,
     );
   }
 

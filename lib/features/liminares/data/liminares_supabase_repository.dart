@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../services/offline/connectivity_bridge.dart';
+import '../../../services/offline/liminares_outbox.dart';
+import '../../../services/offline/liminares_offline_snapshot.dart';
 import '../../../utils/input_formatters.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_dashboard_metrics.dart';
@@ -75,41 +79,108 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   List<Liminar> _items = [];
   final List<AlertaLiminar> _alertas = [];
+  List<Map<String, dynamic>> _rawLiminares = [];
+  List<Map<String, dynamic>> _rawAlertas = [];
 
   void _notify() => onChanged?.call();
 
+  bool _deveTentarModoOffline(Object e) {
+    if (!ConnectivityBridge.isOnline) return true;
+    final s = e.toString().toLowerCase();
+    return s.contains('failed host lookup') ||
+        s.contains('failed to fetch') ||
+        s.contains('socketexception') ||
+        s.contains('clientexception') ||
+        s.contains('connection') ||
+        s.contains('connection closed') ||
+        s.contains('timed out') ||
+        s.contains('timeout') ||
+        s.contains('network') ||
+        s.contains('xhr error');
+  }
+
+  Future<void> _saveOfflineSnapshot() async {
+    await LiminaresOfflineSnapshot.save(
+      liminares: _rawLiminares,
+      alertas: _rawAlertas,
+    );
+  }
+
+  Future<bool> _hydrateFromOfflineSnapshot() async {
+    final snap = await LiminaresOfflineSnapshot.load();
+    if (snap == null) return false;
+    _rawLiminares = snap.liminares;
+    _rawAlertas = snap.alertas;
+    _items = _rawLiminares.map(liminarFromSupabaseRow).toList();
+    _alertas
+      ..clear()
+      ..addAll(_rawAlertas.map(alertaFromSupabaseRow));
+    _syncStatuses();
+    return true;
+  }
+
   @override
   Future<void> init() async {
-    await _reloadFromDb();
+    try {
+      await _reloadFromDb();
+    } catch (_) {
+      final ok = await _hydrateFromOfflineSnapshot();
+      if (!ok) rethrow;
+    }
+  }
+
+  @override
+  Future<void> syncPendingOfflineOperations() async {
+    if (!kIsWeb) return;
+    if (!ConnectivityBridge.isOnline) return;
+    await liminaresOutboxFlush(_c);
+    try {
+      await _reloadFromDb();
+    } catch (_) {
+      await _hydrateFromOfflineSnapshot();
+    }
+    _notify();
   }
 
   Future<void> _reloadFromDb() async {
     final res = await _c.from(_tLim).select().order('data_recebimento', ascending: false);
     final list = res as List<dynamic>;
-    _items = list.map((e) => liminarFromSupabaseRow(Map<String, dynamic>.from(e as Map))).toList();
+    _rawLiminares = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    _items = _rawLiminares.map(liminarFromSupabaseRow).toList();
     _syncStatuses();
 
     final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
     final alist = ar as List<dynamic>;
+    _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     _alertas
       ..clear()
       ..addAll(
-        alist.map((e) => alertaFromSupabaseRow(Map<String, dynamic>.from(e as Map))),
+        _rawAlertas.map(alertaFromSupabaseRow),
       );
+    await _saveOfflineSnapshot();
   }
 
   /// Recarrega uma linha de [liminares] no cache sem refazer a lista inteira.
   Future<void> _reloadLiminarRowIntoCache(String id) async {
     final row = await _c.from(_tLim).select().eq('id', id).maybeSingle();
     if (row == null) return;
-    final lim = liminarFromSupabaseRow(Map<String, dynamic>.from(row as Map));
+    final map = Map<String, dynamic>.from(row as Map);
+    final lim = liminarFromSupabaseRow(map);
     final i = _items.indexWhere((e) => e.id == id);
     if (i >= 0) {
       _items[i] = lim;
+      final ri = _rawLiminares.indexWhere((e) => e['id']?.toString() == id);
+      if (ri >= 0) {
+        _rawLiminares[ri] = map;
+      } else {
+        _rawLiminares.add(map);
+      }
     } else {
       _items.add(lim);
+      _rawLiminares.add(map);
     }
     _syncStatuses();
+    await _saveOfflineSnapshot();
   }
 
   void _syncStatuses() {
@@ -134,25 +205,55 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> marcarAlertaLido(String id) async {
-    await _c.from(_tAlert).update({'lido': true}).eq('id', id);
-    await _reloadAlertasOnly();
+    try {
+      await _c.from(_tAlert).update({'lido': true}).eq('id', id);
+      await _reloadAlertasOnly();
+    } catch (e) {
+      if (!_deveTentarModoOffline(e)) rethrow;
+      await _marcarAlertaLidoOffline(id);
+    }
     _notify();
+  }
+
+  Future<void> _marcarAlertaLidoOffline(String id) async {
+    for (final a in _alertas) {
+      if (a.id == id) a.lido = true;
+    }
+    for (final row in _rawAlertas) {
+      if (row['id']?.toString() == id) row['lido'] = true;
+    }
+    await liminaresOutboxEnqueue(LiminaresOutboxOp.alertaLido, {'id': id});
+    await _saveOfflineSnapshot();
   }
 
   Future<void> _reloadAlertasOnly() async {
     final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
     final alist = ar as List<dynamic>;
+    _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     _alertas
       ..clear()
       ..addAll(
-        alist.map((e) => alertaFromSupabaseRow(Map<String, dynamic>.from(e as Map))),
+        _rawAlertas.map(alertaFromSupabaseRow),
       );
+    await _saveOfflineSnapshot();
   }
 
   @override
   Future<void> marcarTodosAlertasLidos() async {
-    await _c.from(_tAlert).update({'lido': true}).eq('lido', false);
-    await _reloadAlertasOnly();
+    try {
+      await _c.from(_tAlert).update({'lido': true}).eq('lido', false);
+      await _reloadAlertasOnly();
+    } catch (e) {
+      if (!_deveTentarModoOffline(e)) rethrow;
+      for (final a in _alertas) {
+        a.lido = true;
+      }
+      for (final row in _rawAlertas) {
+        row['lido'] = true;
+      }
+      await liminaresOutboxEnqueue(LiminaresOutboxOp.alertasTodosLidos, {});
+      await _saveOfflineSnapshot();
+    }
     _notify();
   }
 
@@ -589,20 +690,26 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       throw Exception('Resposta sem id ao cadastrar liminar.');
     }
     if (dto.notificarAssessorParaInicioFluxo) {
+      final refFluxo = dto.processoJudicial.trim().isNotEmpty
+          ? 'CNJ ${dto.processoJudicial.trim()}'
+          : pac.nomeCompleto.trim();
       await _c.from(_tAlert).insert({
         'liminar_id': id,
         'tipo_badge': 'Fluxo',
         'titulo': 'Nova liminar — assessor jurídico',
         'mensagem':
-            '${dto.processoSigadoc.trim()}: use Liminares para abrir o processo e registrar o recebimento.',
+            '$refFluxo: use Liminares para abrir o processo e registrar o recebimento.',
         'lido': false,
       });
     }
     final pastas = pastasAssessoramentoParaCadastroDto(dto);
     final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+    final refPastas = dto.processoJudicial.trim().isNotEmpty
+        ? dto.processoJudicial.trim()
+        : pac.nomeCompleto.trim();
     final alertasPastas = liminarAlertasPastasAssessoramentoSupabaseRows(
       liminarId: id,
-      processoSigadoc: dto.processoSigadoc,
+      refIdentificacaoLiminar: refPastas,
       nomePaciente: pac.nomeCompleto,
       pastas: pastas,
       setores: setoresAlerta,
@@ -689,8 +796,18 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> excluirLiminar(String id) async {
-    await _c.from(_tLim).delete().eq('id', id);
-    await _reloadFromDb();
+    try {
+      await _c.from(_tLim).delete().eq('id', id);
+      await _reloadFromDb();
+    } catch (e) {
+      if (!_deveTentarModoOffline(e)) rethrow;
+      _items.removeWhere((l) => l.id == id);
+      _rawLiminares.removeWhere((r) => r['id']?.toString() == id);
+      _alertas.removeWhere((a) => a.liminarId == id);
+      _rawAlertas.removeWhere((r) => r['liminar_id']?.toString() == id);
+      await liminaresOutboxEnqueue(LiminaresOutboxOp.liminarExcluir, {'id': id});
+      await _saveOfflineSnapshot();
+    }
     _notify();
   }
 
@@ -909,6 +1026,104 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         c.id: comVarasDb.contains(c.id) ||
             varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty,
     };
+  }
+
+  @override
+  Future<LiminarComarcaTjmt> inserirComarcaTjmt({
+    required int codigo,
+    required String nome,
+    required String categoria,
+    int? sortOrder,
+  }) async {
+    final sort = sortOrder ?? codigo;
+    final row = await _c.from(_tComTjmt).insert({
+      'codigo': codigo,
+      'nome': nome.trim(),
+      'categoria': categoria,
+      'sort_order': sort,
+    }).select().single();
+    _notify();
+    return comarcaTjmtFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<LiminarComarcaTjmt> atualizarComarcaTjmt({
+    required String id,
+    required int codigo,
+    required String nome,
+    required String categoria,
+    required int sortOrder,
+  }) async {
+    final row = await _c.from(_tComTjmt).update({
+      'codigo': codigo,
+      'nome': nome.trim(),
+      'categoria': categoria,
+      'sort_order': sortOrder,
+    }).eq('id', id).select().single();
+    _notify();
+    return comarcaTjmtFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<void> excluirComarcaTjmt(String id) async {
+    await _c.from(_tComTjmt).delete().eq('id', id);
+    _notify();
+  }
+
+  String? _tjmtTextoOpcional(String? s) {
+    final t = s?.trim();
+    if (t == null || t.isEmpty) return null;
+    return t;
+  }
+
+  @override
+  Future<LiminarVaraTjmt> inserirVaraTjmt({
+    required String comarcaId,
+    required String nome,
+    required int sortOrder,
+    String? endereco,
+    String? cidadeUfCep,
+    String? telefones,
+    String? email,
+    String? horarioFuncionamento,
+  }) async {
+    final row = await _c.from(_tVaraTjmt).insert({
+      'comarca_id': comarcaId,
+      'nome': nome.trim(),
+      'sort_order': sortOrder,
+      'endereco': _tjmtTextoOpcional(endereco),
+      'cidade_uf_cep': _tjmtTextoOpcional(cidadeUfCep),
+      'telefones': _tjmtTextoOpcional(telefones),
+      'email': _tjmtTextoOpcional(email),
+      'horario_funcionamento': _tjmtTextoOpcional(horarioFuncionamento),
+    }).select().single();
+    _notify();
+    return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<LiminarVaraTjmt> atualizarVaraTjmt(LiminarVaraTjmt vara) async {
+    final row = await _c.from(_tVaraTjmt).update({
+      'comarca_id': vara.comarcaId,
+      'nome': vara.nome.trim(),
+      'sort_order': vara.sortOrder,
+      'endereco': _tjmtTextoOpcional(vara.endereco),
+      'cidade_uf_cep': _tjmtTextoOpcional(vara.cidadeUfCep),
+      'telefones': _tjmtTextoOpcional(vara.telefones),
+      'email': _tjmtTextoOpcional(vara.email),
+      'horario_funcionamento': _tjmtTextoOpcional(vara.horarioFuncionamento),
+    }).eq('id', vara.id).select().single();
+    _notify();
+    return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<void> excluirVaraTjmt({
+    required String comarcaId,
+    required String varaId,
+  }) async {
+    await _c.from(_tVaraTjmt).delete().eq('id', varaId).eq('comarca_id', comarcaId);
+    _notify();
   }
 
   @override
@@ -1527,6 +1742,30 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (l == null) throw StateError('Liminar não encontrada.');
     final trilha = _trilhaPorNumero(l, dto.pastaNumero);
     if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    final agora = DateTime.now().toUtc();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    if (trilha.tramiteSolicitacaoAoAssessorEm == null) {
+      trilha.tramiteSolicitacaoAoAssessorEm = agora;
+      trilha.tramitePendencia = 'assessor';
+      novos.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tn-auto',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo: 'tramite.pasta.${dto.pastaNumero}.notificar_assessor',
+          valorAnterior: '—',
+          valorNovo:
+              'Trâmite iniciado automaticamente ao enviar ao setor (passo único).',
+          detalhes: historicoDetalhesTramiteNotificarAssessor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+          ),
+        ),
+      );
+    }
     if (trilha.tramitePendencia != 'assessor') {
       throw StateError('Não há pendência para o assessor nesta pasta neste momento.');
     }
@@ -1536,7 +1775,6 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (proc.isEmpty && sit.isEmpty && obs.isEmpty) {
       throw StateError('Preencha processo, situação do processo ou observação.');
     }
-    final agora = DateTime.now().toUtc();
     trilha.tramiteProcessoRef = proc;
     trilha.tramiteSituacaoProcesso = sit;
     trilha.tramiteObservacaoAssessor = obs;
@@ -1544,31 +1782,36 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     trilha.tramitePendencia = 'setor';
     trilha.encaminhouAoSetorEm ??= agora;
     trilha.setorRecebeuEm ??= agora;
+    final sesNorm = normalizarProcessoSesPro(proc);
+    if (sesNorm != null && sesNorm.isNotEmpty) {
+      trilha.processoSesProPasta = sesNorm;
+    } else if (proc.isNotEmpty) {
+      trilha.processoSesProPasta = proc;
+    }
     aplicarEmCumprimentoAoAbrirPasta(trilha);
     if (l.fluxoPastas.isNotEmpty) {
       l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
     }
-    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
-      ..add(
-        HistoricoAlteracaoLiminar(
-          id: 'h-${agora.millisecondsSinceEpoch}-tas',
-          quando: agora,
-          usuario: dto.usuarioNome.trim(),
-          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
-              ? dto.usuarioMatricula!.trim()
-              : null,
-          campo: 'tramite.pasta.${dto.pastaNumero}.assessor_para_setor',
-          valorAnterior: '—',
-          valorNovo: 'Assessor encaminhou ao setor responsável com dados do processo.',
-          detalhes: historicoDetalhesTramiteAssessorParaSetor(
-            pastaNumero: dto.pastaNumero,
-            tituloPasta: trilha.pasta.tituloAmigavel,
-            processoRef: proc,
-            situacaoProcesso: sit,
-            observacao: obs,
-          ),
+    novos.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-tas',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+            ? dto.usuarioMatricula!.trim()
+            : null,
+        campo: 'tramite.pasta.${dto.pastaNumero}.assessor_para_setor',
+        valorAnterior: '—',
+        valorNovo: 'Assessor encaminhou ao setor responsável com dados do processo.',
+        detalhes: historicoDetalhesTramiteAssessorParaSetor(
+          pastaNumero: dto.pastaNumero,
+          tituloPasta: trilha.pasta.tituloAmigavel,
+          processoRef: proc,
+          situacaoProcesso: sit,
+          observacao: obs,
         ),
-      );
+      ),
+    );
     await _c.from(_tLim).update({
       'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
       'historico_json': historicoToJsonList(novos),
@@ -1619,6 +1862,191 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'historico_json': historicoToJsonList(novos),
       'situacao_atual': 'Trâmite · Pasta ${dto.pastaNumero} · aguardando assessor',
     }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> tramitarSetorInicioSemEnvioAssessor(
+      TramiteSetorInicioSemEnvioAssessorDto dto) async {
+    await _reloadLiminarRowIntoCache(dto.liminarId);
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _trilhaPorNumero(l, dto.pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (!trilha.setorPodeIniciarTramiteSemEnvioAssessor) {
+      throw StateError(
+        'Não é possível usar esta ação agora: aguarde o fluxo ou utilize o trâmite normal.',
+      );
+    }
+    final agora = DateTime.now().toUtc();
+    trilha.tramiteSolicitacaoAoAssessorEm ??= agora;
+    trilha.tramitePendencia = 'setor';
+    trilha.setorRecebeuEm ??= agora;
+    aplicarEmCumprimentoAoAbrirPasta(trilha);
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tss',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo:
+              'tramite.pasta.${dto.pastaNumero}.setor_inicio_sem_envio_assessor',
+          valorAnterior: '—',
+          valorNovo:
+              'Setor responsável deu início ao trâmite sem aguardar o envio do assessor da pasta.',
+          detalhes: historicoDetalhesTramiteSetorInicioSemEnvioAssessor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+          ),
+        ),
+      );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'situacao_geral': l.situacaoGeral.dbValue,
+      'situacao_atual':
+          'Trâmite · Pasta ${dto.pastaNumero} · setor iniciou sem envio do assessor',
+    }).eq('id', dto.liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> transferirItemAtendimentoParaPasta({
+    required String liminarId,
+    required String itemId,
+    required int pastaDestinoNumero,
+    required String justificativa,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  }) async {
+    final j = justificativa.trim();
+    if (j.isEmpty) {
+      throw StateError('Informe a justificativa da transferência.');
+    }
+    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 5) {
+      throw StateError('Pasta de destino inválida.');
+    }
+    await _reloadLiminarRowIntoCache(liminarId);
+    final l = getById(liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    var idx = -1;
+    for (var i = 0; i < l.atendimentoItens.length; i++) {
+      if (l.atendimentoItens[i].id == itemId) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) throw StateError('Item não encontrado nesta liminar.');
+    final item = l.atendimentoItens[idx];
+    final origPasta = pastaAssessoramentoDoItem(item);
+    final destEnum = PastaAssessoramento.values
+        .firstWhere((p) => p.numero == pastaDestinoNumero);
+    if (origPasta.numero == pastaDestinoNumero) {
+      throw StateError('O item já está vinculado a esta pasta.');
+    }
+    l.atendimentoItens[idx] = item.copyWithPastaCompetencia(pastaDestinoNumero);
+    final pastas = pastasAssessoramentoParaLiminar(l);
+    final refTrilha = l.registradoEm ?? l.dataRecebimento;
+    final merged = mergeTrilhasAposEdicaoCadastro(
+      atuais: l.fluxoPastas,
+      pastasDesejadas: pastas,
+      referenciaNovaPasta: refTrilha,
+    );
+    l.fluxoPastas
+      ..clear()
+      ..addAll(merged);
+    final agora = DateTime.now().toUtc();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-txitem',
+          quando: agora,
+          usuario: usuarioNome.trim(),
+          usuarioMatricula: usuarioMatricula?.trim().isNotEmpty == true
+              ? usuarioMatricula!.trim()
+              : null,
+          campo: 'atendimento.transferir_pasta',
+          valorAnterior: 'Pasta ${origPasta.numero}',
+          valorNovo: 'Pasta $pastaDestinoNumero',
+          detalhes: historicoDetalhesTransferenciaItemCompetencia(
+            pastaOrigem: origPasta.numero,
+            tituloPastaOrigem: origPasta.tituloAmigavel,
+            pastaDestino: destEnum.numero,
+            tituloPastaDestino: destEnum.tituloAmigavel,
+            itemResumo: item.displayLabel,
+            justificativa: j,
+          ),
+        ),
+      );
+    final resProc = resumoProcedimentosColuna(l.atendimentoItens).trim();
+    final resEsp = resumoEspecialidadesColuna(l.atendimentoItens).trim();
+    l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    await _c.from(_tLim).update({
+      'atendimento_itens_json': atendimentoItensToJson(l.atendimentoItens),
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'procedimento': resProc.isEmpty ? '—' : resProc,
+      'especialidade': resEsp.isEmpty ? '—' : resEsp,
+      'situacao_geral': l.situacaoGeral.dbValue,
+    }).eq('id', liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> informarEmCumprimentoPasta({
+    required String liminarId,
+    required int pastaNumero,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  }) async {
+    await _reloadLiminarRowIntoCache(liminarId);
+    final l = getById(liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _trilhaPorNumero(l, pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (trilha.situacaoCumprimento == SituacaoGeralLiminar.cumprido) {
+      throw StateError('Esta pasta já está cumprida.');
+    }
+    if (trilha.situacaoCumprimento == SituacaoGeralLiminar.emCumprimento) {
+      throw StateError('Esta pasta já está «Em cumprimento».');
+    }
+    trilha.situacaoCumprimento = SituacaoGeralLiminar.emCumprimento;
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final agora = DateTime.now().toUtc();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico)
+      ..add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-emc',
+          quando: agora,
+          usuario: usuarioNome.trim(),
+          usuarioMatricula: usuarioMatricula?.trim().isNotEmpty == true
+              ? usuarioMatricula!.trim()
+              : null,
+          campo: 'fluxo.pasta.$pastaNumero.em_cumprimento',
+          valorAnterior: 'Não cumprido',
+          valorNovo: 'Em cumprimento (informado pelo operador).',
+          detalhes: historicoDetalhesInformarEmCumprimentoPasta(
+            pastaNumero: pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+          ),
+        ),
+      );
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+      'historico_json': historicoToJsonList(novos),
+      'situacao_geral': l.situacaoGeral.dbValue,
+    }).eq('id', liminarId);
     await _reloadFromDb();
     _notify();
   }

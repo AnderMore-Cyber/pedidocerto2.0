@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_historico_visual.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 
 String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
@@ -13,6 +16,9 @@ String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
     if (ac == 'notificar_assessor') return 'Trâmite · Pasta $n · envio ao assessor da pasta';
     if (ac == 'assessor_para_setor') return 'Trâmite · Pasta $n · assessor → setor responsável';
     if (ac == 'setor_para_assessor') return 'Trâmite · Pasta $n · setor → assessor da pasta';
+    if (ac == 'setor_inicio_sem_envio_assessor') {
+      return 'Trâmite · Pasta $n · setor iniciou sem envio do assessor';
+    }
     return 'Trâmite · Pasta $n';
   }
   if (c == 'cadastro') return 'Cadastro inicial';
@@ -20,6 +26,14 @@ String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
   if (c == 'cadastro.inclusao_item') return 'Inclusão de item ao pedido';
   if (c == 'cadastro.edicao') return 'Edição de cadastro';
   if (c == 'cumprimento') return 'Cumprimento protocolado';
+  if (c == 'atendimento.transferir_pasta') {
+    return 'Transferência de item entre pastas de competência';
+  }
+  final emCumpTit =
+      RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
+  if (emCumpTit != null) {
+    return 'Pasta ${emCumpTit.group(1)} · informado «Em cumprimento»';
+  }
   if (c.startsWith('cumprimento.pasta.')) {
     final m = RegExp(r'cumprimento\.pasta\.(\d+)').firstMatch(c);
     final n = m?.group(1) ?? '?';
@@ -48,6 +62,10 @@ String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
 
 String _categoriaChip(String campo) {
   if (campo.startsWith('tramite.pasta.')) return 'Trâmite pastas';
+  if (campo == 'atendimento.transferir_pasta') return 'Competência do item';
+  if (RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').hasMatch(campo)) {
+    return 'Situação pasta';
+  }
   if (campo == 'cadastro' ||
       campo == 'cadastro.edicao' ||
       campo == 'cadastro.troca_vara_comarca' ||
@@ -112,8 +130,22 @@ bool _mostrarBlocoResumoValor(HistoricoAlteracaoLiminar h, bool temDetalhes) {
   return true;
 }
 
-Color _corFaixa(String campo) {
-  if (campo.startsWith('tramite.pasta.')) return const Color(0xFF0F766E);
+Color _corFaixaEvento(HistoricoAlteracaoLiminar h) {
+  final campo = h.campo;
+  if (campo.startsWith('tramite.pasta.')) {
+    final n = numeroPastaEmCampoHistorico(campo);
+    return Color(corPrimariaHistoricoPorPastaNumero(n));
+  }
+  if (campo == 'atendimento.transferir_pasta') {
+    final d = liminarHistoricoBlocoVisualDe(h).pastaDestinoTransferencia;
+    return Color(corPrimariaHistoricoPorPastaNumero(d));
+  }
+  if (RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').hasMatch(campo)) {
+    final m =
+        RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(campo);
+    final n = int.tryParse(m?.group(1) ?? '');
+    return Color(corPrimariaHistoricoPorPastaNumero(n));
+  }
   if (campo == 'cadastro' ||
       campo == 'cadastro.edicao' ||
       campo == 'cadastro.troca_vara_comarca' ||
@@ -121,7 +153,10 @@ Color _corFaixa(String campo) {
       campo == 'cumprimento') {
     return const Color(0xFF1D4ED8);
   }
-  if (campo.startsWith('cumprimento.pasta.')) return const Color(0xFF059669);
+  if (campo.startsWith('cumprimento.pasta.')) {
+    final n = numeroPastaEmCampoHistorico(campo);
+    return Color(corPrimariaHistoricoPorPastaNumero(n));
+  }
   if (campo.startsWith('chat.')) return const Color(0xFF0F766E);
   if (campo.startsWith('fluxo.comunicacao')) return const Color(0xFF7C3AED);
   if (campo.startsWith('fluxo')) return const Color(0xFF4F46E5);
@@ -142,6 +177,12 @@ class _IndicadorMovimento {
   final Color corPrimaria;
   final Color corFundo;
 
+  static int? _numPastaTramite(String campo) {
+    final m = RegExp(r'^tramite\.pasta\.(\d+)\.').firstMatch(campo);
+    if (m != null) return int.tryParse(m.group(1)!);
+    return null;
+  }
+
   static _IndicadorMovimento? paraCampo(String campo) {
     final c = campo;
     if (c.startsWith('fluxo.envio_assessor')) {
@@ -161,27 +202,51 @@ class _IndicadorMovimento {
       );
     }
     if (c.contains('notificar_assessor')) {
-      return const _IndicadorMovimento(
+      final n = _numPastaTramite(c);
+      final prim = n != null
+          ? Color(corPrimariaHistoricoPorPastaNumero(n))
+          : const Color(0xFFEA580C);
+      return _IndicadorMovimento(
         rotulo: 'Enviado · notificação ao assessor da pasta',
         icone: Icons.send_rounded,
-        corPrimaria: Color(0xFFEA580C),
-        corFundo: Color(0xFFFFF7ED),
+        corPrimaria: prim,
+        corFundo: prim.withValues(alpha: 0.12),
       );
     }
     if (c.contains('assessor_para_setor')) {
-      return const _IndicadorMovimento(
+      final n = _numPastaTramite(c);
+      final prim = n != null
+          ? Color(corPrimariaHistoricoPorPastaNumero(n))
+          : const Color(0xFF2563EB);
+      return _IndicadorMovimento(
         rotulo: 'Enviado ao setor responsável',
         icone: Icons.arrow_right_alt_rounded,
-        corPrimaria: Color(0xFF2563EB),
-        corFundo: Color(0xFFEFF6FF),
+        corPrimaria: prim,
+        corFundo: prim.withValues(alpha: 0.12),
+      );
+    }
+    if (c.contains('setor_inicio_sem_envio_assessor')) {
+      final n = _numPastaTramite(c);
+      final prim = n != null
+          ? Color(corPrimariaHistoricoPorPastaNumero(n))
+          : const Color(0xFF16A34A);
+      return _IndicadorMovimento(
+        rotulo: 'Setor iniciou sem aguardar envio do assessor',
+        icone: Icons.flag_rounded,
+        corPrimaria: prim,
+        corFundo: prim.withValues(alpha: 0.12),
       );
     }
     if (c.contains('setor_para_assessor')) {
-      return const _IndicadorMovimento(
+      final n = _numPastaTramite(c);
+      final prim = n != null
+          ? Color(corPrimariaHistoricoPorPastaNumero(n))
+          : const Color(0xFF0D9488);
+      return _IndicadorMovimento(
         rotulo: 'Retorno ao assessor da pasta',
         icone: Icons.keyboard_return_rounded,
-        corPrimaria: Color(0xFF0D9488),
-        corFundo: Color(0xFFF0FDFA),
+        corPrimaria: prim,
+        corFundo: prim.withValues(alpha: 0.12),
       );
     }
     if (c.startsWith('fluxo.comunicacao_pasta_')) {
@@ -369,7 +434,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     required bool isFirst,
     required bool isLast,
   }) {
-    final cor = _corFaixa(h.campo);
+    final cor = _corFaixaEvento(h);
     final mov = _IndicadorMovimento.paraCampo(h.campo);
     const trilho = Color(0xFFCBD5E1);
 
@@ -430,6 +495,88 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     );
   }
 
+  Widget _faixaTransferenciaPastas(
+    ThemeData theme,
+    LiminarHistoricoBlocoVisual vis,
+  ) {
+    final o = vis.pastaOrigemTransferencia;
+    final d = vis.pastaDestinoTransferencia;
+    if (o == null || d == null) return const SizedBox.shrink();
+    final so = siglaMarcaDaguaPorNumeroPasta(o);
+    final sd = siglaMarcaDaguaPorNumeroPasta(d);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: _seloPastaTransferencia(theme, so, o, origem: true)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Icon(
+              Icons.arrow_forward_rounded,
+              color: theme.colorScheme.primary,
+              size: 26,
+            ),
+          ),
+          Expanded(child: _seloPastaTransferencia(theme, sd, d, origem: false)),
+        ],
+      ),
+    );
+  }
+
+  Widget _seloPastaTransferencia(
+    ThemeData theme,
+    String sigla,
+    int pastaNum, {
+    required bool origem,
+  }) {
+    final recebe = !origem;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: recebe
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.72)
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.95),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: recebe
+              ? theme.colorScheme.primary.withValues(alpha: 0.5)
+              : theme.colorScheme.outlineVariant,
+          width: recebe ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            origem ? 'Origem (envia)' : 'Destino (recebe)',
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: recebe
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            sigla,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.4,
+            ),
+          ),
+          Text(
+            'Pasta $pastaNum',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cartaoEvento(
     ThemeData theme,
     DateFormat df,
@@ -438,9 +585,15 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     _IndicadorMovimento? mov,
     Color corFaixa,
   ) {
+    final vis = liminarHistoricoBlocoVisualDe(h);
     final cat = _categoriaChip(h.campo);
     final titulo = _tituloAmigavel(h);
-    final linhasDet = h.detalhes;
+    final linhasDet = h.campo == 'atendimento.transferir_pasta'
+        ? h.detalhes
+            .where((d) =>
+                !historicoDetalheEhPastaOrigemOuDestinoTransferencia(d))
+            .toList()
+        : h.detalhes;
     final temDet = linhasDet.isNotEmpty;
     final mostrarResumo = _mostrarBlocoResumoValor(h, temDet);
     final destaqueSecretario = _citaSecretarioSaude(h);
@@ -475,12 +628,38 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
               color: corFaixa,
             ),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Transform.rotate(
+                          angle: -0.42,
+                          child: Opacity(
+                            opacity: 0.07,
+                            child: Text(
+                              vis.textoMarcaDagua,
+                              style: TextStyle(
+                                fontSize: narrow ? 26 : 32,
+                                fontWeight: FontWeight.w900,
+                                color: corFaixa,
+                                height: 1,
+                              ),
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                     if (mov != null) ...[
                       Container(
                         width: double.infinity,
@@ -509,6 +688,8 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                     ],
+                    if (vis.exibirFaixaTransferencia)
+                      _faixaTransferenciaPastas(theme, vis),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -546,13 +727,30 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      titulo,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        height: 1.25,
-                        color: const Color(0xFF0F172A),
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (vis.exibirCheckCumprimento) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2, right: 8),
+                            child: Icon(
+                              Icons.check_circle_rounded,
+                              size: 26,
+                              color: Colors.green.shade700,
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            titulo,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              height: 1.25,
+                              color: const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -642,7 +840,9 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
+            ],
+          ),
+        ),
           ],
         ),
       ),

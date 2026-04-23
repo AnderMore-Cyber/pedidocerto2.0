@@ -10,6 +10,7 @@ import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 import 'sis_liminar_insumo_padronizacao_page.dart';
 import 'sis_liminar_setores_page.dart';
+import 'sis_liminar_tjmt_comarcas_varas_page.dart';
 
 class _AssessoresSnapshot {
   const _AssessoresSnapshot({required this.usuarios, this.setores});
@@ -460,6 +461,9 @@ class _SisLiminarConfiguracoesPageState
                     final cardSetores = widget.repo == null
                         ? const SizedBox.shrink()
                         : _cardSetoresPastas(context);
+                    final cardTjmt = widget.repo == null
+                        ? const SizedBox.shrink()
+                        : _cardTjmtComarcasVaras(context);
                     final cardAlertas = _cardAlertas(context);
                     final cardPrazos = _cardPrazos(context);
                     final cardUsuarios = _cardAssessores(context);
@@ -471,6 +475,8 @@ class _SisLiminarConfiguracoesPageState
                         children: [
                           if (widget.repo != null) ...[
                             cardSetores,
+                            const SizedBox(height: 20),
+                            cardTjmt,
                             const SizedBox(height: 20),
                           ],
                           IntrinsicHeight(
@@ -495,6 +501,8 @@ class _SisLiminarConfiguracoesPageState
                       children: [
                         if (widget.repo != null) ...[
                           cardSetores,
+                          const SizedBox(height: 20),
+                          cardTjmt,
                           const SizedBox(height: 20),
                         ],
                         cardAlertas,
@@ -620,6 +628,32 @@ class _SisLiminarConfiguracoesPageState
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _cardTjmtComarcasVaras(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.account_balance_outlined,
+      title: 'Comarcas e varas (TJMT)',
+      subtitle:
+          'Base usada nos cadastros de liminar: editar, incluir ou excluir comarcas e varas no Supabase.',
+      child: _navTile(
+        context,
+        icon: Icons.map_outlined,
+        iconBg: const Color(0xFFC7D2FE),
+        title: 'Abrir cadastro TJMT',
+        subtitle:
+            'Tabelas liminar_comarcas_tjmt e liminar_varas_tjmt. Exige migração RLS com escrita para authenticated.',
+        onTap: () {
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (ctx) =>
+                  SisLiminarTjmtComarcasVarasPage(repo: widget.repo!),
+            ),
+          );
+        },
       ),
     );
   }

@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/supabase_public.dart';
+import 'services/offline/connectivity_listenable.dart';
+import 'widgets/offline_system_banner.dart';
 import 'url_strategy_stub.dart' if (dart.library.html) 'url_strategy_web.dart'
     as url_strategy;
 import 'modules/permissoes/services/permissao_service.dart';
@@ -39,6 +41,7 @@ void clearPendingPasswordRecovery() {
 /// antes do bootstrap encerrar, evitando tela branca na web.
 Future<void> runPedidoCerto() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ensurePedidoCertoConnectivityHooked();
   url_strategy.configureUrlStrategy();
 
   // Detectar link de redefinição de senha (antes do Supabase processar a URL)
@@ -130,6 +133,15 @@ class PedidoCertoApp extends StatelessWidget {
       navigatorKey: pedidoCertoNavigatorKey,
       title: 'Macro Sigma-H',
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const OfflineSystemBanner(),
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        );
+      },
       theme: PedidoCertoTheme.theme,
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [

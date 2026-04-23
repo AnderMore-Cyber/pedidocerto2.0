@@ -11,6 +11,9 @@ abstract class LiminaresRepository {
 
   Future<void> init();
 
+  /// Envia operações enfileiradas offline e tenta recarregar do Supabase (web / IndexedDB).
+  Future<void> syncPendingOfflineOperations();
+
   List<Liminar> get all;
 
   List<AlertaLiminar> get alertas;
@@ -133,6 +136,42 @@ abstract class LiminaresRepository {
     List<LiminarComarcaTjmt>? comarcas,
   });
 
+  /// CRUD TJMT (tabelas `liminar_comarcas_tjmt` / `liminar_varas_tjmt`). Exige sessão com permissão no Supabase.
+  Future<LiminarComarcaTjmt> inserirComarcaTjmt({
+    required int codigo,
+    required String nome,
+    required String categoria,
+    int? sortOrder,
+  });
+
+  Future<LiminarComarcaTjmt> atualizarComarcaTjmt({
+    required String id,
+    required int codigo,
+    required String nome,
+    required String categoria,
+    required int sortOrder,
+  });
+
+  Future<void> excluirComarcaTjmt(String id);
+
+  Future<LiminarVaraTjmt> inserirVaraTjmt({
+    required String comarcaId,
+    required String nome,
+    required int sortOrder,
+    String? endereco,
+    String? cidadeUfCep,
+    String? telefones,
+    String? email,
+    String? horarioFuncionamento,
+  });
+
+  Future<LiminarVaraTjmt> atualizarVaraTjmt(LiminarVaraTjmt vara);
+
+  Future<void> excluirVaraTjmt({
+    required String comarcaId,
+    required String varaId,
+  });
+
   /// Lista nomes já cadastrados (para sugestões). [filtro] restringe por substring (sem case).
   Future<List<LiminarRepresentante>> listarRepresentantesLiminar({
     String? filtro,
@@ -189,6 +228,27 @@ abstract class LiminaresRepository {
 
   /// Setor devolve ao assessor da pasta.
   Future<void> tramitarSetorEnviarAoAssessor(TramiteSetorEnviarAssessorDto dto);
+
+  /// Setor inicia o trâmite sem aguardar envio do assessor (registro explícito no histórico).
+  Future<void> tramitarSetorInicioSemEnvioAssessor(TramiteSetorInicioSemEnvioAssessorDto dto);
+
+  /// Item solicitado passa a responder por outra pasta (1–5), com justificativa no histórico.
+  Future<void> transferirItemAtendimentoParaPasta({
+    required String liminarId,
+    required String itemId,
+    required int pastaDestinoNumero,
+    required String justificativa,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  });
+
+  /// Pasta marcada como «Em cumprimento» sem registrar cumprimento final protocolado.
+  Future<void> informarEmCumprimentoPasta({
+    required String liminarId,
+    required int pastaNumero,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  });
 
   /// Mensagem no chat interno da liminar ([chat_interno_json]).
   Future<void> enviarMensagemChatInternoLiminar(EnviarMensagemChatInternoLiminarDto dto);

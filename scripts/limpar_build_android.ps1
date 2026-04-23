@@ -1,15 +1,11 @@
-# Rode ANTES de "flutter build apk" se der erro ao apagar merged_native_libs (arquivo em uso).
-# Feche emulador Android, "Run" do Flutter no IDE e tente de novo.
+# Projeto Flutter Web: pasta `android/` não faz parte do repositório.
+# Remove artefatos locais de build (útil se algo ficar preso no disco).
 
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-Write-Host "Parando Gradle..."
-& "$root\android\gradlew.bat" --stop -p "$root\android" 2>$null
-
 $paths = @(
-    "$root\android\app\build",
     "$root\build",
     "$root\.dart_tool\flutter_build"
 )
@@ -23,4 +19,4 @@ foreach ($p in $paths) {
     }
 }
 
-Write-Host "Pronto. Agora: flutter pub get && flutter build apk --release"
+Write-Host "Pronto. Ex.: flutter pub get && flutter build web --release"

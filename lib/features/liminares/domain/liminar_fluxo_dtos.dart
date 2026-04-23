@@ -258,3 +258,18 @@ class TramiteSetorEnviarAssessorDto {
   final String? usuarioMatricula;
   final String observacao;
 }
+
+/// Setor responsável inicia o trâmite sem aguardar o preenchimento/envio do assessor da pasta.
+class TramiteSetorInicioSemEnvioAssessorDto {
+  const TramiteSetorInicioSemEnvioAssessorDto({
+    required this.liminarId,
+    required this.pastaNumero,
+    required this.usuarioNome,
+    this.usuarioMatricula,
+  });
+
+  final String liminarId;
+  final int pastaNumero;
+  final String usuarioNome;
+  final String? usuarioMatricula;
+}

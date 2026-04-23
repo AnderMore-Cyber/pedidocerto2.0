@@ -179,8 +179,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           final usuarios = snap.data!.usuarios;
           final setorPasta = () {
             for (final s in setores) {
-              if (s.ativo && s.assessoramentoPasta == widget.pasta.numero)
+              if (s.ativo && s.assessoramentoPasta == widget.pasta.numero) {
                 return s;
+              }
             }
             return null;
           }();

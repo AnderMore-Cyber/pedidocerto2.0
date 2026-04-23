@@ -55,7 +55,7 @@ enum PastaAssessoramento {
   /// Badge em [AlertaLiminar.tipoBadge] (filtro na tela de alertas).
   String get tipoBadge => 'Pasta $numero';
 
-  String tituloAlertaNovoCadastro(String processoSigadoc) =>
+  String tituloAlertaNovoCadastro() =>
       'Nova liminar · Pasta $numero ($tituloAmigavel)';
 
   /// Siglas usadas só como fallback para Pasta 5 quando nenhum setor está marcado com [LiminarSetor.assessoramentoPasta] == 5.
@@ -86,20 +86,26 @@ enum PastaAssessoramento {
   }
 
   String mensagemAlertaNovoCadastro({
-    required String processoSigadoc,
+    required String refIdentificacaoLiminar,
     required String nomePaciente,
     List<LiminarSetor> setores = const [],
   }) {
-    final p = processoSigadoc.trim();
+    final ref = refIdentificacaoLiminar.trim();
     final n = nomePaciente.trim();
     final setor = setorEncaminhamentoResolvido(setores);
-    return 'Cadastro cita objetos da competência desta pasta. Processo: $p · Paciente: $n. '
+    return 'Cadastro cita objetos da competência desta pasta. Referência: $ref · Paciente: $n. '
         'Setor de referência para encaminhamento: $setor.';
   }
 }
 
-/// Pasta de assessoramento correspondente ao tipo do item (1:1).
+/// Pasta de assessoramento correspondente ao tipo do item (1:1), salvo [LiminarAtendimentoItem.pastaCompetenciaNumero].
 PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
+  final o = i.pastaCompetenciaNumero;
+  if (o != null && o >= 1 && o <= 5) {
+    for (final p in PastaAssessoramento.values) {
+      if (p.numero == o) return p;
+    }
+  }
   switch (i.tipo) {
     case LiminarAtendimentoTipo.medicamentoCatmed:
     case LiminarAtendimentoTipo.medicamentoSigtap:
@@ -122,6 +128,15 @@ PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
 }
 
 void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramento> out) {
+  final o = i.pastaCompetenciaNumero;
+  if (o != null && o >= 1 && o <= 5) {
+    for (final p in PastaAssessoramento.values) {
+      if (p.numero == o) {
+        out.add(p);
+        return;
+      }
+    }
+  }
   switch (i.tipo) {
     case LiminarAtendimentoTipo.medicamentoCatmed:
     case LiminarAtendimentoTipo.medicamentoSigtap:
@@ -172,14 +187,34 @@ void _adicionarPorComponenteGravado(String? componente, Set<PastaAssessoramento>
   }
 }
 
-/// Pastas aplicáveis a partir dos itens de atendimento e do campo `componente` gravado na liminar.
+/// Pastas aplicáveis a partir dos itens de atendimento e, se não houver itens,
+/// do campo `componente` gravado na liminar (ex.: legado antes de `atendimento_itens_json`).
+///
+/// Com itens cadastrados, só entram pastas onde ainda existe pedido — após transferir
+/// competência entre pastas, a pasta de origem deixa de aparecer em fluxos e trâmites.
 Set<PastaAssessoramento> pastasAssessoramentoParaLiminar(Liminar l) {
   final out = <PastaAssessoramento>{};
   for (final i in l.atendimentoItens) {
     _adicionarPorItem(i, out);
   }
+  if (out.isNotEmpty) return out;
   _adicionarPorComponenteGravado(l.componente, out);
   return out;
+}
+
+/// Cor ARGB para faixa do histórico/PDF por pasta (1–5), alinhada ao painel de assessoramento.
+int corPrimariaHistoricoPorPastaNumero(int? pastaNumero) {
+  if (pastaNumero == null || pastaNumero < 1 || pastaNumero > 5) {
+    return 0xFF334155;
+  }
+  return switch (pastaNumero) {
+    1 => 0xFF9333EA,
+    2 => 0xFF0F766E,
+    3 => 0xFF4F46E5,
+    4 => 0xFFEA580C,
+    5 => 0xFF64748B,
+    _ => 0xFF334155,
+  };
 }
 
 /// Durante o cadastro (antes de existir [Liminar] persistida com `componente`).
@@ -192,7 +227,7 @@ Set<PastaAssessoramento> pastasAssessoramentoParaCadastroDto(LiminarCadastroDto 
   return out;
 }
 
-/// Mesma regra que [pastasAssessoramentoParaCadastroDto], a partir do estado do formulário (sem montar o DTO completo).
+/// Mesma regra que [pastasAssessoramentoParaLiminar], a partir de listas soltas (ex.: mock ao transferir item).
 Set<PastaAssessoramento> pastasAssessoramentoParaItensEComponente(
   List<LiminarAtendimentoItem> itens,
   String? componente,
@@ -201,6 +236,7 @@ Set<PastaAssessoramento> pastasAssessoramentoParaItensEComponente(
   for (final i in itens) {
     _adicionarPorItem(i, out);
   }
+  if (out.isNotEmpty) return out;
   _adicionarPorComponenteGravado(componente, out);
   return out;
 }
@@ -208,7 +244,7 @@ Set<PastaAssessoramento> pastasAssessoramentoParaItensEComponente(
 /// Linhas para `insert` em `liminar_alertas` (Supabase).
 List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   required String liminarId,
-  required String processoSigadoc,
+  required String refIdentificacaoLiminar,
   required String nomePaciente,
   required Set<PastaAssessoramento> pastas,
   List<LiminarSetor> setores = const [],
@@ -219,9 +255,9 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
       <String, dynamic>{
         'liminar_id': liminarId,
         'tipo_badge': p.tipoBadge,
-        'titulo': p.tituloAlertaNovoCadastro(processoSigadoc),
+        'titulo': p.tituloAlertaNovoCadastro(),
         'mensagem': p.mensagemAlertaNovoCadastro(
-          processoSigadoc: processoSigadoc,
+          refIdentificacaoLiminar: refIdentificacaoLiminar,
           nomePaciente: nomePaciente,
           setores: setores,
         ),

@@ -77,6 +77,8 @@ class LiminarTrilhaPasta {
     this.tramiteUltimoEnvioAoSetorEm,
     this.tramiteUltimoRetornoAoAssessorEm,
     this.tramiteProcessoRef,
+    /// Protocolo SES-PRO administrativo aberto pela competência desta pasta (persistente; exibido no PDF).
+    this.processoSesProPasta,
     this.tramiteSituacaoProcesso,
     this.tramiteObservacaoAssessor,
     this.tramiteObservacaoSetor,
@@ -86,6 +88,17 @@ class LiminarTrilhaPasta {
     this.assessorDirecionadoUsuarioId,
     this.definirAssessorPastaDepois = false,
   }) : comunicacaoLog = List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
+
+  /// Setor competente pode assumir o trâmite sem aguardar o envio do assessor (com confirmação e histórico).
+  /// Falso quando já é a vez do setor após envio formal do assessor (`tramitePendencia == 'setor'`).
+  bool get setorPodeIniciarTramiteSemEnvioAssessor {
+    if (situacaoCumprimento == SituacaoGeralLiminar.cumprido) return false;
+    if (tramitePendencia == 'setor') return false;
+    final envio = tramiteUltimoEnvioAoSetorEm;
+    final retorno = tramiteUltimoRetornoAoAssessorEm;
+    if (envio == null) return true;
+    return retorno != null && retorno.isAfter(envio);
+  }
 
   final PastaAssessoramento pasta;
 
@@ -139,6 +152,7 @@ class LiminarTrilhaPasta {
   DateTime? tramiteUltimoRetornoAoAssessorEm;
   /// Referência / número de processo informado pelo assessor da pasta.
   String? tramiteProcessoRef;
+  String? processoSesProPasta;
   String? tramiteSituacaoProcesso;
   String? tramiteObservacaoAssessor;
   String? tramiteObservacaoSetor;

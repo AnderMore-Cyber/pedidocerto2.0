@@ -143,6 +143,7 @@ int? numeroPastaEmCampoHistorico(String campo) {
     RegExp(r'cumprimento\.pasta\.(\d+)'),
     RegExp(r'fluxo_pasta\.(\d+)[.]'),
     RegExp(r'tramite\.pasta\.(\d+)'),
+    RegExp(r'fluxo\.pasta\.(\d+)(?:\.|$)'),
     RegExp(r'fluxo\.operacional_pasta_(\d+)'),
     RegExp(r'fluxo\.comunicacao_pasta_(\d+)'),
   ];

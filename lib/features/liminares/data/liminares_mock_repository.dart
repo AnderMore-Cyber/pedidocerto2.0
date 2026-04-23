@@ -36,8 +36,12 @@ class LiminaresMockRepository implements LiminaresRepository {
   var _setorSeq = 0;
   List<LiminarSetor> _setores = [];
   List<LiminarComarcaTjmt>? _cacheComarcasTjmt;
+  final Map<String, List<LiminarVaraTjmt>> _varasTjmtEditaveisPorComarca = {};
 
   void _notify() => onChanged?.call();
+
+  @override
+  Future<void> syncPendingOfflineOperations() async {}
 
   @override
   Future<void> init() async {
@@ -529,6 +533,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       fluxoPastas: trilhasIni,
       chatInterno: const [],
     );
+    final refFluxo = dto.processoJudicial.trim().isNotEmpty
+        ? dto.processoJudicial.trim()
+        : pac.nomeCompleto.trim();
     if (dto.notificarAssessorParaInicioFluxo) {
       _alertas.insert(
         0,
@@ -537,7 +544,7 @@ class LiminaresMockRepository implements LiminaresRepository {
           tipoBadge: 'Fluxo',
           titulo: 'Nova liminar — assessor jurídico',
           mensagem:
-              '${dto.processoSigadoc.trim()}: abra o processo para registrar o recebimento.',
+              '$refFluxo: use Liminares para abrir o processo e registrar o recebimento.',
           criadoEm: agoraCad,
           liminarId: id,
         ),
@@ -551,9 +558,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         AlertaLiminar(
           id: 'al-${p.tipoBadge}-$id-${seq++}',
           tipoBadge: p.tipoBadge,
-          titulo: p.tituloAlertaNovoCadastro(dto.processoSigadoc),
+          titulo: p.tituloAlertaNovoCadastro(),
           mensagem: p.mensagemAlertaNovoCadastro(
-            processoSigadoc: dto.processoSigadoc,
+            refIdentificacaoLiminar: refFluxo,
             nomePaciente: pac.nomeCompleto,
             setores: setoresAlerta,
           ),
@@ -870,8 +877,25 @@ class LiminaresMockRepository implements LiminaresRepository {
 
   @override
   Future<List<LiminarComarcaTjmt>> listarComarcasTjMt() async {
-    _cacheComarcasTjmt ??= comarcasTjmtMock();
+    _cacheComarcasTjmt ??= List.from(comarcasTjmtMock());
     return List.from(_cacheComarcasTjmt!);
+  }
+
+  void _materializarVarasMockParaEdicao(String comarcaId, int codigo) {
+    if (_varasTjmtEditaveisPorComarca.containsKey(comarcaId)) return;
+    final seed = varasTjmtMockParaComarcaComId(comarcaId, codigo);
+    _varasTjmtEditaveisPorComarca[comarcaId] =
+        seed.isNotEmpty ? List.from(seed) : <LiminarVaraTjmt>[];
+  }
+
+  LiminarComarcaTjmt? _comarcaMockPorId(String id) {
+    final list = _cacheComarcasTjmt;
+    if (list == null) return null;
+    try {
+      return list.firstWhere((c) => c.id == id);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -879,6 +903,11 @@ class LiminaresMockRepository implements LiminaresRepository {
     String comarcaId, {
     int? codigoTjmt,
   }) async {
+    if (_varasTjmtEditaveisPorComarca.containsKey(comarcaId)) {
+      final copy = List<LiminarVaraTjmt>.from(_varasTjmtEditaveisPorComarca[comarcaId]!);
+      copy.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      return copy;
+    }
     if (codigoTjmt != null) {
       final r = varasTjmtMockParaComarcaComId(comarcaId, codigoTjmt);
       if (r.isNotEmpty) return r;
@@ -893,8 +922,143 @@ class LiminaresMockRepository implements LiminaresRepository {
     final list = comarcas ?? await listarComarcasTjMt();
     return {
       for (final c in list)
-        c.id: varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty,
+        c.id: (_varasTjmtEditaveisPorComarca[c.id]?.isNotEmpty ?? false) ||
+            (!_varasTjmtEditaveisPorComarca.containsKey(c.id) &&
+                varasTjmtMockParaComarca('tjmt-com-${c.codigo}').isNotEmpty),
     };
+  }
+
+  @override
+  Future<LiminarComarcaTjmt> inserirComarcaTjmt({
+    required int codigo,
+    required String nome,
+    required String categoria,
+    int? sortOrder,
+  }) async {
+    await listarComarcasTjMt();
+    final so = sortOrder ?? codigo;
+    if (so < 1 || so > 999) {
+      throw ArgumentError('sort_order inválido para mock ($so).');
+    }
+    if (_cacheComarcasTjmt!.any((c) => c.codigo == codigo)) {
+      throw StateError('Já existe comarca com código $codigo (mock).');
+    }
+    final id = 'tjmt-mock-${DateTime.now().microsecondsSinceEpoch}';
+    final c = LiminarComarcaTjmt(
+      id: id,
+      codigo: codigo,
+      nome: nome.trim(),
+      categoria: categoria,
+    );
+    _cacheComarcasTjmt!.add(c);
+    _cacheComarcasTjmt!.sort((a, b) => a.codigo.compareTo(b.codigo));
+    return c;
+  }
+
+  @override
+  Future<LiminarComarcaTjmt> atualizarComarcaTjmt({
+    required String id,
+    required int codigo,
+    required String nome,
+    required String categoria,
+    required int sortOrder,
+  }) async {
+    await listarComarcasTjMt();
+    if (sortOrder < 1 || sortOrder > 999) {
+      throw ArgumentError('sort_order inválido para mock ($sortOrder).');
+    }
+    final i = _cacheComarcasTjmt!.indexWhere((c) => c.id == id);
+    if (i < 0) throw StateError('Comarca não encontrada (mock).');
+    if (_cacheComarcasTjmt!.any((c) => c.codigo == codigo && c.id != id)) {
+      throw StateError('Código $codigo já usado por outra comarca (mock).');
+    }
+    final atualizado = LiminarComarcaTjmt(
+      id: id,
+      codigo: codigo,
+      nome: nome.trim(),
+      categoria: categoria,
+    );
+    _cacheComarcasTjmt![i] = atualizado;
+    _cacheComarcasTjmt!.sort((a, b) => a.codigo.compareTo(b.codigo));
+    return atualizado;
+  }
+
+  @override
+  Future<void> excluirComarcaTjmt(String id) async {
+    await listarComarcasTjMt();
+    _cacheComarcasTjmt!.removeWhere((c) => c.id == id);
+    _varasTjmtEditaveisPorComarca.remove(id);
+  }
+
+  @override
+  Future<LiminarVaraTjmt> inserirVaraTjmt({
+    required String comarcaId,
+    required String nome,
+    required int sortOrder,
+    String? endereco,
+    String? cidadeUfCep,
+    String? telefones,
+    String? email,
+    String? horarioFuncionamento,
+  }) async {
+    final com = _comarcaMockPorId(comarcaId);
+    if (com == null) {
+      throw StateError('Comarca não encontrada (mock).');
+    }
+    _materializarVarasMockParaEdicao(comarcaId, com.codigo);
+    final lista = _varasTjmtEditaveisPorComarca[comarcaId]!;
+    if (lista.any((v) => v.sortOrder == sortOrder)) {
+      throw StateError('Já existe vara com ordem $sortOrder nesta comarca (mock).');
+    }
+    final id = '$comarcaId-vara-mock-${DateTime.now().microsecondsSinceEpoch}';
+    final v = LiminarVaraTjmt(
+      id: id,
+      comarcaId: comarcaId,
+      nome: nome.trim(),
+      sortOrder: sortOrder,
+      endereco: _nullIfEmpty(endereco),
+      cidadeUfCep: _nullIfEmpty(cidadeUfCep),
+      telefones: _nullIfEmpty(telefones),
+      email: _nullIfEmpty(email),
+      horarioFuncionamento: _nullIfEmpty(horarioFuncionamento),
+    );
+    lista.add(v);
+    lista.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return v;
+  }
+
+  String? _nullIfEmpty(String? s) {
+    final t = s?.trim();
+    if (t == null || t.isEmpty) return null;
+    return t;
+  }
+
+  @override
+  Future<LiminarVaraTjmt> atualizarVaraTjmt(LiminarVaraTjmt vara) async {
+    final com = _comarcaMockPorId(vara.comarcaId);
+    if (com == null) throw StateError('Comarca não encontrada (mock).');
+    _materializarVarasMockParaEdicao(vara.comarcaId, com.codigo);
+    final lista = _varasTjmtEditaveisPorComarca[vara.comarcaId]!;
+    final i = lista.indexWhere((v) => v.id == vara.id);
+    if (i < 0) throw StateError('Vara não encontrada (mock).');
+    if (lista.any((v) => v.sortOrder == vara.sortOrder && v.id != vara.id)) {
+      throw StateError('Ordem ${vara.sortOrder} já usada (mock).');
+    }
+    lista[i] = vara;
+    lista.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return vara;
+  }
+
+  @override
+  Future<void> excluirVaraTjmt({
+    required String comarcaId,
+    required String varaId,
+  }) async {
+    final com = _comarcaMockPorId(comarcaId);
+    if (com == null) return;
+    _materializarVarasMockParaEdicao(comarcaId, com.codigo);
+    _varasTjmtEditaveisPorComarca[comarcaId]
+        ?.removeWhere((v) => v.id == varaId);
   }
 
   @override
@@ -1387,6 +1551,29 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (l == null) throw StateError('Liminar não encontrada.');
     final trilha = _mockTrilhaPorNumero(l, dto.pastaNumero);
     if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    final agora = DateTime.now().toUtc();
+    if (trilha.tramiteSolicitacaoAoAssessorEm == null) {
+      trilha.tramiteSolicitacaoAoAssessorEm = agora;
+      trilha.tramitePendencia = 'assessor';
+      l.historico.add(
+        HistoricoAlteracaoLiminar(
+          id: 'h-${agora.millisecondsSinceEpoch}-tn-auto',
+          quando: agora,
+          usuario: dto.usuarioNome.trim(),
+          usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+              ? dto.usuarioMatricula!.trim()
+              : null,
+          campo: 'tramite.pasta.${dto.pastaNumero}.notificar_assessor',
+          valorAnterior: '—',
+          valorNovo:
+              'Trâmite iniciado automaticamente ao enviar ao setor (passo único).',
+          detalhes: historicoDetalhesTramiteNotificarAssessor(
+            pastaNumero: dto.pastaNumero,
+            tituloPasta: trilha.pasta.tituloAmigavel,
+          ),
+        ),
+      );
+    }
     if (trilha.tramitePendencia != 'assessor') {
       throw StateError('Não há pendência para o assessor nesta pasta neste momento.');
     }
@@ -1396,7 +1583,6 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (proc.isEmpty && sit.isEmpty && obs.isEmpty) {
       throw StateError('Preencha processo, situação do processo ou observação.');
     }
-    final agora = DateTime.now().toUtc();
     trilha.tramiteProcessoRef = proc;
     trilha.tramiteSituacaoProcesso = sit;
     trilha.tramiteObservacaoAssessor = obs;
@@ -1404,14 +1590,21 @@ class LiminaresMockRepository implements LiminaresRepository {
     trilha.tramitePendencia = 'setor';
     trilha.encaminhouAoSetorEm ??= agora;
     trilha.setorRecebeuEm ??= agora;
+    final sesNorm = normalizarProcessoSesPro(proc);
+    if (sesNorm != null && sesNorm.isNotEmpty) {
+      trilha.processoSesProPasta = sesNorm;
+    } else if (proc.isNotEmpty) {
+      trilha.processoSesProPasta = proc;
+    }
     aplicarEmCumprimentoAoAbrirPasta(trilha);
     if (l.fluxoPastas.isNotEmpty) {
       l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
     }
+    final agoraFim = DateTime.now().toUtc();
     l.historico.add(
       HistoricoAlteracaoLiminar(
-        id: 'h-${agora.millisecondsSinceEpoch}-tas',
-        quando: agora,
+        id: 'h-${agoraFim.millisecondsSinceEpoch}-tas',
+        quando: agoraFim,
         usuario: dto.usuarioNome.trim(),
         usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
             ? dto.usuarioMatricula!.trim()
@@ -1467,6 +1660,170 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     l.situacaoAtual = 'Trâmite · Pasta ${dto.pastaNumero} · aguardando assessor';
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> tramitarSetorInicioSemEnvioAssessor(
+      TramiteSetorInicioSemEnvioAssessorDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _mockTrilhaPorNumero(l, dto.pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (!trilha.setorPodeIniciarTramiteSemEnvioAssessor) {
+      throw StateError(
+        'Não é possível usar esta ação agora: aguarde o fluxo ou utilize o trâmite normal.',
+      );
+    }
+    final agora = DateTime.now().toUtc();
+    trilha.tramiteSolicitacaoAoAssessorEm ??= agora;
+    trilha.tramitePendencia = 'setor';
+    trilha.setorRecebeuEm ??= agora;
+    aplicarEmCumprimentoAoAbrirPasta(trilha);
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-tss',
+        quando: agora,
+        usuario: dto.usuarioNome.trim(),
+        usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
+            ? dto.usuarioMatricula!.trim()
+            : null,
+        campo:
+            'tramite.pasta.${dto.pastaNumero}.setor_inicio_sem_envio_assessor',
+        valorAnterior: '—',
+        valorNovo:
+            'Setor responsável deu início ao trâmite sem aguardar o envio do assessor da pasta.',
+        detalhes: historicoDetalhesTramiteSetorInicioSemEnvioAssessor(
+          pastaNumero: dto.pastaNumero,
+          tituloPasta: trilha.pasta.tituloAmigavel,
+        ),
+      ),
+    );
+    l.situacaoAtual =
+        'Trâmite · Pasta ${dto.pastaNumero} · setor iniciou sem envio do assessor';
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> transferirItemAtendimentoParaPasta({
+    required String liminarId,
+    required String itemId,
+    required int pastaDestinoNumero,
+    required String justificativa,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  }) async {
+    final j = justificativa.trim();
+    if (j.isEmpty) {
+      throw StateError('Informe a justificativa da transferência.');
+    }
+    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 5) {
+      throw StateError('Pasta de destino inválida.');
+    }
+    final liIdx = _items.indexWhere((e) => e.id == liminarId);
+    if (liIdx < 0) throw StateError('Liminar não encontrada.');
+    final l = _items[liIdx];
+    var idx = -1;
+    for (var i = 0; i < l.atendimentoItens.length; i++) {
+      if (l.atendimentoItens[i].id == itemId) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) throw StateError('Item não encontrado nesta liminar.');
+    final item = l.atendimentoItens[idx];
+    final origPasta = pastaAssessoramentoDoItem(item);
+    final destEnum = PastaAssessoramento.values
+        .firstWhere((p) => p.numero == pastaDestinoNumero);
+    if (origPasta.numero == pastaDestinoNumero) {
+      throw StateError('O item já está vinculado a esta pasta.');
+    }
+    final novos = List<LiminarAtendimentoItem>.from(l.atendimentoItens);
+    novos[idx] = item.copyWithPastaCompetencia(pastaDestinoNumero);
+    final pastas =
+        pastasAssessoramentoParaItensEComponente(novos, l.componente);
+    final refTrilha = l.registradoEm ?? l.dataRecebimento;
+    final merged = mergeTrilhasAposEdicaoCadastro(
+      atuais: l.fluxoPastas,
+      pastasDesejadas: pastas,
+      referenciaNovaPasta: refTrilha,
+    );
+    final l2 = l.comListaAtendimentoRecalculada(novos);
+    l2.fluxoPastas
+      ..clear()
+      ..addAll(merged);
+    final agora = DateTime.now().toUtc();
+    l2.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-txitem',
+        quando: agora,
+        usuario: usuarioNome.trim(),
+        usuarioMatricula: usuarioMatricula?.trim().isNotEmpty == true
+            ? usuarioMatricula!.trim()
+            : null,
+        campo: 'atendimento.transferir_pasta',
+        valorAnterior: 'Pasta ${origPasta.numero}',
+        valorNovo: 'Pasta $pastaDestinoNumero',
+        detalhes: historicoDetalhesTransferenciaItemCompetencia(
+          pastaOrigem: origPasta.numero,
+          tituloPastaOrigem: origPasta.tituloAmigavel,
+          pastaDestino: destEnum.numero,
+          tituloPastaDestino: destEnum.tituloAmigavel,
+          itemResumo: item.displayLabel,
+          justificativa: j,
+        ),
+      ),
+    );
+    l2.situacaoGeral = situacaoGeralAgregadaDasPastas(l2.fluxoPastas);
+    _items[liIdx] = l2;
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> informarEmCumprimentoPasta({
+    required String liminarId,
+    required int pastaNumero,
+    required String usuarioNome,
+    String? usuarioMatricula,
+  }) async {
+    final l = getById(liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final trilha = _mockTrilhaPorNumero(l, pastaNumero);
+    if (trilha == null) throw StateError('Pasta não citada nesta liminar.');
+    if (trilha.situacaoCumprimento == SituacaoGeralLiminar.cumprido) {
+      throw StateError('Esta pasta já está cumprida.');
+    }
+    if (trilha.situacaoCumprimento == SituacaoGeralLiminar.emCumprimento) {
+      throw StateError('Esta pasta já está «Em cumprimento».');
+    }
+    trilha.situacaoCumprimento = SituacaoGeralLiminar.emCumprimento;
+    if (l.fluxoPastas.isNotEmpty) {
+      l.situacaoGeral = situacaoGeralAgregadaDasPastas(l.fluxoPastas);
+    }
+    final agora = DateTime.now().toUtc();
+    l.historico.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-emc',
+        quando: agora,
+        usuario: usuarioNome.trim(),
+        usuarioMatricula: usuarioMatricula?.trim().isNotEmpty == true
+            ? usuarioMatricula!.trim()
+            : null,
+        campo: 'fluxo.pasta.$pastaNumero.em_cumprimento',
+        valorAnterior: 'Não cumprido',
+        valorNovo: 'Em cumprimento (informado pelo operador).',
+        detalhes: historicoDetalhesInformarEmCumprimentoPasta(
+          pastaNumero: pastaNumero,
+          tituloPasta: trilha.pasta.tituloAmigavel,
+        ),
+      ),
+    );
     _syncStatuses();
     _notify();
   }

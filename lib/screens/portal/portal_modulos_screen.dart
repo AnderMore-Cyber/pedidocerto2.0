@@ -602,330 +602,212 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
       return PerfilFotoStorageService().getPublicUrl(p);
     }();
 
+    final dataTitulo =
+        dataHoje[0].toUpperCase() + dataHoje.substring(1);
+    final pendentesBanner = _pendentesRelevantesParaBanner();
+    final exibirFaixaAvisosTopo = (u?.isAdministrador == true) ||
+        (pendentesBanner > 0 &&
+            _ehAlgumTipoAdmin &&
+            _resumoSolicitacoes != null);
+
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: PedidoCertoTheme.brandNavy.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.account_balance_outlined,
-                color: PedidoCertoTheme.brandNavy,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Portal institucional',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: PedidoCertoTheme.brandNavy,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  Text(
-                    'Secretaria de Estado de Saúde · Mato Grosso',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: PedidoCertoTheme.labelGray,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.15,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: PedidoCertoTheme.white,
-        foregroundColor: const Color(0xFF1F2937),
-        elevation: 0,
-        scrolledUnderElevation: 0.5,
-        surfaceTintColor: Colors.transparent,
-        shadowColor: const Color(0x12000000),
-        actions: [
-          IconButton(
-            tooltip: 'QR Code para acesso ao portal',
-            onPressed: () => showPortalQrCodeDialog(context),
-            icon: const Icon(
-              Icons.qr_code_2_rounded,
-              color: PedidoCertoTheme.brandNavy,
-              size: 26,
-            ),
-          ),
-          UsuarioPerfilAvatar(
-            nome: nome,
-            fotoPublicUrl: fotoPublicLogado,
-            radius: 18,
-            backgroundColor: PedidoCertoTheme.brandNavy.withValues(alpha: 0.12),
-            initialsColor: PedidoCertoTheme.brandNavy,
-          ),
-          const SizedBox(width: 6),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: PedidoCertoTheme.brandNavy,
-            ),
-            onPressed: () async {
-              await _abrirMeusDados(context);
-            },
-            icon: const Icon(Icons.person_outline, size: 20),
-            label: const Text('Meus dados'),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFF1F2937),
-                backgroundColor: const Color(0xFFF1F5F9),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-              onPressed: widget.onSair,
-              icon: const Icon(Icons.logout_outlined, size: 20),
-              label: const Text('Sair'),
-            ),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(
-            height: 1,
-            color: PedidoCertoTheme.borderGray.withValues(alpha: 0.55),
-          ),
-        ),
-      ),
-      body: Stack(
-        fit: StackFit.expand,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: PortalMapaFundo(),
-            ),
+          _PortalInstitucionalAppHeader(
+            theme: theme,
+            nome: nome,
+            dataTitulo: dataTitulo,
+            fotoPublicUrl: fotoPublicLogado,
+            exibirFaixaAvisos: exibirFaixaAvisosTopo,
+            isAdminGlobal: u?.isAdministrador == true,
+            pendentesAprovacao: pendentesBanner,
+            exibirChipFila: _ehAlgumTipoAdmin && _resumoSolicitacoes != null,
+            onQr: () => showPortalQrCodeDialog(context),
+            onMeusDados: () => _abrirMeusDados(context),
+            onSair: widget.onSair,
+            onVerFila: () => _abrirEscolhaFilaAprovacoes(context),
           ),
-          ConstrainedContent(
-            maxWidth: 1180,
-            child: RefreshIndicator(
-              onRefresh: _onRefreshPortal,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 960;
-                  final aniv = AniversariantesMesCalendarCard(
-                    key: _anivCalKey,
-                    carregarAniversariantes: (ref) =>
-                        _repo.getAniversariantesDoMes(referencia: ref),
-                    usuarioLogado: u,
-                  );
-                  final colunaPrincipal = <Widget>[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: PedidoCertoTheme.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: PedidoCertoTheme.brandNavy
-                                .withValues(alpha: 0.07),
-                            blurRadius: 28,
-                            offset: const Offset(0, 10),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: PortalMapaFundo(),
+                  ),
+                ),
+                ConstrainedContent(
+                  maxWidth: 1280,
+                  expandFullWidth: false,
+                  padding: EdgeInsets.zero,
+                  child: RefreshIndicator(
+                    onRefresh: _onRefreshPortal,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final w = constraints.maxWidth;
+                        final wide = w >= 1000;
+                        final padH = w >= 600 ? 20.0 : 12.0;
+                        final aniv = AniversariantesMesCalendarCard(
+                          key: _anivCalKey,
+                          carregarAniversariantes: (ref) =>
+                              _repo.getAniversariantesDoMes(referencia: ref),
+                          usuarioLogado: u,
+                        );
+                        final colunaPrincipal = <Widget>[
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(padH, 16, padH, 0),
+                            child: Text(
+                              'Acesse os sistemas abaixo conforme o seu perfil. '
+                              'Alguns módulos exigem solicitação e aprovação; administradores '
+                              'globais têm acesso liberado.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: const Color(0xFF64748B),
+                                height: 1.45,
+                              ),
+                            ),
                           ),
-                        ],
-                        border: Border.all(
-                          color: PedidoCertoTheme.borderGray
-                              .withValues(alpha: 0.45),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                          const SizedBox(height: 14),
+                          if (!wide) ...[
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: padH),
+                              child: aniv,
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          if (_exibirChamadaPortalWeb()) ...[
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: padH),
+                              child: Builder(
+                                builder: (ctx) {
+                                  final p = PwaPortalSupport.instance;
+                                  final mobile = p.likelyMobileBrowser;
+                                  return _PortalPwaCallout(
+                                    offerInstall: mobile,
+                                    installed: p.isInstalled,
+                                    notifPermission:
+                                        p.notificationPermissionLabel,
+                                    title: mobile
+                                        ? 'App e notificações'
+                                        : 'Alertas no navegador',
+                                    description: mobile
+                                        ? 'Instale o portal na tela inicial e ative os alertas para '
+                                            'receber avisos como em um aplicativo.'
+                                        : 'Ative os alertas para ser notificado quando alguém solicitar '
+                                            'acesso a um módulo ou quando o seu pedido for aprovado.',
+                                    onInstall: () => _onPwaInstall(ctx),
+                                    onNotifications: () =>
+                                        _onPwaNotifications(ctx),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: padH),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                UsuarioPerfilAvatar(
-                                  nome: nome,
-                                  fotoPublicUrl: fotoPublicLogado,
-                                  radius: 28,
-                                  backgroundColor: PedidoCertoTheme.brandNavy
-                                      .withValues(alpha: 0.12),
-                                  initialsColor: PedidoCertoTheme.brandNavy,
+                                if (u?.isAdministrador == true) ...[
+                                  const _SectionLabel(text: 'Administração'),
+                                  const SizedBox(height: 12),
+                                  _AdminDestaqueCard(
+                                    onTap: () =>
+                                        _abrirAreaAdministradores(context),
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                                const _SectionLabel(text: 'Módulos'),
+                                const SizedBox(height: 12),
+                                LayoutBuilder(
+                                  builder: (context, c) {
+                                    final wm = c.maxWidth;
+                                    final twoCols = wm >= 620;
+                                    const gap = 12.0;
+                                    final tileW =
+                                        twoCols ? (wm - gap) / 2 : wm;
+                                    return Wrap(
+                                      spacing: gap,
+                                      runSpacing: gap,
+                                      children: [
+                                        for (final id
+                                            in ModuloSistema.todosModulosPortal)
+                                          SizedBox(
+                                            width: tileW,
+                                            child: _PortalModuloTile(
+                                              moduloId: id,
+                                              liberado: u?.temAcessoModulo(
+                                                    id,
+                                                  ) ??
+                                                  false,
+                                              aguardandoAnalise: (u
+                                                          ?.modulosSolicitados
+                                                          .contains(id) ??
+                                                      false) &&
+                                                  !(u?.temAcessoModulo(id) ??
+                                                      false),
+                                              onTap: () =>
+                                                  _onTapModulo(context, id),
+                                            ),
+                                          ),
+                                      ],
+                                    );
+                                  },
                                 ),
-                                const SizedBox(width: 14),
-                                Expanded(
+                                const SizedBox(height: 28),
+                                Center(
                                   child: Text(
-                                    'Bem-vindo(a), $nome',
-                                    style: theme.textTheme.headlineSmall
-                                        ?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF0F172A),
-                                      letterSpacing: -0.5,
-                                      height: 1.2,
+                                    'Macro Sigma-H · SES-MT',
+                                    style:
+                                        theme.textTheme.labelSmall?.copyWith(
+                                      color: Colors.grey.shade500,
+                                      letterSpacing: 0.85,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              dataHoje[0].toUpperCase() + dataHoje.substring(1),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: const Color(0xFF64748B),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              'Acesse os sistemas abaixo conforme o seu perfil. '
-                              'Alguns módulos podem exigir solicitação e aprovação; administradores '
-                              'globais têm acesso liberado.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: const Color(0xFF475569),
-                                height: 1.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (!wide) ...[
-                      const SizedBox(height: 18),
-                      aniv,
-                    ],
-                    if (_exibirChamadaPortalWeb()) ...[
-                      const SizedBox(height: 16),
-                      Builder(
-                        builder: (ctx) {
-                          final p = PwaPortalSupport.instance;
-                          final mobile = p.likelyMobileBrowser;
-                          return _PortalPwaCallout(
-                            offerInstall: mobile,
-                            installed: p.isInstalled,
-                            notifPermission: p.notificationPermissionLabel,
-                            title: mobile
-                                ? 'App e notificações'
-                                : 'Alertas no navegador',
-                            description: mobile
-                                ? 'Instale o portal na tela inicial e ative os alertas para '
-                                    'receber avisos como em um aplicativo.'
-                                : 'Ative os alertas para ser notificado quando alguém solicitar '
-                                    'acesso a um módulo ou quando o seu pedido for aprovado.',
-                            onInstall: () => _onPwaInstall(ctx),
-                            onNotifications: () =>
-                                _onPwaNotifications(ctx),
-                          );
-                        },
-                      ),
-                    ],
-                    if (u?.isAdministrador == true) ...[
-                      const SizedBox(height: 14),
-                      _PortalInfoStrip(
-                        icon: Icons.verified_user_outlined,
-                        iconBg: PedidoCertoTheme.white,
-                        borderColor: PedidoCertoTheme.brandNavy
-                            .withValues(alpha: 0.14),
-                        backgroundColor: PedidoCertoTheme.brandNavy
-                            .withValues(alpha: 0.05),
-                        textColor: const Color(0xFF1E3A5F),
-                        text:
-                            'Perfil administrador: todos os módulos estão liberados para este usuário.',
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    if (_pendentesRelevantesParaBanner() > 0 &&
-                        _ehAlgumTipoAdmin &&
-                        _resumoSolicitacoes != null) ...[
-                      _BannerSolicitacoesPendentes(
-                        total: _pendentesRelevantesParaBanner(),
-                        onAbrir: () => _abrirEscolhaFilaAprovacoes(context),
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    if (u?.isAdministrador == true) ...[
-                      const _SectionLabel(text: 'Administração'),
-                      const SizedBox(height: 12),
-                      _AdminDestaqueCard(
-                        onTap: () => _abrirAreaAdministradores(context),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                    const _SectionLabel(text: 'Módulos'),
-                    const SizedBox(height: 14),
-                    LayoutBuilder(
-                      builder: (context, c) {
-                        final w = c.maxWidth;
-                        final twoCols = w >= 680;
-                        const gap = 14.0;
-                        final tileW = twoCols ? (w - gap) / 2 : w;
-                        return Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
-                          children: [
-                            for (final id in ModuloSistema.todosModulosPortal)
-                              SizedBox(
-                                width: tileW,
-                                child: _PortalModuloTile(
-                                  moduloId: id,
-                                  liberado: u?.temAcessoModulo(id) ?? false,
-                                  aguardandoAnalise:
-                                      (u?.modulosSolicitados.contains(id) ??
-                                              false) &&
-                                          !(u?.temAcessoModulo(id) ?? false),
-                                  onTap: () => _onTapModulo(context, id),
-                                ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 32),
-                    Center(
-                      child: Text(
-                        'Macro Sigma-H · SES-MT',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.grey.shade500,
-                          letterSpacing: 0.85,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ];
+                          ),
+                        ];
 
-                  return SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
-                    child: wide
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
+                        return SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(0, 0, 0, 36),
+                          child: wide
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: colunaPrincipal,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 18),
+                                    SizedBox(
+                                      width: 280,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 16),
+                                        child: aniv,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: colunaPrincipal,
                                 ),
-                              ),
-                              const SizedBox(width: 22),
-                              SizedBox(
-                                width: 300,
-                                child: aniv,
-                              ),
-                            ],
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: colunaPrincipal,
-                          ),
-                  );
-                },
-              ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -948,60 +830,414 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
   }
 }
 
-class _PortalInfoStrip extends StatelessWidget {
-  const _PortalInfoStrip({
+/// Cabeçalho fixo: institucional, boas-vindas, ações e faixa de avisos (admin / fila).
+class _PortalInstitucionalAppHeader extends StatelessWidget {
+  const _PortalInstitucionalAppHeader({
+    required this.theme,
+    required this.nome,
+    required this.dataTitulo,
+    this.fotoPublicUrl,
+    required this.exibirFaixaAvisos,
+    required this.isAdminGlobal,
+    required this.pendentesAprovacao,
+    required this.exibirChipFila,
+    required this.onQr,
+    required this.onMeusDados,
+    required this.onSair,
+    required this.onVerFila,
+  });
+
+  final ThemeData theme;
+  final String nome;
+  final String dataTitulo;
+  final String? fotoPublicUrl;
+  final bool exibirFaixaAvisos;
+  final bool isAdminGlobal;
+  final int pendentesAprovacao;
+  final bool exibirChipFila;
+  final VoidCallback onQr;
+  final VoidCallback onMeusDados;
+  final VoidCallback onSair;
+  final VoidCallback onVerFila;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: PedidoCertoTheme.white,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: const Color(0x12000000),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                final w = c.maxWidth;
+                final compactActions = w < 540;
+                final hideInstSubtitle = w < 360;
+                final welcomeBelow = w < 720;
+
+                final brand = Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: PedidoCertoTheme.brandNavy.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_outlined,
+                        color: PedidoCertoTheme.brandNavy,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Portal institucional',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: PedidoCertoTheme.brandNavy,
+                              letterSpacing: -0.35,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (!hideInstSubtitle)
+                            Text(
+                              'Secretaria de Estado de Saúde · Mato Grosso',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: PedidoCertoTheme.labelGray,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.12,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+
+                final welcomeBlock = Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    UsuarioPerfilAvatar(
+                      nome: nome,
+                      fotoPublicUrl: fotoPublicUrl,
+                      radius: 20,
+                      backgroundColor: PedidoCertoTheme.brandNavy
+                          .withValues(alpha: 0.12),
+                      initialsColor: PedidoCertoTheme.brandNavy,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Bem-vindo(a), $nome',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F172A),
+                              letterSpacing: -0.2,
+                              height: 1.2,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            dataTitulo,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: const Color(0xFF64748B),
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+
+                final actions = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'QR Code para acesso ao portal',
+                      onPressed: onQr,
+                      icon: const Icon(
+                        Icons.qr_code_2_rounded,
+                        color: PedidoCertoTheme.brandNavy,
+                        size: 26,
+                      ),
+                    ),
+                    if (!compactActions) ...[
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: PedidoCertoTheme.brandNavy,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                        onPressed: onMeusDados,
+                        icon: const Icon(Icons.person_outline, size: 20),
+                        label: const Text('Meus dados'),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF1F2937),
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          onPressed: onSair,
+                          icon:
+                              const Icon(Icons.logout_outlined, size: 20),
+                          label: const Text('Sair'),
+                        ),
+                      ),
+                    ]
+                    else
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: PopupMenuButton<String>(
+                          tooltip: 'Menu',
+                          icon: const Icon(Icons.more_vert_rounded),
+                          onSelected: (v) {
+                            if (v == 'dados') onMeusDados();
+                            if (v == 'sair') onSair();
+                          },
+                          itemBuilder: (ctx) => [
+                            const PopupMenuItem(
+                              value: 'dados',
+                              child: ListTile(
+                                leading: Icon(Icons.person_outline),
+                                title: Text('Meus dados'),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: 'sair',
+                              child: ListTile(
+                                leading: Icon(Icons.logout_outlined),
+                                title: Text('Sair'),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+
+                if (welcomeBelow) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: brand),
+                            actions,
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        welcomeBlock,
+                      ],
+                    ),
+                  );
+                }
+
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: brand,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 6,
+                        child: welcomeBlock,
+                      ),
+                      actions,
+                    ],
+                  ),
+                );
+              },
+            ),
+            if (exibirFaixaAvisos)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  border: Border(
+                    top: BorderSide(
+                      color:
+                          PedidoCertoTheme.borderGray.withValues(alpha: 0.45),
+                    ),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (isAdminGlobal)
+                        _PortalHeaderAvisoChip(
+                          icon: Icons.verified_user_outlined,
+                          label:
+                              'Perfil administrador: todos os módulos liberados.',
+                          backgroundColor: PedidoCertoTheme.brandNavy
+                              .withValues(alpha: 0.07),
+                          borderColor: PedidoCertoTheme.brandNavy
+                              .withValues(alpha: 0.18),
+                          foregroundColor: const Color(0xFF1E3A5F),
+                        ),
+                      if (pendentesAprovacao > 0 && exibirChipFila) ...[
+                        if (isAdminGlobal) const SizedBox(width: 8),
+                        _PortalHeaderFilaChip(
+                          total: pendentesAprovacao,
+                          onVerFila: onVerFila,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            Container(
+              height: 1,
+              color: PedidoCertoTheme.borderGray.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PortalHeaderAvisoChip extends StatelessWidget {
+  const _PortalHeaderAvisoChip({
     required this.icon,
-    required this.iconBg,
-    required this.borderColor,
+    required this.label,
     required this.backgroundColor,
-    required this.textColor,
-    required this.text,
+    required this.borderColor,
+    required this.foregroundColor,
   });
 
   final IconData icon;
-  final Color iconBg;
-  final Color borderColor;
+  final String label;
   final Color backgroundColor;
-  final Color textColor;
-  final String text;
+  final Color borderColor;
+  final Color foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: PedidoCertoTheme.brandNavy),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: foregroundColor,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PortalHeaderFilaChip extends StatelessWidget {
+  const _PortalHeaderFilaChip({
+    required this.total,
+    required this.onVerFila,
+  });
+
+  final int total;
+  final VoidCallback onVerFila;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final msg = total == 1
+        ? '1 solicitação aguardando análise'
+        : '$total solicitações aguardando análise';
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: iconBg,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: PedidoCertoTheme.brandNavy.withValues(alpha: 0.08),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Icon(icon, size: 21, color: PedidoCertoTheme.brandNavy),
+            Icon(
+              Icons.notifications_active_outlined,
+              color: Colors.orange.shade800,
+              size: 20,
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            const SizedBox(width: 8),
+            Flexible(
               child: Text(
-                text,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: textColor,
-                  fontWeight: FontWeight.w600,
-                  height: 1.35,
+                msg,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: const Color(0xFF9A3412),
+                  fontWeight: FontWeight.w700,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: onVerFila,
+              child: const Text('Ver fila'),
             ),
           ],
         ),
@@ -1147,56 +1383,6 @@ class _PortalPwaCallout extends StatelessWidget {
                     backgroundColor: const Color(0xFFECFDF5),
                   ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BannerSolicitacoesPendentes extends StatelessWidget {
-  const _BannerSolicitacoesPendentes({
-    required this.total,
-    required this.onAbrir,
-  });
-
-  final int total;
-  final VoidCallback onAbrir;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final msg = total == 1
-        ? 'Há 1 solicitação de acesso aguardando análise.'
-        : 'Há $total solicitações de acesso aguardando análise.';
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.orange.shade200),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(Icons.notifications_active_outlined,
-                color: Colors.orange.shade800, size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                msg,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF9A3412),
-                  fontWeight: FontWeight.w600,
-                  height: 1.35,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: onAbrir,
-              child: const Text('Ver fila'),
             ),
           ],
         ),

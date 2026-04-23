@@ -150,6 +150,43 @@ class _SisLiminarTramitesPastasPanelState
     }
   }
 
+  Future<void> _confirmarInicioSetorSemAssessor(
+    BuildContext context,
+    Liminar l,
+    int pastaNumero,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Iniciar trâmite no setor'),
+        content: const Text(
+          'O assessor ainda não encaminhou ao setor. Deseja dar início pulando a etapa de envio?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sim, iniciar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await _run(() async {
+      await widget.repo.tramitarSetorInicioSemEnvioAssessor(
+        TramiteSetorInicioSemEnvioAssessorDto(
+          liminarId: l.id,
+          pastaNumero: pastaNumero,
+          usuarioNome: _nomeUsuario(),
+          usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -270,7 +307,8 @@ class _SisLiminarTramitesPastasPanelState
 
               String statusTxt;
               if (!notificado) {
-                statusTxt = 'Aguardando envio ao assessor da pasta';
+                statusTxt =
+                    'Assessor da pasta: preencha SES-PRO/processos e use «Enviar ao setor responsável» (o trâmite inicia automaticamente).';
               } else if (pend == 'assessor') {
                 statusTxt = 'Aguardando assessor da pasta';
               } else if (pend == 'setor') {
@@ -283,6 +321,9 @@ class _SisLiminarTramitesPastasPanelState
                   t.situacaoCumprimento == SituacaoGeralLiminar.cumprido;
               final refCump = t.cumprimentoRegistradoEm;
               final protoCump = t.cumprimentoProtocoloResumo?.trim();
+              final podeIniciarSetorSemAssessor = ehSetor &&
+                  !cumpridaPasta &&
+                  t.setorPodeIniciarTramiteSemEnvioAssessor;
 
               final trilhaPad = widget.layoutCompacto ? 10.0 : 14.0;
               return Card(
@@ -331,6 +372,65 @@ class _SisLiminarTramitesPastasPanelState
                         statusTxt: statusTxt,
                         setorRef: setorRef,
                       ),
+                      if (podeIniciarSetorSemAssessor) ...[
+                        SizedBox(height: widget.layoutCompacto ? 8 : 10),
+                        Material(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.amber.shade300,
+                                width: 1.1,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.apartment_rounded,
+                                      color: Colors.amber.shade900,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Setor responsável: se o assessor ainda não encaminhou ao setor, você pode dar início ao trâmite aqui. O sistema registra esta decisão no histórico e no documento de impressão.',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          height: 1.35,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.amber.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                FilledButton.tonalIcon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _confirmarInicioSetorSemAssessor(
+                                            context,
+                                            l,
+                                            n,
+                                          ),
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  label: const Text(
+                                    'Iniciar no setor sem aguardar o assessor',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       SizedBox(height: widget.layoutCompacto ? 8 : 12),
                       if (cumpridaPasta && refCump != null) ...[
                         Row(
@@ -353,60 +453,64 @@ class _SisLiminarTramitesPastasPanelState
                         ),
                         const SizedBox(height: 10),
                       ] else if (!cumpridaPasta) ...[
-                        OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () {
-                                  showRegistrarCumprimentoSheet(
-                                    context: context,
-                                    liminar: l,
-                                    repo: widget.repo,
-                                    pastaNumero: n,
-                                    pastaTitulo: t.pasta.tituloAmigavel,
-                                    usuarioRegistroNome:
-                                        widget.usuarioLogado?.nome,
-                                    setorResponsavelInicial:
-                                        setorRef.isNotEmpty && setorRef != '—'
-                                            ? setorRef
-                                            : null,
-                                    onConcluido: () {
-                                      widget.onChanged();
-                                      setState(() {});
-                                    },
-                                  );
-                                },
-                          icon: const Icon(Icons.task_alt_outlined, size: 18),
-                          label:
-                              const Text('Registrar cumprimento desta pasta'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () {
+                                        showRegistrarCumprimentoSheet(
+                                          context: context,
+                                          liminar: l,
+                                          repo: widget.repo,
+                                          pastaNumero: n,
+                                          pastaTitulo: t.pasta.tituloAmigavel,
+                                          usuarioRegistroNome:
+                                              widget.usuarioLogado?.nome,
+                                          setorResponsavelInicial: setorRef
+                                                      .isNotEmpty &&
+                                                  setorRef != '—'
+                                              ? setorRef
+                                              : null,
+                                          onConcluido: () {
+                                            widget.onChanged();
+                                            setState(() {});
+                                          },
+                                        );
+                                      },
+                                icon: const Icon(Icons.task_alt_outlined,
+                                    size: 18),
+                                label: const Text(
+                                    'Registrar cumprimento desta pasta'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _run(() async {
+                                          await widget.repo
+                                              .informarEmCumprimentoPasta(
+                                            liminarId: l.id,
+                                            pastaNumero: n,
+                                            usuarioNome: _nomeUsuario(),
+                                            usuarioMatricula: widget
+                                                .usuarioLogado?.matricula
+                                                ?.trim(),
+                                          );
+                                        }),
+                                icon: const Icon(Icons.hourglass_top_rounded,
+                                    size: 18),
+                                label: const Text('Em cumprimento'),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                       ],
-                      if (!notificado) ...[
-                        FilledButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _run(() async {
-                                    await widget.repo
-                                        .tramitarNotificarAssessorPasta(
-                                      TramiteNotificarAssessorPastaDto(
-                                        liminarId: l.id,
-                                        pastaNumero: n,
-                                        usuarioNome: _nomeUsuario(),
-                                        usuarioMatricula: widget
-                                            .usuarioLogado?.matricula
-                                            ?.trim(),
-                                      ),
-                                    );
-                                  }),
-                          icon: const Icon(Icons.forward_to_inbox_outlined,
-                              size: 20),
-                          label: const Text('Enviar ao assessor da pasta'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SisLiminarTheme.sidebarBg,
-                            foregroundColor: SisLiminarTheme.onDark,
-                          ),
-                        ),
-                      ] else if (pend == 'assessor' && ehAssessor) ...[
+                      if (ehAssessor && (!notificado || pend == 'assessor')) ...[
                         if (t.tramiteUltimoEnvioAoSetorEm != null) ...[
                           Text(
                             'Último envio ao setor (registro anterior)',
@@ -455,7 +559,8 @@ class _SisLiminarTramitesPastasPanelState
                         TextField(
                           controller: _proc[n],
                           decoration: const InputDecoration(
-                            labelText: 'Processo (referência)',
+                            labelText:
+                                'SES-PRO / processo (referência desta pasta)',
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -485,7 +590,8 @@ class _SisLiminarTramitesPastasPanelState
                         _acoesTramiteRow(
                           theme: theme,
                           busy: _busy,
-                          podeSetor: ehAssessor && pend == 'assessor',
+                          podeSetor:
+                              ehAssessor && (!notificado || pend == 'assessor'),
                           podeAssessor: false,
                           onSetor: () => _run(() async {
                             await widget.repo.tramitarAssessorEnviarAoSetor(
@@ -671,6 +777,14 @@ class _SisLiminarTramitesPastasPanelState
       );
     }
 
+    final soSetor = podeSetor && onSetor != null && !podeAssessor;
+    final soAssessor = podeAssessor && onAssessor != null && !podeSetor;
+    if (soSetor) {
+      return btnSetor();
+    }
+    if (soAssessor) {
+      return btnAssessor();
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -719,10 +833,10 @@ class _BannerPendenciaTramite extends StatelessWidget {
     late final IconData icon;
 
     if (!notificado) {
-      bg = Colors.blueGrey.shade50;
-      border = Colors.blueGrey.shade200;
-      fg = Colors.blueGrey.shade900;
-      icon = Icons.mark_email_unread_outlined;
+      bg = Colors.indigo.shade50;
+      border = Colors.indigo.shade200;
+      fg = Colors.indigo.shade900;
+      icon = Icons.edit_note_outlined;
     } else if (pend == 'assessor') {
       bg = Colors.indigo.shade50;
       border = Colors.indigo.shade200;

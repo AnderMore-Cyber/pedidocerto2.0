@@ -41,7 +41,11 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
   final resProc = resumoProcedimentosColuna(dto.atendimentoItens).trim();
   final out = <HistoricoDetalheItem>[
     HistoricoDetalheItem(
-        rotulo: 'Processo (SES-PRO)', valor: dto.processoSigadoc.trim()),
+      rotulo: 'Protocolo SES-PRO (cadastro global)',
+      valor: dto.processoSigadoc.trim().isEmpty
+          ? 'Não aplicável — cada pasta registra o protocolo no trâmite.'
+          : dto.processoSigadoc.trim(),
+    ),
     HistoricoDetalheItem(rotulo: 'Paciente', valor: nomePaciente.trim()),
     HistoricoDetalheItem(
       rotulo: 'Data de recebimento',
@@ -264,7 +268,7 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteAssessorParaSetor({
   return [
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
     HistoricoDetalheItem(
-        rotulo: 'Processo (referência)',
+        rotulo: 'SES-PRO / processo (referência)',
         valor: processoRef.trim().isEmpty ? '—' : processoRef.trim()),
     HistoricoDetalheItem(
       rotulo: 'Situação do processo',
@@ -286,5 +290,57 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteSetorParaAssessor({
     HistoricoDetalheItem(
         rotulo: 'Observação (setor)',
         valor: observacao.trim().isEmpty ? '—' : observacao.trim()),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesTramiteSetorInicioSemEnvioAssessor({
+  required int pastaNumero,
+  required String tituloPasta,
+}) {
+  return [
+    HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    const HistoricoDetalheItem(
+      rotulo: 'Efeito',
+      valor:
+          'O setor responsável deu início ao trâmite sem aguardar o envio do assessor da pasta; '
+          'a etapa passa a ser de resposta do setor (pode registrar observação e devolver ao assessor).',
+    ),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesTransferenciaItemCompetencia({
+  required int pastaOrigem,
+  required String tituloPastaOrigem,
+  required int pastaDestino,
+  required String tituloPastaDestino,
+  required String itemResumo,
+  required String justificativa,
+}) {
+  return [
+    HistoricoDetalheItem(rotulo: 'Item', valor: itemResumo.trim()),
+    HistoricoDetalheItem(
+      rotulo: 'Pasta de origem',
+      valor: '$pastaOrigem · $tituloPastaOrigem',
+    ),
+    HistoricoDetalheItem(
+      rotulo: 'Pasta de destino',
+      valor: '$pastaDestino · $tituloPastaDestino',
+    ),
+    HistoricoDetalheItem(rotulo: 'Justificativa', valor: justificativa.trim()),
+  ];
+}
+
+List<HistoricoDetalheItem> historicoDetalhesInformarEmCumprimentoPasta({
+  required int pastaNumero,
+  required String tituloPasta,
+}) {
+  return [
+    HistoricoDetalheItem(
+        rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    const HistoricoDetalheItem(
+      rotulo: 'Situação',
+      valor:
+          'Marcado como «Em cumprimento» nesta pasta (sem protocolar cumprimento final).',
+    ),
   ];
 }

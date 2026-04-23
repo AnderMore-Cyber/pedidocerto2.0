@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
+import '../../../utils/input_formatters.dart';
 import '../domain/liminar_models.dart';
 import 'sis_liminar_pdf_export.dart';
 import 'sis_liminar_theme.dart';
@@ -70,9 +71,16 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
 
   @override
   Widget build(BuildContext context) {
-    final sig = widget.liminar.processoSigadoc
-        .trim()
-        .replaceAll(RegExp(r'[^\w\-/]'), '_');
+    var fileSlug = widget.liminar.processoSigadoc.trim();
+    if (fileSlug.isEmpty) {
+      final jud =
+          digitosNumeroProcessoJudicial(widget.liminar.processoJudicial);
+      fileSlug = jud.length == 20
+          ? jud
+          : (widget.liminar.protocoloRegistro?.trim() ?? '');
+    }
+    if (fileSlug.isEmpty) fileSlug = widget.liminar.id;
+    final safe = fileSlug.replaceAll(RegExp(r'[^\w\-/]'), '_');
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       clipBehavior: Clip.antiAlias,
@@ -138,7 +146,7 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
                       : PdfPreview(
                           build: (_) async => _bytes!,
                           pdfFileName:
-                              'liminar_${sig.isEmpty ? widget.liminar.id : sig}.pdf',
+                              'liminar_$safe.pdf',
                           initialPageFormat: PdfPageFormat.a4,
                           canChangePageFormat: false,
                           canChangeOrientation: false,

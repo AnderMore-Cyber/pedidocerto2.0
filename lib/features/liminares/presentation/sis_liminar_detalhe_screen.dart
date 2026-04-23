@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -54,28 +56,49 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   late TabController _tab;
   late final Future<LiminarPaciente?> _cargaPaciente;
 
+  /// Uma única instância por tela — evita reiniciar o [FutureBuilder] a cada
+  /// [setState] (ex.: após [refreshLiminarCache]), que causava loading eterno
+  /// ou “travada” na primeira abertura.
+  late Future<List<LiminarSetor>> _cargaSetores;
+
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 5, vsync: this);
+    _cargaSetores = widget.repo.listarSetoresLiminar(apenasAtivos: true);
     final l0 = widget.repo.getById(widget.liminarId);
     final pid = l0?.pacienteId;
     _cargaPaciente = (pid != null && pid.isNotEmpty)
         ? widget.repo.pacienteLiminarPorId(pid)
         : Future<LiminarPaciente?>.value(null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await widget.repo.refreshLiminarCache(widget.liminarId);
-      final perfilOp = await SisLiminarPerfilOperadorEfetivo.paraUsuario(
-          widget.usuarioLogado);
-      await widget.repo.registrarAberturaFluxoSeAplicavel(
-        widget.liminarId,
-        usuarioId: widget.usuarioLogado?.id,
-        usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
-            ? widget.usuarioLogado!.nome.trim()
-            : 'Usuário',
-        setorOperadorCompetenteId: widget.meuSetorCompetenteId,
-        perfilOperadorLiminar: perfilOp,
-      );
+      try {
+        await widget.repo.refreshLiminarCache(widget.liminarId);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content:
+                  Text('Não foi possível atualizar os dados da liminar: $e'),
+            ),
+          );
+        }
+      }
+      try {
+        final perfilOp = await SisLiminarPerfilOperadorEfetivo.paraUsuario(
+            widget.usuarioLogado);
+        await widget.repo.registrarAberturaFluxoSeAplicavel(
+          widget.liminarId,
+          usuarioId: widget.usuarioLogado?.id,
+          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+              ? widget.usuarioLogado!.nome.trim()
+              : 'Usuário',
+          setorOperadorCompetenteId: widget.meuSetorCompetenteId,
+          perfilOperadorLiminar: perfilOp,
+        );
+      } catch (_) {
+        // Não bloqueia a ficha se o registro de abertura falhar (ex.: offline).
+      }
       if (mounted) {
         widget.onChanged();
         setState(() {});
@@ -100,11 +123,40 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     }
 
     return FutureBuilder<List<LiminarSetor>>(
-      future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
+      future: _cargaSetores,
       builder: (context, snapSetores) {
         if (snapSetores.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapSetores.hasError) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Liminar')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Não foi possível carregar os setores.\n${snapSetores.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          _cargaSetores = widget.repo
+                              .listarSetoresLiminar(apenasAtivos: true);
+                        });
+                      },
+                      child: const Text('Tentar novamente'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
         final setores = snapSetores.data ?? const <LiminarSetor>[];
@@ -170,301 +222,309 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                  if (!visaoIntegral) ...[
-                    Material(
-                      color: Colors.indigo.shade50,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.info_outline,
-                                color: Colors.indigo.shade800, size: 20),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Visão por competência: exibindo apenas as pastas e itens do seu perfil. '
-                                'Gerente do módulo e administrativo veem a liminar completa.',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.35,
-                                    color: Colors.grey.shade900),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  FutureBuilder<LiminarPaciente?>(
-                    future: _cargaPaciente,
-                    builder: (context, snap) {
-                      if (snap.connectionState != ConnectionState.done) {
-                        return const SizedBox.shrink();
-                      }
-                      final p = snap.data;
-                      if (p?.dataNascimento == null) {
-                        return const SizedBox.shrink();
-                      }
-                      final des = liminarFaixaDesalinhadaComDataNascimento(
-                        dataNascimentoPaciente: p!.dataNascimento!,
-                        faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
-                        dataRecebimentoLiminar: l.dataRecebimento,
-                      );
-                      if (!des) return const SizedBox.shrink();
-                      return Material(
-                        color: Colors.amber.shade50,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.warning_amber_rounded,
-                                  color: Colors.amber.shade900),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
-                                  'do paciente, o esperado na data de recebimento seria outra classificação. '
-                                  'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      height: 1.35,
-                                      color: Colors.grey.shade900),
+                      if (!visaoIntegral) ...[
+                        Material(
+                          color: Colors.indigo.shade50,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.info_outline,
+                                    color: Colors.indigo.shade800, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Visão por competência: exibindo apenas as pastas e itens do seu perfil. '
+                                    'Gerente do módulo e administrativo veem a liminar completa.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.35,
+                                        color: Colors.grey.shade900),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                  Material(
-                    color: Colors.white,
-                    elevation: 1,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                      child: LayoutBuilder(
-                        builder: (context, c) {
-                          final narrow = c.maxWidth < 800;
-                          final judHeader = l.processoJudicial.trim().isEmpty
-                              ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
-                              : l.processoJudicial.trim();
-                          final statusEx = statusParaExibicao(l, agora);
-                          final badges = <Widget>[
-                            _badge(
-                              statusEx.labelPt,
-                              statusEx == StatusLiminar.atrasada
-                                  ? Colors.red
-                                  : Colors.blue,
-                            ),
-                            if (l.cumprimentoParcial)
-                              _badge('Cumprida parcialmente',
-                                  Colors.teal.shade700),
-                            if (l.urgencia ||
-                                l.prioridade == PrioridadeLiminar.emergencia)
-                              _badge('Urgência', Colors.orange),
-                          ];
-                          final acoes = _acoesTopo(context, l,
-                              visaoIntegral: visaoIntegral);
-                          final varaTxt = l.vara.trim();
-                          final comarcaTxt = l.comarca.trim();
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                      ],
+                      FutureBuilder<LiminarPaciente?>(
+                        future: _cargaPaciente,
+                        builder: (context, snap) {
+                          if (snap.connectionState != ConnectionState.done) {
+                            return const SizedBox.shrink();
+                          }
+                          final p = snap.data;
+                          if (p?.dataNascimento == null) {
+                            return const SizedBox.shrink();
+                          }
+                          final des = liminarFaixaDesalinhadaComDataNascimento(
+                            dataNascimentoPaciente: p!.dataNascimento!,
+                            faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
+                            dataRecebimentoLiminar: l.dataRecebimento,
+                          );
+                          if (!des) return const SizedBox.shrink();
+                          return Material(
+                            color: Colors.amber.shade50,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 10),
+                              child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  Icon(Icons.warning_amber_rounded,
+                                      color: Colors.amber.shade900),
+                                  const SizedBox(width: 10),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Processo judicial (CNJ)',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.grey.shade700,
-                                            letterSpacing: 0.2,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        SelectableText(
-                                          judHeader,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
-                                            height: 1.2,
-                                            letterSpacing: -0.2,
-                                          ),
-                                        ),
-                                        if (l.processoSigadoc
-                                            .trim()
-                                            .isNotEmpty) ...[
-                                          const SizedBox(height: 2),
-                                          Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Protocolo administrativo: ',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.grey.shade600,
-                                                  height: 1.2,
-                                                ),
-                                              ),
-                                              Expanded(
-                                                child:
-                                                    LiminarProcessoSigadocLabel(
-                                                  l.processoSigadoc,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    height: 1.2,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  if (!narrow) ...[
-                                    const SizedBox(width: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      alignment: WrapAlignment.end,
-                                      children: badges,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      alignment: WrapAlignment.end,
-                                      children: acoes,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              if (narrow) ...[
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: badges,
-                                ),
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: acoes,
-                                ),
-                              ],
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  SelectableText(
-                                    l.nomePaciente,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                      height: 1.2,
-                                    ),
-                                  ),
-                                  if (l.cpfCns != null &&
-                                      l.cpfCns!.trim().isNotEmpty)
-                                    SelectableText(
-                                      '· ${l.cpfCns}',
+                                    child: Text(
+                                      'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
+                                      'do paciente, o esperado na data de recebimento seria outra classificação. '
+                                      'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
                                       style: TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.grey.shade800,
-                                      ),
+                                          fontSize: 12,
+                                          height: 1.35,
+                                          color: Colors.grey.shade900),
                                     ),
-                                  if (l.sexoPaciente == 'M' ||
-                                      l.sexoPaciente == 'F')
-                                    Chip(
-                                      avatar: Icon(
-                                        l.sexoPaciente == 'M'
-                                            ? Icons.male
-                                            : Icons.female,
-                                        size: 16,
-                                        color: l.sexoPaciente == 'M'
-                                            ? Colors.blue.shade800
-                                            : Colors.pink.shade700,
-                                      ),
-                                      label: Text(
-                                        l.sexoPaciente == 'M'
-                                            ? 'Masculino'
-                                            : 'Feminino',
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 4),
-                                      labelPadding:
-                                          const EdgeInsets.only(right: 6),
-                                    ),
+                                  ),
                                 ],
                               ),
-                              if (comarcaTxt.isNotEmpty ||
-                                  varaTxt.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                if (comarcaTxt.isNotEmpty)
-                                  Text(
-                                    comarcaTxt,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.grey.shade800,
-                                      height: 1.2,
-                                    ),
-                                  ),
-                                if (varaTxt.isNotEmpty)
-                                  Builder(
-                                    builder: (context) {
-                                      final estVara = TextStyle(
-                                        fontSize: 11,
-                                        height: 1.25,
-                                        color: Colors.grey.shade600,
-                                      );
-                                      final tx = Text(
-                                        varaTxt,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: estVara,
-                                      );
-                                      return varaTxt.length > 120
-                                          ? Tooltip(message: varaTxt, child: tx)
-                                          : tx;
-                                    },
-                                  ),
-                              ],
-                            ],
+                            ),
                           );
                         },
                       ),
-                    ),
-                  ),
-                  _faixaPrazoFinalEItensSolicitados(
-                    context,
-                    l,
-                    setoresCache,
-                    pastasVis,
-                    visaoIntegral,
-                    df,
-                    agora,
-                    ladoALado: constraints.maxWidth >= 900,
-                  ),
+                      Material(
+                        color: Colors.white,
+                        elevation: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                          child: LayoutBuilder(
+                            builder: (context, c) {
+                              final narrow = c.maxWidth < 800;
+                              final judHeader = l.processoJudicial
+                                      .trim()
+                                      .isEmpty
+                                  ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
+                                  : l.processoJudicial.trim();
+                              final statusEx = statusParaExibicao(l, agora);
+                              final badges = <Widget>[
+                                _badge(
+                                  statusEx.labelPt,
+                                  statusEx == StatusLiminar.atrasada
+                                      ? Colors.red
+                                      : Colors.blue,
+                                ),
+                                if (l.cumprimentoParcial)
+                                  _badge('Cumprida parcialmente',
+                                      Colors.teal.shade700),
+                                if (l.urgencia ||
+                                    l.prioridade ==
+                                        PrioridadeLiminar.emergencia)
+                                  _badge('Urgência', Colors.orange),
+                              ];
+                              final acoes = _acoesTopo(context, l,
+                                  visaoIntegral: visaoIntegral);
+                              final varaTxt = l.vara.trim();
+                              final comarcaTxt = l.comarca.trim();
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Processo judicial (CNJ)',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.grey.shade700,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            SelectableText(
+                                              judHeader,
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.2,
+                                                letterSpacing: -0.2,
+                                              ),
+                                            ),
+                                            if (l.processoSigadoc
+                                                .trim()
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'Protocolo administrativo: ',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      color:
+                                                          Colors.grey.shade600,
+                                                      height: 1.2,
+                                                    ),
+                                                  ),
+                                                  Expanded(
+                                                    child:
+                                                        LiminarProcessoSigadocLabel(
+                                                      l.processoSigadoc,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        height: 1.2,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                      if (!narrow) ...[
+                                        const SizedBox(width: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          alignment: WrapAlignment.end,
+                                          children: badges,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          alignment: WrapAlignment.end,
+                                          children: acoes,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (narrow) ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: badges,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: acoes,
+                                    ),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      SelectableText(
+                                        l.nomePaciente,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 14,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                      if (l.cpfCns != null &&
+                                          l.cpfCns!.trim().isNotEmpty)
+                                        SelectableText(
+                                          '· ${l.cpfCns}',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: Colors.grey.shade800,
+                                          ),
+                                        ),
+                                      if (l.sexoPaciente == 'M' ||
+                                          l.sexoPaciente == 'F')
+                                        Chip(
+                                          avatar: Icon(
+                                            l.sexoPaciente == 'M'
+                                                ? Icons.male
+                                                : Icons.female,
+                                            size: 16,
+                                            color: l.sexoPaciente == 'M'
+                                                ? Colors.blue.shade800
+                                                : Colors.pink.shade700,
+                                          ),
+                                          label: Text(
+                                            l.sexoPaciente == 'M'
+                                                ? 'Masculino'
+                                                : 'Feminino',
+                                            style:
+                                                const TextStyle(fontSize: 12),
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                          materialTapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 4),
+                                          labelPadding:
+                                              const EdgeInsets.only(right: 6),
+                                        ),
+                                    ],
+                                  ),
+                                  if (comarcaTxt.isNotEmpty ||
+                                      varaTxt.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    if (comarcaTxt.isNotEmpty)
+                                      Text(
+                                        comarcaTxt,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.grey.shade800,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    if (varaTxt.isNotEmpty)
+                                      Builder(
+                                        builder: (context) {
+                                          final estVara = TextStyle(
+                                            fontSize: 11,
+                                            height: 1.25,
+                                            color: Colors.grey.shade600,
+                                          );
+                                          final tx = Text(
+                                            varaTxt,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: estVara,
+                                          );
+                                          return varaTxt.length > 120
+                                              ? Tooltip(
+                                                  message: varaTxt, child: tx)
+                                              : tx;
+                                        },
+                                      ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      _faixaPrazoFinalEItensSolicitados(
+                        context,
+                        l,
+                        setoresCache,
+                        pastasVis,
+                        visaoIntegral,
+                        df,
+                        agora,
+                        ladoALado: constraints.maxWidth >= 900,
+                      ),
                     ],
                   ),
                 );
@@ -768,8 +828,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           boxShadow: SisLiminarTheme.cardShadow,
         ),
         child: _painelItensSolicitadosTopo(
-            context, itensOrdenados, setoresCache, theme,
-            compacto: ladoALado),
+          context,
+          liminar: l,
+          itens: itensOrdenados,
+          setoresCache: setoresCache,
+          theme: theme,
+          compacto: ladoALado,
+          visaoIntegral: visaoIntegral,
+        ),
       );
     } else if (l.especialidade.trim().isNotEmpty ||
         l.procedimento.trim().isNotEmpty) {
@@ -782,8 +848,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           ),
         ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              ladoALado ? 10 : 14, ladoALado ? 8 : 12, ladoALado ? 10 : 14, ladoALado ? 8 : 12),
+          padding: EdgeInsets.fromLTRB(ladoALado ? 10 : 14, ladoALado ? 8 : 12,
+              ladoALado ? 10 : 14, ladoALado ? 8 : 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -834,15 +900,13 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
         child: (ladoALado && boxItens != null)
-            ? IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(flex: 5, child: boxPrazo),
-                    const SizedBox(width: 8),
-                    Expanded(flex: 7, child: boxItens),
-                  ],
-                ),
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: boxPrazo),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 7, child: boxItens),
+                ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -866,8 +930,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     DateTime agora, {
     bool compacto = false,
   }) {
-    final pad = EdgeInsets.fromLTRB(
-        compacto ? 10 : 14, compacto ? 8 : 12, compacto ? 10 : 14, compacto ? 8 : 12);
+    final pad = EdgeInsets.fromLTRB(compacto ? 10 : 14, compacto ? 8 : 12,
+        compacto ? 10 : 14, compacto ? 8 : 12);
     if (l.isCumprida && l.prazoFinal != null) {
       return Padding(
         padding: pad,
@@ -939,9 +1003,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         : (sem == 'amarelo' ? Colors.amber.shade400 : Colors.green.shade300);
     return Container(
       decoration: BoxDecoration(
-        border: Border(
-            left: BorderSide(
-                color: borda, width: compacto ? 3 : 4)),
+        border: Border(left: BorderSide(color: borda, width: compacto ? 3 : 4)),
         borderRadius: const BorderRadius.horizontal(
           right: Radius.circular(SisLiminarTheme.radiusMd),
         ),
@@ -1063,14 +1125,16 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   Widget _painelItensSolicitadosTopo(
-    BuildContext context,
-    List<LiminarAtendimentoItem> itens,
-    List<LiminarSetor> setoresCache,
-    ThemeData theme, {
+    BuildContext context, {
+    required Liminar liminar,
+    required List<LiminarAtendimentoItem> itens,
+    required List<LiminarSetor> setoresCache,
+    required ThemeData theme,
     bool compacto = false,
+    required bool visaoIntegral,
   }) {
-    final p = EdgeInsets.fromLTRB(
-        compacto ? 10 : 14, compacto ? 8 : 12, compacto ? 10 : 14, compacto ? 8 : 12);
+    final p = EdgeInsets.fromLTRB(compacto ? 10 : 14, compacto ? 8 : 12,
+        compacto ? 10 : 14, compacto ? 8 : 12);
     return Padding(
       padding: p,
       child: Column(
@@ -1118,29 +1182,39 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 itemBuilder: (context, i) {
                   return _linhaItemComPasta(
                     context,
-                    itens[i],
-                    setoresCache,
-                    theme,
+                    liminar: liminar,
+                    item: itens[i],
+                    setoresCache: setoresCache,
+                    theme: theme,
                     compacto: compacto,
+                    visaoIntegral: visaoIntegral,
                   );
                 },
               ),
             )
           else
             _linhaItemComPasta(
-                context, itens.single, setoresCache, theme,
-                compacto: compacto),
+              context,
+              liminar: liminar,
+              item: itens.single,
+              setoresCache: setoresCache,
+              theme: theme,
+              compacto: compacto,
+              visaoIntegral: visaoIntegral,
+            ),
         ],
       ),
     );
   }
 
   Widget _linhaItemComPasta(
-    BuildContext context,
-    LiminarAtendimentoItem item,
-    List<LiminarSetor> setoresCache,
-    ThemeData theme, {
+    BuildContext context, {
+    required Liminar liminar,
+    required LiminarAtendimentoItem item,
+    required List<LiminarSetor> setoresCache,
+    required ThemeData theme,
     bool compacto = false,
+    required bool visaoIntegral,
   }) {
     final p = pastaAssessoramentoDoItem(item);
     final setorRef = p.setorEncaminhamentoResolvido(setoresCache);
@@ -1211,10 +1285,141 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
+            if (visaoIntegral && !liminar.isCumprida) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Transferir item para outra pasta',
+                icon: Icon(Icons.swap_horiz_rounded,
+                    size: compacto ? 20 : 22, color: SisLiminarTheme.sidebarBg),
+                onPressed: () => _abrirTransferirItemOutraPasta(
+                  context,
+                  liminar: liminar,
+                  item: item,
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _abrirTransferirItemOutraPasta(
+    BuildContext context, {
+    required Liminar liminar,
+    required LiminarAtendimentoItem item,
+  }) async {
+    final orig = pastaAssessoramentoDoItem(item);
+    final destinos = [
+      for (final pa in PastaAssessoramento.values)
+        if (pa.numero != orig.numero) pa,
+    ];
+    if (destinos.isEmpty) return;
+    var destNum = destinos.first.numero;
+    final jusCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          return AlertDialog(
+            title: const Text('Transferir item para outra pasta'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    item.displayLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Competência atual: Pasta ${orig.numero} · ${orig.tituloAmigavel}',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    initialValue: destNum,
+                    decoration: const InputDecoration(
+                      labelText: 'Pasta de destino',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final pa in destinos)
+                        DropdownMenuItem(
+                          value: pa.numero,
+                          child: Text(
+                            'Pasta ${pa.numero} · ${pa.tituloAmigavel} (${pa.marcaDaguaAssessoramento})',
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setSt(() => destNum = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: jusCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Justificativa *',
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                    maxLines: 4,
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Transferir'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    final j = jusCtrl.text.trim();
+    jusCtrl.dispose();
+    if (ok != true || !context.mounted) return;
+    if (j.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Informe a justificativa.')),
+      );
+      return;
+    }
+    try {
+      await widget.repo.transferirItemAtendimentoParaPasta(
+        liminarId: liminar.id,
+        itemId: item.id,
+        pastaDestinoNumero: destNum,
+        justificativa: j,
+        usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+            ? widget.usuarioLogado!.nome.trim()
+            : 'Usuário',
+        usuarioMatricula: widget.usuarioLogado?.matricula?.trim(),
+      );
+      await widget.repo.refreshLiminarCache(liminar.id);
+      if (!context.mounted) return;
+      widget.onChanged();
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Item transferido. Registro no histórico.')),
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    }
   }
 
   Widget _tabDados(Liminar l, DateFormat df, DateTime agora) {
@@ -1305,14 +1510,21 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               Wrap(
                 spacing: 16,
                 runSpacing: 16,
-                children: items
-                    .map(
-                      (w) => SizedBox(
-                        width: (c.maxWidth - 32 - (n - 1) * 16) / n,
-                        child: w,
-                      ),
-                    )
-                    .toList(),
+                children: items.map(
+                  (w) {
+                    final mw = c.maxWidth;
+                    final colW = !mw.isFinite || mw <= 0
+                        ? 280.0
+                        : math.max(
+                            140.0,
+                            (mw - 32 - (n - 1) * 16) / n,
+                          );
+                    return SizedBox(
+                      width: colW,
+                      child: w,
+                    );
+                  },
+                ).toList(),
               ),
             ],
           );
@@ -1804,7 +2016,8 @@ class _SisLiminarFluxoPastasSubAbas extends StatefulWidget {
 }
 
 class _SisLiminarFluxoPastasSubAbasState
-    extends State<_SisLiminarFluxoPastasSubAbas> with SingleTickerProviderStateMixin {
+    extends State<_SisLiminarFluxoPastasSubAbas>
+    with SingleTickerProviderStateMixin {
   TabController? _pastaTab;
   List<int> _numeros = const [];
 
@@ -1820,7 +2033,8 @@ class _SisLiminarFluxoPastasSubAbasState
     final next = _numerosTrilha();
     if (listEquals(next, _numeros)) return;
     final prevI = _pastaTab?.index ?? 0;
-    _sincronizarControlador(zerarIndice: false, numeros: next, indiceAnterior: prevI);
+    _sincronizarControlador(
+        zerarIndice: false, numeros: next, indiceAnterior: prevI);
   }
 
   List<int> _numerosTrilha() {
@@ -1886,9 +2100,10 @@ class _SisLiminarFluxoPastasSubAbasState
             isScrollable: true,
             labelColor: SisLiminarTheme.primaryBlue,
             tabAlignment: TabAlignment.start,
-            labelStyle: const TextStyle(
-                fontSize: 11, fontWeight: FontWeight.w700),
-            labelPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+            labelStyle:
+                const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            labelPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
             indicatorWeight: 2.5,
             tabs: [for (final n in _numeros) _tabPastaTramites(n)],
           ),
@@ -1899,8 +2114,7 @@ class _SisLiminarFluxoPastasSubAbasState
             builder: (context, _) {
               final n = _numeros[_pastaTab!.index];
               return SisLiminarTramitesPastasPanel(
-                key: ValueKey<String>(
-                    'tramites_${widget.liminar.id}_$n'),
+                key: ValueKey<String>('tramites_${widget.liminar.id}_$n'),
                 liminar: widget.liminar,
                 repo: widget.repo,
                 onChanged: widget.onChanged,

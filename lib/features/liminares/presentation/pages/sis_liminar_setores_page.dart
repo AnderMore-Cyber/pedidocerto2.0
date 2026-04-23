@@ -474,8 +474,9 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   ),
                   textCapitalization: TextCapitalization.characters,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty)
+                    if (v == null || v.trim().isEmpty) {
                       return 'Informe a sigla.';
+                    }
                     return null;
                   },
                 ),
@@ -488,8 +489,9 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                     border: OutlineInputBorder(),
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty)
+                    if (v == null || v.trim().isEmpty) {
                       return 'Informe a descrição.';
+                    }
                     return null;
                   },
                 ),
@@ -532,10 +534,12 @@ class _LiminarSetorEditorDialogState extends State<_LiminarSetorEditorDialog> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty)
+                    if (v == null || v.trim().isEmpty) {
                       return 'Informe um número.';
-                    if (int.tryParse(v.trim()) == null)
+                    }
+                    if (int.tryParse(v.trim()) == null) {
                       return 'Número inválido.';
+                    }
                     return null;
                   },
                 ),
