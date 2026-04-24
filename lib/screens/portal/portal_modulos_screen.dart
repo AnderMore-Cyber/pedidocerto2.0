@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -52,10 +54,13 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
   ({int sigmaH, int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
   final GlobalKey<AniversariantesMesCalendarCardState> _anivCalKey =
       GlobalKey<AniversariantesMesCalendarCardState>();
+  /// Módulos com push habilitado (`null` no usuário = todos → tratamos como conjunto completo).
+  Set<String> _pushModulosNotificacao = {};
 
   @override
   void initState() {
     super.initState();
+    _syncPushModulosNotificacaoFromUsuario();
     if (kIsWeb) {
       PwaPortalSupport.instance.startListening(() {
         if (mounted) setState(() {});
@@ -80,6 +85,65 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _carregarResumoNotificacoesAdmin();
       _anivCalKey.currentState?.irParaMesCorrente();
+      _syncPushModulosNotificacaoFromUsuario();
+    } else if (!_mesmoPushPrefs(
+      widget.usuarioLogado?.pushNotificationModulos,
+      oldWidget.usuarioLogado?.pushNotificationModulos,
+    )) {
+      _syncPushModulosNotificacaoFromUsuario();
+    }
+  }
+
+  void _syncPushModulosNotificacaoFromUsuario() {
+    final u = widget.usuarioLogado;
+    final raw = u?.pushNotificationModulos;
+    if (raw == null) {
+      _pushModulosNotificacao = ModuloSistema.todosModulosPortal.toSet();
+    } else {
+      _pushModulosNotificacao = raw.toSet();
+    }
+  }
+
+  bool _mesmoPushPrefs(List<String>? a, List<String>? b) {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    if (a.length != b.length) return false;
+    final sa = [...a]..sort();
+    final sb = [...b]..sort();
+    for (var i = 0; i < sa.length; i++) {
+      if (sa[i] != sb[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _persistirPreferenciasPushModulos() async {
+    final u = widget.usuarioLogado;
+    if (u?.id == null || !mounted) return;
+    final todos = ModuloSistema.todosModulosPortal.toSet();
+    final sel = {..._pushModulosNotificacao}.intersection(todos);
+    final List<String>? salvar;
+    if (sel.length == todos.length) {
+      salvar = null;
+    } else {
+      salvar = sel.toList()..sort();
+    }
+    try {
+      final atual = await _repo.getUsuarioById(u!.id!);
+      if (atual == null || !mounted) return;
+      await _repo.updateUsuario(
+        atual.copyWith(pushNotificationModulos: salvar),
+      );
+      if (!mounted) return;
+      widget.onPerfilAtualizado?.call();
+    } catch (e) {
+      if (mounted) {
+        _snack(
+          context,
+          'Não foi possível salvar preferências de notificação: $e',
+        );
+        _syncPushModulosNotificacaoFromUsuario();
+        setState(() {});
+      }
     }
   }
 
@@ -449,7 +513,6 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     if (p.likelyMobileBrowser) {
       if (p.isInstalled) {
         if (n == 'granted') return false;
-        if (n == null) return false;
         return true;
       }
       return true;
@@ -556,8 +619,8 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
               if (!context.mounted) return;
               _snack(
                 context,
-                'Alertas ativados: você receberá avisos de solicitações e '
-                'aprovações de módulos neste aparelho.',
+                'Alertas ativados. Ajuste abaixo quais módulos podem enviar '
+                'notificações neste aparelho.',
               );
             } catch (e) {
               if (!context.mounted) return;
@@ -683,23 +746,48 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                                 builder: (ctx) {
                                   final p = PwaPortalSupport.instance;
                                   final mobile = p.likelyMobileBrowser;
+                                  final deviceLabel = p.mobileDeviceLabel;
                                   return _PortalPwaCallout(
                                     offerInstall: mobile,
                                     installed: p.isInstalled,
+                                    deviceLabel: deviceLabel,
                                     notifPermission:
                                         p.notificationPermissionLabel,
                                     title: mobile
                                         ? 'App e notificações'
                                         : 'Alertas no navegador',
                                     description: mobile
-                                        ? 'Instale o portal na tela inicial e ative os alertas para '
-                                            'receber avisos como em um aplicativo.'
+                                        ? 'Instale o portal na tela inicial e permita alertas para '
+                                            'receber avisos como em um aplicativo nativo.'
                                         : 'Ative os alertas para ser notificado quando alguém solicitar '
                                             'acesso a um módulo ou quando o seu pedido for aprovado.',
                                     onInstall: () => _onPwaInstall(ctx),
                                     onNotifications: () =>
                                         _onPwaNotifications(ctx),
                                   );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          if (kIsWeb && u?.id != null) ...[
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: padH),
+                              child: _PortalPushModulosCard(
+                                notificacoesConcedidas:
+                                    PwaPortalSupport.instance
+                                            .notificationPermissionLabel ==
+                                        'granted',
+                                modulosHabilitados: _pushModulosNotificacao,
+                                onToggle: (moduloId, habilitar) {
+                                  setState(() {
+                                    if (habilitar) {
+                                      _pushModulosNotificacao.add(moduloId);
+                                    } else {
+                                      _pushModulosNotificacao.remove(moduloId);
+                                    }
+                                  });
+                                  unawaited(_persistirPreferenciasPushModulos());
                                 },
                               ),
                             ),
@@ -1247,10 +1335,95 @@ class _PortalHeaderFilaChip extends StatelessWidget {
 }
 
 /// Convite PWA (mobile) e registro Web Push (mobile e desktop).
+class _PortalPushModulosCard extends StatelessWidget {
+  const _PortalPushModulosCard({
+    required this.notificacoesConcedidas,
+    required this.modulosHabilitados,
+    required this.onToggle,
+  });
+
+  final bool notificacoesConcedidas;
+  final Set<String> modulosHabilitados;
+  final void Function(String moduloId, bool habilitar) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.tune_rounded,
+                    color: Colors.blue.shade800, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Notificações por módulo',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              notificacoesConcedidas
+                  ? 'Defina de quais módulos deseja receber avisos de solicitação '
+                      'e aprovação neste aparelho.'
+                  : 'Ative os alertas no cartão acima; em seguida você poderá '
+                      'escolher os módulos.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: const Color(0xFF64748B),
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final id in ModuloSistema.todosModulosPortal)
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: modulosHabilitados.contains(id),
+                onChanged: notificacoesConcedidas
+                    ? (v) => onToggle(id, v)
+                    : null,
+                title: Text(ModuloSistema.titulo(id)),
+                subtitle: Text(
+                  ModuloSistema.subtitulo(id),
+                  style: const TextStyle(fontSize: 11),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _PortalPwaCallout extends StatelessWidget {
   const _PortalPwaCallout({
     required this.offerInstall,
     required this.installed,
+    this.deviceLabel,
     required this.notifPermission,
     required this.title,
     required this.description,
@@ -1260,6 +1433,7 @@ class _PortalPwaCallout extends StatelessWidget {
 
   final bool offerInstall;
   final bool installed;
+  final String? deviceLabel;
   final String? notifPermission;
   final String title;
   final String description;
@@ -1327,6 +1501,23 @@ class _PortalPwaCallout extends StatelessWidget {
                 height: 1.35,
               ),
             ),
+            if ((deviceLabel ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.smartphone_outlined,
+                      size: 16, color: Colors.blue.shade900),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Dispositivo: $deviceLabel',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: const Color(0xFF0C4A6E),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 10,

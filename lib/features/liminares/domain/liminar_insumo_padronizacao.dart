@@ -101,6 +101,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       prioridadeDpEstadual: prioridadeDpEstadual,
       faixaEtaria: faixaEtaria,
       processoJudicial: processoJudicial,
+      numeroOficio: numeroOficio,
       natureza: natureza,
       patrono: patrono,
       vara: vara,

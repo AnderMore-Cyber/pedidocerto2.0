@@ -35,6 +35,8 @@ class SisLiminarDetalheScreen extends StatefulWidget {
     this.usuarioLogado,
     this.meuSetorCompetenteId,
     this.perfilSisLiminar,
+    this.somenteLeitura = false,
+    this.pastasPermitidasOverride,
   });
 
   final String liminarId;
@@ -45,6 +47,12 @@ class SisLiminarDetalheScreen extends StatefulWidget {
 
   /// Papel no módulo (menu Administração no shell).
   final SisLiminarPerfilOperador? perfilSisLiminar;
+
+  /// Convidado / simulação: sem ações de edição ou trâmite.
+  final bool somenteLeitura;
+
+  /// Simulação assessor/responsável: recorte de pastas sem vínculo real no cadastro.
+  final Set<int>? pastasPermitidasOverride;
 
   @override
   State<SisLiminarDetalheScreen> createState() =>
@@ -84,20 +92,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           );
         }
       }
-      try {
-        final perfilOp = await SisLiminarPerfilOperadorEfetivo.paraUsuario(
-            widget.usuarioLogado);
-        await widget.repo.registrarAberturaFluxoSeAplicavel(
-          widget.liminarId,
-          usuarioId: widget.usuarioLogado?.id,
-          usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
-              ? widget.usuarioLogado!.nome.trim()
-              : 'Usuário',
-          setorOperadorCompetenteId: widget.meuSetorCompetenteId,
-          perfilOperadorLiminar: perfilOp,
-        );
-      } catch (_) {
-        // Não bloqueia a ficha se o registro de abertura falhar (ex.: offline).
+      if (!widget.somenteLeitura) {
+        try {
+          final perfilOp = await SisLiminarPerfilOperadorEfetivo.paraUsuario(
+              widget.usuarioLogado);
+          await widget.repo.registrarAberturaFluxoSeAplicavel(
+            widget.liminarId,
+            usuarioId: widget.usuarioLogado?.id,
+            usuarioNome: widget.usuarioLogado?.nome.trim().isNotEmpty == true
+                ? widget.usuarioLogado!.nome.trim()
+                : 'Usuário',
+            setorOperadorCompetenteId: widget.meuSetorCompetenteId,
+            perfilOperadorLiminar: perfilOp,
+          );
+        } catch (_) {
+          // Não bloqueia a ficha se o registro de abertura falhar (ex.: offline).
+        }
       }
       if (mounted) {
         widget.onChanged();
@@ -165,6 +175,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           usuarioId: widget.usuarioLogado?.id,
           liminar: l,
           setores: setores,
+          pastasPermitidasOverride: widget.pastasPermitidasOverride,
         )) {
           return Scaffold(
             appBar: AppBar(title: const Text('Liminar')),
@@ -194,6 +205,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       usuarioId: widget.usuarioLogado?.id,
       liminar: l,
       setores: setoresCache,
+      pastasPermitidasOverride: widget.pastasPermitidasOverride,
     );
 
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
@@ -321,8 +333,34 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                         PrioridadeLiminar.emergencia)
                                   _badge('Urgência', Colors.orange),
                               ];
-                              final acoes = _acoesTopo(context, l,
-                                  visaoIntegral: visaoIntegral);
+                              final acoes = widget.somenteLeitura
+                                  ? <Widget>[
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 6),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.visibility_outlined,
+                                                size: 18,
+                                                color: Colors.blueGrey.shade700),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                'Modo somente leitura — sem edição ou tramitação.',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      Colors.blueGrey.shade800,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ]
+                                  : _acoesTopo(context, l,
+                                      visaoIntegral: visaoIntegral);
                               final varaTxt = l.vara.trim();
                               final comarcaTxt = l.comarca.trim();
 
@@ -574,6 +612,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   Future<void> _confirmarExcluirLiminar(BuildContext context, Liminar l) async {
+    if (!usuarioPodeExcluirLiminarNoSisLiminar(
+      usuario: widget.usuarioLogado,
+      perfilEfetivo: widget.perfilSisLiminar,
+    )) {
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -618,6 +662,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     required bool visaoIntegral,
   }) {
     const labelStyle = TextStyle(fontSize: 12);
+    final podeExcluir = usuarioPodeExcluirLiminarNoSisLiminar(
+      usuario: widget.usuarioLogado,
+      perfilEfetivo: widget.perfilSisLiminar,
+    );
     final temPastas = l.fluxoPastas.isNotEmpty;
     return [
       if (!temPastas)
@@ -739,21 +787,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             },
             icon: const Icon(Icons.print, size: 18),
             label: const Text('Imprimir', style: labelStyle)),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.red.shade800,
-            visualDensity: VisualDensity.compact,
-            padding: _paddingBotoesTopo,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        if (podeExcluir)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade800,
+              visualDensity: VisualDensity.compact,
+              padding: _paddingBotoesTopo,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => _confirmarExcluirLiminar(context, l),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Excluir', style: labelStyle),
           ),
-          onPressed: () => _confirmarExcluirLiminar(context, l),
-          icon: const Icon(Icons.delete_outline, size: 18),
-          label: const Text('Excluir', style: labelStyle),
-        ),
       ] else ...[
         Tooltip(
           message:
-              'Edição integral, exclusão e impressão completa ficam para gerente do módulo ou administrativo.',
+              'Edição integral e impressão completa: gerente do módulo ou administrativo. Exclusão: só gerente do módulo ou administrador do sistema.',
           child:
               Icon(Icons.lock_outline, size: 20, color: Colors.grey.shade600),
         ),
@@ -1452,6 +1501,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             cell('Vara', l.vara),
             cell('Comarca', l.comarca),
             cell('Natureza', NaturezaLiminar.fromDb(l.natureza).labelPt),
+            if (l.numeroOficio != null && l.numeroOficio!.trim().isNotEmpty)
+              cell('Número do ofício', l.numeroOficio!.trim()),
             cell(
                 'Valor da causa',
                 NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ')
@@ -1862,6 +1913,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             meuSetorCompetenteId: widget.meuSetorCompetenteId,
             pastasVis: pastasVis,
             visaoIntegral: visaoIntegral,
+            somenteLeitura: widget.somenteLeitura,
           ),
         ),
       ],
@@ -1878,6 +1930,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       },
       usuarioLogado: widget.usuarioLogado,
       meuSetorCompetenteId: widget.meuSetorCompetenteId,
+      somenteLeitura: widget.somenteLeitura,
     );
   }
 
@@ -2000,6 +2053,7 @@ class _SisLiminarFluxoPastasSubAbas extends StatefulWidget {
     required this.visaoIntegral,
     this.usuarioLogado,
     this.meuSetorCompetenteId,
+    this.somenteLeitura = false,
   });
 
   final Liminar liminar;
@@ -2009,6 +2063,7 @@ class _SisLiminarFluxoPastasSubAbas extends StatefulWidget {
   final bool visaoIntegral;
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
+  final bool somenteLeitura;
 
   @override
   State<_SisLiminarFluxoPastasSubAbas> createState() =>
@@ -2088,6 +2143,7 @@ class _SisLiminarFluxoPastasSubAbasState
         usuarioLogado: widget.usuarioLogado,
         meuSetorCompetenteId: widget.meuSetorCompetenteId,
         apenasPastasNumeros: widget.visaoIntegral ? null : widget.pastasVis,
+        somenteLeitura: widget.somenteLeitura,
       );
     }
     return Column(
@@ -2122,6 +2178,7 @@ class _SisLiminarFluxoPastasSubAbasState
                 meuSetorCompetenteId: widget.meuSetorCompetenteId,
                 apenasPastasNumeros: {n},
                 layoutCompacto: true,
+                somenteLeitura: widget.somenteLeitura,
               );
             },
           ),

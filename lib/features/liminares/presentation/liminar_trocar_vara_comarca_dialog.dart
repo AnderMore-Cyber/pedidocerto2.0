@@ -274,6 +274,7 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
         prioridadeDpEstadual: base.prioridadeDpEstadual,
         faixaEtaria: base.faixaEtaria,
         processoJudicial: base.processoJudicial,
+        numeroOficio: base.numeroOficio,
         natureza: base.natureza,
         patrono: base.patrono,
         vara: varaNova,

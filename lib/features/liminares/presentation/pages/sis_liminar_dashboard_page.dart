@@ -3,11 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_dashboard_kpi_filter.dart';
 import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/sis_liminar_simulacao_perfil.dart';
 import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
 import '../widgets/liminar_processo_sigadoc_label.dart';
@@ -17,10 +20,14 @@ class SisLiminarDashboardPage extends StatefulWidget {
     super.key,
     required this.repo,
     required this.onAbrirLiminar,
+    this.usuarioLogado,
+    required this.acesso,
   });
 
   final LiminaresRepository repo;
   final void Function(String liminarId) onAbrirLiminar;
+  final UsuarioModel? usuarioLogado;
+  final SisLiminarAcessoEfetivo acesso;
 
   @override
   State<SisLiminarDashboardPage> createState() => _SisLiminarDashboardPageState();
@@ -143,12 +150,22 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1560),
-          child: SingleChildScrollView(
+            child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(padH, 16, padH, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _dashboardCabecalho(context, agora, todos.length, naoLidos),
+                if (widget.usuarioLogado?.sisLiminarAltaGestaoModulo == true ||
+                    widget.acesso.simulacaoAtiva ==
+                        SisLiminarSimulacaoPerfil.altaGestao) ...[
+                  const SizedBox(height: 12),
+                  _faixaVisaoExecutiva(context),
+                ],
+                if (widget.acesso.somenteLeitura) ...[
+                  const SizedBox(height: 10),
+                  _faixaSomenteLeitura(context),
+                ],
                 const SizedBox(height: 14),
                 _KpiGrid(
                   metrics: mPainel,
@@ -158,6 +175,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                   filtroAtivo: _filtroKpi != DashboardKpiFiltro.nenhum,
                   onFiltro: _definirOuAlternarFiltro,
                 ),
+                const SizedBox(height: 14),
+                _barraDistribuicaoStatusPainel(mPainel),
                 if (_filtroKpi != DashboardKpiFiltro.nenhum) ...[
                   const SizedBox(height: 10),
                   _faixaFiltroAtivo(context, theme, _filtroKpi),
@@ -263,6 +282,166 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
       ),
     );
   }
+}
+
+Widget _faixaVisaoExecutiva(BuildContext context) {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        colors: [
+          SisLiminarTheme.sidebarBg,
+          SisLiminarTheme.sidebarBg.withValues(alpha: 0.85),
+          SisLiminarTheme.primaryBlue.withValues(alpha: 0.55),
+        ],
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+      ),
+      borderRadius: BorderRadius.circular(12),
+      boxShadow: [
+        BoxShadow(
+          color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.25),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.insights_rounded, color: Colors.white.withValues(alpha: 0.95), size: 32),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Visão executiva — Alta gestão',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Painel consolidado para decisão: carteira, risco de prazo, pastas de assessoramento e fila crítica. '
+                'Use os cartões acima para filtrar o recorte.',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _faixaSomenteLeitura(BuildContext context) {
+  return Material(
+    color: Colors.blueGrey.shade50,
+    borderRadius: BorderRadius.circular(10),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        children: [
+          Icon(Icons.visibility_outlined, color: Colors.blueGrey.shade800),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Perfil convidado: visualização do dashboard e da ficha da liminar sem alterações.',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: Colors.blueGrey.shade900,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _barraDistribuicaoStatusPainel(DashboardMetrics m) {
+  final ordem = [
+    StatusLiminar.atrasada,
+    StatusLiminar.emCumprimento,
+    StatusLiminar.aCumprir,
+    StatusLiminar.aguardandoManifestacao,
+    StatusLiminar.cumprida,
+  ];
+  var total = 0;
+  for (final s in ordem) {
+    total += m.porStatus[s] ?? 0;
+  }
+  if (total <= 0) return const SizedBox.shrink();
+  Color cor(StatusLiminar s) => switch (s) {
+        StatusLiminar.atrasada => Colors.red.shade700,
+        StatusLiminar.emCumprimento => Colors.orange.shade800,
+        StatusLiminar.aCumprir => SisLiminarTheme.primaryBlue,
+        StatusLiminar.aguardandoManifestacao => SisLiminarTheme.purple,
+        StatusLiminar.cumprida => SisLiminarTheme.success,
+      };
+  return _DashboardCard(
+    title: 'Distribuição por situação processual',
+    subtitle:
+        'Proporção das liminares no recorte atual (cores alinhadas ao status exibido na lista).',
+    minHeight: 56,
+    bodyFixedHeight: false,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Row(
+            children: [
+              for (final s in ordem)
+                if ((m.porStatus[s] ?? 0) > 0)
+                  Expanded(
+                    flex: m.porStatus[s] ?? 0,
+                    child: Container(
+                      height: 14,
+                      color: cor(s),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          children: [
+            for (final s in ordem)
+              if ((m.porStatus[s] ?? 0) > 0)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: cor(s),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${s.labelPt}: ${m.porStatus[s]}',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 Widget _dashboardCabecalho(

@@ -309,6 +309,7 @@ class Liminar {
     this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
     this.faixaEtaria,
     required this.processoJudicial,
+    this.numeroOficio,
     required this.natureza,
     this.patrono,
     required this.vara,
@@ -379,6 +380,8 @@ class Liminar {
   final String? faixaEtaria;
 
   final String processoJudicial;
+  /// Padrão: OFÍCIO Nº sequencial/ano/siglas (ex.: OFÍCIO Nº 15/2026/DGP/SETOR).
+  final String? numeroOficio;
   final String natureza;
   final String? patrono;
   final String vara;
@@ -623,6 +626,7 @@ class LiminarCadastroDto {
     this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
     required this.faixaEtaria,
     required this.processoJudicial,
+    required this.numeroOficio,
     required this.natureza,
     this.patrono,
     required this.vara,
@@ -659,6 +663,7 @@ class LiminarCadastroDto {
   /// Valor [FaixaEtariaLiminar.dbValue] persistido em `liminares.faixa_etaria`.
   final String faixaEtaria;
   final String processoJudicial;
+  final String numeroOficio;
   final NaturezaLiminar natureza;
   final String? patrono;
   final String vara;

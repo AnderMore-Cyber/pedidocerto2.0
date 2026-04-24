@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
@@ -37,11 +38,13 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
     required this.repo,
     required this.onAbrirLiminar,
     this.usuarioLogado,
+    required this.acesso,
   });
 
   final LiminaresRepository repo;
   final void Function(String liminarId) onAbrirLiminar;
   final UsuarioModel? usuarioLogado;
+  final SisLiminarAcessoEfetivo acesso;
 
   @override
   Widget build(BuildContext context) {
@@ -64,9 +67,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               final data = snap.data;
               final setores = data?.setores ?? const <LiminarSetor>[];
               final usuarios = data?.usuarios ?? const <UsuarioModel>[];
-              final veTodas = usuarioVeTodasPastasSisLiminar(usuarioLogado);
+              final veTodas = acesso.veTodasAsPastas;
               final vinculo =
-                  pastasVinculoDiretoUsuario(usuarioLogado?.id, setores);
+                  acesso.pastasVinculoUsuario(usuarioLogado?.id, setores);
 
               late final List<Liminar> liminaresEscopo;
               late final Set<String>? liminarIdsEscopoAlertas;
@@ -115,10 +118,20 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Pastas de assessoramento',
+                      'Painel tático de assessoramento por pasta',
                       style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Carteira, filas por competência (1–5), risco operacional e CNJ prioritários — visão para gestores e alta gestão.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: Colors.grey.shade800,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _faixaDistribuicaoGlobalKpis(theme, kpis),
+                    const SizedBox(height: 12),
                     Material(
                       color: Colors.white,
                       elevation: 0,
@@ -313,6 +326,10 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                           usuario: usuarioLogado,
                                           pasta: kpis[i].pasta,
                                           setores: setores,
+                                          veTodasOverride: acesso.veTodasAsPastas,
+                                          vinculoPastasOverride: acesso
+                                              .pastasVinculoUsuario(
+                                                  usuarioLogado?.id, setores),
                                         )) {
                                           ScaffoldMessenger.of(context)
                                               .showSnackBar(
@@ -332,6 +349,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                               pasta: kpis[i].pasta,
                                               onAbrirLiminar: onAbrirLiminar,
                                               usuarioLogado: usuarioLogado,
+                                              acessoPastas: acesso,
                                             ),
                                           ),
                                         );
@@ -447,6 +465,164 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               'em Configurações → Setores das pastas. '
               'No Supabase, a view `vw_liminar_kpis_alertas_pasta` agrega alertas por pasta para BI.',
               style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Faixa executiva: proporção das situações somando o escopo de pastas visíveis no painel.
+  Widget _faixaDistribuicaoGlobalKpis(
+    ThemeData theme,
+    List<PastaAssessoramentoKpi> kpis,
+  ) {
+    var aCumprir = 0;
+    var emCumprimento = 0;
+    var cumpridas = 0;
+    var atrasadas = 0;
+    var aguardando = 0;
+    for (final k in kpis) {
+      aCumprir += k.aCumprir;
+      emCumprimento += k.emCumprimento;
+      cumpridas += k.cumpridas;
+      atrasadas += k.atrasadas;
+      aguardando += k.aguardandoManifestacao;
+    }
+    final total =
+        aCumprir + emCumprimento + cumpridas + atrasadas + aguardando;
+
+    Widget legenda(String rotulo, int n, Color cor) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: cor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$rotulo: $n',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade800,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Material(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.22),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.pie_chart_outline,
+                    size: 20, color: SisLiminarTheme.sidebarBg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Distribuição tática das situações (agregado das pastas no escopo)',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              total == 0
+                  ? 'Sem liminares com situação computada neste recorte.'
+                  : 'Proporção entre a cumprir, em cumprimento, cumpridas, atrasadas e aguardando manifestação — mesma regra da ficha.',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (total == 0)
+              Container(
+                height: 12,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade200,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              )
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  height: 14,
+                  child: Row(
+                    children: [
+                      if (aCumprir > 0)
+                        Expanded(
+                          flex: aCumprir,
+                          child: ColoredBox(
+                            color: Colors.blue.shade600,
+                          ),
+                        ),
+                      if (emCumprimento > 0)
+                        Expanded(
+                          flex: emCumprimento,
+                          child: ColoredBox(
+                            color: Colors.orange.shade700,
+                          ),
+                        ),
+                      if (cumpridas > 0)
+                        Expanded(
+                          flex: cumpridas,
+                          child: ColoredBox(
+                            color: Colors.green.shade600,
+                          ),
+                        ),
+                      if (atrasadas > 0)
+                        Expanded(
+                          flex: atrasadas,
+                          child: ColoredBox(
+                            color: Colors.red.shade700,
+                          ),
+                        ),
+                      if (aguardando > 0)
+                        Expanded(
+                          flex: aguardando,
+                          child: ColoredBox(
+                            color: Colors.purple.shade700,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: [
+                legenda('A cumprir', aCumprir, Colors.blue.shade600),
+                legenda('Em cumprimento', emCumprimento, Colors.orange.shade700),
+                legenda('Cumpridas', cumpridas, Colors.green.shade600),
+                legenda('Atrasadas', atrasadas, Colors.red.shade700),
+                legenda('Aguard. manif.', aguardando, Colors.purple.shade700),
+              ],
             ),
           ],
         ),

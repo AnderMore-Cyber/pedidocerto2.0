@@ -96,7 +96,7 @@ class SisLiminarConfiguracoesPage extends StatefulWidget {
   /// Quem está na tela (admin global ou admin do módulo jurídico).
   final UsuarioModel? usuarioLogado;
 
-  /// Após gravar [UsuarioModel.sisLiminarGerenteModulo] (ex.: recarregar rodapé do shell).
+  /// Após gravar perfis de módulo no servidor ([UsuarioModel.sisLiminarGerenteModulo] / administrativo).
   final VoidCallback? onGerenteModuloAlterado;
 
   @override
@@ -385,7 +385,14 @@ class _SisLiminarConfiguracoesPageState
     }
     try {
       await UsuarioRepository()
-          .updateUsuario(alvo.copyWith(sisLiminarGerenteModulo: valor))
+          .updateUsuario(
+            alvo.copyWith(
+              sisLiminarGerenteModulo: valor,
+              sisLiminarAdministrativoModulo: valor
+                  ? false
+                  : alvo.sisLiminarAdministrativoModulo,
+            ),
+          )
           .timeout(
             const Duration(seconds: 45),
             onTimeout: () => throw TimeoutException(
@@ -400,6 +407,47 @@ class _SisLiminarConfiguracoesPageState
         valor
             ? '${alvo.nome.split(' ').first} agora tem perfil Gerente do módulo SisLiminar (visão integral).'
             : 'Perfil gerencial do módulo removido deste usuário.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      _snackErro(context, _mensagemErroVinculo(e));
+    }
+  }
+
+  Future<void> _definirAdministrativoModulo(
+    BuildContext context,
+    UsuarioModel alvo,
+    bool valor,
+  ) async {
+    if (!_podeAtribuirGerenteModulo) return;
+    final uid = alvo.id;
+    if (uid == null || uid.isEmpty) {
+      _snackAviso(context, 'Usuário sem ID válido.');
+      return;
+    }
+    try {
+      await UsuarioRepository()
+          .updateUsuario(
+            alvo.copyWith(
+              sisLiminarAdministrativoModulo: valor,
+              sisLiminarGerenteModulo:
+                  valor ? false : alvo.sisLiminarGerenteModulo,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 45),
+            onTimeout: () => throw TimeoutException(
+              'O servidor não respondeu. Verifique a conexão.',
+            ),
+          );
+      if (!context.mounted) return;
+      _recarregarAssessoresSnapshot();
+      widget.onGerenteModuloAlterado?.call();
+      _snackSucesso(
+        context,
+        valor
+            ? '${alvo.nome.split(' ').first} agora tem perfil Administrativo do módulo SisLiminar (visão integral, sem exclusão de liminares).'
+            : 'Perfil administrativo do módulo removido deste usuário.',
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -883,7 +931,8 @@ class _SisLiminarConfiguracoesPageState
       icon: Icons.badge_outlined,
       title: 'Assessores (Gestão Jurídica)',
       subtitle: 'Usuários com cadastro aprovado e módulo liberado. '
-          'Administradores podem atribuir o perfil Gerente do módulo (visão integral) ou vínculos por setor. '
+          'Administradores podem atribuir Gerente do módulo (visão integral e exclusão de liminares) ou '
+          'Administrativo do módulo (visão integral, sem exclusão), além de vínculos por setor. '
           'Assessor / responsável: chips abaixo com ✕ para remover.',
       child: FutureBuilder<_AssessoresSnapshot>(
         future: _futureAssessores,
@@ -1144,6 +1193,47 @@ class _SisLiminarConfiguracoesPageState
                                 ),
                               ),
                             ],
+                            if (u.sisLiminarAdministrativoModulo) ...[
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: InputChip(
+                                  avatar: Icon(
+                                    Icons.admin_panel_settings_outlined,
+                                    size: 18,
+                                    color: Colors.indigo.shade900,
+                                  ),
+                                  label: const Text(
+                                    'Administrativo do módulo SisLiminar',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  deleteIcon: _podeAtribuirGerenteModulo
+                                      ? const Icon(Icons.close, size: 18)
+                                      : null,
+                                  onDeleted: _podeAtribuirGerenteModulo
+                                      ? () => _definirAdministrativoModulo(
+                                            context,
+                                            u,
+                                            false,
+                                          )
+                                      : null,
+                                  backgroundColor: Colors.indigo.shade50
+                                      .withValues(alpha: 0.85),
+                                  side: BorderSide(
+                                    color: Colors.indigo.shade800
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 6),
                             Wrap(
                               spacing: 6,
@@ -1163,6 +1253,32 @@ class _SisLiminarConfiguracoesPageState
                                     style: FilledButton.styleFrom(
                                       foregroundColor: Colors.grey.shade900,
                                       backgroundColor: Colors.amber.shade50
+                                          .withValues(alpha: 0.95),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                if (_podeAtribuirGerenteModulo &&
+                                    !u.sisLiminarAdministrativoModulo)
+                                  FilledButton.tonalIcon(
+                                    onPressed: () =>
+                                        _definirAdministrativoModulo(
+                                            context, u, true),
+                                    icon: Icon(
+                                      Icons.admin_panel_settings_outlined,
+                                      size: 16,
+                                      color: Colors.indigo.shade900,
+                                    ),
+                                    label: const Text('Administrativo do módulo'),
+                                    style: FilledButton.styleFrom(
+                                      foregroundColor: Colors.grey.shade900,
+                                      backgroundColor: Colors.indigo.shade50
                                           .withValues(alpha: 0.95),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,

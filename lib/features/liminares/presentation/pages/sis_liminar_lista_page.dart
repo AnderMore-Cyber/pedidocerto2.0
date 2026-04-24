@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
@@ -22,6 +23,8 @@ class SisLiminarListaPage extends StatefulWidget {
     this.usuarioLogado,
     this.perfilSisLiminar,
     required this.onAbrirLiminar,
+    this.somenteLeitura = false,
+    this.acessoPastas,
   });
 
   final LiminaresRepository repo;
@@ -29,6 +32,8 @@ class SisLiminarListaPage extends StatefulWidget {
   /// Papel no SisLiminar (menu Administração): restringe a lista para assessor / responsável.
   final SisLiminarPerfilOperador? perfilSisLiminar;
   final void Function(String liminarId) onAbrirLiminar;
+  final bool somenteLeitura;
+  final SisLiminarAcessoEfetivo? acessoPastas;
 
   @override
   State<SisLiminarListaPage> createState() => _SisLiminarListaPageState();
@@ -50,9 +55,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   static final _moeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
-  /// Exclusão de liminar: apenas administrador global do sistema (Macro Sigma-H).
-  bool get _podeExcluirLiminar =>
-      widget.usuarioLogado?.isAdministrador == true;
+  /// Exclusão: admin global, gerente do módulo (servidor) ou perfil local «Gerente» — não administrativo nem sem perfil.
+  bool get _podeExcluirLiminar => usuarioPodeExcluirLiminarNoSisLiminar(
+        usuario: widget.usuarioLogado,
+        perfilEfetivo: widget.perfilSisLiminar,
+      );
 
   @override
   void dispose() {
@@ -270,6 +277,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   }
 
   Widget _acoesLinha(Liminar l) {
+    if (widget.somenteLeitura) {
+      return IconButton(
+        icon: const Icon(Icons.visibility_outlined, size: 20),
+        tooltip: 'Abrir (somente leitura)',
+        onPressed: () => widget.onAbrirLiminar(l.id),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -278,15 +292,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           tooltip: 'Abrir',
           onPressed: () => widget.onAbrirLiminar(l.id),
         ),
-        IconButton(
-          icon: const Icon(Icons.edit_outlined, size: 20),
-          tooltip: 'Editar',
-          onPressed: () {},
-        ),
         if (_podeExcluirLiminar)
           IconButton(
             icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade700),
-            tooltip: 'Excluir (somente administrador)',
+            tooltip: 'Excluir (gerente do módulo ou administrador)',
             onPressed: () => _confirmarExcluirLiminar(l),
           ),
       ],
@@ -311,6 +320,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         final res = widget.repo.getLiminares(_filtro());
         final restringe =
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) && snapSetores.hasData;
+        final pastasOv = widget.acessoPastas != null &&
+                widget.acessoPastas!.pastasVinculoForcado.isNotEmpty
+            ? widget.acessoPastas!.pastasVinculoForcado
+            : null;
         final itemsMostrados = restringe
             ? res.items
                 .where(
@@ -319,6 +332,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                     usuarioId: widget.usuarioLogado?.id,
                     liminar: l,
                     setores: snapSetores.data!,
+                    pastasPermitidasOverride: pastasOv,
                   ),
                 )
                 .toList()
@@ -982,17 +996,18 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
             ],
           ),
         ),
-        Positioned(
-          right: 20,
-          bottom: 72,
-          child: FloatingActionButton.extended(
-            onPressed: _abrirNovaLiminar,
-            backgroundColor: SisLiminarTheme.sidebarBg,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.add),
-            label: const Text('Nova liminar'),
+        if (!widget.somenteLeitura)
+          Positioned(
+            right: 20,
+            bottom: 72,
+            child: FloatingActionButton.extended(
+              onPressed: _abrirNovaLiminar,
+              backgroundColor: SisLiminarTheme.sidebarBg,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Nova liminar'),
+            ),
           ),
-        ),
       ],
     );
       },

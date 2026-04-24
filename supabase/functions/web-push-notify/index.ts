@@ -12,6 +12,7 @@ const cors = {
 
 function tituloModulo(id: string): string {
   const m: Record<string, string> = {
+    sigma_h: "Macro Sigma-H",
     projetos_ses: "Gerenciamento de Projetos",
     juridica_ses: "Gestão Jurídica",
     pessoas_ses: "Gestão de Pessoas",
@@ -32,7 +33,9 @@ async function fetchAdminsForModulo(
   moduloId: string,
 ): Promise<string[]> {
   let q = admin.from("usuarios").select("id");
-  if (moduloId === "projetos_ses") {
+  if (moduloId === "sigma_h") {
+    q = q.eq("perfil_sistema", "administrador");
+  } else if (moduloId === "projetos_ses") {
     q = q.or("perfil_sistema.eq.administrador,admin_modulo_projetos.eq.true");
   } else if (moduloId === "juridica_ses") {
     q = q.or("perfil_sistema.eq.administrador,admin_modulo_juridica.eq.true");
@@ -46,17 +49,51 @@ async function fetchAdminsForModulo(
   return (data as { id: string }[]).map((r) => r.id).filter(Boolean);
 }
 
+/** NULL ou ausente = aceita todos os módulos (legado). */
+function usuarioQuerNotificacaoDoModulo(
+  prefs: string[] | null | undefined,
+  moduloId: string,
+): boolean {
+  if (prefs == null) return true;
+  return prefs.includes(moduloId);
+}
+
+async function fetchPushModuloPrefs(
+  admin: ReturnType<typeof createClient>,
+  userIds: string[],
+): Promise<Map<string, string[] | null>> {
+  const m = new Map<string, string[] | null>();
+  if (userIds.length === 0) return m;
+  const uniq = [...new Set(userIds)];
+  const { data } = await admin
+    .from("usuarios")
+    .select("id, push_notification_modulos")
+    .in("id", uniq);
+  for (const row of data ?? []) {
+    const id = row.id as string;
+    const p = row.push_notification_modulos as string[] | null | undefined;
+    m.set(id, p ?? null);
+  }
+  return m;
+}
+
 async function sendToUsers(
   admin: ReturnType<typeof createClient>,
   userIds: string[],
+  moduloScope: string,
   payload: { title: string; body: string; url: string },
 ) {
   if (userIds.length === 0) return;
   const uniq = [...new Set(userIds)];
+  const prefsMap = await fetchPushModuloPrefs(admin, uniq);
+  const filtrados = uniq.filter((id) =>
+    usuarioQuerNotificacaoDoModulo(prefsMap.get(id), moduloScope)
+  );
+  if (filtrados.length === 0) return;
   const { data: rows } = await admin
     .from("web_push_subscriptions")
     .select("id, user_id, endpoint, p256dh, auth")
-    .in("user_id", uniq);
+    .in("user_id", filtrados);
   if (!rows?.length) return;
 
   const bodyStr = JSON.stringify(payload);
@@ -164,7 +201,7 @@ Deno.serve(async (req: Request) => {
 
       const admins = await fetchAdminsForModulo(admin, moduloId);
       const nome = (row.nome as string) ?? "Usuário";
-      await sendToUsers(admin, admins, {
+      await sendToUsers(admin, admins, moduloId, {
         title: "Nova solicitação de módulo",
         body: `${nome} pediu acesso a ${tituloModulo(moduloId)}.`,
         url: "/",
@@ -219,7 +256,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      await sendToUsers(admin, [alvo], {
+      await sendToUsers(admin, [alvo], moduloId, {
         title: "Acesso liberado",
         body: `Seu acesso a ${tituloModulo(moduloId)} foi aprovado.`,
         url: "/",

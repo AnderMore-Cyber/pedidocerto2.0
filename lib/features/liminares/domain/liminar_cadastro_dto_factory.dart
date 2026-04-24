@@ -43,6 +43,9 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
     prioridadeDpEstadual: l.prioridadeDpEstadual,
     faixaEtaria: faixaStr,
     processoJudicial: l.processoJudicial.trim(),
+    numeroOficio: (l.numeroOficio?.trim().isEmpty ?? true)
+        ? ''
+        : l.numeroOficio!.trim(),
     natureza: NaturezaLiminar.fromDb(l.natureza),
     patrono: l.patrono == null || l.patrono!.trim().isEmpty ? null : l.patrono!.trim(),
     vara: l.vara.trim(),

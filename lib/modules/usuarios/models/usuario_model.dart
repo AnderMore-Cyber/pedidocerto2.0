@@ -1,6 +1,7 @@
 import '../../sistema/modulo_sistema.dart';
 
 const _usuarioModelFotoPerfilUnset = Object();
+const _usuarioPushModsUnset = Object();
 
 class UsuarioModel {
   final String? id;
@@ -41,6 +42,18 @@ class UsuarioModel {
   /// Visão integral (gerente) no módulo SisLiminar — atribuído em Configurações do módulo.
   final bool sisLiminarGerenteModulo;
 
+  /// Visão integral (administrativo) no SisLiminar — atribuído no servidor; não exclui liminares.
+  final bool sisLiminarAdministrativoModulo;
+
+  /// Alta gestão: visão integral no SisLiminar (como administrador do módulo para fins operacionais).
+  final bool sisLiminarAltaGestaoModulo;
+
+  /// Convidado: acesso ao dashboard do SisLiminar em modo somente leitura.
+  final bool sisLiminarConvidadoModulo;
+
+  /// Módulos do portal para os quais o usuário aceita Web Push (`null` = todos, padrão legado).
+  final List<String>? pushNotificationModulos;
+
   UsuarioModel({
     this.id,
     required this.nome,
@@ -68,6 +81,10 @@ class UsuarioModel {
     this.adminModuloJuridica = false,
     this.adminModuloPessoas = false,
     this.sisLiminarGerenteModulo = false,
+    this.sisLiminarAdministrativoModulo = false,
+    this.sisLiminarAltaGestaoModulo = false,
+    this.sisLiminarConvidadoModulo = false,
+    this.pushNotificationModulos,
   });
 
   static List<String> _listaDeJson(dynamic v) {
@@ -81,6 +98,14 @@ class UsuarioModel {
   /// Só o que está em `modulos_liberados` no banco; cada módulo é liberado após solicitação e aprovação.
   static List<String> _modulosLiberadosFromJson(Map<String, dynamic> json) {
     return _listaDeJson(json['modulos_liberados']);
+  }
+
+  static List<String>? _pushNotificationModulosFromJson(dynamic v) {
+    if (v == null) return null;
+    if (v is List) {
+      return v.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    }
+    return null;
   }
 
   factory UsuarioModel.fromJson(Map<String, dynamic> json) {
@@ -117,6 +142,14 @@ class UsuarioModel {
       adminModuloJuridica: json['admin_modulo_juridica'] == true,
       adminModuloPessoas: json['admin_modulo_pessoas'] == true,
       sisLiminarGerenteModulo: json['sis_liminar_gerente_modulo'] == true,
+      sisLiminarAdministrativoModulo:
+          json['sis_liminar_administrativo_modulo'] == true,
+      sisLiminarAltaGestaoModulo:
+          json['sis_liminar_alta_gestao_modulo'] == true,
+      sisLiminarConvidadoModulo:
+          json['sis_liminar_convidado_modulo'] == true,
+      pushNotificationModulos:
+          _pushNotificationModulosFromJson(json['push_notification_modulos']),
     );
   }
 
@@ -149,6 +182,10 @@ class UsuarioModel {
       'admin_modulo_juridica': adminModuloJuridica,
       'admin_modulo_pessoas': adminModuloPessoas,
       'sis_liminar_gerente_modulo': sisLiminarGerenteModulo,
+      'sis_liminar_administrativo_modulo': sisLiminarAdministrativoModulo,
+      'sis_liminar_alta_gestao_modulo': sisLiminarAltaGestaoModulo,
+      'sis_liminar_convidado_modulo': sisLiminarConvidadoModulo,
+      'push_notification_modulos': pushNotificationModulos,
     };
   }
 
@@ -179,6 +216,10 @@ class UsuarioModel {
     bool? adminModuloJuridica,
     bool? adminModuloPessoas,
     bool? sisLiminarGerenteModulo,
+    bool? sisLiminarAdministrativoModulo,
+    bool? sisLiminarAltaGestaoModulo,
+    bool? sisLiminarConvidadoModulo,
+    Object? pushNotificationModulos = _usuarioPushModsUnset,
   }) {
     return UsuarioModel(
       id: id ?? this.id,
@@ -211,6 +252,15 @@ class UsuarioModel {
       adminModuloPessoas: adminModuloPessoas ?? this.adminModuloPessoas,
       sisLiminarGerenteModulo:
           sisLiminarGerenteModulo ?? this.sisLiminarGerenteModulo,
+      sisLiminarAdministrativoModulo: sisLiminarAdministrativoModulo ??
+          this.sisLiminarAdministrativoModulo,
+      sisLiminarAltaGestaoModulo:
+          sisLiminarAltaGestaoModulo ?? this.sisLiminarAltaGestaoModulo,
+      sisLiminarConvidadoModulo:
+          sisLiminarConvidadoModulo ?? this.sisLiminarConvidadoModulo,
+      pushNotificationModulos: identical(pushNotificationModulos, _usuarioPushModsUnset)
+          ? this.pushNotificationModulos
+          : pushNotificationModulos as List<String>?,
     );
   }
 

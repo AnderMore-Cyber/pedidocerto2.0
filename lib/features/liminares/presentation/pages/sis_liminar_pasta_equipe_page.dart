@@ -11,6 +11,7 @@ import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
+import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../sis_liminar_theme.dart';
 
 String? _nomeUsuario(List<UsuarioModel> usuarios, String? id) {
@@ -304,6 +305,7 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
     required this.onAbrirLiminar,
     this.incorporadaNoShell = false,
     this.usuarioLogado,
+    this.acessoPastas,
   });
 
   final LiminaresRepository repo;
@@ -315,6 +317,9 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
 
   /// Para checagem de acesso por pasta (assessor/responsável vs gerente/admin).
   final UsuarioModel? usuarioLogado;
+
+  /// Vínculo e visão ampla após simulação (admin) ou perfil efetivo.
+  final SisLiminarAcessoEfetivo? acessoPastas;
 
   @override
   State<SisLiminarPastaEquipePage> createState() =>
@@ -472,11 +477,14 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           final setores = snap.data!.setores;
           final usuarios = snap.data!.usuarios;
           final u = widget.usuarioLogado;
+          final acc = widget.acessoPastas;
           if (u != null &&
               !usuarioPodeAcessarPastaSisLiminar(
                 usuario: u,
                 pasta: widget.pasta,
                 setores: setores,
+                veTodasOverride: acc?.veTodasAsPastas,
+                vinculoPastasOverride: acc?.pastasVinculoUsuario(u.id, setores),
               )) {
             return Center(
               child: Padding(

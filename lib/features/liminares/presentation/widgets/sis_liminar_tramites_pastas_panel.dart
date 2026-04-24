@@ -25,6 +25,7 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
 
     /// Reduz dicas, paddings e campos (ex.: sub-aba de uma única pasta).
     this.layoutCompacto = false,
+    this.somenteLeitura = false,
   });
 
   final Liminar liminar;
@@ -34,6 +35,7 @@ class SisLiminarTramitesPastasPanel extends StatefulWidget {
   final String? meuSetorCompetenteId;
   final Set<int>? apenasPastasNumeros;
   final bool layoutCompacto;
+  final bool somenteLeitura;
 
   @override
   State<SisLiminarTramitesPastasPanel> createState() =>
@@ -289,17 +291,21 @@ class _SisLiminarTramitesPastasPanelState
               _obsS[n] ??= TextEditingController();
 
               final uid = widget.usuarioLogado?.id;
-              final adm = widget.usuarioLogado?.isAdministrador == true;
-              final ehAssessor = adm ||
-                  usuarioEhAssessorDaPastaNaTrilha(
-                      trilha: t, setores: setores, usuarioId: uid);
-              final ehSetor = adm ||
-                  usuarioEhResponsavelSetorNaTrilha(
-                    trilha: t,
-                    setores: setores,
-                    usuarioId: uid,
-                    meuSetorCompetenteId: widget.meuSetorCompetenteId,
-                  );
+              final ro = widget.somenteLeitura;
+              final adm =
+                  !ro && widget.usuarioLogado?.isAdministrador == true;
+              final ehAssessor = !ro &&
+                  (adm ||
+                      usuarioEhAssessorDaPastaNaTrilha(
+                          trilha: t, setores: setores, usuarioId: uid));
+              final ehSetor = !ro &&
+                  (adm ||
+                      usuarioEhResponsavelSetorNaTrilha(
+                        trilha: t,
+                        setores: setores,
+                        usuarioId: uid,
+                        meuSetorCompetenteId: widget.meuSetorCompetenteId,
+                      ));
 
               final pend = t.tramitePendencia;
               final notificado = t.tramiteSolicitacaoAoAssessorEm != null;
@@ -558,6 +564,7 @@ class _SisLiminarTramitesPastasPanelState
                         const SizedBox(height: 6),
                         TextField(
                           controller: _proc[n],
+                          readOnly: ro,
                           decoration: const InputDecoration(
                             labelText:
                                 'SES-PRO / processo (referência desta pasta)',
@@ -569,6 +576,7 @@ class _SisLiminarTramitesPastasPanelState
                         SizedBox(height: widget.layoutCompacto ? 6 : 8),
                         TextField(
                           controller: _sit[n],
+                          readOnly: ro,
                           decoration: const InputDecoration(
                             labelText: 'Situação do processo',
                             border: OutlineInputBorder(),
@@ -579,6 +587,7 @@ class _SisLiminarTramitesPastasPanelState
                         SizedBox(height: widget.layoutCompacto ? 6 : 8),
                         TextField(
                           controller: _obsA[n],
+                          readOnly: ro,
                           decoration: const InputDecoration(
                             labelText: 'Observação',
                             border: OutlineInputBorder(),
@@ -636,6 +645,7 @@ class _SisLiminarTramitesPastasPanelState
                         const SizedBox(height: 6),
                         TextField(
                           controller: _obsS[n],
+                          readOnly: ro,
                           decoration: const InputDecoration(
                             labelText: 'Observação do setor',
                             border: OutlineInputBorder(),

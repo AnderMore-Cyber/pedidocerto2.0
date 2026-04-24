@@ -13,6 +13,7 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_acolhimento_catalog.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_numero_oficio.dart';
 import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
@@ -96,6 +97,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final _formKey = GlobalKey<FormState>();
   final _buscaPac = TextEditingController();
   final _procJud = TextEditingController();
+  final _numeroOficio = TextEditingController();
   final _vara = TextEditingController();
   final _apenso = TextEditingController();
   final _valor = TextEditingController();
@@ -269,6 +271,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     setState(() {
       _prioridadeManual = true;
       _procJud.text = l.processoJudicial;
+      _numeroOficio.text = l.numeroOficio?.trim() ?? '';
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
           : '';
@@ -1040,6 +1043,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _procJudOutra.dispose();
     _buscaPac.dispose();
     _procJud.dispose();
+    _numeroOficio.dispose();
     _vara.dispose();
     _apenso.dispose();
     _valor.dispose();
@@ -1349,6 +1353,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
     setState(() {
       _procJud.clear();
+      _numeroOficio.text = l.numeroOficio?.trim() ?? '';
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
           : '';
@@ -1815,6 +1820,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         faixaEtaria: _faixaEtariaLiminar!.dbValue,
         processoJudicial:
             _natureza == NaturezaLiminar.judicial ? _procJud.text.trim() : '',
+        numeroOficio: normalizarNumeroOficioLiminar(_numeroOficio.text),
         natureza: _natureza,
         patrono: _patrono == null || _patrono!.trim().isEmpty
             ? null
@@ -3684,6 +3690,55 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _numeroOficio,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: const InputDecoration(
+                          labelText: 'Número do ofício *',
+                          border: OutlineInputBorder(),
+                          hintText: 'Ex.: OFÍCIO Nº 15/2026/DGP/SETOR',
+                          helperText:
+                              'Padrão: OFÍCIO em maiúsculas, Nº, número sequencial sem zeros à esquerda, ano com 4 dígitos e siglas do setor (separadas por /).',
+                          counterText: '',
+                        ),
+                        validator: (v) {
+                          if (!numeroOficioLiminarValido(v ?? '')) {
+                            return 'Use o formato OFÍCIO Nº sequencial/ano/SIGLA ou SIGLA/SIGLA.';
+                          }
+                          return null;
+                        },
+                      ),
+                      Theme(
+                        data: Theme.of(context)
+                            .copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text(
+                            'Qual o formato do número do ofício?',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          childrenPadding: const EdgeInsets.only(bottom: 8),
+                          children: [
+                            SelectableText(
+                              'Conforme o Manual de Redação da Presidência: o documento é identificado como '
+                              'OFÍCIO (sempre em maiúsculas), seguido de Nº, do número sequencial sem zeros à esquerda '
+                              '(ex.: 5 e não 005), da barra, do ano com quatro dígitos e das siglas da unidade emissora, '
+                              'separadas por barra quando houver mais de um nível.\n\n'
+                              'Exemplo: OFÍCIO Nº 15/2026/DGP/SETOR',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(

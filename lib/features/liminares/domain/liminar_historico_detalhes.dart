@@ -69,6 +69,10 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
     HistoricoDetalheItem(
         rotulo: 'Prazo final calculado', valor: _fmtDataD(prazoFinal)),
     HistoricoDetalheItem(rotulo: 'Natureza', valor: dto.natureza.labelPt),
+    HistoricoDetalheItem(
+      rotulo: 'Número do ofício',
+      valor: dto.numeroOficio.trim().isEmpty ? '—' : dto.numeroOficio.trim(),
+    ),
     HistoricoDetalheItem(rotulo: 'Comarca', valor: dto.comarca.trim()),
     HistoricoDetalheItem(rotulo: 'Vara / juízo', valor: dto.vara.trim()),
     HistoricoDetalheItem(

@@ -17,6 +17,7 @@ class SisLiminarDetalheChatPanel extends StatefulWidget {
     required this.onSent,
     this.usuarioLogado,
     this.meuSetorCompetenteId,
+    this.somenteLeitura = false,
   });
 
   final Liminar liminar;
@@ -24,6 +25,7 @@ class SisLiminarDetalheChatPanel extends StatefulWidget {
   final VoidCallback onSent;
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
+  final bool somenteLeitura;
 
   @override
   State<SisLiminarDetalheChatPanel> createState() => _SisLiminarDetalheChatPanelState();
@@ -158,7 +160,16 @@ class _SisLiminarDetalheChatPanelState extends State<SisLiminarDetalheChatPanel>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (opcoes.isEmpty)
+                    if (widget.somenteLeitura)
+                      Text(
+                        'Modo somente leitura — o chat pode ser consultado, mas não é possível enviar mensagens.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blueGrey.shade800,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    else if (opcoes.isEmpty)
                       Text(
                         'Para enviar mensagens, selecione seu setor no rodapé ou cadastre seu usuário como assessor '
                         'da pasta / responsável do setor em «Setores».',

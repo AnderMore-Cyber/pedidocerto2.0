@@ -277,6 +277,7 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
         prioridadeDpEstadual: base.prioridadeDpEstadual,
         faixaEtaria: base.faixaEtaria,
         processoJudicial: base.processoJudicial,
+        numeroOficio: base.numeroOficio,
         natureza: base.natureza,
         patrono: base.patrono,
         vara: base.vara,

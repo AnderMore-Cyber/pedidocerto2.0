@@ -4,11 +4,37 @@ import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
 import 'sis_liminar_perfil_operador.dart';
 
-/// Administrador global ou gerente do módulo SisLiminar: todas as pastas (atalhos, painel, tela da pasta).
+/// Administrador global, alta gestão ou gerente do módulo SisLiminar: todas as pastas.
 bool usuarioVeTodasPastasSisLiminar(UsuarioModel? usuario) {
   if (usuario == null) return false;
   if (usuario.isAdministrador) return true;
+  if (usuario.sisLiminarAltaGestaoModulo) return true;
   if (usuario.sisLiminarGerenteModulo) return true;
+  return false;
+}
+
+/// Convidado: somente visualização (dashboard / ficha sem alterações). Administrador global nunca é tratado como convidado.
+bool usuarioEhConvidadoSisLiminar(UsuarioModel? usuario) {
+  if (usuario == null) return false;
+  if (usuario.isAdministrador) return false;
+  return usuario.sisLiminarConvidadoModulo;
+}
+
+/// Alterar dados, tramitar ou cadastrar no módulo.
+bool usuarioPodeManipularNoSisLiminar(UsuarioModel? usuario) {
+  if (usuario == null) return true;
+  return !usuarioEhConvidadoSisLiminar(usuario);
+}
+
+/// Excluir liminar: administrador global, alta gestão, gerente do módulo (servidor) ou perfil local «Gerente».
+bool usuarioPodeExcluirLiminarNoSisLiminar({
+  required UsuarioModel? usuario,
+  required SisLiminarPerfilOperador? perfilEfetivo,
+}) {
+  if (usuario?.isAdministrador == true) return true;
+  if (usuario?.sisLiminarAltaGestaoModulo == true) return true;
+  if (usuario?.sisLiminarGerenteModulo == true) return true;
+  if (perfilEfetivo == SisLiminarPerfilOperador.gestor) return true;
   return false;
 }
 
@@ -26,10 +52,16 @@ bool usuarioPodeAcessarPastaSisLiminar({
   required UsuarioModel? usuario,
   required PastaAssessoramento pasta,
   required List<LiminarSetor> setores,
+  bool? veTodasOverride,
+  Set<int>? vinculoPastasOverride,
 }) {
-  if (usuarioVeTodasPastasSisLiminar(usuario)) return true;
+  final veTodas =
+      veTodasOverride ?? usuarioVeTodasPastasSisLiminar(usuario);
+  if (veTodas) return true;
   final uid = usuario?.id;
-  return pastasVinculoDiretoUsuario(uid, setores).contains(pasta.numero);
+  final vinc =
+      vinculoPastasOverride ?? pastasVinculoDiretoUsuario(uid, setores);
+  return vinc.contains(pasta.numero);
 }
 
 /// Gerente e administrativo enxergam liminar completa; assessor e responsável só o que couber à competência.
@@ -80,11 +112,13 @@ Set<String> idsSetoresOndeUsuarioEhResponsavel(String usuarioId, List<LiminarSet
 }
 
 /// Se a liminar aparece na lista / pode abrir o detalhe para este usuário e perfil.
+/// [pastasPermitidasOverride] — ex.: simulação de assessor (pasta 1) sem vínculo real no cadastro.
 bool liminarVisivelParaPerfilOperador({
   required SisLiminarPerfilOperador? perfil,
   required String? usuarioId,
   required Liminar liminar,
   required List<LiminarSetor> setores,
+  Set<int>? pastasPermitidasOverride,
 }) {
   if (usuarioId == null || usuarioId.isEmpty) return true;
   if (perfilVeLiminarIntegral(perfil)) return true;
@@ -97,11 +131,17 @@ bool liminarVisivelParaPerfilOperador({
   }
 
   if (perfil == SisLiminarPerfilOperador.assessor) {
-    final minhas = pastasOndeUsuarioEhAssessor(usuarioId, setores);
+    final minhas = pastasPermitidasOverride != null &&
+            pastasPermitidasOverride.isNotEmpty
+        ? pastasPermitidasOverride
+        : pastasOndeUsuarioEhAssessor(usuarioId, setores);
     return pastasLim.any(minhas.contains);
   }
   if (perfil == SisLiminarPerfilOperador.responsavelSetor) {
-    final minhasPastas = pastasOndeUsuarioEhResponsavelSetor(usuarioId, setores);
+    final minhasPastas = pastasPermitidasOverride != null &&
+            pastasPermitidasOverride.isNotEmpty
+        ? pastasPermitidasOverride
+        : pastasOndeUsuarioEhResponsavelSetor(usuarioId, setores);
     if (pastasLim.any(minhasPastas.contains)) return true;
     final sid = liminar.setorCompetenteId?.trim();
     if (sid != null &&
@@ -131,7 +171,11 @@ Set<int> pastasPermitidasParaUsuario({
   required SisLiminarPerfilOperador? perfil,
   required String? usuarioId,
   required List<LiminarSetor> setores,
+  Set<int>? pastasPermitidasOverride,
 }) {
+  if (pastasPermitidasOverride != null && pastasPermitidasOverride.isNotEmpty) {
+    return pastasPermitidasOverride;
+  }
   if (usuarioId == null || usuarioId.isEmpty) {
     return {for (var i = 1; i <= 5; i++) i};
   }
@@ -153,6 +197,7 @@ Set<int> pastasVisiveisNaLiminar({
   required String? usuarioId,
   required Liminar liminar,
   required List<LiminarSetor> setores,
+  Set<int>? pastasPermitidasOverride,
 }) {
   final citadas =
       pastasAssessoramentoParaLiminar(liminar).map((e) => e.numero).toSet();
@@ -162,6 +207,7 @@ Set<int> pastasVisiveisNaLiminar({
     perfil: perfil,
     usuarioId: usuarioId,
     setores: setores,
+    pastasPermitidasOverride: pastasPermitidasOverride,
   );
   return citadas.intersection(permitidas);
 }

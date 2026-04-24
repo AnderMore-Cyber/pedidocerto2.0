@@ -48,6 +48,13 @@ class PwaPortalSupport {
     return ua.contains('android');
   }
 
+  String? get mobileDeviceLabel {
+    if (!likelyMobileBrowser) return null;
+    if (isIOSWeb) return 'iPhone / iPad';
+    if (isAndroidWeb) return 'Android';
+    return 'Celular';
+  }
+
   void startListening(PwaPortalChanged? onChanged) {
     dispose();
     _onChanged = onChanged;

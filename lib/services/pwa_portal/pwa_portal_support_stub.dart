@@ -12,6 +12,9 @@ class PwaPortalSupport {
   bool get isIOSWeb => false;
   bool get isAndroidWeb => false;
 
+  /// Texto curto para a UI (ex.: «Android», «iPhone / iPad»); fora da web é null.
+  String? get mobileDeviceLabel => null;
+
   void startListening(PwaPortalChanged? onChanged) {}
 
   Future<bool> triggerInstallPrompt() async => false;
