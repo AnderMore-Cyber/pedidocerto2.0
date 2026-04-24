@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
+import '../domain/liminar_models.dart';
+import '../domain/sis_liminar_visibilidade.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
 import '../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
@@ -13,6 +16,7 @@ import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
 import 'pages/sis_liminar_pacientes_page.dart';
 import 'pages/sis_liminar_painel_assessoramento_page.dart';
+import 'pages/sis_liminar_pasta_equipe_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
 
@@ -40,6 +44,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
   SisLiminarPerfilOperador? _perfilSisLiminar;
+  /// Visão direta de uma pasta (atalho em «Acessos»); sobrepõe a página atual.
+  PastaAssessoramento? _atalhoPasta;
+  bool _acessosMenuExpandido = true;
+  List<LiminarSetor> _setoresMenu = const [];
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
 
@@ -58,6 +66,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     _usuarioCache = widget.usuarioLogado;
     _carregarPrefsSetor();
     _carregarPerfilSisLiminar();
+    _carregarSetoresMenu();
   }
 
   @override
@@ -65,6 +74,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     super.didUpdateWidget(oldWidget);
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _usuarioCache = widget.usuarioLogado;
+      _carregarSetoresMenu();
     }
   }
 
@@ -106,7 +116,127 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   bool get _podeAcessarConfiguracoes =>
       _user?.isAdministrador == true || _user?.adminModuloJuridica == true;
 
-  void _refresh() => setState(() {});
+  void _refresh() {
+    _carregarSetoresMenu();
+    setState(() {});
+  }
+
+  Future<void> _carregarSetoresMenu() async {
+    try {
+      final s = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+      if (!mounted) return;
+      setState(() {
+        _setoresMenu = s;
+        if (_atalhoPasta != null &&
+            !usuarioPodeAcessarPastaSisLiminar(
+              usuario: _user,
+              pasta: _atalhoPasta!,
+              setores: s,
+            )) {
+          _atalhoPasta = null;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _setoresMenu = const []);
+    }
+  }
+
+  List<PastaAssessoramento> _pastasMenuAtalhos() {
+    if (usuarioVeTodasPastasSisLiminar(_user)) {
+      return PastaAssessoramento.values.toList();
+    }
+    final uid = _user?.id;
+    final nums = pastasVinculoDiretoUsuario(uid, _setoresMenu);
+    return [
+      for (final p in PastaAssessoramento.values)
+        if (nums.contains(p.numero)) p,
+    ];
+  }
+
+  void _fecharAtalhoPasta() => setState(() => _atalhoPasta = null);
+
+  Widget _painelAcessosRapido({required bool fecharDrawerAoEscolher}) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: const PageStorageKey<String>('sisliminar_acessos'),
+        maintainState: true,
+        initiallyExpanded: _acessosMenuExpandido,
+        onExpansionChanged: (aberto) =>
+            setState(() => _acessosMenuExpandido = aberto),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+        childrenPadding: const EdgeInsets.only(bottom: 6),
+        leading: const Icon(Icons.shortcut_outlined,
+            color: Colors.white70, size: 22),
+        title: const Text(
+          'Acessos',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
+        ),
+        iconColor: Colors.white70,
+        collapsedIconColor: Colors.white70,
+        children: [
+          if (_pastasMenuAtalhos().isEmpty)
+            ListTile(
+              dense: true,
+              title: Text(
+                'Nenhuma pasta vinculada ao seu usuário. '
+                'Gerente ou administrador vê todas; demais precisam de vínculo em Configurações (setores).',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+              ),
+            )
+          else
+            for (final p in _pastasMenuAtalhos())
+              ListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: const EdgeInsets.only(
+                    left: 24, right: 12, top: 0, bottom: 0),
+                title: Text(
+                  'Pasta ${p.setorResponsavelEncaminhamento}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  '${p.tipoBadge} · ${p.tituloAmigavel}',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    fontSize: 11.5,
+                  ),
+                ),
+                onTap: () {
+                  if (!usuarioPodeAcessarPastaSisLiminar(
+                    usuario: _user,
+                    pasta: p,
+                    setores: _setoresMenu,
+                  )) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Sem permissão para abrir esta pasta.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  setState(() => _atalhoPasta = p);
+                  if (fecharDrawerAoEscolher) Navigator.of(context).pop();
+                },
+              ),
+        ],
+      ),
+    );
+  }
 
   void _abrirDetalhe(String liminarId) {
     Navigator.of(context).push<void>(
@@ -134,7 +264,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     final narrow = MediaQuery.sizeOf(context).width < 760;
     final naoLidos = widget.repo.alertasNaoLidos;
 
-    Widget page() {
+    Widget pageAtual() {
       switch (_index) {
         case 0:
           return SisLiminarDashboardPage(
@@ -180,6 +310,19 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       }
     }
 
+    Widget conteudoPrincipal() {
+      if (_atalhoPasta != null) {
+        return SisLiminarPastaEquipePage(
+          repo: widget.repo,
+          pasta: _atalhoPasta!,
+          onAbrirLiminar: _abrirDetalhe,
+          incorporadaNoShell: true,
+          usuarioLogado: _user,
+        );
+      }
+      return pageAtual();
+    }
+
     Widget navItem(IconData icon, int i, String label, {int? badge}) {
       final sel = _index == i;
       return Padding(
@@ -218,7 +361,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 );
                 return;
               }
-              setState(() => _index = i);
+              setState(() {
+                _atalhoPasta = null;
+                _index = i;
+              });
               if (narrow) Navigator.of(context).pop();
             },
           ),
@@ -265,24 +411,35 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ],
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.home_outlined, color: Colors.white70),
-                title: const Text('Voltar ao portal',
-                    style: TextStyle(color: Colors.white70)),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  widget.onVoltarAoPortal();
-                },
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.home_outlined,
+                            color: Colors.white70),
+                        title: const Text('Voltar ao portal',
+                            style: TextStyle(color: Colors.white70)),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onVoltarAoPortal();
+                        },
+                      ),
+                      navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
+                      navItem(Icons.list_alt, 1, 'Liminares'),
+                      navItem(Icons.people_outline, 2, 'Pacientes'),
+                      navItem(
+                          Icons.folder_special_outlined, 3, 'Assessoramento'),
+                      navItem(Icons.notifications_outlined, 4, 'Alertas',
+                          badge: naoLidos),
+                      if (_podeAcessarConfiguracoes)
+                        navItem(Icons.settings_outlined, 5, 'Configurações'),
+                      _painelAcessosRapido(fecharDrawerAoEscolher: true),
+                    ],
+                  ),
+                ),
               ),
-              navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
-              navItem(Icons.list_alt, 1, 'Liminares'),
-              navItem(Icons.people_outline, 2, 'Pacientes'),
-              navItem(Icons.folder_special_outlined, 3, 'Assessoramento'),
-              navItem(Icons.notifications_outlined, 4, 'Alertas',
-                  badge: naoLidos),
-              if (_podeAcessarConfiguracoes)
-                navItem(Icons.settings_outlined, 5, 'Configurações'),
-              const Spacer(),
               _userFooter(),
             ],
           ),
@@ -298,16 +455,25 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         foregroundColor: Colors.black87,
         elevation: 0,
         leading: narrow
-            ? Builder(
-                builder: (ctx) => IconButton(
-                  icon: const Icon(Icons.menu),
-                  onPressed: () => Scaffold.of(ctx).openDrawer(),
-                ),
-              )
+            ? (_atalhoPasta != null
+                ? IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'Fechar pasta',
+                    onPressed: _fecharAtalhoPasta,
+                  )
+                : Builder(
+                    builder: (ctx) => IconButton(
+                      icon: const Icon(Icons.menu),
+                      onPressed: () => Scaffold.of(ctx).openDrawer(),
+                    ),
+                  ))
             : IconButton(
                 icon: const Icon(Icons.arrow_back),
-                onPressed: widget.onVoltarAoPortal,
-                tooltip: 'Portal',
+                onPressed: _atalhoPasta != null
+                    ? _fecharAtalhoPasta
+                    : widget.onVoltarAoPortal,
+                tooltip:
+                    _atalhoPasta != null ? 'Fechar visão da pasta' : 'Portal',
               ),
         title: Text(_tituloAppBar()),
         actions: [
@@ -322,7 +488,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             children: [
               IconButton(
                 icon: const Icon(Icons.notifications_outlined),
-                onPressed: () => setState(() => _index = 4),
+                onPressed: () => setState(() {
+                  _atalhoPasta = null;
+                  _index = 4;
+                }),
               ),
               if (naoLidos > 0)
                 Positioned(
@@ -391,15 +560,28 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         ],
                       ),
                     ),
-                    navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
-                    navItem(Icons.list_alt, 1, 'Liminares'),
-                    navItem(Icons.people_outline, 2, 'Pacientes'),
-                    navItem(Icons.folder_special_outlined, 3, 'Assessoramento'),
-                    navItem(Icons.notifications_outlined, 4, 'Alertas',
-                        badge: naoLidos),
-                    if (_podeAcessarConfiguracoes)
-                      navItem(Icons.settings_outlined, 5, 'Configurações'),
-                    const Spacer(),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            navItem(
+                                Icons.dashboard_outlined, 0, 'Dashboard'),
+                            navItem(Icons.list_alt, 1, 'Liminares'),
+                            navItem(Icons.people_outline, 2, 'Pacientes'),
+                            navItem(Icons.folder_special_outlined, 3,
+                                'Assessoramento'),
+                            navItem(Icons.notifications_outlined, 4, 'Alertas',
+                                badge: naoLidos),
+                            if (_podeAcessarConfiguracoes)
+                              navItem(Icons.settings_outlined, 5,
+                                  'Configurações'),
+                            _painelAcessosRapido(
+                                fecharDrawerAoEscolher: false),
+                          ],
+                        ),
+                      ),
+                    ),
                     _userFooter(),
                   ],
                 ),
@@ -409,8 +591,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 280),
               child: KeyedSubtree(
-                key: ValueKey<int>(_index),
-                child: page(),
+                key: ValueKey<Object>(
+                    _atalhoPasta ?? _index),
+                child: conteudoPrincipal(),
               ),
             ),
           ),
@@ -499,6 +682,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   }
 
   String _tituloAppBar() {
+    if (_atalhoPasta != null) {
+      return '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloAmigavel}';
+    }
     if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];
   }

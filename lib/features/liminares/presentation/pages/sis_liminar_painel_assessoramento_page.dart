@@ -10,6 +10,7 @@ import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
+import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 import 'sis_liminar_pasta_equipe_page.dart';
 
@@ -47,20 +48,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
     final theme = Theme.of(context);
     final todos = repo.all;
     final alertas = repo.alertas;
-    final kpis = computeKpisPastasAssessoramento(liminares: todos, alertas: alertas);
     final moedaResumo = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
-    final carteiraAbertaGeral = todos
-        .where((l) => !l.isCumprida)
-        .fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
-    final emAbertoGeral =
-        kpis.fold<int>(0, (s, k) => s + k.emAberto);
     final w = MediaQuery.sizeOf(context).width;
     final pad = w < 600 ? 12.0 : 20.0;
-    final cols = w > 1200
-        ? 3
-        : w > 760
-            ? 2
-            : 1;
 
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
@@ -74,6 +64,51 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               final data = snap.data;
               final setores = data?.setores ?? const <LiminarSetor>[];
               final usuarios = data?.usuarios ?? const <UsuarioModel>[];
+              final veTodas = usuarioVeTodasPastasSisLiminar(usuarioLogado);
+              final vinculo =
+                  pastasVinculoDiretoUsuario(usuarioLogado?.id, setores);
+
+              late final List<Liminar> liminaresEscopo;
+              late final Set<String>? liminarIdsEscopoAlertas;
+              if (veTodas) {
+                liminaresEscopo = todos;
+                liminarIdsEscopoAlertas = null;
+              } else if (vinculo.isEmpty) {
+                liminaresEscopo = const [];
+                liminarIdsEscopoAlertas = <String>{};
+              } else {
+                liminaresEscopo = todos.where((l) {
+                  return pastasAssessoramentoParaLiminar(l)
+                      .any((p) => vinculo.contains(p.numero));
+                }).toList();
+                liminarIdsEscopoAlertas = {
+                  for (final l in liminaresEscopo)
+                    if (l.id.trim().isNotEmpty) l.id.trim(),
+                };
+              }
+
+              final kpisFull = computeKpisPastasAssessoramento(
+                liminares: liminaresEscopo,
+                alertas: alertas,
+                liminarIdsEscopoAlertas: liminarIdsEscopoAlertas,
+              );
+              final kpis = veTodas
+                  ? kpisFull
+                  : kpisFull
+                      .where((k) => vinculo.contains(k.pasta.numero))
+                      .toList();
+
+              final carteiraAbertaGeral = liminaresEscopo
+                  .where((l) => !l.isCumprida)
+                  .fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
+              final emAbertoGeral =
+                  kpis.fold<int>(0, (s, k) => s + k.emAberto);
+              final cols = w > 1200
+                  ? 3
+                  : w > 760
+                      ? 2
+                      : 1;
+
               return SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(pad, 16, pad, 24),
                 child: Column(
@@ -108,7 +143,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Carteira em aberto (todas as pastas)',
+                                      veTodas
+                                          ? 'Carteira em aberto (todas as pastas)'
+                                          : 'Carteira em aberto (suas pastas)',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -136,7 +173,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Liminares em aberto (situação agregada)',
+                                      veTodas
+                                          ? 'Liminares em aberto (situação agregada)'
+                                          : 'Liminares em aberto (suas pastas)',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -230,42 +269,87 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                       )),
                     ] else ...[
                       const SizedBox(height: 20),
-                      LayoutBuilder(
-                        builder: (context, c) {
-                          final cross = cols;
-                          const gap = 12.0;
-                          final w = (c.maxWidth - gap * (cross - 1)) / cross;
-                          return Wrap(
-                            spacing: gap,
-                            runSpacing: gap,
-                            children: [
-                              for (var i = 0; i < kpis.length; i++)
-                                SizedBox(
-                                  width: w,
-                                  child: _PastaKpiCard(
-                                    kpi: kpis[i],
-                                    repo: repo,
-                                    setores: setores,
-                                    onAbrirLiminar: onAbrirLiminar,
-                                    onExplorarPasta: () {
-                                      Navigator.of(context).push<void>(
-                                        MaterialPageRoute<void>(
-                                          builder: (ctx) => SisLiminarPastaEquipePage(
-                                            repo: repo,
-                                            pasta: kpis[i].pasta,
-                                            onAbrirLiminar: onAbrirLiminar,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
+                      if (kpis.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 420),
+                              child: Text(
+                                !veTodas && vinculo.isEmpty
+                                    ? 'Nenhuma pasta de assessoramento está vinculada ao seu usuário. '
+                                        'Peça ao gerente do módulo ou ao administrador para incluí-lo como '
+                                        'assessor da pasta ou responsável do setor em Configurações → Setores.'
+                                    : 'Não há liminares no escopo das suas pastas no momento.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  height: 1.4,
+                                  color: Colors.grey.shade800,
                                 ),
-                            ],
-                          );
-                        },
-                      ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        LayoutBuilder(
+                          builder: (context, c) {
+                            final cross = cols;
+                            const gap = 12.0;
+                            final wc = (c.maxWidth - gap * (cross - 1)) / cross;
+                            return Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
+                              children: [
+                                for (var i = 0; i < kpis.length; i++)
+                                  SizedBox(
+                                    width: wc,
+                                    child: _PastaKpiCard(
+                                      kpi: kpis[i],
+                                      repo: repo,
+                                      setores: setores,
+                                      onAbrirLiminar: onAbrirLiminar,
+                                      onExplorarPasta: () {
+                                        if (!usuarioPodeAcessarPastaSisLiminar(
+                                          usuario: usuarioLogado,
+                                          pasta: kpis[i].pasta,
+                                          setores: setores,
+                                        )) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Sem permissão para abrir esta pasta.',
+                                              ),
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                        Navigator.of(context).push<void>(
+                                          MaterialPageRoute<void>(
+                                            builder: (ctx) =>
+                                                SisLiminarPastaEquipePage(
+                                              repo: repo,
+                                              pasta: kpis[i].pasta,
+                                              onAbrirLiminar: onAbrirLiminar,
+                                              usuarioLogado: usuarioLogado,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
                       const SizedBox(height: 24),
-                      _legendaSetores(theme, setores, usuarios),
+                      if (veTodas || vinculo.isNotEmpty)
+                        _legendaSetores(
+                          theme,
+                          setores,
+                          usuarios,
+                          apenasPastasNumeros: veTodas ? null : vinculo,
+                        ),
                     ],
                   ],
                 ),
@@ -280,8 +364,13 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
   Widget _legendaSetores(
     ThemeData theme,
     List<LiminarSetor> setores,
-    List<UsuarioModel> usuarios,
-  ) {
+    List<UsuarioModel> usuarios, {
+    Set<int>? apenasPastasNumeros,
+  }) {
+    final pastasLoop = apenasPastasNumeros == null
+        ? PastaAssessoramento.values
+        : PastaAssessoramento.values
+            .where((p) => apenasPastasNumeros.contains(p.numero));
     return Material(
       color: Colors.white,
       elevation: 1,
@@ -296,7 +385,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 10),
-            for (final p in PastaAssessoramento.values)
+            for (final p in pastasLoop)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(

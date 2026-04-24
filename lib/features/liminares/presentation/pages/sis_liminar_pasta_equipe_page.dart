@@ -5,9 +5,12 @@ import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_atendimento_item.dart';
+import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
+import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 
 String? _nomeUsuario(List<UsuarioModel> usuarios, String? id) {
@@ -46,6 +49,250 @@ String _rotuloAgrupamento(String chave, List<UsuarioModel> usuarios) {
   }
 }
 
+String _resumoObjetoLiminar(Liminar l) {
+  final itens = resumoProcedimentosColuna(l.atendimentoItens).trim();
+  if (itens.isNotEmpty) {
+    return itens.length > 220 ? '${itens.substring(0, 217)}…' : itens;
+  }
+  final p = l.procedimento.trim();
+  if (p.isNotEmpty) return p;
+  return NaturezaLiminar.fromDb(l.natureza).labelPt;
+}
+
+int? _diasAtrasoCorridos(Liminar l, DateTime agora) {
+  final pf = l.prazoFinal;
+  if (pf == null) return null;
+  final hoje = DateTime(agora.year, agora.month, agora.day);
+  final fim = DateTime(pf.year, pf.month, pf.day);
+  if (!hoje.isAfter(fim)) return null;
+  return hoje.difference(fim).inDays;
+}
+
+/// Dias corridos até o fim do dia do prazo (0 = vence hoje). `null` se vencido ou sem data.
+int? _diasRestantesCorridos(Liminar l, DateTime agora) {
+  final pf = l.prazoFinal;
+  if (pf == null) return null;
+  final hoje = DateTime(agora.year, agora.month, agora.day);
+  final fim = DateTime(pf.year, pf.month, pf.day);
+  if (hoje.isAfter(fim)) return null;
+  return fim.difference(hoje).inDays;
+}
+
+/// Selo ao lado do processo: atraso (vermelho) ou dias restantes / vence hoje (cores do semáforo).
+Widget? _seloDiasPrazoLiminar(Liminar l, DateTime agora) {
+  if (_diasAtrasoCorridos(l, agora) case final d?) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Text(
+        '$d dia(s) em atraso',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: Colors.red.shade900,
+        ),
+      ),
+    );
+  }
+  final st = statusParaExibicao(l, agora);
+  if (st == StatusLiminar.cumprida) return null;
+  final pf = l.prazoFinal;
+  if (pf == null) return null;
+  final rest = _diasRestantesCorridos(l, agora);
+  if (rest == null) return null;
+  final sem = semaforoPrazo(pf, agora);
+  final Color bg;
+  final Color border;
+  final Color fg;
+  switch (sem) {
+    case 'vermelho':
+      bg = Colors.orange.shade50;
+      border = Colors.orange.shade200;
+      fg = Colors.orange.shade900;
+      break;
+    case 'amarelo':
+      bg = Colors.amber.shade50;
+      border = Colors.amber.shade200;
+      fg = Colors.amber.shade900;
+      break;
+    default:
+      bg = Colors.green.shade50;
+      border = Colors.green.shade200;
+      fg = Colors.green.shade900;
+  }
+  final texto =
+      rest == 0 ? 'Vence hoje' : '$rest dia(s) restantes';
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: border),
+    ),
+    child: Text(
+      texto,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: fg,
+      ),
+    ),
+  );
+}
+
+/// Último marco ou comunicação registrada **nesta pasta** (assessor da pasta vs responsável do setor).
+({DateTime quando, String papelPt, String resumoPt, String? operadorNome})?
+    _ultimaMovimentacaoNaPasta(
+  Liminar l,
+  PastaAssessoramento pasta,
+) {
+  LiminarTrilhaPasta? trilha;
+  for (final t in l.fluxoPastas) {
+    if (t.pasta.numero == pasta.numero) {
+      trilha = t;
+      break;
+    }
+  }
+  final candidatos =
+      <({DateTime q, String papel, String resumo, String? operador})>[];
+  void add(DateTime? dt, String papel, String resumo, [String? operador]) {
+    if (dt == null) return;
+    final r = resumo.trim();
+    candidatos.add((
+      q: dt,
+      papel: papel,
+      resumo: r.isEmpty ? 'Registro no sistema' : r,
+      operador: operador?.trim().isEmpty ?? true ? null : operador!.trim(),
+    ));
+  }
+
+  if (trilha != null) {
+    final t = trilha;
+    add(t.assessorVisualizouEm, 'Assessor da pasta',
+        'Leitura / abertura pelo assessor da pasta');
+    add(t.encaminhouAoSetorEm, 'Assessor da pasta', 'Encaminhamento ao setor');
+    add(t.informouAssessorDaPastaEm, 'Assessor da pasta',
+        'Definição / informação do assessor da pasta');
+    add(t.tramiteUltimoEnvioAoSetorEm, 'Assessor da pasta',
+        'Envio ao setor (trâmite)');
+    add(t.tramiteSolicitacaoAoAssessorEm, 'Responsável do setor',
+        'Solicitação ao assessor (trâmite)');
+    add(t.setorRecebeuEm, 'Responsável do setor',
+        'Setor registrou recebimento');
+    add(t.setorManifestouEm, 'Responsável do setor', 'Manifestação do setor');
+    add(t.retornouAoAssessorEm, 'Responsável do setor',
+        'Devolução ao assessor da pasta');
+    add(t.tramiteUltimoRetornoAoAssessorEm, 'Responsável do setor',
+        'Retorno ao assessor (trâmite)');
+    add(t.fornecerRegistradoEm, 'Responsável do setor',
+        'Registro operacional (fornecimento / estoque)');
+    add(t.certidaoGeradaOperacionalEm, 'Responsável do setor',
+        'Certidão operacional');
+    add(t.manifestacaoAutosSpaEm, 'Responsável do setor',
+        'Manifestação nos autos');
+    add(t.cotacaoPrivadaEm, 'Responsável do setor', 'Cotação rede privada');
+    add(t.empenhoRegistradoEm, 'Responsável do setor', 'Empenho registrado');
+    add(t.depositoRegistradoEm, 'Responsável do setor', 'Depósito registrado');
+    add(t.desfechoPacienteEm, 'Responsável do setor', 'Desfecho do paciente');
+    add(t.manifestacaoCumprimentoParcialEm, 'Responsável do setor',
+        'Manifestação de cumprimento parcial');
+    add(t.cumprimentoRegistradoEm, 'Responsável do setor',
+        'Cumprimento registrado nesta pasta');
+    for (final c in t.comunicacaoLog) {
+      final papel = c.papel.toLowerCase().trim() == 'assessor'
+          ? 'Assessor da pasta'
+          : 'Responsável do setor';
+      var txt = c.texto.trim();
+      if (txt.length > 100) txt = '${txt.substring(0, 97)}…';
+      add(c.quando, papel, txt.isEmpty ? 'Comunicação registrada' : txt,
+          c.usuarioNome);
+    }
+  }
+
+  final prefix = 'tramite.pasta.${pasta.numero}.';
+  for (final h in l.historico) {
+    final campo = h.campo;
+    if (campo.startsWith(prefix)) {
+      final papel = _papelUltimaMovPorCampoHistorico(campo);
+      var vn = h.valorNovo.trim();
+      if (vn.length > 120) vn = '${vn.substring(0, 117)}…';
+      add(h.quando, papel, vn.isEmpty ? campo : vn, h.usuario);
+    }
+  }
+
+  if (candidatos.isEmpty) return null;
+  candidatos.sort((a, b) => a.q.compareTo(b.q));
+  final u = candidatos.last;
+  return (
+    quando: u.q,
+    papelPt: u.papel,
+    resumoPt: u.resumo,
+    operadorNome: u.operador,
+  );
+}
+
+String _papelUltimaMovPorCampoHistorico(String campo) {
+  final c = campo.toLowerCase();
+  if (c.contains('setor_para_assessor') ||
+      c.contains('setor_inicio_sem_envio')) {
+    return 'Responsável do setor';
+  }
+  if (c.contains('notificar_assessor') ||
+      c.contains('assessor_para_setor') ||
+      c.contains('envio_assessor')) {
+    return 'Assessor da pasta';
+  }
+  return 'Responsável do setor';
+}
+
+Widget _iconeAlertaPrazoLiminar(Liminar l, DateTime agora) {
+  final st = statusParaExibicao(l, agora);
+  if (st == StatusLiminar.cumprida) {
+    return Tooltip(
+      message: 'Cumprida',
+      child: Icon(Icons.check_circle_outline,
+          color: Colors.green.shade700, size: 26),
+    );
+  }
+  final pf = l.prazoFinal;
+  if (pf == null) {
+    return Tooltip(
+      message: 'Prazo não informado',
+      child: Icon(Icons.help_outline, color: Colors.grey.shade600, size: 26),
+    );
+  }
+  if (st == StatusLiminar.atrasada) {
+    return const Tooltip(
+      message: 'Prazo vencido — liminar em atraso',
+      child: Text('💀', style: TextStyle(fontSize: 22, height: 1)),
+    );
+  }
+  final sem = semaforoPrazo(pf, agora);
+  if (sem == 'vermelho') {
+    return Tooltip(
+      message: 'Prazo vence em até 24 horas',
+      child: Icon(Icons.warning_amber_rounded,
+          color: Colors.red.shade700, size: 28),
+    );
+  }
+  if (sem == 'amarelo') {
+    return Tooltip(
+      message: 'Prazo nos próximos dias — atenção',
+      child: Icon(Icons.notification_important_outlined,
+          color: Colors.orange.shade800, size: 26),
+    );
+  }
+  return Tooltip(
+    message: 'Dentro do prazo',
+    child: Icon(Icons.info_outline_rounded,
+        color: Colors.blueGrey.shade600, size: 24),
+  );
+}
+
 enum _FiltroPrazo { todos, venceEm7Dias, vencidas }
 
 /// Tela ao aprofundar uma pasta no painel: equipe, direcionamento e liminares (visão gerencial).
@@ -55,11 +302,19 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
     required this.repo,
     required this.pasta,
     required this.onAbrirLiminar,
+    this.incorporadaNoShell = false,
+    this.usuarioLogado,
   });
 
   final LiminaresRepository repo;
   final PastaAssessoramento pasta;
   final void Function(String liminarId) onAbrirLiminar;
+
+  /// Quando verdadeiro, não exibe [Scaffold]/AppBar (conteúdo embutido no [SisLiminarShell]).
+  final bool incorporadaNoShell;
+
+  /// Para checagem de acesso por pasta (assessor/responsável vs gerente/admin).
+  final UsuarioModel? usuarioLogado;
 
   @override
   State<SisLiminarPastaEquipePage> createState() =>
@@ -68,6 +323,7 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
 
 class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   final _busca = TextEditingController();
+  final _buscaEquipe = TextEditingController();
   StatusLiminar? _filtroStatus;
   _FiltroPrazo _filtroPrazo = _FiltroPrazo.todos;
   String? _filtroAssessorChave;
@@ -75,6 +331,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   @override
   void dispose() {
     _busca.dispose();
+    _buscaEquipe.dispose();
     super.dispose();
   }
 
@@ -94,7 +351,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     }
   }
 
-  List<Liminar> _filtrar(List<Liminar> todos, DateTime agora) {
+  /// Busca, prazo e direcionamento — **sem** filtro de status (para KPIs estáveis).
+  List<Liminar> _filtrarExcetoStatus(List<Liminar> todos, DateTime agora) {
     final q = _busca.text.trim().toLowerCase();
     var out = todos;
     if (q.isNotEmpty) {
@@ -104,11 +362,6 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
         final np = l.nomePaciente.trim().toLowerCase();
         return pj.contains(q) || ps.contains(q) || np.contains(q);
       }).toList();
-    }
-    if (_filtroStatus != null) {
-      out = out
-          .where((l) => statusParaExibicao(l, agora) == _filtroStatus)
-          .toList();
     }
     out = out.where((l) => _passaPrazo(l, agora)).toList();
     if (_filtroAssessorChave != null && _filtroAssessorChave!.isNotEmpty) {
@@ -120,28 +373,76 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     return out;
   }
 
-  Widget _kpiChip(String titulo, int valor, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.12),
+  List<Liminar> _aplicarFiltroStatusSomente(
+      List<Liminar> lista, DateTime agora) {
+    if (_filtroStatus == null) return lista;
+    return lista
+        .where((l) => statusParaExibicao(l, agora) == _filtroStatus)
+        .toList();
+  }
+
+  void _limparFiltroStatus() {
+    setState(() => _filtroStatus = null);
+  }
+
+  void _alternarFiltroStatusChip(StatusLiminar status) {
+    setState(() {
+      if (_filtroStatus == status) {
+        _filtroStatus = null;
+      } else {
+        _filtroStatus = status;
+      }
+    });
+  }
+
+  Widget _kpiChipInterativo({
+    required String titulo,
+    required int valor,
+    required Color cor,
+    required bool selecionado,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: bg.withValues(alpha: 0.35)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(titulo,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade800)),
-          Text(
-            '$valor',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: Colors.black87,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cor.withValues(alpha: selecionado ? 0.22 : 0.12),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: cor.withValues(alpha: selecionado ? 0.9 : 0.35),
+              width: selecionado ? 2 : 1,
             ),
           ),
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titulo,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade800,
+                  fontWeight:
+                      selecionado ? FontWeight.w800 : FontWeight.w500,
+                ),
+              ),
+              Text(
+                '$valor',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: selecionado
+                      ? cor.withValues(alpha: 0.95)
+                      : Colors.black87,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -150,17 +451,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
+    final dfDataHora = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
     final agora = DateTime.now();
 
-    return Scaffold(
-      backgroundColor: SisLiminarTheme.pageBg,
-      appBar: AppBar(
-        title:
-            Text('${widget.pasta.tipoBadge} · ${widget.pasta.tituloAmigavel}'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-      ),
-      body: FutureBuilder<
+    final corpo = FutureBuilder<
           ({
             List<LiminarSetor> setores,
             List<UsuarioModel> usuarios,
@@ -177,6 +471,47 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           }
           final setores = snap.data!.setores;
           final usuarios = snap.data!.usuarios;
+          final u = widget.usuarioLogado;
+          if (u != null &&
+              !usuarioPodeAcessarPastaSisLiminar(
+                usuario: u,
+                pasta: widget.pasta,
+                setores: setores,
+              )) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_outline,
+                          size: 48, color: Colors.orange.shade800),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Acesso restrito',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Esta pasta (${widget.pasta.tipoBadge}) só pode ser aberta por '
+                        'administrador do sistema, gerente do módulo SisLiminar ou por '
+                        'quem está vinculado como assessor da pasta ou responsável do setor em Configurações.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          height: 1.45,
+                          color: Colors.grey.shade800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
           final setorPasta = () {
             for (final s in setores) {
               if (s.ativo && s.assessoramentoPasta == widget.pasta.numero) {
@@ -192,7 +527,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               .toList()
             ..sort((a, b) => _compareUrg(a, b, agora));
 
-          final filtradas = _filtrar(liminaresBase, agora);
+          final recorteParaKpis = _filtrarExcetoStatus(liminaresBase, agora);
+          final filtradas =
+              _aplicarFiltroStatusSomente(recorteParaKpis, agora);
 
           final porChave = <String, List<Liminar>>{};
           for (final l in filtradas) {
@@ -209,7 +546,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           var nEm = 0;
           var nAg = 0;
           var nACumprir = 0;
-          for (final l in filtradas) {
+          for (final l in recorteParaKpis) {
             switch (statusParaExibicao(l, agora)) {
               case StatusLiminar.atrasada:
                 nAtraso++;
@@ -238,7 +575,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             padding: const EdgeInsets.all(16),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
+                constraints: const BoxConstraints(maxWidth: 1480),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -261,76 +598,164 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Setor de referência: ${widget.pasta.setorEncaminhamentoResolvido(setores)}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            if (setorPasta != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                  'Sigla: ${setorPasta.sigla} · ${setorPasta.descricao}',
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey.shade800)),
-                              const SizedBox(height: 12),
-                              if (setorPasta
-                                  .assessoresPastaUsuarioIds.isNotEmpty) ...[
+                        child: LayoutBuilder(
+                          builder: (context, c) {
+                            final wide = c.maxWidth > 920;
+                            final cabecalhoSetor = Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
+                                  'Setor de referência: ${widget.pasta.setorEncaminhamentoResolvido(setores)}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                if (setorPasta != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Sigla: ${setorPasta.sigla} · ${setorPasta.descricao}',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.grey.shade800),
+                                  ),
+                                ] else
+                                  Text(
+                                    'Não há setor com pasta ${widget.pasta.numero} no cadastro — use Configurações → Setores.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade700),
+                                  ),
+                              ],
+                            );
+                            if (setorPasta == null) {
+                              return cabecalhoSetor;
+                            }
+                            final assessoresVisiveis = setorPasta
+                                .assessoresPastaUsuarioIds
+                                .where((uid) => liminarFraseContemTokensBusca(
+                                    _nomeUsuario(usuarios, uid) ?? '',
+                                    _buscaEquipe.text))
+                                .toList();
+                            final responsaveisVisiveis = setorPasta
+                                .responsaveisSetorUsuarioIds
+                                .where((uid) => liminarFraseContemTokensBusca(
+                                    _nomeUsuario(usuarios, uid) ?? '',
+                                    _buscaEquipe.text))
+                                .toList();
+                            final colunaEquipe = Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextField(
+                                  controller: _buscaEquipe,
+                                  decoration: InputDecoration(
+                                    labelText:
+                                        'Pesquisar assessores / responsáveis',
+                                    hintText:
+                                        'Várias palavras em qualquer ordem (ignora acentos)',
+                                    prefixIcon: const Icon(Icons.search),
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                    suffixIcon: _buscaEquipe.text.isNotEmpty
+                                        ? IconButton(
+                                            tooltip: 'Limpar',
+                                            icon: const Icon(Icons.clear),
+                                            onPressed: () {
+                                              _buscaEquipe.clear();
+                                              setState(() {});
+                                            },
+                                          )
+                                        : null,
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                                const SizedBox(height: 12),
+                                if (setorPasta
+                                    .assessoresPastaUsuarioIds.isNotEmpty) ...[
+                                  Text(
                                     'Assessores cadastrados na pasta (setores)',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
-                                        color: Colors.indigo.shade900)),
-                                const SizedBox(height: 4),
-                                for (final uid
-                                    in setorPasta.assessoresPastaUsuarioIds)
-                                  ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(
-                                        Icons.person_search_outlined,
-                                        size: 20),
-                                    title: Text(
-                                        _nomeUsuario(usuarios, uid) ?? uid),
+                                        color: Colors.indigo.shade900),
                                   ),
-                              ] else
-                                Text(
-                                  'Nenhum assessor vinculado ao setor desta pasta — configure em Configurações do SisLiminar.',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.orange.shade900),
-                                ),
-                              if (setorPasta
-                                  .responsaveisSetorUsuarioIds.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text('Responsáveis do setor',
+                                  const SizedBox(height: 4),
+                                  if (assessoresVisiveis.isEmpty)
+                                    Text(
+                                      'Nenhum nome corresponde à pesquisa.',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
+                                    )
+                                  else
+                                    for (final uid in assessoresVisiveis)
+                                      ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                            Icons.person_search_outlined,
+                                            size: 20),
+                                        title: Text(
+                                            _nomeUsuario(usuarios, uid) ??
+                                                uid),
+                                      ),
+                                ] else
+                                  Text(
+                                    'Nenhum assessor vinculado ao setor desta pasta — configure em Configurações do SisLiminar.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.orange.shade900),
+                                  ),
+                                if (setorPasta.responsaveisSetorUsuarioIds
+                                    .isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Responsáveis do setor',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
-                                        color: Colors.teal.shade900)),
-                                for (final uid
-                                    in setorPasta.responsaveisSetorUsuarioIds)
-                                  ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(
-                                        Icons.engineering_outlined,
-                                        size: 20),
-                                    title: Text(
-                                        _nomeUsuario(usuarios, uid) ?? uid),
+                                        color: Colors.teal.shade900),
                                   ),
+                                  if (responsaveisVisiveis.isEmpty &&
+                                      _buscaEquipe.text.trim().isNotEmpty)
+                                    Text(
+                                      'Nenhum responsável corresponde à pesquisa.',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
+                                    )
+                                  else
+                                    for (final uid in responsaveisVisiveis)
+                                      ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                            Icons.engineering_outlined,
+                                            size: 20),
+                                        title: Text(
+                                            _nomeUsuario(usuarios, uid) ??
+                                                uid),
+                                      ),
+                                ],
                               ],
-                            ] else
-                              Text(
-                                'Não há setor com pasta ${widget.pasta.numero} no cadastro — use Configurações → Setores.',
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade700),
-                              ),
-                          ],
+                            );
+                            if (wide) {
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 5, child: cabecalhoSetor),
+                                  const SizedBox(width: 20),
+                                  Expanded(flex: 7, child: colunaEquipe),
+                                ],
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                cabecalhoSetor,
+                                const SizedBox(height: 14),
+                                colunaEquipe,
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -342,7 +767,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'KPIs conforme filtros ativos (${filtradas.length} de ${liminaresBase.length} liminares).',
+                      'Toque em um bloco para filtrar por status — o mesmo filtro do menu «Status» abaixo. '
+                      'Os números do painel usam busca, prazo e direcionamento, sem o filtro de status '
+                      '(${recorteParaKpis.length} de ${liminaresBase.length} nesta pasta).',
                       style:
                           TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
@@ -351,16 +778,97 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _kpiChip('Total', filtradas.length,
-                            SisLiminarTheme.primaryBlue),
-                        _kpiChip('Atrasadas', nAtraso, SisLiminarTheme.danger),
-                        _kpiChip(
-                            'A cumprir', nACumprir, SisLiminarTheme.warning),
-                        _kpiChip('Em cumprimento', nEm, SisLiminarTheme.purple),
-                        _kpiChip('Cumpridas', nCump, SisLiminarTheme.success),
-                        _kpiChip('Aguard. manifestação', nAg, Colors.blueGrey),
+                        _kpiChipInterativo(
+                          titulo: 'Total',
+                          valor: recorteParaKpis.length,
+                          cor: SisLiminarTheme.primaryBlue,
+                          selecionado: _filtroStatus == null,
+                          onTap: _limparFiltroStatus,
+                        ),
+                        _kpiChipInterativo(
+                          titulo: 'Atrasadas',
+                          valor: nAtraso,
+                          cor: SisLiminarTheme.danger,
+                          selecionado: _filtroStatus ==
+                              StatusLiminar.atrasada,
+                          onTap: () => _alternarFiltroStatusChip(
+                              StatusLiminar.atrasada),
+                        ),
+                        _kpiChipInterativo(
+                          titulo: 'A cumprir',
+                          valor: nACumprir,
+                          cor: SisLiminarTheme.warning,
+                          selecionado:
+                              _filtroStatus == StatusLiminar.aCumprir,
+                          onTap: () => _alternarFiltroStatusChip(
+                              StatusLiminar.aCumprir),
+                        ),
+                        _kpiChipInterativo(
+                          titulo: 'Em cumprimento',
+                          valor: nEm,
+                          cor: SisLiminarTheme.purple,
+                          selecionado: _filtroStatus ==
+                              StatusLiminar.emCumprimento,
+                          onTap: () => _alternarFiltroStatusChip(
+                              StatusLiminar.emCumprimento),
+                        ),
+                        _kpiChipInterativo(
+                          titulo: 'Cumpridas',
+                          valor: nCump,
+                          cor: SisLiminarTheme.success,
+                          selecionado:
+                              _filtroStatus == StatusLiminar.cumprida,
+                          onTap: () => _alternarFiltroStatusChip(
+                              StatusLiminar.cumprida),
+                        ),
+                        _kpiChipInterativo(
+                          titulo: 'Aguard. manifestação',
+                          valor: nAg,
+                          cor: Colors.blueGrey,
+                          selecionado: _filtroStatus ==
+                              StatusLiminar.aguardandoManifestacao,
+                          onTap: () => _alternarFiltroStatusChip(
+                              StatusLiminar.aguardandoManifestacao),
+                        ),
                       ],
                     ),
+                    if (_filtroStatus != null) ...[
+                      const SizedBox(height: 10),
+                      Material(
+                        color: SisLiminarTheme.primaryBlue.withValues(
+                            alpha: 0.07),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.filter_alt_outlined,
+                                  size: 18,
+                                  color: SisLiminarTheme.primaryBlue),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Filtro de status: ${_filtroStatus!.labelPt}. '
+                                  'Altere também pelo menu «Status» abaixo. '
+                                  'Toque de novo no mesmo bloco do painel ou em «Total» para limpar.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: Colors.grey.shade800,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _limparFiltroStatus,
+                                child: const Text('Limpar status'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     TextField(
                       controller: _busca,
@@ -377,6 +885,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<StatusLiminar?>(
+                            key: ValueKey<StatusLiminar?>(_filtroStatus),
                             initialValue: _filtroStatus,
                             decoration: const InputDecoration(
                               labelText: 'Status',
@@ -499,35 +1008,99 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         for (final l in porChave[ch]!)
                           Card(
                             margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              title: Text(
-                                l.processoJudicial.trim().isEmpty
-                                    ? l.processoSigadoc
-                                    : l.processoJudicial,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700),
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${l.nomePaciente} · Comarca ${l.comarca.trim()}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Prazo ${l.prazoFinal != null ? df.format(l.prazoFinal!) : "—"} · '
-                                    '${statusParaExibicao(l, agora).labelPt} · '
-                                    'Prioridade ${l.prioridade.labelPt}',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey.shade700),
-                                  ),
-                                ],
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
+                            child: InkWell(
                               onTap: () => widget.onAbrirLiminar(l.id),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _iconeAlertaPrazoLiminar(l, agora),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  l.processoJudicial
+                                                          .trim()
+                                                          .isEmpty
+                                                      ? l.processoSigadoc
+                                                      : l.processoJudicial,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 15,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (_seloDiasPrazoLiminar(
+                                                      l, agora)
+                                                  case final selo?) ...[
+                                                const SizedBox(width: 8),
+                                                selo,
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${l.nomePaciente} · Comarca ${l.comarca.trim()}',
+                                            style:
+                                                const TextStyle(fontSize: 13),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Objeto: ${_resumoObjetoLiminar(l)}',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.35,
+                                              color: Colors.grey.shade800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Prazo ${l.prazoFinal != null ? df.format(l.prazoFinal!) : "—"} · '
+                                            '${statusParaExibicao(l, agora).labelPt} · '
+                                            'Prioridade ${l.prioridade.labelPt}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.grey.shade700,
+                                            ),
+                                          ),
+                                          if (_ultimaMovimentacaoNaPasta(
+                                                  l, widget.pasta)
+                                              case final mov?) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              'Última movimentação (${mov.papelPt}'
+                                              '${mov.operadorNome != null ? ' · ${mov.operadorNome}' : ''}): '
+                                              '${dfDataHora.format(mov.quando.toLocal())} · ${mov.resumoPt}',
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                height: 1.35,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.indigo.shade900,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right,
+                                        color: Colors.grey.shade600),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                       ],
@@ -537,7 +1110,23 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             ),
           );
         },
+    );
+
+    if (widget.incorporadaNoShell) {
+      return ColoredBox(
+        color: SisLiminarTheme.pageBg,
+        child: corpo,
+      );
+    }
+    return Scaffold(
+      backgroundColor: SisLiminarTheme.pageBg,
+      appBar: AppBar(
+        title:
+            Text('${widget.pasta.tipoBadge} · ${widget.pasta.tituloAmigavel}'),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black87,
       ),
+      body: corpo,
     );
   }
 

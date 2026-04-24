@@ -1,7 +1,36 @@
+import '../../../modules/usuarios/models/usuario_model.dart';
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
 import 'sis_liminar_perfil_operador.dart';
+
+/// Administrador global ou gerente do módulo SisLiminar: todas as pastas (atalhos, painel, tela da pasta).
+bool usuarioVeTodasPastasSisLiminar(UsuarioModel? usuario) {
+  if (usuario == null) return false;
+  if (usuario.isAdministrador) return true;
+  if (usuario.sisLiminarGerenteModulo) return true;
+  return false;
+}
+
+/// União das pastas em que o usuário é assessor da pasta **ou** responsável pelo setor (cadastro de setores).
+Set<int> pastasVinculoDiretoUsuario(String? usuarioId, List<LiminarSetor> setores) {
+  if (usuarioId == null || usuarioId.isEmpty) return {};
+  return {
+    ...pastasOndeUsuarioEhAssessor(usuarioId, setores),
+    ...pastasOndeUsuarioEhResponsavelSetor(usuarioId, setores),
+  };
+}
+
+/// Pode abrir a tela / atalho desta pasta.
+bool usuarioPodeAcessarPastaSisLiminar({
+  required UsuarioModel? usuario,
+  required PastaAssessoramento pasta,
+  required List<LiminarSetor> setores,
+}) {
+  if (usuarioVeTodasPastasSisLiminar(usuario)) return true;
+  final uid = usuario?.id;
+  return pastasVinculoDiretoUsuario(uid, setores).contains(pasta.numero);
+}
 
 /// Gerente e administrativo enxergam liminar completa; assessor e responsável só o que couber à competência.
 bool perfilVeLiminarIntegral(SisLiminarPerfilOperador? perfil) {

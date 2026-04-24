@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 import 'sis_liminar_insumo_padronizacao_page.dart';
@@ -36,6 +37,18 @@ String _siglaSetorNormalizada(String sigla) {
 bool _setorEhReferenciaPastaAssessoramento(LiminarSetor s) {
   return _kSetoresRefPastasAssessoramento
       .contains(_siglaSetorNormalizada(s.sigla));
+}
+
+/// Pesquisa por várias palavras em qualquer ordem; ignora acentos.
+bool _usuarioCombinaFiltroAssessor(UsuarioModel u, String filtro) {
+  return liminarFraseContemTokensBusca(
+    [
+      u.nome,
+      if (u.email != null && u.email!.isNotEmpty) u.email!,
+      if (u.cargo != null && u.cargo!.isNotEmpty) u.cargo!,
+    ].join(' '),
+    filtro,
+  );
 }
 
 /// Um vínculo deste usuário em um setor (pode haver dois por setor: assessor + responsável).
@@ -98,14 +111,21 @@ class _SisLiminarConfiguracoesPageState
   bool just = true;
   bool logAlt = true, maskCpf = true, logExp = true, restr = true, rbac = false;
 
-  static const _maxContent = 1120.0;
+  static const _maxContent = 1520.0;
 
   late Future<_AssessoresSnapshot> _futureAssessores;
+  late final TextEditingController _ctrlFiltroAssessores = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _futureAssessores = _carregarAssessoresSnapshot();
+  }
+
+  @override
+  void dispose() {
+    _ctrlFiltroAssessores.dispose();
+    super.dispose();
   }
 
   Future<_AssessoresSnapshot> _carregarAssessoresSnapshot() async {
@@ -446,7 +466,7 @@ class _SisLiminarConfiguracoesPageState
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _maxContent),
@@ -792,12 +812,12 @@ class _SisLiminarConfiguracoesPageState
     final v = _vinculosDoUsuario(uid, setores);
     if (v.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.only(top: 4),
         child: Text(
           'Sem vínculo em setor (nem assessor da pasta nem responsável do setor).',
           style: TextStyle(
-            fontSize: 11.5,
-            height: 1.35,
+            fontSize: 11,
+            height: 1.3,
             color: Colors.grey.shade600,
             fontStyle: FontStyle.italic,
           ),
@@ -805,7 +825,7 @@ class _SisLiminarConfiguracoesPageState
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -818,10 +838,10 @@ class _SisLiminarConfiguracoesPageState
               letterSpacing: 0.15,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 4,
+            runSpacing: 4,
             children: [
               for (final item in v)
                 InputChip(
@@ -885,6 +905,9 @@ class _SisLiminarConfiguracoesPageState
           final setores = data?.setores;
           final list = brutos.where((u) => u.podeSerAssessorLiminares).toList()
             ..sort((a, b) => a.nome.compareTo(b.nome));
+          final filtro = _ctrlFiltroAssessores.text;
+          final listFiltrada =
+              list.where((u) => _usuarioCombinaFiltroAssessor(u, filtro)).toList();
           if (list.isEmpty) {
             return Text(
               brutos.isEmpty
@@ -895,8 +918,9 @@ class _SisLiminarConfiguracoesPageState
             );
           }
           final alturaLista =
-              (MediaQuery.sizeOf(context).height * 0.52).clamp(280.0, 620.0);
+              (MediaQuery.sizeOf(context).height * 0.56).clamp(300.0, 720.0);
           final podeVincular = widget.repo != null && setores != null;
+          final filtroAtivo = filtro.trim().isNotEmpty;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -926,8 +950,11 @@ class _SisLiminarConfiguracoesPageState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${list.length} com acesso ao módulo jurídico'
-                        '${setores != null ? ' · ${setores.length} setor(es) carregado(s)' : ''}',
+                        filtroAtivo
+                            ? '${listFiltrada.length} de ${list.length} com acesso ao módulo jurídico'
+                                '${setores != null ? ' · ${setores.length} setor(es) carregado(s)' : ''}'
+                            : '${list.length} com acesso ao módulo jurídico'
+                                '${setores != null ? ' · ${setores.length} setor(es) carregado(s)' : ''}',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -938,22 +965,67 @@ class _SisLiminarConfiguracoesPageState
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _ctrlFiltroAssessores,
+                onChanged: (_) => setState(() {}),
+                autocorrect: false,
+                textInputAction: TextInputAction.search,
+                decoration: _inputDecoration(
+                  context,
+                  hint:
+                      'Pesquisar — várias palavras, qualquer ordem, sem precisar de acentos (ex.: jose ferri)',
+                ).copyWith(
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    color: Colors.grey.shade600,
+                    size: 22,
+                  ),
+                  suffixIcon: filtroAtivo
+                      ? IconButton(
+                          tooltip: 'Limpar',
+                          icon: Icon(Icons.clear_rounded,
+                              color: Colors.grey.shade600),
+                          onPressed: () {
+                            _ctrlFiltroAssessores.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 10),
               SizedBox(
                 height: alturaLista,
                 child: Scrollbar(
                   thumbVisibility: true,
-                  child: ListView.separated(
-                    itemCount: list.length,
+                  child: listFiltrada.isEmpty && filtroAtivo
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              'Nenhum assessor corresponde à pesquisa. '
+                              'Use várias palavras em qualquer ordem (ex.: nome e sobrenome).',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.grey.shade700,
+                                height: 1.45,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                    itemCount: listFiltrada.length,
                     separatorBuilder: (_, __) => Divider(
                       height: 1,
                       color: SisLiminarTheme.outline.withValues(alpha: 0.9),
                     ),
                     itemBuilder: (context, i) {
-                      final u = list[i];
+                      final u = listFiltrada[i];
                       return Padding(
                         padding: const EdgeInsets.symmetric(
-                            vertical: 10, horizontal: 4),
+                            vertical: 6, horizontal: 2),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -961,19 +1033,19 @@ class _SisLiminarConfiguracoesPageState
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 CircleAvatar(
-                                  radius: 22,
+                                  radius: 18,
                                   backgroundColor: SisLiminarTheme.primaryBlue
                                       .withValues(alpha: 0.12),
                                   child: Text(
                                     _iniciais(u.nome),
                                     style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                       color: SisLiminarTheme.primaryBlue,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -983,9 +1055,9 @@ class _SisLiminarConfiguracoesPageState
                                         u.nome,
                                         style: const TextStyle(
                                             fontWeight: FontWeight.w700,
-                                            fontSize: 15),
+                                            fontSize: 14),
                                       ),
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 2),
                                       Text(
                                         [
                                           if (u.email != null &&
@@ -995,18 +1067,21 @@ class _SisLiminarConfiguracoesPageState
                                               u.cargo!.isNotEmpty)
                                             u.cargo!,
                                         ].join(' · '),
-                                        maxLines: 2,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          height: 1.35,
+                                          height: 1.3,
                                           color: Colors.grey.shade700,
-                                          fontSize: 12,
+                                          fontSize: 11.5,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
                                 Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                   label: const Text('Jurídico'),
                                   backgroundColor: SisLiminarTheme.success
                                       .withValues(alpha: 0.15),
@@ -1014,7 +1089,7 @@ class _SisLiminarConfiguracoesPageState
                                       color: SisLiminarTheme.success
                                           .withValues(alpha: 0.4)),
                                   labelStyle: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.w700,
                                     color: Color(0xFF065F46),
                                   ),
@@ -1029,7 +1104,7 @@ class _SisLiminarConfiguracoesPageState
                                 podeEditar: podeVincular,
                               ),
                             if (u.sisLiminarGerenteModulo) ...[
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 6),
                               Align(
                                 alignment: Alignment.centerLeft,
                                 child: InputChip(
@@ -1069,10 +1144,10 @@ class _SisLiminarConfiguracoesPageState
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 6),
                             Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
+                              spacing: 6,
+                              runSpacing: 6,
                               children: [
                                 if (_podeAtribuirGerenteModulo &&
                                     !u.sisLiminarGerenteModulo)
@@ -1081,7 +1156,7 @@ class _SisLiminarConfiguracoesPageState
                                         _definirGerenteModulo(context, u, true),
                                     icon: Icon(
                                       Icons.workspace_premium_outlined,
-                                      size: 18,
+                                      size: 16,
                                       color: Colors.amber.shade900,
                                     ),
                                     label: const Text('Gerente do módulo'),
@@ -1090,8 +1165,12 @@ class _SisLiminarConfiguracoesPageState
                                       backgroundColor: Colors.amber.shade50
                                           .withValues(alpha: 0.95),
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 10,
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -1106,7 +1185,7 @@ class _SisLiminarConfiguracoesPageState
                                       : null,
                                   icon: Icon(
                                     Icons.folder_shared_outlined,
-                                    size: 18,
+                                    size: 16,
                                     color: podeVincular
                                         ? SisLiminarTheme.sidebarBg
                                         : Colors.grey,
@@ -1122,7 +1201,11 @@ class _SisLiminarConfiguracoesPageState
                                           : Colors.grey.shade300,
                                     ),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
+                                        horizontal: 10, vertical: 6),
+                                    textStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                                 OutlinedButton.icon(
@@ -1136,7 +1219,7 @@ class _SisLiminarConfiguracoesPageState
                                       : null,
                                   icon: Icon(
                                     Icons.manage_accounts_outlined,
-                                    size: 18,
+                                    size: 16,
                                     color: podeVincular
                                         ? SisLiminarTheme.sidebarBg
                                         : Colors.grey,
@@ -1152,7 +1235,11 @@ class _SisLiminarConfiguracoesPageState
                                           : Colors.grey.shade300,
                                     ),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
+                                        horizontal: 10, vertical: 6),
+                                    textStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
