@@ -406,11 +406,12 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     required Color cor,
     required bool selecionado,
     required VoidCallback onTap,
+    bool habilitado = true,
   }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: onTap,
+        onTap: habilitado ? onTap : null,
         borderRadius: BorderRadius.circular(8),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
@@ -478,6 +479,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           final usuarios = snap.data!.usuarios;
           final u = widget.usuarioLogado;
           final acc = widget.acessoPastas;
+          final somenteLeitura = acc?.somenteLeitura ?? false;
           if (u != null &&
               !usuarioPodeAcessarPastaSisLiminar(
                 usuario: u,
@@ -587,6 +589,38 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (somenteLeitura)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Material(
+                          color: Colors.blueGrey.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.visibility_outlined,
+                                    size: 22, color: Colors.blueGrey.shade800),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Modo somente leitura: buscas e filtros estão desativados. '
+                                    'Você pode abrir processos apenas para consulta.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.35,
+                                      color: Colors.blueGrey.shade900,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     Text(
                       'Encaminhamento e equipe',
                       style: theme.textTheme.titleMedium
@@ -654,6 +688,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                               children: [
                                 TextField(
                                   controller: _buscaEquipe,
+                                  readOnly: somenteLeitura,
                                   decoration: InputDecoration(
                                     labelText:
                                         'Pesquisar assessores / responsáveis',
@@ -662,7 +697,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                     prefixIcon: const Icon(Icons.search),
                                     border: const OutlineInputBorder(),
                                     isDense: true,
-                                    suffixIcon: _buscaEquipe.text.isNotEmpty
+                                    suffixIcon: !somenteLeitura &&
+                                            _buscaEquipe.text.isNotEmpty
                                         ? IconButton(
                                             tooltip: 'Limpar',
                                             icon: const Icon(Icons.clear),
@@ -673,7 +709,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                           )
                                         : null,
                                   ),
-                                  onChanged: (_) => setState(() {}),
+                                  onChanged: somenteLeitura
+                                      ? null
+                                      : (_) => setState(() {}),
                                 ),
                                 const SizedBox(height: 12),
                                 if (setorPasta
@@ -775,9 +813,13 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Toque em um bloco para filtrar por status — o mesmo filtro do menu «Status» abaixo. '
-                      'Os números do painel usam busca, prazo e direcionamento, sem o filtro de status '
-                      '(${recorteParaKpis.length} de ${liminaresBase.length} nesta pasta).',
+                      somenteLeitura
+                          ? 'Painel informativo: em modo leitura os filtros por status estão desativados. '
+                              'Contagem com busca, prazo e direcionamento (${recorteParaKpis.length} de '
+                              '${liminaresBase.length} nesta pasta).'
+                          : 'Toque em um bloco para filtrar por status — o mesmo filtro do menu «Status» abaixo. '
+                              'Os números do painel usam busca, prazo e direcionamento, sem o filtro de status '
+                              '(${recorteParaKpis.length} de ${liminaresBase.length} nesta pasta).',
                       style:
                           TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
@@ -791,6 +833,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           valor: recorteParaKpis.length,
                           cor: SisLiminarTheme.primaryBlue,
                           selecionado: _filtroStatus == null,
+                          habilitado: !somenteLeitura,
                           onTap: _limparFiltroStatus,
                         ),
                         _kpiChipInterativo(
@@ -799,6 +842,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           cor: SisLiminarTheme.danger,
                           selecionado: _filtroStatus ==
                               StatusLiminar.atrasada,
+                          habilitado: !somenteLeitura,
                           onTap: () => _alternarFiltroStatusChip(
                               StatusLiminar.atrasada),
                         ),
@@ -808,6 +852,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           cor: SisLiminarTheme.warning,
                           selecionado:
                               _filtroStatus == StatusLiminar.aCumprir,
+                          habilitado: !somenteLeitura,
                           onTap: () => _alternarFiltroStatusChip(
                               StatusLiminar.aCumprir),
                         ),
@@ -817,6 +862,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           cor: SisLiminarTheme.purple,
                           selecionado: _filtroStatus ==
                               StatusLiminar.emCumprimento,
+                          habilitado: !somenteLeitura,
                           onTap: () => _alternarFiltroStatusChip(
                               StatusLiminar.emCumprimento),
                         ),
@@ -826,6 +872,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           cor: SisLiminarTheme.success,
                           selecionado:
                               _filtroStatus == StatusLiminar.cumprida,
+                          habilitado: !somenteLeitura,
                           onTap: () => _alternarFiltroStatusChip(
                               StatusLiminar.cumprida),
                         ),
@@ -835,6 +882,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           cor: Colors.blueGrey,
                           selecionado: _filtroStatus ==
                               StatusLiminar.aguardandoManifestacao,
+                          habilitado: !somenteLeitura,
                           onTap: () => _alternarFiltroStatusChip(
                               StatusLiminar.aguardandoManifestacao),
                         ),
@@ -868,10 +916,11 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                   ),
                                 ),
                               ),
-                              TextButton(
-                                onPressed: _limparFiltroStatus,
-                                child: const Text('Limpar status'),
-                              ),
+                              if (!somenteLeitura)
+                                TextButton(
+                                  onPressed: _limparFiltroStatus,
+                                  child: const Text('Limpar status'),
+                                ),
                             ],
                           ),
                         ),
@@ -880,13 +929,16 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _busca,
+                      readOnly: somenteLeitura,
                       decoration: const InputDecoration(
                         labelText: 'Buscar (paciente, SES-PRO, CNJ)',
                         prefixIcon: Icon(Icons.search),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: somenteLeitura
+                          ? null
+                          : (_) => setState(() {}),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -911,7 +963,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                   child: Text(s.labelPt),
                                 ),
                             ],
-                            onChanged: (v) => setState(() => _filtroStatus = v),
+                            onChanged: somenteLeitura
+                                ? null
+                                : (v) => setState(() => _filtroStatus = v),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -937,9 +991,13 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 child: Text('Atrasadas (vencidas)'),
                               ),
                             ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _filtroPrazo = v);
-                            },
+                            onChanged: somenteLeitura
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setState(() => _filtroPrazo = v);
+                                    }
+                                  },
                           ),
                         ),
                       ],
@@ -965,8 +1023,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             child: Text(_rotuloAgrupamento(c, usuarios)),
                           ),
                       ],
-                      onChanged: (v) =>
-                          setState(() => _filtroAssessorChave = v),
+                      onChanged: somenteLeitura
+                          ? null
+                          : (v) => setState(() => _filtroAssessorChave = v),
                     ),
                     const SizedBox(height: 20),
                     Text(
