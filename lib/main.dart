@@ -29,6 +29,7 @@ import 'services/background_preference_service.dart';
 import 'services/web_push_logout_cleanup.dart';
 import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
+import 'widgets/aprovar_usuario_cadastro_dialog.dart';
 import 'app_navigator.dart';
 
 /// True quando o usuário entrou pelo link "Redefinir senha" do e-mail (web).
@@ -472,9 +473,28 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
   }
 
   Future<void> _aprovar(UsuarioModel u) async {
+    if (u.id == null || u.id!.isEmpty) return;
+    final modulos = await mostrarDialogAprovarUsuarioCadastroModulos(
+      context,
+      nomeUsuario: u.nome,
+      modulosSolicitados: u.modulosSolicitados,
+    );
+    if (modulos == null || !mounted) return;
     try {
-      await _repository.updateUsuario(u.comCadastroUsuarioAprovado());
+      await _repository.aprovarCadastroPendenteComModulos(
+        u,
+        modulosIds: modulos,
+      );
       if (mounted) {
+        if (modulos.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Cadastro aprovado sem módulos do portal. Pode liberar depois no menu de ações.',
+              ),
+            ),
+          );
+        }
         widget.onPerfilAtualizado?.call();
         _carregar();
       }
@@ -482,8 +502,9 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Erro ao aprovar: $e'),
-              backgroundColor: Colors.red),
+            content: Text('Erro ao aprovar: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }

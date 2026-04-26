@@ -21,6 +21,7 @@ import '../../modules/renem/repositories/renem_repository.dart';
 import '../../modules/sigtap/repositories/procedimento_repository.dart';
 import '../../services/background_preference_service.dart';
 import '../../services/web_push_logout_cleanup.dart';
+import '../../widgets/aprovar_usuario_cadastro_dialog.dart';
 import '../../widgets/admin_sidebar_menu.dart';
 import '../../widgets/macro_sigma_overview_background.dart';
 import '../../widgets/constrained_content.dart';
@@ -534,6 +535,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   /// Lista com todos os filtros (categoria, unidade, setor, matrícula, nome, cargo, pendentes).
+  /// Sempre em **ordem de cadastro** (mais antigo primeiro), alinhada à fila de aprovação.
   List<UsuarioModel> get _listaPrincipalUsuarios {
     var lista = _usuariosFiltrados;
     if (_mostrarApenasPendentesAtivacao) {
@@ -541,13 +543,45 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     } else {
       lista = lista.where((u) => u.perfilSistema != 'pendente_aprovacao').toList();
     }
-    return lista.where(_usuarioPassaFiltros).toList();
+    final out = lista.where(_usuarioPassaFiltros).toList()
+      ..sort(_compararOrdemCadastro);
+    return out;
+  }
+
+  static int _compararOrdemCadastro(UsuarioModel a, UsuarioModel b) {
+    final ca = a.criadoEm;
+    final cb = b.criadoEm;
+    if (ca == null && cb == null) return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    if (ca == null) return 1;
+    if (cb == null) return -1;
+    final c = ca.compareTo(cb);
+    if (c != 0) return c;
+    return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
   }
 
   Future<void> _aprovar(UsuarioModel u) async {
+    if (u.id == null || u.id!.isEmpty) return;
+    final modulos = await mostrarDialogAprovarUsuarioCadastroModulos(
+      context,
+      nomeUsuario: u.nome,
+      modulosSolicitados: u.modulosSolicitados,
+    );
+    if (modulos == null || !mounted) return;
     try {
-      await _repository.updateUsuario(u.comCadastroUsuarioAprovado());
+      await _repository.aprovarCadastroPendenteComModulos(
+        u,
+        modulosIds: modulos,
+      );
       if (mounted) {
+        if (modulos.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Cadastro aprovado sem módulos do portal. Pode liberar depois em «Liberar acesso a módulo».',
+              ),
+            ),
+          );
+        }
         widget.onPerfilAtualizado?.call();
         _carregar();
       }
@@ -555,8 +589,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Erro ao aprovar: $e'),
-              backgroundColor: Colors.red),
+            content: Text('Erro ao aprovar: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -841,8 +876,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       ),
     ];
   }
-
-  static const double kContentPadding = 24;
 
   void _voltarParaDashboard() => _navigateTo('dashboard');
 
@@ -1231,12 +1264,24 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     );
   }
 
+  static const _kFiltroInputPad =
+      EdgeInsets.symmetric(horizontal: 8, vertical: 6);
+
+  /// Margens e espaçamentos mais apertados em ecrã estreito.
+  EdgeInsets _paddingConteudoUsuarios() {
+    final w = MediaQuery.sizeOf(context).width;
+    final h = w < 520 ? 10.0 : 16.0;
+    final v = w < 520 ? 8.0 : 12.0;
+    return EdgeInsets.symmetric(horizontal: h, vertical: v);
+  }
+
   Widget _buildUsuariosLayout(Color mainBg, Color sidebarBg, Color cardAccent) {
     return Container(
       color: mainBg,
       child: ConstrainedContent(
+        padding: EdgeInsets.zero,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(kContentPadding),
+          padding: _paddingConteudoUsuarios(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1301,14 +1346,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: MediaQuery.sizeOf(context).width < 520 ? 6 : 10),
               _buildKpiUsuarios(context),
-              const SizedBox(height: 16),
+              SizedBox(height: MediaQuery.sizeOf(context).width < 520 ? 6 : 10),
               _buildFiltrosUsuarios(context),
-              const SizedBox(height: 14),
+              SizedBox(height: MediaQuery.sizeOf(context).width < 520 ? 6 : 10),
               _carregando
                   ? const Center(child: CircularProgressIndicator())
-                  : _buildGridUsuarios(context),
+                  : _buildListaUsuarios(context),
             ],
           ),
         ),
@@ -1326,8 +1371,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         final width = c.maxWidth;
         if (width < 500) {
           return Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 5,
+            runSpacing: 5,
             children: [
               _KpiChipUsuarios(label: 'Total', valor: '$total', icon: Icons.people_outline),
               _KpiChipUsuarios(label: 'Admins', valor: '$admins', icon: Icons.admin_panel_settings_outlined),
@@ -1359,30 +1404,36 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         side: BorderSide(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'Filtros',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: Theme.of(context).colorScheme.outline,
                   ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             LayoutBuilder(
               builder: (context, c) {
-                final isNarrow = c.maxWidth < 980;
-                final fieldWidth = isNarrow ? (c.maxWidth / 2) - 10 : 180.0;
-                final textWidth = isNarrow ? (c.maxWidth / 2) - 10 : 160.0;
+                final w = c.maxWidth;
+                // Até 2 col. em telemóvel, 3 em tablet, larguras fixas em desktop.
+                final nCol = w < 400 ? 1 : w < 720 ? 2 : w < 1100 ? 3 : 6;
+                const gap = 6.0;
+                final fieldWidth = nCol == 1
+                    ? w
+                    : (w - gap * (nCol - 1)) / nCol;
+                final isSingleCol = nCol == 1;
+                final textW = isSingleCol ? w : fieldWidth;
                 return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: gap,
+                  runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
                 SizedBox(
-                  width: isNarrow ? fieldWidth : 170,
+                  width: w >= 1100 ? 160 : fieldWidth,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
                     initialValue: _filtroCategoria,
@@ -1390,7 +1441,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Categoria',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                     items: _opcoesCategoria
                         .map((e) => DropdownMenuItem(
@@ -1402,7 +1453,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   ),
                 ),
                 SizedBox(
-                  width: fieldWidth,
+                  width: w >= 1100 ? 168 : fieldWidth,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
                     initialValue: _filtroUnidadeLotacao,
@@ -1410,7 +1461,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Unidade lotação',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todos')),
@@ -1420,7 +1471,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   ),
                 ),
                 SizedBox(
-                  width: fieldWidth,
+                  width: w >= 1100 ? 168 : fieldWidth,
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
                     initialValue: _filtroSetorLotacao,
@@ -1428,7 +1479,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Setor lotação',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todos')),
@@ -1438,7 +1489,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   ),
                 ),
                 SizedBox(
-                  width: isNarrow ? textWidth : 110,
+                  width: w >= 1100 ? 100 : textW,
                   child: TextFormField(
                     controller: _controllerMatricula,
                     onChanged: (_) => setState(() {}),
@@ -1446,12 +1497,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Matrícula',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: textWidth,
+                  width: w >= 1100 ? 170 : textW,
                   child: TextFormField(
                     controller: _controllerNome,
                     onChanged: (_) => setState(() {}),
@@ -1459,12 +1510,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Nome',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: isNarrow ? textWidth : 120,
+                  width: w >= 1100 ? 120 : textW,
                   child: TextFormField(
                     controller: _controllerCargo,
                     onChanged: (_) => setState(() {}),
@@ -1472,24 +1523,32 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       labelText: 'Cargo',
                       border: OutlineInputBorder(),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      contentPadding: _kFiltroInputPad,
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: isNarrow ? c.maxWidth : 280,
-                  child: CheckboxListTile(
-                    value: _mostrarApenasPendentesAtivacao,
-                    onChanged: (v) => setState(() => _mostrarApenasPendentesAtivacao = v ?? false),
-                    title: Text(
-                      'Apenas pendentes de ativação',
-                      style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 2),
-                    dense: true,
+                  width: w,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Checkbox(
+                        value: _mostrarApenasPendentesAtivacao,
+                        onChanged: (v) => setState(() => _mostrarApenasPendentesAtivacao = v ?? false),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 9),
+                          child: Text(
+                            'Apenas pendentes de ativação',
+                            style: Theme.of(context).textTheme.bodySmall,
+                            maxLines: 2,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                   ],
@@ -1502,7 +1561,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     );
   }
 
-  Widget _buildGridUsuarios(BuildContext context) {
+  Widget _buildListaUsuarios(BuildContext context) {
     final lista = _listaPrincipalUsuarios;
     if (lista.isEmpty) {
       return Card(
@@ -1520,23 +1579,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final crossAxisCount = width > 900 ? 5 : width > 640 ? 4 : width > 400 ? 3 : 2;
-        final childAspectRatio =
-            width > 1200 ? 2.35 : width > 1000 ? 2.15 : width > 800 ? 1.95 : width > 640 ? 1.75 : 1.35;
-        return GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: crossAxisCount,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: childAspectRatio,
-          padding: EdgeInsets.zero,
-          children: lista.map((u) => _buildCardUsuarioGrid(context, u)).toList(),
-        );
-      },
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      itemCount: lista.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
+      itemBuilder: (context, i) => _buildCardUsuarioLista(context, lista[i]),
     );
   }
 
@@ -1562,62 +1611,89 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     return DateFormat('dd/MM HH:mm').format(local);
   }
 
-  Widget _buildChipsModulosUsuario(BuildContext context, UsuarioModel u) {
-    const modulos = <String>[
-      ModuloSistema.sigmaH,
-      ModuloSistema.projetosSes,
-      ModuloSistema.juridicaSes,
-      ModuloSistema.pessoasSes,
-      ModuloSistema.fluxoIsometrico,
-    ];
-    const labels = <String, String>{
-      ModuloSistema.sigmaH: 'Sigma-H',
-      ModuloSistema.projetosSes: 'Projetos',
-      ModuloSistema.juridicaSes: 'Jurídica',
-      ModuloSistema.pessoasSes: 'Pessoas',
-      ModuloSistema.fluxoIsometrico: 'Fluxos',
-    };
+  /// Uma linha: data de cadastro (se houver) + último acesso.
+  String _linhaCadastroEUltimoAcesso(UsuarioModel u) {
+    var a = _formatarUltimoAcesso(u);
+    if (a == 'sem registro') a = '—';
+    if (u.criadoEm == null) {
+      return 'Últ. acesso: $a';
+    }
+    return 'Cad. ${DateFormat('dd/MM/yy HH:mm').format(u.criadoEm!.toLocal())} · $a';
+  }
 
+  static const _modulosChips = <String>[
+    ModuloSistema.sigmaH,
+    ModuloSistema.projetosSes,
+    ModuloSistema.juridicaSes,
+    ModuloSistema.pessoasSes,
+    ModuloSistema.fluxoIsometrico,
+  ];
+  static const _labelsChips = <String, String>{
+    ModuloSistema.sigmaH: 'Sigma-H',
+    ModuloSistema.projetosSes: 'Projetos',
+    ModuloSistema.juridicaSes: 'Jurídica',
+    ModuloSistema.pessoasSes: 'Pessoas',
+    ModuloSistema.fluxoIsometrico: 'Fluxos',
+  };
+
+  /// [wrap] evita overflow em grelha antiga; na lista de utilizadores usamos só [wrap]=true.
+  Widget _buildChipsModulosUsuario(
+    BuildContext context,
+    UsuarioModel u, {
+    bool wrap = false,
+  }) {
+    final chips = _modulosChips.map((moduloId) {
+      final liberado = u.temAcessoModulo(moduloId);
+      final bgColor = liberado
+          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+          : Colors.grey.withValues(alpha: 0.18);
+      final textColor =
+          liberado ? Theme.of(context).colorScheme.primary : Colors.grey.shade700;
+      final borderColor = liberado
+          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.4)
+          : Colors.grey.withValues(alpha: 0.35);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: borderColor),
+        ),
+        child: Text(
+          _labelsChips[moduloId] ?? ModuloSistema.titulo(moduloId),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: textColor,
+                fontWeight: FontWeight.w700,
+                fontSize: 7.5,
+              ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }).toList();
+
+    if (wrap) {
+      return Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        children: chips,
+      );
+    }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: modulos.map((moduloId) {
-          final liberado = u.temAcessoModulo(moduloId);
-          final bgColor = liberado
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
-              : Colors.grey.withValues(alpha: 0.18);
-          final textColor =
-              liberado ? Theme.of(context).colorScheme.primary : Colors.grey.shade700;
-          final borderColor = liberado
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.4)
-              : Colors.grey.withValues(alpha: 0.35);
-          return Padding(
-            padding: const EdgeInsets.only(right: 3),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(color: borderColor),
-              ),
-              child: Text(
-                labels[moduloId] ?? ModuloSistema.titulo(moduloId),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: textColor,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 8.2,
-                    ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+        children: [
+          for (var i = 0; i < chips.length; i++)
+            Padding(
+              padding: EdgeInsets.only(right: i < chips.length - 1 ? 3 : 0),
+              child: chips[i],
             ),
-          );
-        }).toList(),
+        ],
       ),
     );
   }
 
-  Widget _buildCardUsuarioGrid(BuildContext context, UsuarioModel u) {
+  Widget _buildCardUsuarioLista(BuildContext context, UsuarioModel u) {
     final liberandoModulo =
         u.id != null && _usuariosLiberandoModulos.contains(u.id!);
     final online = _usuarioEstaOnline(u);
@@ -1630,6 +1706,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             ? Colors.green.withValues(alpha: 0.65)
             : Colors.red.withValues(alpha: 0.65))
         : Theme.of(context).colorScheme.outline.withValues(alpha: 0.25);
+    final sw = MediaQuery.sizeOf(context).width;
+    final compact = sw < 520;
+
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -1639,201 +1718,208 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(color: corBorda, width: _destacarStatusOnline ? 1.2 : 1),
       ),
-      child: InkWell(
-        onTap: null,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 12,
-                    backgroundColor: fundoStatus,
-                    child: Text(
-                      u.nome.isNotEmpty ? u.nome[0].toUpperCase() : '?',
-                      style: TextStyle(
-                        color: corStatus,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 0),
-                      child: Text(
-                        u.nome,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 10,
-                            ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: compact ? 5 : 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: compact ? 16 : 18,
+              backgroundColor: corStatus.withValues(alpha: 0.15),
+              child: Text(
+                u.nome.isNotEmpty ? u.nome[0].toUpperCase() : '?',
+                style: TextStyle(
+                  color: corStatus,
+                  fontWeight: FontWeight.w700,
+                  fontSize: compact ? 13 : 14,
+                ),
               ),
-              const SizedBox(height: 2),
-              if (u.email != null && u.email!.isNotEmpty)
-                Text(
-                  u.email!,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.black,
-                        fontSize: 9.5,
-                      ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              if (u.isAcessoDesativado) ...[
-                const SizedBox(height: 2),
-                Text(
-                  'Acesso desativado',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.deepOrange.shade800,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 9,
-                      ),
-                ),
-              ],
-              const SizedBox(height: 1),
-              Row(
+            ),
+            SizedBox(width: compact ? 8 : 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.schedule, size: 11, color: Colors.blueGrey.shade600),
-                  const SizedBox(width: 3),
-                  Expanded(
-                    child: Text(
-                      'Último acesso: ${_formatarUltimoAcesso(u)}',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.blueGrey.shade700,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w600,
+                  Text(
+                    u.nome,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          fontSize: compact ? 13 : 14,
+                        ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (u.email != null && u.email!.isNotEmpty) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      u.email!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Colors.black87,
+                            fontSize: compact ? 11 : 12,
+                            height: 1.2,
                           ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 1),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: fundoStatus,
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(color: corStatus.withValues(alpha: 0.25)),
-                    ),
-                    child: Text(
-                      online ? 'Online' : 'Offline',
+                  ],
+                  if (u.isAcessoDesativado) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Acesso desativado',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: corStatus,
+                            color: Colors.deepOrange.shade800,
                             fontWeight: FontWeight.w700,
-                            fontSize: 9,
+                            fontSize: 10,
                           ),
                     ),
+                  ],
+                  const SizedBox(height: 2),
+                  Text(
+                    _linhaCadastroEUltimoAcesso(u),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.blueGrey.shade700,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                        ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(width: 3),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(3),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 3,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: fundoStatus,
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: corStatus.withValues(alpha: 0.25)),
+                        ),
+                        child: Text(
+                          online ? 'Online' : 'Offline',
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: corStatus,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 9.5,
+                              ),
+                        ),
                       ),
-                      child: Text(
-                        _labelCategoria(u.perfilSistema),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 8.5,
-                            ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: sw < 400 ? 140 : 200,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            _labelCategoria(u.perfilSistema),
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 9.5,
+                                ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                    ),
+                      Icon(
+                        u.isAdministrador
+                            ? Icons.admin_panel_settings
+                            : Icons.person,
+                        size: 14,
+                        color: u.isAdministrador
+                            ? Colors.blueGrey.shade700
+                            : Colors.indigo.shade700,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 3),
-                  Icon(
-                    u.isAdministrador
-                        ? Icons.admin_panel_settings
-                        : Icons.person,
-                    size: 13,
-                    color: u.isAdministrador
-                        ? Colors.blueGrey.shade700
-                        : Colors.indigo.shade700,
-                  ),
-                  if (u.isPendenteAprovacao && _ehAdmin) ...[
-                    const Spacer(),
-                    FilledButton.icon(
+                  const SizedBox(height: 3),
+                  _buildChipsModulosUsuario(context, u, wrap: true),
+                ],
+              ),
+            ),
+            if (u.isPendenteAprovacao && _ehAdmin) ...[
+              const SizedBox(width: 4),
+              compact
+                  ? Tooltip(
+                      message: 'Aprovar cadastro',
+                      child: FilledButton(
+                        onPressed: () => _aprovar(u),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(40, 40),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Icon(Icons.check, size: 20),
+                      ),
+                    )
+                  : FilledButton.icon(
                       onPressed: () => _aprovar(u),
-                      icon: const Icon(Icons.check, size: 14),
+                      icon: const Icon(Icons.check, size: 15),
                       label: const Text('Aprovar'),
                       style: FilledButton.styleFrom(
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(fontSize: 12.5),
                       ),
                     ),
-                  ] else if (_ehAdmin &&
-                      u.id != null &&
-                      u.id!.isNotEmpty &&
-                      u.id != widget.usuarioLogado?.id) ...[
-                    const Spacer(),
-                    if (liberandoModulo)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else
-                      PopupMenuButton<String>(
-                        tooltip: 'Ações de acesso',
-                        padding: EdgeInsets.zero,
-                        icon: Icon(
-                          Icons.more_vert,
-                          size: 16,
-                          color: Colors.blueGrey.shade700,
-                        ),
-                        onSelected: (v) {
-                          if (v == 'desativar') {
-                            unawaited(_confirmarDesativarAcesso(u));
-                          } else if (v == 'reativar') {
-                            unawaited(_confirmarReativarAcesso(u));
-                          } else if (v == 'liberar-modulo') {
-                            unawaited(_liberarAcessoModuloDireto(u));
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(
-                            value: 'liberar-modulo',
-                            child: Text('Liberar acesso a módulo'),
-                          ),
-                          if (!u.isAcessoDesativado)
-                            const PopupMenuItem(
-                              value: 'desativar',
-                              child: Text('Desativar acesso'),
-                            ),
-                          if (u.isAcessoDesativado)
-                            const PopupMenuItem(
-                              value: 'reativar',
-                              child: Text('Reativar acesso'),
-                            ),
-                        ],
+            ] else if (_ehAdmin &&
+                u.id != null &&
+                u.id!.isNotEmpty &&
+                u.id != widget.usuarioLogado?.id) ...[
+              const SizedBox(width: 4),
+              if (liberandoModulo)
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else
+                PopupMenuButton<String>(
+                  tooltip: 'Ações de acesso',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 20,
+                    color: Colors.blueGrey.shade700,
+                  ),
+                  onSelected: (v) {
+                    if (v == 'desativar') {
+                      unawaited(_confirmarDesativarAcesso(u));
+                    } else if (v == 'reativar') {
+                      unawaited(_confirmarReativarAcesso(u));
+                    } else if (v == 'liberar-modulo') {
+                      unawaited(_liberarAcessoModuloDireto(u));
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'liberar-modulo',
+                      child: Text('Liberar acesso a módulo'),
+                    ),
+                    if (!u.isAcessoDesativado)
+                      const PopupMenuItem(
+                        value: 'desativar',
+                        child: Text('Desativar acesso'),
+                      ),
+                    if (u.isAcessoDesativado)
+                      const PopupMenuItem(
+                        value: 'reativar',
+                        child: Text('Reativar acesso'),
                       ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 2),
-              _buildChipsModulosUsuario(context, u),
+                ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -1863,12 +1949,12 @@ class _KpiChipUsuarios extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 18, color: PedidoCertoTheme.primaryBlue),
-            const SizedBox(width: 6),
+            Icon(icon, size: 16, color: PedidoCertoTheme.primaryBlue),
+            const SizedBox(width: 5),
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1879,7 +1965,7 @@ class _KpiChipUsuarios extends StatelessWidget {
                     label,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: PedidoCertoTheme.labelGray,
-                          fontSize: 10,
+                          fontSize: 9.5,
                         ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1888,7 +1974,7 @@ class _KpiChipUsuarios extends StatelessWidget {
                     valor,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                          fontSize: 13,
                         ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

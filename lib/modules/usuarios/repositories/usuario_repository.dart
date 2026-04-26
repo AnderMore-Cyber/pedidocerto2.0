@@ -473,6 +473,31 @@ class UsuarioRepository {
     );
   }
 
+  /// Aprova pedido de cadastro: perfil ativo e libera os módulos escolhidos; dispara push por módulo novo.
+  Future<UsuarioModel> aprovarCadastroPendenteComModulos(
+    UsuarioModel usuario, {
+    required Set<String> modulosIds,
+  }) async {
+    if (usuario.id == null || usuario.id!.isEmpty) {
+      throw Exception('ID do usuário é obrigatório');
+    }
+    final validos =
+        modulosIds.where((m) => ModuloSistema.todosModulosPortal.contains(m)).toSet();
+    final jaLiberados = Set<String>.from(usuario.modulosLiberados);
+    final novo = await updateUsuario(
+      usuario.comCadastroUsuarioAprovadoComModulos(validos),
+    );
+    for (final m in validos) {
+      if (!jaLiberados.contains(m)) {
+        _dispararWebPushModuloAprovado(
+          moduloId: m,
+          usuarioAlvoId: usuario.id!,
+        );
+      }
+    }
+    return novo;
+  }
+
   /// Aprova acesso ao módulo: retira de [modulos_solicitados] e inclui em [modulos_liberados].
   Future<UsuarioModel> aprovarAcessoModulo({
     required UsuarioModel usuario,

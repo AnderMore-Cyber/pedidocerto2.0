@@ -54,6 +54,9 @@ class UsuarioModel {
   /// Módulos do portal para os quais o usuário aceita Web Push (`null` = todos, padrão legado).
   final List<String>? pushNotificationModulos;
 
+  /// Registo no banco (ex.: coluna `created_at` do Supabase). Ordenação da lista de administradores.
+  final DateTime? criadoEm;
+
   UsuarioModel({
     this.id,
     required this.nome,
@@ -85,6 +88,7 @@ class UsuarioModel {
     this.sisLiminarAltaGestaoModulo = false,
     this.sisLiminarConvidadoModulo = false,
     this.pushNotificationModulos,
+    this.criadoEm,
   });
 
   static List<String> _listaDeJson(dynamic v) {
@@ -104,6 +108,16 @@ class UsuarioModel {
     if (v == null) return null;
     if (v is List) {
       return v.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    }
+    return null;
+  }
+
+  static DateTime? _criadoDeJson(Map<String, dynamic> json) {
+    for (final k in <String>['created_at', 'criado_em', 'criadoEm']) {
+      final v = json[k];
+      if (v is String) {
+        return DateTime.tryParse(v);
+      }
     }
     return null;
   }
@@ -150,6 +164,7 @@ class UsuarioModel {
           json['sis_liminar_convidado_modulo'] == true,
       pushNotificationModulos:
           _pushNotificationModulosFromJson(json['push_notification_modulos']),
+      criadoEm: _criadoDeJson(json),
     );
   }
 
@@ -220,6 +235,7 @@ class UsuarioModel {
     bool? sisLiminarAltaGestaoModulo,
     bool? sisLiminarConvidadoModulo,
     Object? pushNotificationModulos = _usuarioPushModsUnset,
+    DateTime? criadoEm,
   }) {
     return UsuarioModel(
       id: id ?? this.id,
@@ -261,6 +277,7 @@ class UsuarioModel {
       pushNotificationModulos: identical(pushNotificationModulos, _usuarioPushModsUnset)
           ? this.pushNotificationModulos
           : pushNotificationModulos as List<String>?,
+      criadoEm: criadoEm ?? this.criadoEm,
     );
   }
 
@@ -314,6 +331,22 @@ class UsuarioModel {
   /// Aprova o cadastro como usuário ativo. Não altera [modulosLiberados]; cada módulo é solicitado e aprovado à parte.
   UsuarioModel comCadastroUsuarioAprovado() {
     return copyWith(perfilSistema: 'usuario');
+  }
+
+  /// Aprova cadastro e coloca em [modulosLiberados] os módulos selecionados; retira de [modulosSolicitados].
+  UsuarioModel comCadastroUsuarioAprovadoComModulos(Set<String> modulosIds) {
+    final libs = List<String>.from(modulosLiberados);
+    final sols = List<String>.from(modulosSolicitados);
+    for (final m in modulosIds) {
+      if (!ModuloSistema.todosModulosPortal.contains(m)) continue;
+      if (!libs.contains(m)) libs.add(m);
+      sols.remove(m);
+    }
+    return copyWith(
+      perfilSistema: 'usuario',
+      modulosLiberados: libs,
+      modulosSolicitados: sols,
+    );
   }
 
   /// Verdadeiro se o usuário pertence ao Gabinete do Secretário Adjunto de Gestão Hospitalar
