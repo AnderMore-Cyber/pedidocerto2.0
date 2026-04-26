@@ -22,6 +22,7 @@ import 'screens/auth/recuperar_senha_identidade_screen.dart';
 import 'screens/configuracoes/configuracoes_screen.dart';
 import 'screens/profile/atualizar_dados_screen.dart';
 import 'screens/organograma/organograma_screen.dart';
+import 'screens/fluxos/fluxo_isometrico_inicio_screen.dart';
 import 'screens/unidades/unidades_hospitalares_screen.dart';
 import 'screens/portal/portal_modulos_screen.dart';
 import 'services/background_preference_service.dart';
@@ -525,6 +526,21 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
             },
           ),
           IconButton(
+            icon: const Icon(Icons.hub_outlined),
+            tooltip: 'Módulo de fluxos (isométrico)',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => FluxoIsometricoInicioScreen(
+                    usuarioLogado: widget.usuarioLogado,
+                    onAbrirMeusDados: widget.onAbrirMeusDados,
+                    onSair: widget.onSair,
+                  ),
+                ),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.business),
             tooltip: 'Unidades Hospitalares',
             onPressed: () {
@@ -700,43 +716,90 @@ class _TesteUsuariosPageState extends State<TesteUsuariosPage> {
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth > 400;
-                return Row(
-                  children: [
-                    Expanded(
-                      child: _CardAcesso(
-                        icon: Icons.account_tree,
-                        label: 'Organograma',
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => OrganogramaScreen(
-                                usuarioLogado: widget.usuarioLogado,
-                                onAbrirMeusDados: widget.onAbrirMeusDados,
-                                onSair: widget.onSair,
-                              ),
-                            ),
-                          );
-                        },
+                final isWide = constraints.maxWidth > 520;
+                void abrirOrganograma() {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => OrganogramaScreen(
+                        usuarioLogado: widget.usuarioLogado,
+                        onAbrirMeusDados: widget.onAbrirMeusDados,
+                        onSair: widget.onSair,
                       ),
                     ),
-                    if (isWide) const SizedBox(width: 12),
-                    Expanded(
-                      child: _CardAcesso(
-                        icon: Icons.business,
-                        label: 'Unidades Hospitalares',
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => UnidadesHospitalaresScreen(
-                                usuarioLogado: widget.usuarioLogado,
-                                onAbrirMeusDados: widget.onAbrirMeusDados,
-                                onSair: widget.onSair,
-                              ),
-                            ),
-                          );
-                        },
+                  );
+                }
+
+                void abrirUnidades() {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => UnidadesHospitalaresScreen(
+                        usuarioLogado: widget.usuarioLogado,
+                        onAbrirMeusDados: widget.onAbrirMeusDados,
+                        onSair: widget.onSair,
                       ),
+                    ),
+                  );
+                }
+
+                void abrirFluxos() {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => FluxoIsometricoInicioScreen(
+                        usuarioLogado: widget.usuarioLogado,
+                        onAbrirMeusDados: widget.onAbrirMeusDados,
+                        onSair: widget.onSair,
+                      ),
+                    ),
+                  );
+                }
+
+                if (isWide) {
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: _CardAcesso(
+                          icon: Icons.account_tree,
+                          label: 'Organograma',
+                          onTap: abrirOrganograma,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _CardAcesso(
+                          icon: Icons.business,
+                          label: 'Unidades Hospitalares',
+                          onTap: abrirUnidades,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _CardAcesso(
+                          icon: Icons.hub_outlined,
+                          label: 'Fluxos (isométrico)',
+                          onTap: abrirFluxos,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [
+                    _CardAcesso(
+                      icon: Icons.account_tree,
+                      label: 'Organograma',
+                      onTap: abrirOrganograma,
+                    ),
+                    const SizedBox(height: 12),
+                    _CardAcesso(
+                      icon: Icons.business,
+                      label: 'Unidades Hospitalares',
+                      onTap: abrirUnidades,
+                    ),
+                    const SizedBox(height: 12),
+                    _CardAcesso(
+                      icon: Icons.hub_outlined,
+                      label: 'Fluxos (isométrico)',
+                      onTap: abrirFluxos,
                     ),
                   ],
                 );

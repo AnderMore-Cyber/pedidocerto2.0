@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -11,6 +9,7 @@ import '../../widgets/constrained_content.dart';
 import '../modulos_ses/gestao_pessoas_ses_screen.dart';
 import '../gestao_projetos/gestao_projetos_ses_screen.dart';
 import '../gestao_juridica/gestao_juridica_ses_screen.dart';
+import '../fluxos/fluxo_isometrico_inicio_screen.dart';
 import '../../modules/audit/services/audit_log_service.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../profile/atualizar_dados_screen.dart';
@@ -18,10 +17,7 @@ import '../usuarios/usuarios_screen.dart';
 import '../admin/aprovacao_modulos_admin_screen.dart';
 import 'portal_mapa_fundo.dart';
 import 'portal_qr_code_dialog.dart';
-import '../../modules/notificacoes/repositories/web_push_subscription_repository.dart';
 import '../../services/pwa_portal/pwa_portal_support.dart';
-import '../../services/web_push/web_push_browser.dart';
-import '../../services/web_push/web_push_vapid_public_key.dart';
 import '../../modules/usuarios/services/perfil_foto_storage_service.dart';
 import '../../widgets/aniversariantes_mes_calendar_card.dart';
 import '../../widgets/usuario_perfil_avatar.dart';
@@ -51,16 +47,14 @@ class PortalModulosScreen extends StatefulWidget {
 
 class _PortalModulosScreenState extends State<PortalModulosScreen> {
   final _repo = UsuarioRepository();
-  ({int sigmaH, int projetos, int juridica, int pessoas})? _resumoSolicitacoes;
+  ({int sigmaH, int projetos, int juridica, int pessoas, int fluxos})?
+      _resumoSolicitacoes;
   final GlobalKey<AniversariantesMesCalendarCardState> _anivCalKey =
       GlobalKey<AniversariantesMesCalendarCardState>();
-  /// Módulos com push habilitado (`null` no usuário = todos → tratamos como conjunto completo).
-  Set<String> _pushModulosNotificacao = {};
 
   @override
   void initState() {
     super.initState();
-    _syncPushModulosNotificacaoFromUsuario();
     if (kIsWeb) {
       PwaPortalSupport.instance.startListening(() {
         if (mounted) setState(() {});
@@ -85,65 +79,6 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _carregarResumoNotificacoesAdmin();
       _anivCalKey.currentState?.irParaMesCorrente();
-      _syncPushModulosNotificacaoFromUsuario();
-    } else if (!_mesmoPushPrefs(
-      widget.usuarioLogado?.pushNotificationModulos,
-      oldWidget.usuarioLogado?.pushNotificationModulos,
-    )) {
-      _syncPushModulosNotificacaoFromUsuario();
-    }
-  }
-
-  void _syncPushModulosNotificacaoFromUsuario() {
-    final u = widget.usuarioLogado;
-    final raw = u?.pushNotificationModulos;
-    if (raw == null) {
-      _pushModulosNotificacao = ModuloSistema.todosModulosPortal.toSet();
-    } else {
-      _pushModulosNotificacao = raw.toSet();
-    }
-  }
-
-  bool _mesmoPushPrefs(List<String>? a, List<String>? b) {
-    if (a == null && b == null) return true;
-    if (a == null || b == null) return false;
-    if (a.length != b.length) return false;
-    final sa = [...a]..sort();
-    final sb = [...b]..sort();
-    for (var i = 0; i < sa.length; i++) {
-      if (sa[i] != sb[i]) return false;
-    }
-    return true;
-  }
-
-  Future<void> _persistirPreferenciasPushModulos() async {
-    final u = widget.usuarioLogado;
-    if (u?.id == null || !mounted) return;
-    final todos = ModuloSistema.todosModulosPortal.toSet();
-    final sel = {..._pushModulosNotificacao}.intersection(todos);
-    final List<String>? salvar;
-    if (sel.length == todos.length) {
-      salvar = null;
-    } else {
-      salvar = sel.toList()..sort();
-    }
-    try {
-      final atual = await _repo.getUsuarioById(u!.id!);
-      if (atual == null || !mounted) return;
-      await _repo.updateUsuario(
-        atual.copyWith(pushNotificationModulos: salvar),
-      );
-      if (!mounted) return;
-      widget.onPerfilAtualizado?.call();
-    } catch (e) {
-      if (mounted) {
-        _snack(
-          context,
-          'Não foi possível salvar preferências de notificação: $e',
-        );
-        _syncPushModulosNotificacaoFromUsuario();
-        setState(() {});
-      }
     }
   }
 
@@ -161,7 +96,11 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     final r = _resumoSolicitacoes;
     if (u == null || r == null) return 0;
     if (u.isAdministrador) {
-      return r.sigmaH + r.projetos + r.juridica + r.pessoas;
+      return r.sigmaH +
+          r.projetos +
+          r.juridica +
+          r.pessoas +
+          r.fluxos;
     }
     var n = 0;
     if (u.adminModuloProjetos) n += r.projetos;
@@ -181,8 +120,13 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _resumoSolicitacoes =
-              (sigmaH: 0, projetos: 0, juridica: 0, pessoas: 0),
+          () => _resumoSolicitacoes = (
+            sigmaH: 0,
+            projetos: 0,
+            juridica: 0,
+            pessoas: 0,
+            fluxos: 0,
+          ),
         );
       }
     }
@@ -236,6 +180,13 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
           id: ModuloSistema.pessoasSes,
           titulo: ModuloSistema.titulo(ModuloSistema.pessoasSes),
           n: r.pessoas,
+        ));
+      }
+      if (r.fluxos > 0) {
+        filas.add((
+          id: ModuloSistema.fluxoIsometrico,
+          titulo: ModuloSistema.titulo(ModuloSistema.fluxoIsometrico),
+          n: r.fluxos,
         ));
       }
       if (filas.isEmpty) return;
@@ -423,6 +374,22 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         _abrirSigma(context);
         return;
       }
+      if (id == ModuloSistema.fluxoIsometrico) {
+        if (!context.mounted) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (ctx) => FluxoIsometricoInicioScreen(
+              usuarioLogado: u,
+              onAbrirMeusDados: () {
+                Navigator.of(ctx).pop();
+                _abrirMeusDados(context);
+              },
+              onSair: widget.onSair,
+            ),
+          ),
+        );
+        return;
+      }
       switch (id) {
         case ModuloSistema.projetosSes:
           _abrirProjetos(context);
@@ -503,145 +470,6 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
 
   void _snack(BuildContext context, String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  /// PWA (mobile) + registro Web Push (mobile e desktop, para alertas reais).
-  bool _exibirChamadaPortalWeb() {
-    if (!kIsWeb) return false;
-    final p = PwaPortalSupport.instance;
-    final n = p.notificationPermissionLabel;
-    if (p.likelyMobileBrowser) {
-      if (p.isInstalled) {
-        if (n == 'granted') return false;
-        return true;
-      }
-      return true;
-    }
-    if (n == null) return false;
-    return n != 'granted';
-  }
-
-  Future<void> _onPwaInstall(BuildContext context) async {
-    final p = PwaPortalSupport.instance;
-    if (p.isIOSWeb) {
-      await _mostrarDialogoInstalacaoIos(context);
-      return;
-    }
-    if (p.installPromptReady) {
-      final ok = await p.triggerInstallPrompt();
-      if (!context.mounted) return;
-      if (ok) {
-        _snack(
-          context,
-          'Instalação solicitada. Confirme na janela do navegador.',
-        );
-      } else {
-        _snack(
-          context,
-          'Use o menu do navegador (⋮) e escolha «Instalar app» ou '
-          '«Adicionar à tela inicial».',
-        );
-      }
-      setState(() {});
-      return;
-    }
-    if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Instalar aplicativo'),
-        content: const Text(
-          'No Chrome, toque no menu (três pontos) e escolha «Instalar app» ou '
-          '«Adicionar à página inicial». Em alguns aparelhos a opção também '
-          'aparece na barra de endereço.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Ok'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _mostrarDialogoInstalacaoIos(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Adicionar à tela inicial'),
-        content: const Text(
-          'Toque em Compartilhar (quadrado com seta) na barra inferior e escolha '
-          '«Adicionar à Tela de Início». No Chrome para iPhone o caminho é o mesmo.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Entendi'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _onPwaNotifications(BuildContext context) async {
-    final p = PwaPortalSupport.instance;
-    final r = await p.requestNotificationPermission();
-    if (!context.mounted) return;
-    if (r == null) {
-      _snack(context, 'Este navegador não suporta notificações na web.');
-      return;
-    }
-    if (r == 'granted') {
-      if (kIsWeb) {
-        final vapidPublicKey = (await resolveWebPushVapidPublicKey()).trim();
-        if (!context.mounted) return;
-        if (vapidPublicKey.isEmpty) {
-          _snack(
-            context,
-            'Defina WEB_PUSH_VAPID_PUBLIC_KEY na Vercel (ou --dart-define no build) '
-            'e os secrets VAPID na função «web-push-notify» do Supabase.',
-          );
-        } else {
-          final sub = await WebPushBrowser.instance
-              .subscribe(vapidPublicKey);
-          if (!context.mounted) return;
-          if (sub == null) {
-            _snack(
-              context,
-              'Não foi possível registrar alertas push. Use HTTPS, mantenha o '
-              'site na mesma origem e tente de novo.',
-            );
-          } else {
-            try {
-              await WebPushSubscriptionRepository()
-                  .upsertCurrentUserSubscription(subscription: sub);
-              if (!context.mounted) return;
-              _snack(
-                context,
-                'Alertas ativados. Ajuste abaixo quais módulos podem enviar '
-                'notificações neste aparelho.',
-              );
-            } catch (e) {
-              if (!context.mounted) return;
-              _snack(
-                context,
-                'Permissão ok, mas falhou ao salvar a inscrição: $e',
-              );
-            }
-          }
-        }
-      }
-    } else if (r == 'denied') {
-      _snack(
-        context,
-        'Permissão negada. Altere nas configurações do navegador ou do sistema, '
-        'se quiser ativar depois.',
-      );
-    } else {
-      _snack(context, 'Permissão ainda não concedida.');
-    }
-    setState(() {});
   }
 
   Future<void> _onRefreshPortal() async {
@@ -739,60 +567,6 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                             ),
                             const SizedBox(height: 14),
                           ],
-                          if (_exibirChamadaPortalWeb()) ...[
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: padH),
-                              child: Builder(
-                                builder: (ctx) {
-                                  final p = PwaPortalSupport.instance;
-                                  final mobile = p.likelyMobileBrowser;
-                                  final deviceLabel = p.mobileDeviceLabel;
-                                  return _PortalPwaCallout(
-                                    offerInstall: mobile,
-                                    installed: p.isInstalled,
-                                    deviceLabel: deviceLabel,
-                                    notifPermission:
-                                        p.notificationPermissionLabel,
-                                    title: mobile
-                                        ? 'App e notificações'
-                                        : 'Alertas no navegador',
-                                    description: mobile
-                                        ? 'Instale o portal na tela inicial e permita alertas para '
-                                            'receber avisos como em um aplicativo nativo.'
-                                        : 'Ative os alertas para ser notificado quando alguém solicitar '
-                                            'acesso a um módulo ou quando o seu pedido for aprovado.',
-                                    onInstall: () => _onPwaInstall(ctx),
-                                    onNotifications: () =>
-                                        _onPwaNotifications(ctx),
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                          ],
-                          if (kIsWeb && u?.id != null) ...[
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: padH),
-                              child: _PortalPushModulosCard(
-                                notificacoesConcedidas:
-                                    PwaPortalSupport.instance
-                                            .notificationPermissionLabel ==
-                                        'granted',
-                                modulosHabilitados: _pushModulosNotificacao,
-                                onToggle: (moduloId, habilitar) {
-                                  setState(() {
-                                    if (habilitar) {
-                                      _pushModulosNotificacao.add(moduloId);
-                                    } else {
-                                      _pushModulosNotificacao.remove(moduloId);
-                                    }
-                                  });
-                                  unawaited(_persistirPreferenciasPushModulos());
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                          ],
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: padH),
                             child: Column(
@@ -821,7 +595,8 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                                       runSpacing: gap,
                                       children: [
                                         for (final id
-                                            in ModuloSistema.todosModulosPortal)
+                                            in ModuloSistema
+                                                .modulosCardInicioPortal)
                                           SizedBox(
                                             width: tileW,
                                             child: _PortalModuloTile(
@@ -914,6 +689,11 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         ),
       ),
     );
+    if (kIsWeb && mounted) {
+      PwaPortalSupport.instance.startListening(() {
+        if (mounted) setState(() {});
+      });
+    }
     await _carregarResumoNotificacoesAdmin();
   }
 }
@@ -1334,254 +1114,6 @@ class _PortalHeaderFilaChip extends StatelessWidget {
   }
 }
 
-/// Convite PWA (mobile) e registro Web Push (mobile e desktop).
-class _PortalPushModulosCard extends StatelessWidget {
-  const _PortalPushModulosCard({
-    required this.notificacoesConcedidas,
-    required this.modulosHabilitados,
-    required this.onToggle,
-  });
-
-  final bool notificacoesConcedidas;
-  final Set<String> modulosHabilitados;
-  final void Function(String moduloId, bool habilitar) onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFCBD5E1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.tune_rounded,
-                    color: Colors.blue.shade800, size: 22),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Notificações por módulo',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F172A),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              notificacoesConcedidas
-                  ? 'Defina de quais módulos deseja receber avisos de solicitação '
-                      'e aprovação neste aparelho.'
-                  : 'Ative os alertas no cartão acima; em seguida você poderá '
-                      'escolher os módulos.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: const Color(0xFF64748B),
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final id in ModuloSistema.todosModulosPortal)
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: modulosHabilitados.contains(id),
-                onChanged: notificacoesConcedidas
-                    ? (v) => onToggle(id, v)
-                    : null,
-                title: Text(ModuloSistema.titulo(id)),
-                subtitle: Text(
-                  ModuloSistema.subtitulo(id),
-                  style: const TextStyle(fontSize: 11),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PortalPwaCallout extends StatelessWidget {
-  const _PortalPwaCallout({
-    required this.offerInstall,
-    required this.installed,
-    this.deviceLabel,
-    required this.notifPermission,
-    required this.title,
-    required this.description,
-    required this.onInstall,
-    required this.onNotifications,
-  });
-
-  final bool offerInstall;
-  final bool installed;
-  final String? deviceLabel;
-  final String? notifPermission;
-  final String title;
-  final String description;
-  final VoidCallback onInstall;
-  final VoidCallback onNotifications;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final notifOk = notifPermission == 'granted';
-    final notifSupported = notifPermission != null;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFE0F2FE),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color(0xFF7DD3FC).withValues(alpha: 0.9),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: PedidoCertoTheme.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.lightBlue.shade200.withValues(alpha: 0.45),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    offerInstall
-                        ? Icons.install_mobile_outlined
-                        : Icons.notifications_active_outlined,
-                    color: Colors.blue.shade800,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0C4A6E),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              description,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: const Color(0xFF0369A1),
-                height: 1.35,
-              ),
-            ),
-            if ((deviceLabel ?? '').isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.smartphone_outlined,
-                      size: 16, color: Colors.blue.shade900),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Dispositivo: $deviceLabel',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: const Color(0xFF0C4A6E),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (offerInstall) ...[
-                  if (!installed)
-                    OutlinedButton.icon(
-                      onPressed: onInstall,
-                      icon: const Icon(Icons.download_rounded, size: 20),
-                      label: const Text('Instalar'),
-                    )
-                  else
-                    Chip(
-                      avatar: Icon(
-                        Icons.check_circle_outline,
-                        size: 18,
-                        color: Colors.green.shade700,
-                      ),
-                      label: const Text('Na tela inicial'),
-                      visualDensity: VisualDensity.compact,
-                      side: BorderSide(color: Colors.green.shade200),
-                      backgroundColor: const Color(0xFFECFDF5),
-                    ),
-                ],
-                if (!notifSupported)
-                  Text(
-                    'Notificações indisponíveis neste navegador',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: const Color(0xFF64748B),
-                    ),
-                  )
-                else if (!notifOk)
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0369A1),
-                    ),
-                    onPressed: onNotifications,
-                    icon:
-                        const Icon(Icons.notifications_active_outlined, size: 20),
-                    label: const Text('Ativar alertas'),
-                  )
-                else
-                  Chip(
-                    avatar: Icon(
-                      Icons.check_circle_outline,
-                      size: 18,
-                      color: Colors.green.shade700,
-                    ),
-                    label: const Text('Alertas ativos'),
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide(color: Colors.green.shade200),
-                    backgroundColor: const Color(0xFFECFDF5),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({required this.text});
 
@@ -1717,6 +1249,8 @@ Color _corAcentoModulo(String moduloId) {
       return const Color(0xFF047857);
     case ModuloSistema.pessoasSes:
       return const Color(0xFF6D28D9);
+    case ModuloSistema.fluxoIsometrico:
+      return const Color(0xFF0D9488);
     default:
       return PedidoCertoTheme.brandNavy;
   }

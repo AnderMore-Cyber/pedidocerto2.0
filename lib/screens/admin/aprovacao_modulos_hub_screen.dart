@@ -6,7 +6,7 @@ import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 import 'aprovacao_modulos_admin_screen.dart';
 
-/// Hub para escolher qual fila SES-MT (projetos, jurídica, pessoas) analisar.
+/// Hub para escolher qual fila (projetos, jurídica, pessoas, fluxos) analisar.
 class AprovacaoModulosHubScreen extends StatelessWidget {
   const AprovacaoModulosHubScreen({
     super.key,
@@ -21,6 +21,7 @@ class AprovacaoModulosHubScreen extends StatelessWidget {
     ModuloSistema.projetosSes,
     ModuloSistema.juridicaSes,
     ModuloSistema.pessoasSes,
+    ModuloSistema.fluxoIsometrico,
   ];
 
   @override
@@ -48,7 +49,7 @@ class AprovacaoModulosHubScreen extends StatelessWidget {
           onPressed: onBack,
         ),
         title: const Text(
-          'Aprovações · módulos SES-MT',
+          'Aprovações · módulos do portal',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
@@ -70,7 +71,7 @@ class AprovacaoModulosHubScreen extends StatelessWidget {
           children: [
             const Text(
               'Analise pedidos de acesso enviados pelos usuários no portal do sistema. '
-              'Cada módulo SES-MT possui sua própria fila.',
+              'Cada módulo abaixo possui sua própria fila.',
               style: TextStyle(
                 color: Color(0xFF475569),
                 fontSize: 14,
@@ -195,6 +196,8 @@ Color _corModulo(String id) {
       return const Color(0xFF047857);
     case ModuloSistema.pessoasSes:
       return const Color(0xFF6D28D9);
+    case ModuloSistema.fluxoIsometrico:
+      return const Color(0xFF00695C);
     default:
       return PedidoCertoTheme.brandNavy;
   }

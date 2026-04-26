@@ -428,13 +428,20 @@ class UsuarioRepository {
   }
 
   /// Conta pares usuário×módulo com pedido pendente (solicitado e ainda não liberado).
-  Future<({int sigmaH, int projetos, int juridica, int pessoas})>
-      getResumoSolicitacoesPendentesModulosSes() async {
+  Future<
+      ({
+        int sigmaH,
+        int projetos,
+        int juridica,
+        int pessoas,
+        int fluxos,
+      })> getResumoSolicitacoesPendentesModulosSes() async {
     final todos = await getUsuarios();
     var sigmaH = 0;
     var projetos = 0;
     var juridica = 0;
     var pessoas = 0;
+    var fluxos = 0;
     for (final u in todos) {
       if (u.modulosSolicitados.contains(ModuloSistema.sigmaH) &&
           !u.modulosLiberados.contains(ModuloSistema.sigmaH)) {
@@ -452,12 +459,17 @@ class UsuarioRepository {
           !u.modulosLiberados.contains(ModuloSistema.pessoasSes)) {
         pessoas++;
       }
+      if (u.modulosSolicitados.contains(ModuloSistema.fluxoIsometrico) &&
+          !u.modulosLiberados.contains(ModuloSistema.fluxoIsometrico)) {
+        fluxos++;
+      }
     }
     return (
       sigmaH: sigmaH,
       projetos: projetos,
       juridica: juridica,
       pessoas: pessoas,
+      fluxos: fluxos,
     );
   }
 

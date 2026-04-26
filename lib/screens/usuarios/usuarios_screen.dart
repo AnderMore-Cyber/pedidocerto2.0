@@ -1568,12 +1568,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       ModuloSistema.projetosSes,
       ModuloSistema.juridicaSes,
       ModuloSistema.pessoasSes,
+      ModuloSistema.fluxoIsometrico,
     ];
     const labels = <String, String>{
       ModuloSistema.sigmaH: 'Sigma-H',
       ModuloSistema.projetosSes: 'Projetos',
       ModuloSistema.juridicaSes: 'Jurídica',
       ModuloSistema.pessoasSes: 'Pessoas',
+      ModuloSistema.fluxoIsometrico: 'Fluxos',
     };
 
     return SingleChildScrollView(

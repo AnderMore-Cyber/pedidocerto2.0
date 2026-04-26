@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,6 +25,7 @@ import '../../utils/perfil_foto_compress.dart';
 import '../../utils/opcoes_cargo.dart';
 import '../../utils/opcoes_escolaridade_formacao.dart';
 import '../../services/web_push_logout_cleanup.dart';
+import '../../widgets/meus_dados_notificacoes_web_section.dart';
 import '../../widgets/seletor_busca_dialog.dart';
 import '../../widgets/usuario_perfil_avatar.dart';
 import '../../theme/pedido_certo_theme.dart';
@@ -145,6 +147,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   bool _solicitarProjetos = false;
   bool _solicitarJuridica = false;
   bool _solicitarPessoas = false;
+  bool _solicitarFluxos = false;
 
   final _fotoStorage = PerfilFotoStorageService();
   Uint8List? _fotoPendenteJpeg;
@@ -459,6 +462,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
             _cardModuloSesMt(ModuloSistema.projetosSes),
             _cardModuloSesMt(ModuloSistema.juridicaSes),
             _cardModuloSesMt(ModuloSistema.pessoasSes),
+            _cardModuloSesMt(ModuloSistema.fluxoIsometrico),
           ],
         ),
       ),
@@ -568,6 +572,8 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         u.modulosSolicitados.contains(ModuloSistema.juridicaSes);
     _solicitarPessoas =
         u.modulosSolicitados.contains(ModuloSistema.pessoasSes);
+    _solicitarFluxos =
+        u.modulosSolicitados.contains(ModuloSistema.fluxoIsometrico);
     _nome.text = u.nome;
     _nascimento.text = _formatDate(u.nascimento);
     _documento.text = formatarCpfParaExibicao(u.documento);
@@ -851,6 +857,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
         if (_solicitarProjetos) ModuloSistema.projetosSes,
         if (_solicitarJuridica) ModuloSistema.juridicaSes,
         if (_solicitarPessoas) ModuloSistema.pessoasSes,
+        if (_solicitarFluxos) ModuloSistema.fluxoIsometrico,
       ];
     }
     final libs = u.modulosLiberados;
@@ -865,6 +872,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
     _solicitarProjetos = u.modulosSolicitados.contains(ModuloSistema.projetosSes);
     _solicitarJuridica = u.modulosSolicitados.contains(ModuloSistema.juridicaSes);
     _solicitarPessoas = u.modulosSolicitados.contains(ModuloSistema.pessoasSes);
+    _solicitarFluxos = u.modulosSolicitados.contains(ModuloSistema.fluxoIsometrico);
   }
 
   Future<void> _enviarSolicitacaoModulo(String moduloId) async {
@@ -1333,6 +1341,13 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
           ),
         ],
         const SizedBox(height: 16),
+        if (kIsWeb && _usuario?.id != null && widget.editingUserId == null) ...[
+          MeusDadosNotificacoesWebSection(
+            usuario: _usuario,
+            onPerfilAtualizado: widget.onPerfilAtualizado,
+          ),
+          const SizedBox(height: 16),
+        ],
         _secaoModulosAcessoSesMt(),
         const SizedBox(height: 28),
         FilledButton.icon(
@@ -1474,6 +1489,15 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                       ),
                     ),
                   ),
+                  if (kIsWeb &&
+                      _usuario?.id != null &&
+                      widget.editingUserId == null) ...[
+                    const SizedBox(height: 12),
+                    MeusDadosNotificacoesWebSection(
+                      usuario: _usuario,
+                      onPerfilAtualizado: widget.onPerfilAtualizado,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   _tituloSecaoFormulario(
                     'Informações do usuário',

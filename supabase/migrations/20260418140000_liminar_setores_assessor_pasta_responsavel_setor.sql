@@ -12,6 +12,10 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'liminar_setores'
       AND column_name = 'assessor_responsavel_usuario_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'liminar_setores'
+      AND column_name = 'assessor_pasta_usuario_id'
   ) THEN
     ALTER TABLE public.liminar_setores
       RENAME COLUMN assessor_responsavel_usuario_id TO assessor_pasta_usuario_id;

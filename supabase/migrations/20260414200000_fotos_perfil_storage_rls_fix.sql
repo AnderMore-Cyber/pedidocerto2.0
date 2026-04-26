@@ -9,6 +9,9 @@
 DROP POLICY IF EXISTS "fotos_perfil_insert_own" ON storage.objects;
 DROP POLICY IF EXISTS "fotos_perfil_update_own" ON storage.objects;
 DROP POLICY IF EXISTS "fotos_perfil_delete_own" ON storage.objects;
+DROP POLICY IF EXISTS "fotos_perfil_insert_authenticated" ON storage.objects;
+DROP POLICY IF EXISTS "fotos_perfil_update_authenticated" ON storage.objects;
+DROP POLICY IF EXISTS "fotos_perfil_delete_authenticated" ON storage.objects;
 
 CREATE POLICY "fotos_perfil_insert_authenticated"
   ON storage.objects FOR INSERT TO authenticated

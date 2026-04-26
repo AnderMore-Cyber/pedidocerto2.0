@@ -6,13 +6,15 @@ abstract final class ModuloSistema {
   static const String projetosSes = 'projetos_ses';
   static const String juridicaSes = 'juridica_ses';
   static const String pessoasSes = 'pessoas_ses';
+  static const String fluxoIsometrico = 'fluxo_isometrico';
 
-  /// Módulos que o usuário pode solicitar no portal / «Meus dados» (Macro Sigma-H + SES-MT).
+  /// Módulos que o usuário pode solicitar no portal / «Meus dados» (Macro Sigma-H + SES-MT + fluxo).
   static const List<String> modulosSolicitaveisCadastro = [
     sigmaH,
     projetosSes,
     juridicaSes,
     pessoasSes,
+    fluxoIsometrico,
   ];
 
   /// Blocos exibidos no portal (ordem fixa).
@@ -21,6 +23,16 @@ abstract final class ModuloSistema {
     projetosSes,
     juridicaSes,
     pessoasSes,
+    fluxoIsometrico,
+  ];
+
+  /// Cartões na tela inicial do portal (módulos SES + ferramenta de fluxo isométrico).
+  static const List<String> modulosCardInicioPortal = [
+    sigmaH,
+    projetosSes,
+    juridicaSes,
+    pessoasSes,
+    fluxoIsometrico,
   ];
 
   static String titulo(String id) {
@@ -33,6 +45,8 @@ abstract final class ModuloSistema {
         return 'Gestão Jurídica';
       case pessoasSes:
         return 'Gestão de Pessoas';
+      case fluxoIsometrico:
+        return 'Fluxo isométrico';
       default:
         return id;
     }
@@ -48,6 +62,8 @@ abstract final class ModuloSistema {
         return 'Secretaria de Saúde de Mato Grosso';
       case pessoasSes:
         return 'Secretaria de Saúde de Mato Grosso — equipe e indicadores';
+      case fluxoIsometrico:
+        return 'Diagrama de processos, ligações Sim/Não e persistência no seu perfil';
       default:
         return '';
     }
@@ -63,6 +79,8 @@ abstract final class ModuloSistema {
         return Icons.gavel_outlined;
       case pessoasSes:
         return Icons.groups_outlined;
+      case fluxoIsometrico:
+        return Icons.schema_outlined;
       default:
         return Icons.widgets_outlined;
     }
