@@ -13,7 +13,6 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_acolhimento_catalog.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
-import '../domain/liminar_numero_oficio.dart';
 import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
@@ -1820,7 +1819,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         faixaEtaria: _faixaEtariaLiminar!.dbValue,
         processoJudicial:
             _natureza == NaturezaLiminar.judicial ? _procJud.text.trim() : '',
-        numeroOficio: normalizarNumeroOficioLiminar(_numeroOficio.text),
+        numeroOficio: _numeroOficio.text.trim(),
         natureza: _natureza,
         patrono: _patrono == null || _patrono!.trim().isEmpty
             ? null
@@ -3694,21 +3693,14 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _numeroOficio,
-                        textCapitalization: TextCapitalization.characters,
                         decoration: const InputDecoration(
-                          labelText: 'Número do ofício *',
+                          labelText: 'Número do ofício',
                           border: OutlineInputBorder(),
-                          hintText: 'Ex.: OFÍCIO Nº 15/2026/DGP/SETOR',
+                          hintText: 'Ex.: OFÍCIO Nº 15/2026/DGP/SETOR ou texto livre',
                           helperText:
-                              'Padrão: OFÍCIO em maiúsculas, Nº, número sequencial sem zeros à esquerda, ano com 4 dígitos e siglas do setor (separadas por /).',
+                              'Opcional. Sugestão (Manual de Redação): OFÍCIO Nº sequencial/ano/siglas separadas por /.',
                           counterText: '',
                         ),
-                        validator: (v) {
-                          if (!numeroOficioLiminarValido(v ?? '')) {
-                            return 'Use o formato OFÍCIO Nº sequencial/ano/SIGLA ou SIGLA/SIGLA.';
-                          }
-                          return null;
-                        },
                       ),
                       Theme(
                         data: Theme.of(context)
