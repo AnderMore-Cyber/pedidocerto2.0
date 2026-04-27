@@ -46,10 +46,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
   SisLiminarAcessoEfetivo? _acesso;
+
   /// Visão direta de uma pasta (atalho em «Acessos»); sobrepõe a página atual.
   PastaAssessoramento? _atalhoPasta;
   bool _acessosMenuExpandido = true;
   List<LiminarSetor> _setoresMenu = const [];
+
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
 
@@ -136,7 +138,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               pasta: _atalhoPasta!,
               setores: s,
               veTodasOverride: _acesso!.veTodasAsPastas,
-              vinculoPastasOverride: _acesso!.pastasVinculoUsuario(_user?.id, s),
+              vinculoPastasOverride:
+                  _acesso!.pastasVinculoUsuario(_user?.id, s),
             )) {
           _atalhoPasta = null;
         }
@@ -227,8 +230,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         pasta: p,
                         setores: _setoresMenu,
                         veTodasOverride: _acesso!.veTodasAsPastas,
-                        vinculoPastasOverride:
-                            _acesso!.pastasVinculoUsuario(_user?.id, _setoresMenu),
+                        vinculoPastasOverride: _acesso!
+                            .pastasVinculoUsuario(_user?.id, _setoresMenu),
                       )) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -566,7 +569,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 ),
                 PopupMenuItem(
                   value: SisLiminarSimulacaoPerfil.responsavelSetor,
-                  child: Text(SisLiminarSimulacaoPerfil.responsavelSetor.labelPt),
+                  child:
+                      Text(SisLiminarSimulacaoPerfil.responsavelSetor.labelPt),
                 ),
               ],
             ),
@@ -662,14 +666,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            navItem(
-                                Icons.dashboard_outlined, 0, 'Dashboard'),
+                            navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
                             if (_acesso?.menuApenasDashboard != true) ...[
                               navItem(Icons.list_alt, 1, 'Liminares'),
                               navItem(Icons.people_outline, 2, 'Pacientes'),
                               navItem(Icons.folder_special_outlined, 3,
                                   'Assessoramento'),
-                              navItem(Icons.notifications_outlined, 4, 'Alertas',
+                              navItem(
+                                  Icons.notifications_outlined, 4, 'Alertas',
                                   badge: naoLidos),
                               if (_podeAcessarConfiguracoes)
                                 navItem(Icons.settings_outlined, 5,
@@ -690,8 +694,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 280),
               child: KeyedSubtree(
-                key: ValueKey<Object>(
-                    _atalhoPasta ?? _index),
+                key: ValueKey<Object>(_atalhoPasta ?? _index),
                 child: conteudoPrincipal(),
               ),
             ),
@@ -743,8 +746,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                                   : _user?.sisLiminarAdministrativoModulo ==
                                           true
                                       ? 'Perfil: Administrativo do módulo (atribuído)'
-                                      : _user?.sisLiminarConvidadoModulo ==
-                                              true
+                                      : _user?.sisLiminarConvidadoModulo == true
                                           ? 'Perfil: Convidado (somente leitura)'
                                           : (_acesso?.perfilOperador == null
                                               ? 'Perfil SisLiminar: não definido'
@@ -756,8 +758,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ],
                 ),
               ),
-              if (_acesso?.simulacaoAtiva !=
-                  SisLiminarSimulacaoPerfil.nenhum)
+              if (_acesso?.simulacaoAtiva != SisLiminarSimulacaoPerfil.nenhum)
                 Tooltip(
                   message:
                       'Modo teste: use o ícone de ciência na barra superior para encerrar a simulação.',
@@ -800,17 +801,18 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ),
                 )
               else if (_user?.sisLiminarConvidadoModulo == true)
-                Tooltip(
+                const Tooltip(
                   message: 'Convidado: apenas dashboard em modo leitura.',
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 2),
+                    padding: EdgeInsets.only(left: 2),
                     child: Icon(Icons.visibility_outlined,
                         color: Colors.white70, size: 22),
                   ),
                 )
               else
                 PopupMenuButton<SisLiminarPerfilOperador>(
-                  tooltip: 'Perfil no SisLiminar (preferência neste dispositivo)',
+                  tooltip:
+                      'Perfil no SisLiminar (preferência neste dispositivo)',
                   icon: const Icon(Icons.badge_outlined,
                       color: Colors.white70, size: 20),
                   onSelected: (v) async {

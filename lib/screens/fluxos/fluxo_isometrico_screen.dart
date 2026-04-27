@@ -5,8 +5,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import 'fluxo_aresta_geometria.dart';
@@ -69,6 +71,8 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
   DateTime? _ultimaSync;
   String _nomeFluxo = '';
   String _criadorId = '';
+  /// Nome exibido na equipe (resolve Auth id vs `public.usuarios.id`).
+  String _nomeCriadorEquipe = 'Criador';
   bool _ehRascunho = true;
   bool _podeEditar = true;
   bool _podeExcluir = false;
@@ -113,9 +117,12 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
         meuId: u?.id,
         criadorId: det.criadorId,
       );
+      final nomeCriadorEq = await _resolverNomeCriadorParaEquipe(det.criadorId);
+      if (!mounted) return;
       setState(() {
         _nomeFluxo = det.nome;
         _criadorId = det.criadorId;
+        _nomeCriadorEquipe = nomeCriadorEq;
         _ehRascunho = det.ehRascunho;
         _podeEditar = podeE;
         _podeExcluir = podeExc;
@@ -140,6 +147,24 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
         );
       }
     }
+  }
+
+  /// [criadorId] vem de `fluxo_isometrico.criador_id` (em geral = `auth.users.id`).
+  Future<String> _resolverNomeCriadorParaEquipe(String criadorId) async {
+    if (criadorId.isEmpty) return 'Criador';
+    final perfil = await _usuarios.getUsuarioById(criadorId);
+    if (perfil != null && perfil.nome.trim().isNotEmpty) {
+      return perfil.nome.trim();
+    }
+    final authId = Supabase.instance.client.auth.currentUser?.id;
+    final logado = widget.usuarioLogado;
+    if (authId != null &&
+        authId == criadorId &&
+        logado != null &&
+        logado.nome.trim().isNotEmpty) {
+      return logado.nome.trim();
+    }
+    return 'Criador';
   }
 
   Future<void> _sincronizarRotulosPastasNoCanvas() async {
@@ -826,8 +851,6 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
 
   Future<void> _mostrarEquipe() async {
     if (_criadorId.isEmpty) return;
-    final criador = await _usuarios.getUsuarioById(_criadorId);
-    if (!mounted) return;
     var refresh = 0;
     await showModalBottomSheet<void>(
       context: context,
@@ -853,8 +876,8 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
                         const SizedBox(height: 8),
                         ListTile(
                           leading: const Icon(Icons.star_outline),
-                          title: Text(criador?.nome ?? 'Criador'),
-                          subtitle: const Text('Criador'),
+                          title: Text(_nomeCriadorEquipe),
+                          subtitle: const Text('Criador do fluxo'),
                         ),
                         const Divider(),
                         for (final m in membros)
@@ -887,7 +910,11 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
                           const SizedBox(height: 12),
                           FilledButton.tonalIcon(
                             onPressed: () async {
-                              final id = await _dialogConvidarUsuario();
+                              final excluir = <String>{
+                                _criadorId,
+                                for (final m in membros) m.usuarioId,
+                              };
+                              final id = await _dialogConvidarUsuario(excluirIds: excluir);
                               if (id == null || !context.mounted) return;
                               try {
                                 await _repo.convidar(
@@ -920,12 +947,16 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
     );
   }
 
-  Future<String?> _dialogConvidarUsuario() async {
+  Future<String?> _dialogConvidarUsuario({required Set<String> excluirIds}) async {
     return showDialog<String>(
       context: context,
       builder: (ctx) => _ConvidarUsuarioFluxoDialog(
-        criadorId: _criadorId,
-        buscar: (q) => _usuarios.buscarUsuariosParaProjetos(q, limite: 30),
+        moduloTitulo: ModuloSistema.titulo(ModuloSistema.fluxoIsometrico),
+        buscar: (q) => _usuarios.buscarUsuariosParaConviteFluxoIsometrico(
+          q,
+          limite: 30,
+          excluirIds: excluirIds,
+        ),
       ),
     );
   }
@@ -1990,11 +2021,11 @@ class _LozangoClipper extends CustomClipper<Path> {
 
 class _ConvidarUsuarioFluxoDialog extends StatefulWidget {
   const _ConvidarUsuarioFluxoDialog({
-    required this.criadorId,
+    required this.moduloTitulo,
     required this.buscar,
   });
 
-  final String criadorId;
+  final String moduloTitulo;
   final Future<List<UsuarioModel>> Function(String filtro) buscar;
 
   @override
@@ -2017,12 +2048,24 @@ class _ConvidarUsuarioFluxoDialogState extends State<_ConvidarUsuarioFluxoDialog
 
   Future<void> _onQ() async {
     setState(() => _load = true);
-    final l = await widget.buscar(_c.text);
-    if (mounted) {
-      setState(() {
-        _lista = l;
-        _load = false;
-      });
+    try {
+      final l = await widget.buscar(_c.text);
+      if (mounted) {
+        setState(() {
+          _lista = l;
+          _load = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _lista = [];
+          _load = false;
+        });
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Não foi possível carregar a lista: $e')),
+        );
+      }
     }
   }
 
@@ -2036,13 +2079,19 @@ class _ConvidarUsuarioFluxoDialogState extends State<_ConvidarUsuarioFluxoDialog
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Convidar usuario'),
+      title: const Text('Adicionar à equipe'),
       content: SizedBox(
         width: 400,
         height: 320,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              'Somente quem já tem acesso ao módulo «${widget.moduloTitulo}» (cadastro aprovado e ativo). '
+              'Para editar o diagrama, o login da pessoa deve usar o mesmo identificador do cadastro.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _c,
               decoration: const InputDecoration(
@@ -2055,8 +2104,18 @@ class _ConvidarUsuarioFluxoDialogState extends State<_ConvidarUsuarioFluxoDialog
             Expanded(
               child: ListView(
                 children: [
+                  if (!_load && _lista.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        'Nenhuma pessoa disponível. Verifique se o colaborador tem o módulo liberado e cadastro aprovado e ativo.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
                   for (final u in _lista)
-                    if (u.id != null && u.id != widget.criadorId)
+                    if (u.id != null)
                       ListTile(
                         title: Text(u.nome),
                         onTap: () => Navigator.pop(context, u.id!),

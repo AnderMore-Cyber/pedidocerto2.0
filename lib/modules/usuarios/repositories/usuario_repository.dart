@@ -91,6 +91,49 @@ class UsuarioRepository {
       ..sort((a, b) => a.nome.compareTo(b.nome));
   }
 
+  /// Quem pode ser convidado para editar um fluxo isométrico: acesso ao módulo [ModuloSistema.fluxoIsometrico],
+  /// cadastro aprovado, situação ativa e fora de [excluirIds] (criador e quem já está na equipe).
+  /// A tabela `fluxo_isometrico_membro` referencia `public.usuarios` (não `auth.users`).
+  Future<List<UsuarioModel>> buscarUsuariosParaConviteFluxoIsometrico(
+    String filtro, {
+    int limite = 60,
+    Set<String> excluirIds = const {},
+  }) async {
+    final excluirNorm =
+        excluirIds.map((e) => e.trim().toLowerCase()).toSet();
+    final todos = await getUsuarios();
+    var base = todos.where((u) {
+      final id = u.id?.trim();
+      if (id == null || id.isEmpty) return false;
+      if (excluirNorm.contains(id.toLowerCase())) return false;
+      if (u.isPendenteAprovacao) return false;
+      if (u.isAcessoDesativado) return false;
+      return u.temAcessoModulo(ModuloSistema.fluxoIsometrico);
+    }).toList();
+
+    final f = filtro.trim().toLowerCase();
+    if (f.isNotEmpty) {
+      base = base
+          .where((u) {
+            final n = u.nome.toLowerCase();
+            final d = (u.documento ?? '').toLowerCase();
+            final c = (u.cargo ?? '').toLowerCase();
+            final e = (u.email ?? '').toLowerCase();
+            return n.contains(f) ||
+                d.contains(f) ||
+                c.contains(f) ||
+                e.contains(f);
+          })
+          .toList();
+    }
+
+    base.sort((a, b) => a.nome.compareTo(b.nome));
+    if (base.length > limite) {
+      base = base.sublist(0, limite);
+    }
+    return base;
+  }
+
   /// Antes do `signUp`: verifica matrícula sem exigir sessão (RPC `matricula_cadastro_disponivel`).
   /// Lança se a resposta do servidor for inválida.
   Future<bool> matriculaDisponivelParaCadastro(String matricula) async {

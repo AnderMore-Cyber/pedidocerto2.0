@@ -97,7 +97,8 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
     for (final s in setores) {
       final pastas = await widget.setorPasta.listarPastasDoSetor(s.id);
       for (final p in pastas) {
-        op.add(FluxoPastaForDropdown(id: p.id, rotulo: '${s.nome} / ${p.nome}'));
+        op.add(
+            FluxoPastaForDropdown(id: p.id, rotulo: '${s.nome} / ${p.nome}'));
       }
     }
     if (mounted) {
@@ -125,14 +126,16 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
     n.rotulo = _rotulo.text.trim().isEmpty ? null : _rotulo.text.trim();
     n.forma = _forma;
     n.descricaoModo = _descModo;
-    n.descricaoTexto = _descModo == FluxoDescricaoModo.textoLivre ? _descTexto.text : null;
+    n.descricaoTexto =
+        _descModo == FluxoDescricaoModo.textoLivre ? _descTexto.text : null;
     n.pastaRefId = _forma == FluxoNodoForma.pasta ? _pastaId : null;
     n.checklist.clear();
     if (_descModo == FluxoDescricaoModo.checklist) {
       for (var i = 0; i < _checkItens.length; i++) {
         final t = _checkCtrl[i].text.trim();
         if (t.isEmpty) continue;
-        n.checklist.add(FluxoCheckItem(texto: t, concluido: _checkItens[i].concluido));
+        n.checklist
+            .add(FluxoCheckItem(texto: t, concluido: _checkItens[i].concluido));
       }
     }
   }
@@ -149,20 +152,28 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<FluxoNodoForma>(
-                value: _forma,
+                initialValue: _forma,
                 decoration: const InputDecoration(
                   labelText: 'Tipo do nó',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(value: FluxoNodoForma.retangulo, child: Text('Retângulo (caixa)')),
-                  DropdownMenuItem(value: FluxoNodoForma.inicio, child: Text('Início — bola verde')),
-                  DropdownMenuItem(value: FluxoNodoForma.fim, child: Text('Fim — bola vermelha')),
+                  DropdownMenuItem(
+                      value: FluxoNodoForma.retangulo,
+                      child: Text('Retângulo (caixa)')),
+                  DropdownMenuItem(
+                      value: FluxoNodoForma.inicio,
+                      child: Text('Início — bola verde')),
+                  DropdownMenuItem(
+                      value: FluxoNodoForma.fim,
+                      child: Text('Fim — bola vermelha')),
                   DropdownMenuItem(
                     value: FluxoNodoForma.decisao,
                     child: Text('Decisão — losango (use ligações Sim / Não)'),
                   ),
-                  DropdownMenuItem(value: FluxoNodoForma.pasta, child: Text('Pasta (referência guardada no banco)')),
+                  DropdownMenuItem(
+                      value: FluxoNodoForma.pasta,
+                      child: Text('Pasta (referência guardada no banco)')),
                 ],
                 onChanged: (v) {
                   if (v == null) return;
@@ -181,18 +192,21 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
                               child: LinearProgressIndicator(),
                             )
                           : DropdownButtonFormField<String?>(
-                              value: _pastaId,
+                              initialValue: _pastaId,
                               decoration: const InputDecoration(
                                 labelText: 'Pasta cadastrada',
                                 border: OutlineInputBorder(),
                               ),
                               isExpanded: true,
                               items: [
-                                const DropdownMenuItem<String?>(value: null, child: Text('— nenhum —')),
+                                const DropdownMenuItem<String?>(
+                                    value: null, child: Text('— nenhum —')),
                                 for (final o in _opcoesPasta)
                                   DropdownMenuItem<String?>(
                                     value: o.id,
-                                    child: Text(o.rotulo, overflow: TextOverflow.ellipsis, maxLines: 2),
+                                    child: Text(o.rotulo,
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 2),
                                   ),
                               ],
                               onChanged: (v) => setState(() => _pastaId = v),
@@ -212,13 +226,16 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
                 if (_opcoesPasta.isEmpty && !_loadPastas)
                   Text(
                     'Ainda sem pastas. No menu do fluxo (ícone de pastas) cadastre setores e pastas.',
-                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.outline),
                   ),
                 const SizedBox(height: 8),
               ],
               TextField(
                 controller: _sigla,
-                decoration: const InputDecoration(labelText: 'Sigla', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    labelText: 'Sigla', border: OutlineInputBorder()),
                 maxLength: 8,
               ),
               const SizedBox(height: 6),
@@ -230,7 +247,8 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text('Descrição', style: TextStyle(fontWeight: FontWeight.w600)),
+              const Text('Descrição',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
               RadioListTile<FluxoDescricaoModo>(
                 title: const Text('Sem descrição extra'),
@@ -260,7 +278,8 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
                   if (v == null) return;
                   setState(() {
                     _descModo = v;
-                    if (_descModo == FluxoDescricaoModo.checklist && _checkItens.isEmpty) {
+                    if (_descModo == FluxoDescricaoModo.checklist &&
+                        _checkItens.isEmpty) {
                       _incluirLinhaCheck();
                       _incluirLinhaCheck();
                     }
@@ -293,7 +312,8 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
                         child: Checkbox(
                           value: _checkItens[i].concluido,
                           onChanged: (v) {
-                            setState(() => _checkItens[i].concluido = v ?? false);
+                            setState(
+                                () => _checkItens[i].concluido = v ?? false);
                           },
                         ),
                       ),
@@ -331,7 +351,9 @@ class _FluxoNodoEditContentState extends State<_FluxoNodoEditContent> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+        TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar')),
         FilledButton(
           onPressed: () {
             _aplicarNoNodo();
