@@ -183,7 +183,7 @@ class FluxoAresta {
     required this.paraId,
     this.logica = FluxoArestaLogica.neutro,
     this.anotacaoRamo,
-    this.tracoCurvado = true,
+    this.tracoCurvado = false,
     this.ancoragemSaida,
     this.ancoragemEntrada,
   });
@@ -194,7 +194,7 @@ class FluxoAresta {
   FluxoArestaLogica logica;
   /// Texto longo do ramo (Sim/Não/Neutro); se vazio, mostra [rotuloLogica].
   String? anotacaoRamo;
-  /// Padrão: [true] (arco). [false] = segmento reto.
+  /// [false] = traçado ortogonal automático (só horiz./vert., 90°). [true] = arco Bézier (menu).
   bool tracoCurvado;
   /// Índice 0-7 do [retanguloBarreira] do nó de origem; [null] = posição sugerida automaticamente.
   int? ancoragemSaida;

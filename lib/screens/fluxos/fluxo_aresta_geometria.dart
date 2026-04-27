@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'fluxo_models.dart';
 
 const kSeparacaoMesmaSaida = 32.0;
+
+/// Espaço entre tracés que partem do mesmo lado do nó (ou chegam ao mesmo destino).
+const kPassoEspacoArestasCompartilhadas = 14.0;
 
 /// Curvatura relativa (corda) no traco de Bézier.
 const kArcoArestaRel = 0.2;
@@ -100,14 +104,131 @@ Offset pontoLigEntrada(FluxoNodo v, FluxoNodo u) {
   }
 }
 
+/// Desloca o ponto de ligação ao longo da borda do nó para separar arestas paralelas (mesma origem ou destino).
+Offset deltaEspacoArestasCompartilhadas(int indiceAncora, int indiceNaLista, int quantidadeNaLista) {
+  if (quantidadeNaLista <= 1 || indiceNaLista < 0) return Offset.zero;
+  const step = kPassoEspacoArestasCompartilhadas;
+  final off = (indiceNaLista - (quantidadeNaLista - 1) / 2.0) * step;
+  switch (indiceAncora.clamp(0, 7)) {
+    case 0:
+    case 4:
+    case 1:
+    case 7:
+    case 5:
+      return Offset(off, 0);
+    case 2:
+    case 6:
+    case 3:
+      return Offset(0, off);
+    default:
+      return Offset.zero;
+  }
+}
+
+/// Escolhe o L ortogonal (primeiro H ou primeiro V) para alinhar saída/entrada e evitar “volta” desnecessária.
+bool ortogonalHorizontalFirstPreferido({
+  required int iSaida,
+  required int iEntrada,
+  required Offset a,
+  required Offset b,
+  required bool alternarParAleatorio,
+}) {
+  final dx = b.dx - a.dx;
+  final dy = b.dy - a.dy;
+
+  int score(bool hf) {
+    var s = 0;
+    // Último segmento é vertical sss [hf]; topo/fundo pedem chegada vertical.
+    final ultimoVertical = hf;
+    if (iEntrada == 0 || iEntrada == 4) {
+      if (!ultimoVertical) s += 4;
+    } else if (iEntrada == 2 || iEntrada == 6) {
+      if (ultimoVertical) s += 4;
+    }
+    // Primeiro segmento: alinhar com a “saída” do ponto de âncora.
+    if (hf) {
+      if ((iSaida == 2 || iSaida == 1 || iSaida == 3) && dx < -2) s += 5;
+      if ((iSaida == 6 || iSaida == 5 || iSaida == 7) && dx > 2) s += 5;
+    } else {
+      if ((iSaida == 4 || iSaida == 3 || iSaida == 5) && dy < -2) s += 5;
+      if ((iSaida == 0 || iSaida == 1 || iSaida == 7) && dy > 2) s += 5;
+    }
+    return s;
+  }
+
+  final sh = score(true);
+  final sv = score(false);
+  if (sh < sv) return true;
+  if (sv < sh) return false;
+  var hFirst = dx.abs() >= dy.abs();
+  if (alternarParAleatorio) hFirst = !hFirst;
+  return hFirst;
+}
+
+/// Traçado só com segmentos horizontais e verticais (canto 90°), ajustado automaticamente.
+Path caminhoTracoOrtogonal(Offset a, Offset b, {required bool horizontalFirst}) {
+  final dx = b.dx - a.dx;
+  final dy = b.dy - a.dy;
+  if (dx.abs() < 0.5) {
+    return Path()..moveTo(a.dx, a.dy)..lineTo(b.dx, b.dy);
+  }
+  if (dy.abs() < 0.5) {
+    return Path()..moveTo(a.dx, a.dy)..lineTo(b.dx, b.dy);
+  }
+  if (horizontalFirst) {
+    final c = Offset(b.dx, a.dy);
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(c.dx, c.dy)
+      ..lineTo(b.dx, b.dy);
+  }
+  final c = Offset(a.dx, b.dy);
+  return Path()
+    ..moveTo(a.dx, a.dy)
+    ..lineTo(c.dx, c.dy)
+    ..lineTo(b.dx, b.dy);
+}
+
+/// Centro do rótulo no segmento mais longo do L (ou meio se alinhado).
+Offset centroRotuloOrtogonal(Offset a, Offset b, {required bool horizontalFirst}) {
+  if ((a - b).distance < 2) {
+    return Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+  }
+  final dx = b.dx - a.dx;
+  final dy = b.dy - a.dy;
+  if (dx.abs() < 0.5) {
+    return Offset(a.dx, (a.dy + b.dy) / 2);
+  }
+  if (dy.abs() < 0.5) {
+    return Offset((a.dx + b.dx) / 2, a.dy);
+  }
+  if (horizontalFirst) {
+    final c = Offset(b.dx, a.dy);
+    final d1 = (c - a).distance;
+    final d2 = (b - c).distance;
+    if (d1 >= d2) {
+      return Offset((a.dx + c.dx) / 2, a.dy);
+    }
+    return Offset(b.dx, (c.dy + b.dy) / 2);
+  }
+  final c = Offset(a.dx, b.dy);
+  final d1 = (c - a).distance;
+  final d2 = (b - c).distance;
+  if (d1 >= d2) {
+    return Offset(a.dx, (a.dy + c.dy) / 2);
+  }
+  return Offset((c.dx + b.dx) / 2, b.dy);
+}
+
 Path caminhoTracoAresta(
   Offset a,
   Offset b, {
   bool tracoCurvado = true,
   double sinalLateral = 1.0,
+  bool horizontalFirst = true,
 }) {
   if (!tracoCurvado) {
-    return Path()..moveTo(a.dx, a.dy)..lineTo(b.dx, b.dy);
+    return caminhoTracoOrtogonal(a, b, horizontalFirst: horizontalFirst);
   }
   final c = b - a;
   final len = c.distance;
@@ -122,15 +243,25 @@ Path caminhoTracoAresta(
   return Path()..moveTo(a.dx, a.dy)..quadraticBezierTo(ctrl.dx, ctrl.dy, b.dx, b.dy);
 }
 
-Offset pontoLabelMedioPath(Offset a, Offset b, {bool tracoCurvado = true, double sinalLateral = 1.0}) {
+Offset pontoLabelMedioPath(
+  Offset a,
+  Offset b, {
+  bool tracoCurvado = true,
+  double sinalLateral = 1.0,
+  bool horizontalFirst = true,
+}) {
   if ((a - b).distance < 2) {
     return Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+  }
+  if (!tracoCurvado) {
+    return centroRotuloOrtogonal(a, b, horizontalFirst: horizontalFirst);
   }
   final path = caminhoTracoAresta(
     a,
     b,
-    tracoCurvado: tracoCurvado,
+    tracoCurvado: true,
     sinalLateral: sinalLateral,
+    horizontalFirst: horizontalFirst,
   );
   for (final m in path.computeMetrics()) {
     final t = m.getTangentForOffset(m.length * 0.5);
@@ -154,6 +285,7 @@ class ArestaLayoutCalc {
     required this.entrada,
     required this.path,
     required this.centroRotulo,
+    required this.hitRect,
   });
 
   final FluxoAresta aresta;
@@ -161,6 +293,8 @@ class ArestaLayoutCalc {
   final Offset entrada;
   final Path path;
   final Offset centroRotulo;
+  /// Área para gesto de arraste no traçado (coordenadas do canvas).
+  final Rect hitRect;
 }
 
 /// Calcula tracés e posições dos rótulos Sim/Não/Neutro sem sobreposição.
@@ -197,6 +331,23 @@ List<ArestaLayoutCalc> calcularLayoutArestas(
     }
   }
 
+  final porPara = <String, List<FluxoAresta>>{};
+  for (final ar in arestas) {
+    if (ar.deId == ar.paraId) continue;
+    (porPara[ar.paraId] ??= []).add(ar);
+  }
+  for (final lista in porPara.values) {
+    if (lista.length > 1) {
+      lista.sort((a, b) {
+        final c = a.logica.index.compareTo(b.logica.index);
+        if (c != 0) return c;
+        final d = a.deId.compareTo(b.deId);
+        if (d != 0) return d;
+        return a.id.compareTo(b.id);
+      });
+    }
+  }
+
   final out = <ArestaLayoutCalc>[];
   for (final ar in arestas) {
     final u = nodoPorId(ar.deId, nodos);
@@ -206,8 +357,12 @@ List<ArestaLayoutCalc> calcularLayoutArestas(
     final iE = ar.ancoragemEntrada ?? ancoragemEntradaDefeito(v, u);
     final a0 = pontoAncoraIndice(u.retanguloBarreira, iS);
     final b0 = pontoAncoraIndice(v.retanguloBarreira, iE);
-    Offset a = a0;
-    Offset b = b0;
+    final gDe = porDe[ar.deId] ?? const <FluxoAresta>[];
+    final jDe = gDe.indexWhere((e) => e.id == ar.id);
+    final gPara = porPara[ar.paraId] ?? const <FluxoAresta>[];
+    final jPara = gPara.indexWhere((e) => e.id == ar.id);
+    Offset a = a0 + deltaEspacoArestasCompartilhadas(iS, jDe, gDe.length);
+    Offset b = b0 + deltaEspacoArestasCompartilhadas(iE, jPara, gPara.length);
     var sinalLateral = 1.0;
     if (u.id != v.id) {
       final g = grPar[chaveParNodos(u.id, v.id)] ?? const <FluxoAresta>[];
@@ -216,23 +371,42 @@ List<ArestaLayoutCalc> calcularLayoutArestas(
         if (i >= 0) {
           final s = 2.0 * i / (g.length - 1) - 1.0;
           sinalLateral = s;
-          // a e b permanecem em a0, b0 (pontos exatos de âncora na barreira 8) —
-          // não deslocar com normal: isso colocava a linha «fora» dos 8 pontos.
         }
       }
     }
     if ((b - a).distance < 2) continue;
+
+    final dx = b.dx - a.dx;
+    final dy = b.dy - a.dy;
+    final gPar = u.id != v.id
+        ? (grPar[chaveParNodos(u.id, v.id)] ?? const <FluxoAresta>[])
+        : const <FluxoAresta>[];
+    final idxPar = gPar.indexWhere((e) => e.id == ar.id);
+    final bool alternarPar = gPar.length > 1 && idxPar >= 0 && idxPar.isOdd;
+
+    final bool horizontalFirst = ar.tracoCurvado
+        ? dx.abs() >= dy.abs()
+        : ortogonalHorizontalFirstPreferido(
+            iSaida: iS,
+            iEntrada: iE,
+            a: a,
+            b: b,
+            alternarParAleatorio: alternarPar,
+          );
+
     final path = caminhoTracoAresta(
       a,
       b,
       tracoCurvado: ar.tracoCurvado,
       sinalLateral: sinalLateral,
+      horizontalFirst: horizontalFirst,
     );
     var centro = pontoLabelMedioPath(
       a,
       b,
       tracoCurvado: ar.tracoCurvado,
       sinalLateral: sinalLateral,
+      horizontalFirst: horizontalFirst,
     );
     final gde = porDe[ar.deId] ?? const <FluxoAresta>[];
     if (gde.length > 1) {
@@ -246,6 +420,13 @@ List<ArestaLayoutCalc> calcularLayoutArestas(
         );
       }
     }
+    var hb = path.getBounds().inflate(18);
+    if (hb.width < 28) {
+      hb = Rect.fromCenter(center: hb.center, width: 28, height: math.max(hb.height, 28));
+    }
+    if (hb.height < 28) {
+      hb = Rect.fromCenter(center: hb.center, width: math.max(hb.width, 28), height: 28);
+    }
     out.add(
       ArestaLayoutCalc(
         aresta: ar,
@@ -253,6 +434,7 @@ List<ArestaLayoutCalc> calcularLayoutArestas(
         entrada: b,
         path: path,
         centroRotulo: centro,
+        hitRect: hb,
       ),
     );
   }

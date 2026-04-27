@@ -130,7 +130,8 @@ class ArestasFluxoPainter extends CustomPainter {
         ..strokeWidth = 3.2
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
+        ..strokeJoin = ar.tracoCurvado ? StrokeJoin.round : StrokeJoin.miter
+        ..strokeMiterLimit = 8
         ..isAntiAlias = true;
       canvas.drawPath(path, borda);
       final pulso = 0.35 + 0.22 * math.sin(2 * math.pi * _fase + k * 0.4);
@@ -141,7 +142,8 @@ class ArestasFluxoPainter extends CustomPainter {
           ..strokeWidth = 1.2
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
+          ..strokeJoin = ar.tracoCurvado ? StrokeJoin.round : StrokeJoin.miter
+          ..strokeMiterLimit = 8
           ..isAntiAlias = true
           ..maskFilter = const ui.MaskFilter.blur(BlurStyle.normal, 0.5),
       );

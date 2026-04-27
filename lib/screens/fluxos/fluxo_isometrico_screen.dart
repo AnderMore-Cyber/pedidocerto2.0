@@ -735,7 +735,7 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
             final i = (x['logica'] as num?)?.toInt() ?? 0;
             final anot = x['anot']?.toString() ?? x['anotacaoRamo']?.toString();
             final aTrim = anot?.trim();
-            final tc = x['tc'] as bool? ?? x['tracoCurvado'] as bool? ?? true;
+            final tc = x['tc'] as bool? ?? x['tracoCurvado'] as bool? ?? false;
             final asi = (x['as'] as num?)?.toInt() ?? (x['ancSaida'] as num?)?.toInt();
             final aen = (x['ae'] as num?)?.toInt() ?? (x['ancEnt'] as num?)?.toInt();
             return FluxoAresta(
@@ -972,7 +972,9 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
   void _toggleTracoAresta(FluxoAresta a) {
     if (!_podeEditar) return;
     _registrarPontoDeDesfazer();
-    setState(() => a.tracoCurvado = !a.tracoCurvado);
+    setState(() {
+      a.tracoCurvado = !a.tracoCurvado;
+    });
     _agendarSalvar();
   }
 
@@ -1224,7 +1226,9 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
                     PopupMenuItem(
                       value: 'c',
                       child: Text(
-                        a.tracoCurvado ? 'Traco: passar a reto' : 'Traco: passar a curvado',
+                        a.tracoCurvado
+                            ? 'Traço: ortogonal automático (padrão)'
+                            : 'Traço: curva Bézier',
                       ),
                     ),
                     const PopupMenuItem(
@@ -1249,6 +1253,7 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
           maxScale: 4.0,
           boundaryMargin: const EdgeInsets.all(2000),
           constrained: false,
+          panEnabled: true,
           child: SizedBox(
             width: _kCanvasL,
             height: _kCanvasA,
