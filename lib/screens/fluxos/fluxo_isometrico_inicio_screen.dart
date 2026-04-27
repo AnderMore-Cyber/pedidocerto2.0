@@ -48,8 +48,17 @@ class _FluxoIsometricoInicioScreenState extends State<FluxoIsometricoInicioScree
     setState(() => _carregando = true);
     final admin = widget.usuarioLogado?.isAdministrador ?? false;
     try {
-      final r = await _repo.listar(apenasRascunhos: true, isAdministrador: admin);
-      final s = await _repo.listar(apenasRascunhos: false, isAdministrador: admin);
+      final uid = widget.usuarioLogado?.id;
+      final r = await _repo.listar(
+        apenasRascunhos: true,
+        isAdministrador: admin,
+        usuarioCadastroId: uid,
+      );
+      final s = await _repo.listar(
+        apenasRascunhos: false,
+        isAdministrador: admin,
+        usuarioCadastroId: uid,
+      );
       if (mounted) {
         setState(() {
           _rascunhos = r;
@@ -72,7 +81,7 @@ class _FluxoIsometricoInicioScreenState extends State<FluxoIsometricoInicioScree
     return FluxoPermissoes.podeExcluir(
       isAdministrador: u?.isAdministrador ?? false,
       meuId: u?.id,
-      criadorId: it.criadorId,
+      papel: it.papel,
     );
   }
 

@@ -33,14 +33,11 @@ class FluxoSetorPastaRepository {
 
   String? get _me => _c.auth.currentUser?.id;
 
+  /// Setores visíveis pelo RLS (próprios + do criador de fluxos em que o utilizador participa).
   Future<List<FluxoSetorRow>> listarSetores() async {
     final me = _me;
     if (me == null) return [];
-    final q = await _c
-        .from(_tSetor)
-        .select('id, nome, criado_em')
-        .eq('criador_id', me)
-        .order('nome');
+    final q = await _c.from(_tSetor).select('id, nome, criado_em').order('nome');
     final out = <FluxoSetorRow>[];
     for (final e in (q as List<dynamic>)) {
       final m = Map<String, dynamic>.from(e as Map);

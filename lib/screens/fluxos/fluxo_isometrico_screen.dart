@@ -91,6 +91,7 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
       final det = await _repo.obter(
         widget.fluxoId,
         isAdministrador: widget.isAdministrador,
+        usuarioCadastroId: widget.usuarioLogado?.id,
       );
       if (!mounted) return;
       if (det == null) {
@@ -104,18 +105,17 @@ class _FluxoIsometricoScreenState extends State<FluxoIsometricoScreen>
       final podeE = FluxoPermissoes.podeEditar(
         isAdministrador: u?.isAdministrador ?? false,
         meuId: u?.id,
-        criadorId: det.criadorId,
         papel: det.papel,
       );
       final podeExc = FluxoPermissoes.podeExcluir(
         isAdministrador: u?.isAdministrador ?? false,
         meuId: u?.id,
-        criadorId: det.criadorId,
+        papel: det.papel,
       );
       final geq = FluxoPermissoes.donoPodeGerirEquipe(
         isAdministrador: u?.isAdministrador ?? false,
         meuId: u?.id,
-        criadorId: det.criadorId,
+        papel: det.papel,
       );
       final nomeCriadorEq = await _resolverNomeCriadorParaEquipe(det.criadorId);
       if (!mounted) return;

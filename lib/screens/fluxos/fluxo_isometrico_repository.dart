@@ -78,6 +78,20 @@ class FluxoIsometricoRepository {
 
   String? get _me => _c.auth.currentUser?.id;
 
+  /// Filtro em `fluxo_isometrico_membro.usuario_id`: pode ser `auth.uid()` ou `public.usuarios.id`.
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> _aplicarFiltroMembroUsuario(
+    PostgrestFilterBuilder<List<Map<String, dynamic>>> q,
+    String authId,
+    String? usuarioCadastroId,
+  ) {
+    final a = authId.trim();
+    final p = usuarioCadastroId?.trim();
+    if (p != null && p.isNotEmpty && p.toLowerCase() != a.toLowerCase()) {
+      return q.or('usuario_id.eq.$a,usuario_id.eq.$p');
+    }
+    return q.eq('usuario_id', a);
+  }
+
   FluxoPapelEquipe _papel(String criadorId, String? me, bool? membroPodeEditar) {
     if (me == null) return FluxoPapelEquipe.leitor;
     if (criadorId == me) return FluxoPapelEquipe.dono;
@@ -90,6 +104,7 @@ class FluxoIsometricoRepository {
   Future<List<FluxoIsometricoListaItem>> listar({
     required bool apenasRascunhos,
     bool isAdministrador = false,
+    String? usuarioCadastroId,
   }) async {
     final me = _me;
     if (me == null) return [];
@@ -126,10 +141,11 @@ class FluxoIsometricoRepository {
         .eq('eh_rascunho', apenasRascunhos)
         .order('atualizado_em', ascending: false);
 
-    final membroQ = await _c
-        .from(_tMembro)
-        .select('fluxo_id, pode_editar')
-        .eq('usuario_id', me);
+    final membroQ = await _aplicarFiltroMembroUsuario(
+      _c.from(_tMembro).select('fluxo_id, pode_editar'),
+      me,
+      usuarioCadastroId,
+    );
 
     final membroPode = <String, bool>{};
     for (final e in (membroQ as List<dynamic>)) {
@@ -180,6 +196,7 @@ class FluxoIsometricoRepository {
   Future<FluxoIsometricoDetalhe?> obter(
     String fluxoId, {
     bool isAdministrador = false,
+    String? usuarioCadastroId,
   }) async {
     final me = _me;
     if (me == null) return null;
@@ -197,12 +214,11 @@ class FluxoIsometricoRepository {
     } else if (isAdministrador) {
       papel = FluxoPapelEquipe.editor;
     } else {
-      final mem = await _c
-          .from(_tMembro)
-          .select('pode_editar')
-          .eq('fluxo_id', fluxoId)
-          .eq('usuario_id', me)
-          .maybeSingle();
+      final mem = await _aplicarFiltroMembroUsuario(
+        _c.from(_tMembro).select('pode_editar').eq('fluxo_id', fluxoId),
+        me,
+        usuarioCadastroId,
+      ).maybeSingle();
       if (mem != null) {
         final pe = mem['pode_editar'] as bool? ?? true;
         papel = pe ? FluxoPapelEquipe.editor : FluxoPapelEquipe.leitor;
@@ -355,31 +371,31 @@ class FluxoPermissoes {
   static bool podeEditar({
     required bool isAdministrador,
     required String? meuId,
-    required String criadorId,
     required FluxoPapelEquipe papel,
   }) {
     if (isAdministrador) return true;
     if (meuId == null) return false;
-    if (meuId == criadorId) return true;
-    return papel == FluxoPapelEquipe.editor;
+    // Papel vem do servidor (dono / editor / leitor); não comparar `meuId` com `criador_id` (auth vs cadastro).
+    return papel == FluxoPapelEquipe.dono || papel == FluxoPapelEquipe.editor;
   }
 
   static bool podeExcluir({
     required bool isAdministrador,
     required String? meuId,
-    required String criadorId,
+    required FluxoPapelEquipe papel,
   }) {
     if (isAdministrador) return true;
     if (meuId == null) return false;
-    return meuId == criadorId;
+    return papel == FluxoPapelEquipe.dono || papel == FluxoPapelEquipe.editor;
   }
 
   static bool donoPodeGerirEquipe({
     required bool isAdministrador,
     required String? meuId,
-    required String criadorId,
+    required FluxoPapelEquipe papel,
   }) {
     if (isAdministrador) return true;
-    return meuId != null && meuId == criadorId;
+    if (meuId == null) return false;
+    return papel == FluxoPapelEquipe.dono;
   }
 }
