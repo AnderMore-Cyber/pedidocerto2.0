@@ -55,8 +55,7 @@ String _tituloHistoricoPdf(HistoricoAlteracaoLiminar h) {
   if (c == 'atendimento.transferir_pasta') {
     return 'Item solicitado · transferência de competência entre pastas';
   }
-  final emCump =
-      RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
+  final emCump = RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
   if (emCump != null) {
     return 'Trâmite | Pasta ${emCump.group(1)} | em cumprimento';
   }
@@ -95,8 +94,7 @@ PdfColor _corBarraLateralHistoricoPdf(HistoricoAlteracaoLiminar h) {
     return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(d));
   }
   if (RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').hasMatch(c)) {
-    final m =
-        RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
+    final m = RegExp(r'^fluxo\.pasta\.(\d+)\.em_cumprimento$').firstMatch(c);
     final n = int.tryParse(m?.group(1) ?? '');
     return PdfColor.fromInt(corPrimariaHistoricoPorPastaNumero(n));
   }
@@ -274,9 +272,9 @@ Future<Uint8List> gerarPdfLiminarResumo(
                 l.processoSigadoc.trim(),
               ),
             linha(
-                'Protocolos administrativos (por pasta)',
-                _protocolosAdministrativosPorPastaPdf(l),
-              ),
+              'Protocolos administrativos (por pasta)',
+              _protocolosAdministrativosPorPastaPdf(l),
+            ),
             linha(
                 'Processo judicial (CNJ)',
                 l.processoJudicial.trim().isEmpty
@@ -547,7 +545,7 @@ pw.Widget _blocoHistoricoPdf(HistoricoAlteracaoLiminar h, DateFormat dtf) {
         left: pw.BorderSide(color: corBarra, width: 3),
       ),
       color: PdfColors.white,
-      boxShadow: [
+      boxShadow: const [
         pw.BoxShadow(
           color: PdfColors.grey300,
           offset: PdfPoint(0, 1),
