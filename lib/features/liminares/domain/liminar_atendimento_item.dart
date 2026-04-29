@@ -174,6 +174,8 @@ class LiminarAtendimentoItem {
   LiminarAtendimentoItem({
     required this.id,
     required this.tipo,
+    /// Quando `false`, o item não entra na competência atual (ex.: após transferência para outra pasta).
+    this.competenciaAtiva = true,
     /// Quando preenchido (1–5), sobrescreve a pasta de competência padrão do [tipo].
     this.pastaCompetenciaNumero,
     this.coProcedimento,
@@ -199,6 +201,8 @@ class LiminarAtendimentoItem {
 
   final String id;
   final LiminarAtendimentoTipo tipo;
+  /// Quando `false`, mantido só para histórico após [copyNovaCompetenciaNaPasta].
+  final bool competenciaAtiva;
   /// Pasta de assessoramento efetiva (1–5); `null` = derivar do [tipo].
   final int? pastaCompetenciaNumero;
   final String? coProcedimento;
@@ -300,6 +304,7 @@ class LiminarAtendimentoItem {
     return <String, dynamic>{
       'id': id,
       'tipo': tipo.dbValue,
+      if (!competenciaAtiva) 'competencia_ativa': false,
       if (pastaCompetenciaNumero != null &&
           pastaCompetenciaNumero! >= 1 &&
           pastaCompetenciaNumero! <= 5)
@@ -337,9 +342,12 @@ class LiminarAtendimentoItem {
     final pcRaw = m['pasta_competencia_numero'];
     final pc = pcRaw is int ? pcRaw : int.tryParse(pcRaw?.toString() ?? '');
     final pastaOk = pc != null && pc >= 1 && pc <= 5 ? pc : null;
+    final ca = m['competencia_ativa'];
+    final ativa = ca == null ? true : ca == true;
     return LiminarAtendimentoItem(
       id: id,
       tipo: tipo,
+      competenciaAtiva: ativa,
       pastaCompetenciaNumero: pastaOk,
       coProcedimento: m['co_procedimento']?.toString(),
       noProcedimento: m['no_procedimento']?.toString(),
@@ -368,11 +376,71 @@ class LiminarAtendimentoItem {
   }
 
   /// Redireciona o item para outra pasta de assessoramento (1–5), p.ex. após transferência registrada no fluxo.
+  /// Mantém o mesmo [id]; congela a linha na pasta de origem após transferência.
+  LiminarAtendimentoItem copyMarcandoCompetenciaInativa() {
+    return LiminarAtendimentoItem(
+      id: id,
+      tipo: tipo,
+      competenciaAtiva: false,
+      pastaCompetenciaNumero: pastaCompetenciaNumero,
+      coProcedimento: coProcedimento,
+      noProcedimento: noProcedimento,
+      customProcedimentoId: customProcedimentoId,
+      customProcedimentoNome: customProcedimentoNome,
+      especialidadeId: especialidadeId,
+      especialidadeNome: especialidadeNome,
+      faixaConsulta: faixaConsulta,
+      cirurgiaDescricao: cirurgiaDescricao,
+      acolhimentoAreaTitulo: acolhimentoAreaTitulo,
+      acolhimentoSubitem: acolhimentoSubitem,
+      catmedCodigoSiag: catmedCodigoSiag,
+      catmedDescritivo: catmedDescritivo,
+      catmatCodigoItem: catmatCodigoItem,
+      catmatDescricaoItem: catmatDescricaoItem,
+      catmatCodigoPdm: catmatCodigoPdm,
+      catmatNomePdm: catmatNomePdm,
+      catmatCodigoNcm: catmatCodigoNcm,
+      homeCareJson: homeCareJson,
+      buscaLeitoJson: buscaLeitoJson,
+    );
+  }
+
+  /// Nova linha ativa na pasta de destino (novo [id]).
+  LiminarAtendimentoItem copyNovaCompetenciaNaPasta(int pastaNumero) {
+    assert(pastaNumero >= 1 && pastaNumero <= 5);
+    return LiminarAtendimentoItem(
+      id: const Uuid().v4(),
+      tipo: tipo,
+      competenciaAtiva: true,
+      pastaCompetenciaNumero: pastaNumero,
+      coProcedimento: coProcedimento,
+      noProcedimento: noProcedimento,
+      customProcedimentoId: customProcedimentoId,
+      customProcedimentoNome: customProcedimentoNome,
+      especialidadeId: especialidadeId,
+      especialidadeNome: especialidadeNome,
+      faixaConsulta: faixaConsulta,
+      cirurgiaDescricao: cirurgiaDescricao,
+      acolhimentoAreaTitulo: acolhimentoAreaTitulo,
+      acolhimentoSubitem: acolhimentoSubitem,
+      catmedCodigoSiag: catmedCodigoSiag,
+      catmedDescritivo: catmedDescritivo,
+      catmatCodigoItem: catmatCodigoItem,
+      catmatDescricaoItem: catmatDescricaoItem,
+      catmatCodigoPdm: catmatCodigoPdm,
+      catmatNomePdm: catmatNomePdm,
+      catmatCodigoNcm: catmatCodigoNcm,
+      homeCareJson: homeCareJson,
+      buscaLeitoJson: buscaLeitoJson,
+    );
+  }
+
   LiminarAtendimentoItem copyWithPastaCompetencia(int pastaNumero) {
     assert(pastaNumero >= 1 && pastaNumero <= 5);
     return LiminarAtendimentoItem(
       id: id,
       tipo: tipo,
+      competenciaAtiva: competenciaAtiva,
       pastaCompetenciaNumero: pastaNumero,
       coProcedimento: coProcedimento,
       noProcedimento: noProcedimento,
@@ -654,6 +722,12 @@ String detalheDescricaoLiminarItem(LiminarAtendimentoItem i) {
   }
 }
 
+List<LiminarAtendimentoItem> liminarItensCompetenciaAtivos(
+  List<LiminarAtendimentoItem> itens,
+) {
+  return [for (final i in itens) if (i.competenciaAtiva) i];
+}
+
 List<LiminarAtendimentoItem> parseAtendimentoItensJson(dynamic v) {
   if (v == null) return [];
   if (v is! List) return [];
@@ -674,6 +748,7 @@ List<Map<String, dynamic>> atendimentoItensToJson(List<LiminarAtendimentoItem> i
 /// Texto da coluna `especialidade` (somente consultas).
 String resumoEspecialidadesColuna(List<LiminarAtendimentoItem> items) {
   final nomes = items
+      .where((e) => e.competenciaAtiva)
       .where((e) => e.tipo == LiminarAtendimentoTipo.consulta)
       .map((e) => e.especialidadeNome?.trim())
       .where((s) => s != null && s.isNotEmpty)
@@ -686,6 +761,7 @@ String resumoEspecialidadesColuna(List<LiminarAtendimentoItem> items) {
 
 /// Texto da coluna `procedimento` (todos os itens, legível em listagem).
 String resumoProcedimentosColuna(List<LiminarAtendimentoItem> items) {
-  if (items.isEmpty) return '';
-  return items.map((e) => e.displayLabel).join(' | ');
+  final ativos = liminarItensCompetenciaAtivos(items);
+  if (ativos.isEmpty) return '';
+  return ativos.map((e) => e.displayLabel).join(' | ');
 }

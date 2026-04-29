@@ -279,6 +279,8 @@ class AlertaLiminar {
     required this.criadoEm,
     this.lido = false,
     this.liminarId,
+    /// UUID em `usuarios.id`. `null` = alerta geral (legado / fallback sem destinatários cadastrados).
+    this.destinatarioUsuarioId,
   });
 
   final String id;
@@ -288,6 +290,7 @@ class AlertaLiminar {
   final DateTime criadoEm;
   bool lido;
   final String? liminarId;
+  final String? destinatarioUsuarioId;
 }
 
 /// Entidade principal.

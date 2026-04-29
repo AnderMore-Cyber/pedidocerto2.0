@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
+import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/sis_liminar_visibilidade.dart';
@@ -47,10 +48,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   bool _prefsCarregadas = false;
   SisLiminarAcessoEfetivo? _acesso;
 
-  /// Visão direta de uma pasta (atalho em «Acessos»); sobrepõe a página atual.
+  /// Visão direta de uma pasta (atalhos na sidebar); sobrepõe a página atual.
   PastaAssessoramento? _atalhoPasta;
-  bool _acessosMenuExpandido = true;
+  bool _acessosAssessorExpandido = false;
+  bool _acessosSetorExpandido = false;
   List<LiminarSetor> _setoresMenu = const [];
+  /// Evita repetir o mesmo alerta em popups na sessão atual.
+  final Set<String> _alertasPopupExibidosNaSessao = {};
+  bool _dialogAlertaPopupAberto = false;
 
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
@@ -79,6 +84,16 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       _usuarioCache = widget.usuarioLogado;
       _carregarSetoresMenu();
     }
+    if (identical(oldWidget.repo, widget.repo)) {
+      final o =
+          oldWidget.repo.alertas.map((e) => '${e.id}:${e.lido}').join('|');
+      final n = widget.repo.alertas.map((e) => '${e.id}:${e.lido}').join('|');
+      if (o != n) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _mostrarProximoPopupAlertaSeAplicavel();
+        });
+      }
+    }
   }
 
   UsuarioModel? get _user => _usuarioCache ?? widget.usuarioLogado;
@@ -87,6 +102,58 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     final a = await SisLiminarAcessoEfetivo.resolver(_user);
     if (!mounted) return;
     setState(() => _acesso = a);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _mostrarProximoPopupAlertaSeAplicavel();
+    });
+  }
+
+  Future<void> _mostrarProximoPopupAlertaSeAplicavel() async {
+    if (!mounted || _acesso == null || _dialogAlertaPopupAberto) return;
+    final uid = _user?.id;
+    final verTodos = _acesso!.veTodasAsPastas;
+    final candidatos = widget.repo.alertas.where((a) {
+      if (a.lido) return false;
+      if (_alertasPopupExibidosNaSessao.contains(a.id)) return false;
+      return alertaLiminarVisivelParaUsuario(
+        a,
+        uid,
+        verTodosOsAlertas: verTodos,
+      );
+    }).toList()
+      ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
+    if (candidatos.isEmpty) return;
+    final a = candidatos.first;
+    _alertasPopupExibidosNaSessao.add(a.id);
+    _dialogAlertaPopupAberto = true;
+    if (!mounted) {
+      _dialogAlertaPopupAberto = false;
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(a.titulo),
+        content: SingleChildScrollView(child: Text(a.mensagem)),
+        actions: [
+          if (a.liminarId != null && a.liminarId!.trim().isNotEmpty)
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _abrirDetalhe(a.liminarId!.trim());
+              },
+              child: const Text('Abrir liminar'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+    _dialogAlertaPopupAberto = false;
+    if (mounted) {
+      await _mostrarProximoPopupAlertaSeAplicavel();
+    }
   }
 
   Future<void> _bootstrapPrefsEAcesso() async {
@@ -149,37 +216,77 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
   }
 
-  List<PastaAssessoramento> _pastasMenuAtalhos() {
+  Set<int> _numerosPastasAtalhoAssessor() {
     final a = _acesso;
-    if (a == null) return const [];
+    if (a == null) return const {};
     if (a.veTodasAsPastas) {
-      return PastaAssessoramento.values.toList();
+      return {for (final p in PastaAssessoramento.values) p.numero};
     }
-    final nums = a.pastasVinculoUsuario(_user?.id, _setoresMenu);
+    if (a.pastasVinculoForcado.isNotEmpty) {
+      if (a.simulacaoAtiva == SisLiminarSimulacaoPerfil.assessor) {
+        return a.pastasVinculoForcado;
+      }
+      return const {};
+    }
+    return pastasOndeUsuarioEhAssessor(_user?.id ?? '', _setoresMenu);
+  }
+
+  Set<int> _numerosPastasAtalhoSetor() {
+    final a = _acesso;
+    if (a == null) return const {};
+    if (a.veTodasAsPastas) {
+      return {for (final p in PastaAssessoramento.values) p.numero};
+    }
+    if (a.pastasVinculoForcado.isNotEmpty) {
+      if (a.simulacaoAtiva == SisLiminarSimulacaoPerfil.responsavelSetor) {
+        return a.pastasVinculoForcado;
+      }
+      return const {};
+    }
+    return pastasOndeUsuarioEhResponsavelSetor(_user?.id ?? '', _setoresMenu);
+  }
+
+  List<PastaAssessoramento> _pastasOrdenadas(Set<int> nums) {
     return [
       for (final p in PastaAssessoramento.values)
         if (nums.contains(p.numero)) p,
     ];
   }
 
+  bool _podeAbrirPastaNestePainel(PastaAssessoramento p, Set<int> numsPainel) {
+    final a = _acesso;
+    if (a == null) return false;
+    if (a.veTodasAsPastas) return true;
+    return numsPainel.contains(p.numero);
+  }
+
   void _fecharAtalhoPasta() => setState(() => _atalhoPasta = null);
 
-  Widget _painelAcessosRapido({required bool fecharDrawerAoEscolher}) {
+  Widget _painelAtalhosPastas({
+    required bool fecharDrawerAoEscolher,
+    required String storageKey,
+    required bool expandido,
+    required ValueChanged<bool> onExpandido,
+    required IconData icone,
+    required String titulo,
+    required Set<int> numerosPastas,
+    required String mensagemVazio,
+  }) {
+    final pastas = _pastasOrdenadas(numerosPastas);
+
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
-        key: const PageStorageKey<String>('sisliminar_acessos'),
+        key: PageStorageKey<String>(storageKey),
         maintainState: true,
-        initiallyExpanded: _acessosMenuExpandido,
-        onExpansionChanged: (aberto) =>
-            setState(() => _acessosMenuExpandido = aberto),
+        initiallyExpanded: expandido,
+        onExpansionChanged: onExpandido,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
         childrenPadding: const EdgeInsets.only(bottom: 6),
-        leading: const Icon(Icons.shortcut_outlined,
-            color: Colors.white70, size: 22),
-        title: const Text(
-          'Acessos',
-          style: TextStyle(
+        leading: Icon(icone, color: Colors.white70, size: 22),
+        title: Text(
+          titulo,
+          style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w700,
             fontSize: 14,
@@ -188,12 +295,11 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         iconColor: Colors.white70,
         collapsedIconColor: Colors.white70,
         children: [
-          if (_pastasMenuAtalhos().isEmpty)
+          if (pastas.isEmpty)
             ListTile(
               dense: true,
               title: Text(
-                'Nenhuma pasta vinculada ao seu usuário. '
-                'Gerente ou administrador vê todas; demais precisam de vínculo em Configurações (setores).',
+                mensagemVazio,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.65),
                   fontSize: 11.5,
@@ -202,7 +308,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
             )
           else
-            for (final p in _pastasMenuAtalhos())
+            for (final p in pastas)
               ListTile(
                 dense: true,
                 visualDensity: VisualDensity.compact,
@@ -224,14 +330,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ),
                 ),
                 onTap: () {
-                  if (_acesso == null ||
+                  if (!_podeAbrirPastaNestePainel(p, numerosPastas) ||
                       !usuarioPodeAcessarPastaSisLiminar(
                         usuario: _user,
                         pasta: p,
                         setores: _setoresMenu,
-                        veTodasOverride: _acesso!.veTodasAsPastas,
-                        vinculoPastasOverride: _acesso!
-                            .pastasVinculoUsuario(_user?.id, _setoresMenu),
+                        veTodasOverride: _acesso?.veTodasAsPastas,
+                        vinculoPastasOverride: _acesso
+                            ?.pastasVinculoUsuario(_user?.id, _setoresMenu),
                       )) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -248,6 +354,41 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
         ],
       ),
+    );
+  }
+
+  Widget _blocoAcessosSideMenu({required bool fecharDrawerAoEscolher}) {
+    final numsAss = _numerosPastasAtalhoAssessor();
+    final numsSet = _numerosPastasAtalhoSetor();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _painelAtalhosPastas(
+          fecharDrawerAoEscolher: fecharDrawerAoEscolher,
+          storageKey: 'sisliminar_acessos_assessor',
+          expandido: _acessosAssessorExpandido,
+          onExpandido: (v) => setState(() => _acessosAssessorExpandido = v),
+          icone: Icons.shortcut_outlined,
+          titulo: 'Acessos das pastas',
+          numerosPastas: numsAss,
+          mensagemVazio:
+              'Nenhuma pasta vinculada ao seu usuário como assessor da pasta. '
+              'Gerente ou administrador vê todas; demais precisam de vínculo em Configurações (setores).',
+        ),
+        _painelAtalhosPastas(
+          fecharDrawerAoEscolher: fecharDrawerAoEscolher,
+          storageKey: 'sisliminar_acessos_setor',
+          expandido: _acessosSetorExpandido,
+          onExpandido: (v) => setState(() => _acessosSetorExpandido = v),
+          icone: Icons.apartment_outlined,
+          titulo: 'Acessos do setor',
+          numerosPastas: numsSet,
+          mensagemVazio:
+              'Nenhuma pasta vinculada como responsável pelo setor. '
+              'Após o assessor enviar ao setor, use as pastas listadas aqui para as movimentações do setor — '
+              'o vínculo de responsável é feito em Configurações (setores).',
+        ),
+      ],
     );
   }
 
@@ -280,7 +421,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
 
     final narrow = MediaQuery.sizeOf(context).width < 760;
-    final naoLidos = widget.repo.alertasNaoLidos;
+    final naoLidos = widget.repo.alertasNaoLidosParaUsuario(
+      usuarioId: _user?.id,
+      administradorVeTodasPastas: _acesso!.veTodasAsPastas,
+    );
 
     Widget pageAtual() {
       switch (_index) {
@@ -310,7 +454,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             acesso: _acesso!,
           );
         case 4:
-          return SisLiminarAlertasPage(repo: widget.repo, onChanged: _refresh);
+          return SisLiminarAlertasPage(
+            repo: widget.repo,
+            onChanged: _refresh,
+            usuarioLogado: _user,
+            administradorVeTodasPastas: _acesso!.veTodasAsPastas,
+          );
         case 5:
           if (!_podeAcessarConfiguracoes) {
             return Center(
@@ -472,7 +621,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                             badge: naoLidos),
                         if (_podeAcessarConfiguracoes)
                           navItem(Icons.settings_outlined, 5, 'Configurações'),
-                        _painelAcessosRapido(fecharDrawerAoEscolher: true),
+                        _blocoAcessosSideMenu(fecharDrawerAoEscolher: true),
                       ],
                     ],
                   ),
@@ -678,7 +827,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                               if (_podeAcessarConfiguracoes)
                                 navItem(Icons.settings_outlined, 5,
                                     'Configurações'),
-                              _painelAcessosRapido(
+                              _blocoAcessosSideMenu(
                                   fecharDrawerAoEscolher: false),
                             ],
                           ],

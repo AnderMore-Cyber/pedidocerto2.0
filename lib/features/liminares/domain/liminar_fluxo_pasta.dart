@@ -82,12 +82,18 @@ class LiminarTrilhaPasta {
     this.tramiteSituacaoProcesso,
     this.tramiteObservacaoAssessor,
     this.tramiteObservacaoSetor,
+    this.tramiteUltimoEnvioVisivelTodosSetor,
+    List<String>? tramiteUltimoEnvioDestinatariosResponsavelIds,
     this.cumprimentoRegistradoEm,
     this.cumprimentoProtocoloResumo,
     List<ComunicacaoTrilhaEntrada>? comunicacaoLog,
     this.assessorDirecionadoUsuarioId,
     this.definirAssessorPastaDepois = false,
-  }) : comunicacaoLog = List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
+  })  : tramiteUltimoEnvioDestinatariosResponsavelIds =
+            List<String>.from(
+                tramiteUltimoEnvioDestinatariosResponsavelIds ?? const []),
+        comunicacaoLog =
+            List<ComunicacaoTrilhaEntrada>.from(comunicacaoLog ?? const []);
 
   /// Setor competente pode assumir o trâmite sem aguardar o envio do assessor (com confirmação e histórico).
   /// Falso quando já é a vez do setor após envio formal do assessor (`tramitePendencia == 'setor'`).
@@ -156,6 +162,12 @@ class LiminarTrilhaPasta {
   String? tramiteSituacaoProcesso;
   String? tramiteObservacaoAssessor;
   String? tramiteObservacaoSetor;
+
+  /// Último envio ao setor: visível para todos os responsáveis cadastrados (sem citação direcionada).
+  bool? tramiteUltimoEnvioVisivelTodosSetor;
+
+  /// Quando [tramiteUltimoEnvioVisivelTodosSetor] é false, UUIDs dos responsáveis citados explicitamente.
+  final List<String> tramiteUltimoEnvioDestinatariosResponsavelIds;
 
   /// Cumprimento protocolado **nesta pasta** (quando há várias pastas na liminar).
   DateTime? cumprimentoRegistradoEm;
@@ -548,46 +560,67 @@ String _desfechoPacienteLegendaPt(String? cod) {
   return c;
 }
 
-/// Linha para `insert` em `public.liminar_alertas` quando o setor confirma ter informado o assessor da pasta (após alta/óbito).
-Map<String, dynamic> liminarAlertaInformouAssessorPastaSupabaseRow({
+/// Linhas para `insert` em `public.liminar_alertas` quando o setor confirma ter informado o assessor da pasta (após alta/óbito).
+List<Map<String, dynamic>> liminarAlertasInformouAssessorPastaSupabaseRows({
   required String liminarId,
   required LiminarTrilhaPasta trilha,
   required String processoSigadoc,
   required String nomePaciente,
+  required List<LiminarSetor> setores,
 }) {
   final p = trilha.pasta;
-  return <String, dynamic>{
+  final titulo = '${p.tipoBadge}: assessor informado — $processoSigadoc';
+  final mensagem =
+      'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
+      'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
+      'Abra a liminar na aba «Fluxo e trâmites das pastas competentes» para manifestação de cumprimento parcial, se aplicável.';
+  final base = <String, dynamic>{
     'liminar_id': liminarId,
     'tipo_badge': p.tipoBadge,
-    'titulo': '${p.tipoBadge}: assessor informado — $processoSigadoc',
-    'mensagem':
-        'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
-        'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
-        'Abra a liminar na aba «Fluxo e trâmites das pastas competentes» para manifestação de cumprimento parcial, se aplicável.',
+    'titulo': titulo,
+    'mensagem': mensagem,
     'lido': false,
   };
+  final uids = usuarioIdsNotificacaoPasta(p, setores);
+  if (uids.isEmpty) {
+    return [base];
+  }
+  return [
+    for (final uid in uids)
+      <String, dynamic>{
+        ...base,
+        'usuario_destino_id': uid,
+      },
+  ];
 }
 
-/// Alerta em memória (mock), equivalente a [liminarAlertaInformouAssessorPastaSupabaseRow].
+/// Alerta em memória (mock), equivalente a uma linha de [liminarAlertasInformouAssessorPastaSupabaseRows].
 AlertaLiminar liminarAlertaInformouAssessorPastaInMemory({
   required String liminarId,
   required LiminarTrilhaPasta trilha,
   required String processoSigadoc,
   required String nomePaciente,
   required DateTime criadoEm,
+  String? destinatarioUsuarioId,
 }) {
   final p = trilha.pasta;
   final msg =
       'O setor registrou que informou o assessor da pasta (${p.tituloAmigavel}) sobre desfecho '
       'clínico: ${_desfechoPacienteLegendaPt(trilha.desfechoPacienteCodigo)} · paciente $nomePaciente. '
       'Abra a liminar na aba «Fluxo e trâmites das pastas competentes» para manifestação de cumprimento parcial, se aplicável.';
+  final suf = destinatarioUsuarioId?.trim().isNotEmpty == true
+      ? '-${destinatarioUsuarioId!.trim()}'
+      : '';
   return AlertaLiminar(
-    id: 'al-inf-$liminarId-${p.numero}-${criadoEm.millisecondsSinceEpoch}',
+    id: 'al-inf-$liminarId-${p.numero}$suf-${criadoEm.millisecondsSinceEpoch}',
     tipoBadge: p.tipoBadge,
     titulo: '${p.tipoBadge}: assessor informado — $processoSigadoc',
     mensagem: msg,
     criadoEm: criadoEm,
     liminarId: liminarId,
+    destinatarioUsuarioId: destinatarioUsuarioId?.trim().isNotEmpty == true
+        ? destinatarioUsuarioId!.trim()
+        : null,
   );
 }
 
@@ -740,4 +773,26 @@ String textoResumoCumprimentoPastas(List<LiminarTrilhaPasta> trilhas) {
       .map((t) =>
           '${t.pasta.tipoBadge} (${t.pasta.marcaDaguaAssessoramento}): ${t.situacaoCumprimento.labelPt}')
       .join('\n');
+}
+
+/// Destaque na lista da pasta (assessor): distribuição nova ou trâmite aguardando o assessor.
+bool liminarEmDestaqueAtencaoAssessorNaPasta(Liminar l, PastaAssessoramento pasta) {
+  LiminarTrilhaPasta? trilha;
+  for (final t in l.fluxoPastas) {
+    if (t.pasta == pasta) {
+      trilha = t;
+      break;
+    }
+  }
+  if (trilha == null) return false;
+  if (trilha.situacaoCumprimento == SituacaoGeralLiminar.cumprido) return false;
+  if (trilha.tramitePendencia == 'assessor') return true;
+  final pend = trilha.tramitePendencia?.trim() ?? '';
+  if (pend.isEmpty &&
+      trilha.alertaGeradoEm != null &&
+      trilha.tramiteSolicitacaoAoAssessorEm == null &&
+      trilha.tramiteUltimoEnvioAoSetorEm == null) {
+    return true;
+  }
+  return false;
 }

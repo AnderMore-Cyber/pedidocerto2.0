@@ -268,9 +268,17 @@ List<HistoricoDetalheItem> historicoDetalhesTramiteAssessorParaSetor({
   required String processoRef,
   required String situacaoProcesso,
   required String observacao,
+  required bool visivelTodoSetor,
+  required List<String> responsaveisCitadosNomes,
 }) {
+  final destino = visivelTodoSetor
+      ? 'Visível para todo o setor (todos os responsáveis cadastrados na pasta).'
+      : (responsaveisCitadosNomes.isEmpty
+          ? '—'
+          : 'Destinatários citados: ${responsaveisCitadosNomes.join('; ')}.');
   return [
     HistoricoDetalheItem(rotulo: 'Pasta', valor: '$pastaNumero · $tituloPasta'),
+    HistoricoDetalheItem(rotulo: 'Destino do envio', valor: destino),
     HistoricoDetalheItem(
         rotulo: 'SES-PRO / processo (referência)',
         valor: processoRef.trim().isEmpty ? '—' : processoRef.trim()),

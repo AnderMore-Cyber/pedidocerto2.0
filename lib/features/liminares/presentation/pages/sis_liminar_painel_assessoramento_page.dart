@@ -94,6 +94,8 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                 liminares: liminaresEscopo,
                 alertas: alertas,
                 liminarIdsEscopoAlertas: liminarIdsEscopoAlertas,
+                usuarioIdAlertas: usuarioLogado?.id,
+                administradorVeTodasPastasAlertas: acesso.veTodasAsPastas,
               );
               final kpis = veTodas
                   ? kpisFull

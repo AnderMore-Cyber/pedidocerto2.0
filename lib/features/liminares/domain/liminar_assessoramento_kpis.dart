@@ -1,3 +1,4 @@
+import 'liminar_alertas_visibilidade.dart';
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
 import 'liminar_rules.dart';
@@ -41,6 +42,8 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
   required List<Liminar> liminares,
   required List<AlertaLiminar> alertas,
   Set<String>? liminarIdsEscopoAlertas,
+  String? usuarioIdAlertas,
+  bool administradorVeTodasPastasAlertas = false,
 }) {
   final agora = DateTime.now();
   final limite30 = agora.subtract(const Duration(days: 30));
@@ -49,6 +52,13 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
     final badge = p.tipoBadge;
     return alertas.where((a) {
       if (a.lido || a.tipoBadge != badge) return false;
+      if (!alertaLiminarVisivelParaUsuario(
+        a,
+        usuarioIdAlertas,
+        verTodosOsAlertas: administradorVeTodasPastasAlertas,
+      )) {
+        return false;
+      }
       if (liminarIdsEscopoAlertas == null) return true;
       final id = a.liminarId?.trim();
       if (id == null || id.isEmpty) return false;

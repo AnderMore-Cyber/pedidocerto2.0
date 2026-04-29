@@ -231,6 +231,9 @@ class TramiteAssessorEnviarSetorDto {
     required this.processoRef,
     required this.situacaoProcesso,
     required this.observacao,
+    this.enviarVisivelTodoSetor = false,
+    this.destinatariosResponsavelUsuarioIds = const [],
+    this.destinatariosResponsavelNomes = const [],
   });
 
   final String liminarId;
@@ -240,6 +243,47 @@ class TramiteAssessorEnviarSetorDto {
   final String processoRef;
   final String situacaoProcesso;
   final String observacao;
+
+  /// Quando `true`, o envio fica visível a todos os responsáveis do setor na pasta (sem citação direcionada).
+  final bool enviarVisivelTodoSetor;
+
+  /// Subconjunto de UUIDs em [LiminarSetor.responsaveisSetorUsuarioIds] citados como destinatários.
+  /// Ignorado se [enviarVisivelTodoSetor] é `true`.
+  final List<String> destinatariosResponsavelUsuarioIds;
+
+  /// Nomes para o histórico (mesma ordem que [destinatariosResponsavelUsuarioIds]).
+  final List<String> destinatariosResponsavelNomes;
+}
+
+/// Define destino efetivo do envio ao setor conforme cadastro de responsáveis.
+({bool visivelTodos, List<String> destinatarioIds}) resolverDestinoEnvioAssessorAoSetor({
+  required List<String> responsaveisCadastradosIds,
+  required bool pedidoVisivelTodoSetor,
+  required List<String> pedidoDestinatariosIds,
+}) {
+  final resp = responsaveisCadastradosIds
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+  if (resp.isEmpty || pedidoVisivelTodoSetor) {
+    return (visivelTodos: true, destinatarioIds: <String>[]);
+  }
+  final set = pedidoDestinatariosIds
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toSet();
+  if (set.isEmpty) {
+    throw StateError(
+      'Selecione ao menos um responsável pelo setor ou marque «Visível para todo o setor».',
+    );
+  }
+  final respSet = resp.toSet();
+  for (final id in set) {
+    if (!respSet.contains(id)) {
+      throw StateError('Um dos responsáveis selecionados não pertence ao setor desta pasta.');
+    }
+  }
+  return (visivelTodos: false, destinatarioIds: set.toList());
 }
 
 /// Setor devolve ao assessor da pasta com observação.

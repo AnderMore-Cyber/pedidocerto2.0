@@ -841,7 +841,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }) {
     final theme = Theme.of(context);
     final itensVis = visaoIntegral
-        ? l.atendimentoItens
+        ? liminarItensCompetenciaAtivos(l.atendimentoItens)
         : filtrarItensPorPastas(l.atendimentoItens, pastasVis);
     final itensOrdenados = List<LiminarAtendimentoItem>.from(itensVis)
       ..sort((a, b) {
@@ -1218,6 +1218,16 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ],
           ),
           SizedBox(height: compacto ? 6 : 10),
+          Text(
+            'A competência ativa de cada item aparece na pasta indicada. '
+            'Assessores e responsáveis pelo setor podem transferir o item para outra pasta pelo ícone ao lado da sigla.',
+            style: TextStyle(
+              fontSize: compacto ? 10.5 : 11.5,
+              height: 1.25,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          SizedBox(height: compacto ? 6 : 8),
           if (itens.length > 1)
             ConstrainedBox(
               constraints: BoxConstraints(
@@ -1251,6 +1261,50 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               compacto: compacto,
               visaoIntegral: visaoIntegral,
             ),
+          if (visaoIntegral) ...[
+            Builder(
+              builder: (context) {
+                final histComp = liminar.atendimentoItens
+                    .where((i) => !i.competenciaAtiva)
+                    .toList();
+                if (histComp.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: EdgeInsets.only(top: compacto ? 8 : 10),
+                  child: Theme(
+                    data: theme.copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 4),
+                      title: Text(
+                        'Histórico de competência (itens transferidos)',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      children: [
+                        for (final hi in histComp)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              hi.displayLabel,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                            subtitle: Text(
+                              'Pasta ${pastaAssessoramentoDoItem(hi).numero} · competência anterior',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -1265,6 +1319,15 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     bool compacto = false,
     required bool visaoIntegral,
   }) {
+    final podeTransferir = !widget.somenteLeitura &&
+        !liminar.isCumprida &&
+        usuarioPodeTransferirCompetenciaDoItem(
+          perfil: widget.perfilSisLiminar,
+          usuarioId: widget.usuarioLogado?.id,
+          setores: setoresCache,
+          item: item,
+          pastasPermitidasOverride: widget.pastasPermitidasOverride,
+        );
     final p = pastaAssessoramentoDoItem(item);
     final setorRef = p.setorEncaminhamentoResolvido(setoresCache);
     return Material(
@@ -1334,7 +1397,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
-            if (visaoIntegral && !liminar.isCumprida) ...[
+            if (podeTransferir) ...[
               const SizedBox(width: 4),
               IconButton(
                 tooltip: 'Transferir item para outra pasta',

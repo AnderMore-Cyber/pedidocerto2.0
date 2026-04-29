@@ -71,6 +71,24 @@ bool perfilVeLiminarIntegral(SisLiminarPerfilOperador? perfil) {
       perfil == SisLiminarPerfilOperador.administrativo;
 }
 
+/// Transferência de competência do item: assessores e responsáveis da pasta do item, ou visão integral.
+bool usuarioPodeTransferirCompetenciaDoItem({
+  required SisLiminarPerfilOperador? perfil,
+  required String? usuarioId,
+  required List<LiminarSetor> setores,
+  required LiminarAtendimentoItem item,
+  Set<int>? pastasPermitidasOverride,
+}) {
+  if (!item.competenciaAtiva) return false;
+  if (perfilVeLiminarIntegral(perfil)) return true;
+  final uid = usuarioId?.trim();
+  if (uid == null || uid.isEmpty) return false;
+  final pNum = pastaAssessoramentoDoItem(item).numero;
+  final vinc =
+      pastasPermitidasOverride ?? pastasVinculoDiretoUsuario(uid, setores);
+  return vinc.contains(pNum);
+}
+
 /// Pastas (números 1–5) em que o usuário atua como assessor da pasta (cadastro de setores).
 Set<int> pastasOndeUsuarioEhAssessor(String usuarioId, List<LiminarSetor> setores) {
   final out = <int>{};
@@ -162,7 +180,9 @@ List<LiminarAtendimentoItem> filtrarItensPorPastas(
   if (pastasPermitidas.isEmpty) return [];
   return [
     for (final i in itens)
-      if (pastasPermitidas.contains(pastaAssessoramentoDoItem(i).numero)) i,
+      if (i.competenciaAtiva &&
+          pastasPermitidas.contains(pastaAssessoramentoDoItem(i).numero))
+        i,
   ];
 }
 

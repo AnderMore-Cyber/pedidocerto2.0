@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
+import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_fluxo_dtos.dart';
 import '../../domain/liminar_fluxo_pasta.dart';
@@ -50,6 +51,8 @@ class _SisLiminarTramitesPastasPanelState
   final Map<int, TextEditingController> _obsS = {};
   final Map<int, String> _epochMem = {};
   bool _busy = false;
+  final Map<int, bool> _envioTodoSetor = {};
+  final Map<int, Set<String>> _envioRespSelecionados = {};
 
   @override
   void initState() {
@@ -64,6 +67,8 @@ class _SisLiminarTramitesPastasPanelState
     if (oldWidget.liminar.id != widget.liminar.id) {
       _disposeControllers();
       _epochMem.clear();
+      _envioTodoSetor.clear();
+      _envioRespSelecionados.clear();
       _ensureControllers(widget.liminar);
       _aplicarEpoch(widget.liminar, forcar: true);
     } else {
@@ -87,14 +92,18 @@ class _SisLiminarTramitesPastasPanelState
       t.tramiteSolicitacaoAoAssessorEm?.millisecondsSinceEpoch ?? 0,
       t.tramiteUltimoEnvioAoSetorEm?.millisecondsSinceEpoch ?? 0,
       t.tramiteUltimoRetornoAoAssessorEm?.millisecondsSinceEpoch ?? 0,
+      (t.tramiteUltimoEnvioVisivelTodosSetor ?? false) ? 1 : 0,
+      t.tramiteUltimoEnvioDestinatariosResponsavelIds.join(','),
     ].join(':');
   }
 
   void _aplicarEpoch(Liminar l, {required bool forcar}) {
+    var mudouAlguma = forcar;
     for (final t in l.fluxoPastas) {
       final n = t.pasta.numero;
       final e = _epochTrilha(t);
       if (forcar || _epochMem[n] != e) {
+        mudouAlguma = true;
         _epochMem[n] = e;
         _proc[n]?.clear();
         _sit[n]?.clear();
@@ -102,6 +111,34 @@ class _SisLiminarTramitesPastasPanelState
         _obsS[n]?.clear();
       }
     }
+    if (mudouAlguma) {
+      _envioTodoSetor.clear();
+      _envioRespSelecionados.clear();
+    }
+  }
+
+  LiminarSetor? _setorDaPasta(List<LiminarSetor> setores, int pastaNumero) {
+    for (final s in setores) {
+      if (s.ativo && s.assessoramentoPasta == pastaNumero) return s;
+    }
+    return null;
+  }
+
+  void _garantirEstadoDestino(int n, LiminarSetor? setor) {
+    final ids = (setor?.responsaveisSetorUsuarioIds ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    _envioTodoSetor.putIfAbsent(n, () => ids.isEmpty);
+    _envioRespSelecionados.putIfAbsent(n, () => ids.toSet());
+  }
+
+  String? _nomeDeUsuarioLista(List<UsuarioModel> usuarios, String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final u in usuarios) {
+      if (u.id == id) return u.nome;
+    }
+    return null;
   }
 
   void _disposeControllers() {
@@ -203,10 +240,22 @@ class _SisLiminarTramitesPastasPanelState
 
     return Material(
       color: SisLiminarTheme.pageBg,
-      child: FutureBuilder<List<LiminarSetor>>(
-        future: widget.repo.listarSetoresLiminar(),
+      child: FutureBuilder<
+          ({
+            List<LiminarSetor> setores,
+            List<UsuarioModel> usuarios,
+          })>(
+        future: () async {
+          final setores = await widget.repo.listarSetoresLiminar();
+          final usuarios = await UsuarioRepository().getUsuarios();
+          return (setores: setores, usuarios: usuarios);
+        }(),
         builder: (context, snap) {
-          final setores = snap.data ?? const <LiminarSetor>[];
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final setores = snap.data!.setores;
+          final usuarios = snap.data!.usuarios;
           if (pastas.isEmpty) {
             final tinhaFluxo = l.fluxoPastas.isNotEmpty;
             return ListView(
@@ -537,6 +586,20 @@ class _SisLiminarTramitesPastasPanelState
                               true)
                             _linhaLeitura(theme, 'Observação (assessor)',
                                 t.tramiteObservacaoAssessor!),
+                          if (t.tramiteUltimoEnvioVisivelTodosSetor == true)
+                            _linhaLeitura(theme, 'Destino do envio',
+                                'Visível para todo o setor'),
+                          if (t.tramiteUltimoEnvioVisivelTodosSetor != true &&
+                              t.tramiteUltimoEnvioDestinatariosResponsavelIds
+                                  .isNotEmpty)
+                            _linhaLeitura(
+                              theme,
+                              'Responsáveis citados',
+                              t.tramiteUltimoEnvioDestinatariosResponsavelIds
+                                  .map((id) =>
+                                      _nomeDeUsuarioLista(usuarios, id) ?? id)
+                                  .join('; '),
+                            ),
                           const SizedBox(height: 10),
                         ],
                         if (t.tramiteObservacaoSetor?.trim().isNotEmpty ==
@@ -554,6 +617,113 @@ class _SisLiminarTramitesPastasPanelState
                               t.tramiteObservacaoSetor!),
                           const SizedBox(height: 10),
                         ],
+                        Builder(
+                          builder: (ctx) {
+                            final setorPasta = _setorDaPasta(setores, n);
+                            _garantirEstadoDestino(n, setorPasta);
+                            final respIds = (setorPasta
+                                        ?.responsaveisSetorUsuarioIds ??
+                                    const <String>[])
+                                .map((e) => e.trim())
+                                .where((e) => e.isNotEmpty)
+                                .toList();
+                            final todoSetor = _envioTodoSetor[n] == true ||
+                                respIds.isEmpty;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Destino do envio ao setor',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                if (respIds.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      'Nenhum responsável cadastrado para este setor nesta pasta — use Configurações do SisLiminar. '
+                                      'O sistema enviará como «visível para todo o setor».',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        height: 1.35,
+                                        color: Colors.orange.shade900,
+                                      ),
+                                    ),
+                                  )
+                                else ...[
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title:
+                                        const Text('Visível para todo o setor'),
+                                    subtitle: const Text(
+                                      'Todos os responsáveis cadastrados enxergam o trâmite nesta pasta; sem citação direcionada a nomes.',
+                                      style: TextStyle(fontSize: 11.5),
+                                    ),
+                                    value: todoSetor,
+                                    onChanged: ro
+                                        ? null
+                                        : (v) {
+                                            setState(() {
+                                              _envioTodoSetor[n] = v;
+                                              if (!v) {
+                                                _envioRespSelecionados[n] =
+                                                    Set<String>.from(respIds);
+                                              }
+                                            });
+                                          },
+                                  ),
+                                  if (!todoSetor) ...[
+                                    Text(
+                                      'Citar responsáveis (destinatários)',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w700),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    for (final uid in respIds)
+                                      CheckboxListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        value: _envioRespSelecionados[n]
+                                                ?.contains(uid) ??
+                                            false,
+                                        onChanged: ro
+                                            ? null
+                                            : (ck) {
+                                                setState(() {
+                                                  _envioRespSelecionados[n] ??=
+                                                      {};
+                                                  if (ck == true) {
+                                                    _envioRespSelecionados[n]!
+                                                        .add(uid);
+                                                  } else {
+                                                    _envioRespSelecionados[n]!
+                                                        .remove(uid);
+                                                  }
+                                                });
+                                              },
+                                        secondary: Icon(
+                                          Icons.person_pin_circle_outlined,
+                                          size: 22,
+                                          color: Colors.teal.shade800,
+                                        ),
+                                        title: Text(
+                                          _nomeDeUsuarioLista(
+                                                  usuarios, uid) ??
+                                              uid,
+                                          style: const TextStyle(fontSize: 13.5),
+                                        ),
+                                      ),
+                                  ],
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
                         Text(
                           'Novo envio ao setor',
                           style: theme.textTheme.labelLarge?.copyWith(
@@ -603,6 +773,21 @@ class _SisLiminarTramitesPastasPanelState
                               ehAssessor && (!notificado || pend == 'assessor'),
                           podeAssessor: false,
                           onSetor: () => _run(() async {
+                            final setorPasta = _setorDaPasta(setores, n);
+                            final respIds = (setorPasta
+                                        ?.responsaveisSetorUsuarioIds ??
+                                    const <String>[])
+                                .map((e) => e.trim())
+                                .where((e) => e.isNotEmpty)
+                                .toList();
+                            final todo = _envioTodoSetor[n] == true ||
+                                respIds.isEmpty;
+                            final sel = _envioRespSelecionados[n] ?? {};
+                            final idsOrd = sel.toList()..sort();
+                            final nomes = idsOrd
+                                .map((id) =>
+                                    _nomeDeUsuarioLista(usuarios, id) ?? id)
+                                .toList();
                             await widget.repo.tramitarAssessorEnviarAoSetor(
                               TramiteAssessorEnviarSetorDto(
                                 liminarId: l.id,
@@ -613,6 +798,11 @@ class _SisLiminarTramitesPastasPanelState
                                 processoRef: _proc[n]!.text,
                                 situacaoProcesso: _sit[n]!.text,
                                 observacao: _obsA[n]!.text,
+                                enviarVisivelTodoSetor: todo,
+                                destinatariosResponsavelUsuarioIds:
+                                    todo ? const [] : idsOrd,
+                                destinatariosResponsavelNomes:
+                                    todo ? const [] : nomes,
                               ),
                             );
                           }),

@@ -1,14 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
+import '../../domain/liminar_alertas_visibilidade.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 
 class SisLiminarAlertasPage extends StatefulWidget {
-  const SisLiminarAlertasPage({super.key, required this.repo, required this.onChanged});
+  const SisLiminarAlertasPage({
+    super.key,
+    required this.repo,
+    required this.onChanged,
+    this.usuarioLogado,
+    this.administradorVeTodasPastas = false,
+  });
 
   final LiminaresRepository repo;
   final VoidCallback onChanged;
+  final UsuarioModel? usuarioLogado;
+  final bool administradorVeTodasPastas;
 
   @override
   State<SisLiminarAlertasPage> createState() => _SisLiminarAlertasPageState();
@@ -20,11 +31,19 @@ class _SisLiminarAlertasPageState extends State<SisLiminarAlertasPage> {
 
   @override
   Widget build(BuildContext context) {
-    final list = widget.repo.alertas;
+    final visiveis = <AlertaLiminar>[
+      for (final a in widget.repo.alertas)
+        if (alertaLiminarVisivelParaUsuario(
+          a,
+          widget.usuarioLogado?.id,
+          verTodosOsAlertas: widget.administradorVeTodasPastas,
+        ))
+          a,
+    ];
     final filtrada = _filtroPasta == null
-        ? list
-        : list.where((a) => a.tipoBadge == _filtroPasta!.tipoBadge).toList();
-    final nao = list.where((a) => !a.lido).length;
+        ? visiveis
+        : visiveis.where((a) => a.tipoBadge == _filtroPasta!.tipoBadge).toList();
+    final nao = visiveis.where((a) => !a.lido).length;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -48,7 +67,11 @@ class _SisLiminarAlertasPageState extends State<SisLiminarAlertasPage> {
                   const Spacer(),
                   TextButton(
                     onPressed: () async {
-                      await widget.repo.marcarTodosAlertasLidos();
+                      await widget.repo.marcarTodosAlertasLidos(
+                        usuarioId: widget.usuarioLogado?.id,
+                        administradorVeTodasPastas:
+                            widget.administradorVeTodasPastas,
+                      );
                       widget.onChanged();
                       if (mounted) setState(() {});
                     },

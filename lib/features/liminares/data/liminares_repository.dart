@@ -20,9 +20,19 @@ abstract class LiminaresRepository {
 
   int get alertasNaoLidos;
 
+  /// Alertas não lidos que o usuário pode ver (respeita [AlertaLiminar.destinatarioUsuarioId]).
+  int alertasNaoLidosParaUsuario({
+    required String? usuarioId,
+    required bool administradorVeTodasPastas,
+  });
+
   Future<void> marcarAlertaLido(String id);
 
-  Future<void> marcarTodosAlertasLidos();
+  /// Marca como lidos apenas os alertas visíveis para [usuarioId] (exceto se [administradorVeTodasPastas]).
+  Future<void> marcarTodosAlertasLidos({
+    String? usuarioId,
+    bool administradorVeTodasPastas = false,
+  });
 
   Liminar? getById(String id);
 

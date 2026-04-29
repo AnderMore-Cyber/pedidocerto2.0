@@ -1072,9 +1072,34 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             ],
                           ),
                         ),
-                        for (final l in porChave[ch]!)
-                          Card(
+                        for (final l in (List<Liminar>.from(porChave[ch]!)
+                          ..sort((a, b) {
+                            final da = liminarEmDestaqueAtencaoAssessorNaPasta(
+                                a, widget.pasta);
+                            final db = liminarEmDestaqueAtencaoAssessorNaPasta(
+                                b, widget.pasta);
+                            if (da != db) return da ? -1 : 1;
+                            return _compareUrg(a, b, agora);
+                          })))
+                          Builder(
+                            builder: (ctx) {
+                              final destaque =
+                                  liminarEmDestaqueAtencaoAssessorNaPasta(
+                                      l, widget.pasta);
+                              return Card(
                             margin: const EdgeInsets.only(bottom: 8),
+                            elevation: destaque ? 1.5 : 0,
+                            color: destaque ? Colors.amber.shade50 : null,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: destaque
+                                  ? BorderSide(
+                                      color: Colors.amber.shade700, width: 2)
+                                  : BorderSide(
+                                      color: Colors.black12.withValues(
+                                          alpha: 0.06),
+                                    ),
+                            ),
                             child: InkWell(
                               onTap: () => widget.onAbrirLiminar(l.id),
                               child: Padding(
@@ -1115,6 +1140,35 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                               ],
                                             ],
                                           ),
+                                          if (destaque) ...[
+                                            const SizedBox(height: 6),
+                                            Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.amber.shade200
+                                                      .withValues(alpha: 0.55),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                      color: Colors
+                                                          .amber.shade800),
+                                                ),
+                                                child: Text(
+                                                  'Aguarda ação do assessor nesta pasta',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Colors.amber.shade900,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                           const SizedBox(height: 4),
                                           Text(
                                             '${l.nomePaciente} · Comarca ${l.comarca.trim()}',
@@ -1169,6 +1223,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 ),
                               ),
                             ),
+                              );
+                            },
                           ),
                       ],
                   ],

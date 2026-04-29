@@ -98,6 +98,27 @@ enum PastaAssessoramento {
   }
 }
 
+/// Assessores da pasta e responsáveis pelos setores vinculados a [p] (`usuarios.id`).
+Set<String> usuarioIdsNotificacaoPasta(
+  PastaAssessoramento p,
+  List<LiminarSetor> setores,
+) {
+  final u = <String>{};
+  for (final s in setores) {
+    if (!s.ativo) continue;
+    if (s.assessoramentoPasta != p.numero) continue;
+    for (final id in s.assessoresPastaUsuarioIds) {
+      final t = id.trim();
+      if (t.isNotEmpty) u.add(t);
+    }
+    for (final id in s.responsaveisSetorUsuarioIds) {
+      final t = id.trim();
+      if (t.isNotEmpty) u.add(t);
+    }
+  }
+  return u;
+}
+
 /// Pasta de assessoramento correspondente ao tipo do item (1:1), salvo [LiminarAtendimentoItem.pastaCompetenciaNumero].
 PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
   final o = i.pastaCompetenciaNumero;
@@ -128,6 +149,7 @@ PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
 }
 
 void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramento> out) {
+  if (!i.competenciaAtiva) return;
   final o = i.pastaCompetenciaNumero;
   if (o != null && o >= 1 && o <= 5) {
     for (final p in PastaAssessoramento.values) {
@@ -250,18 +272,64 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   List<LiminarSetor> setores = const [],
 }) {
   if (pastas.isEmpty) return [];
+  final out = <Map<String, dynamic>>[];
+  for (final p in pastas) {
+    final base = <String, dynamic>{
+      'liminar_id': liminarId,
+      'tipo_badge': p.tipoBadge,
+      'titulo': p.tituloAlertaNovoCadastro(),
+      'mensagem': p.mensagemAlertaNovoCadastro(
+        refIdentificacaoLiminar: refIdentificacaoLiminar,
+        nomePaciente: nomePaciente,
+        setores: setores,
+      ),
+      'lido': false,
+    };
+    final uids = usuarioIdsNotificacaoPasta(p, setores);
+    if (uids.isEmpty) {
+      out.add(base);
+    } else {
+      for (final uid in uids) {
+        out.add({
+          ...base,
+          'usuario_destino_id': uid,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/// Alertas ao concluir transferência de competência de um item para [pastaDestino].
+List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRows({
+  required String liminarId,
+  required PastaAssessoramento pastaDestino,
+  required String refIdentificacaoLiminar,
+  required String nomePaciente,
+  required String itemResumo,
+  required String usuarioTransferiuNome,
+  required List<LiminarSetor> setores,
+}) {
+  final titulo = 'Competência transferida · ${pastaDestino.tipoBadge}';
+  final msg =
+      '${refIdentificacaoLiminar.trim()} — ${nomePaciente.trim()}: o item «${itemResumo.trim()}» passou a esta pasta '
+      '(transferência registrada por ${usuarioTransferiuNome.trim()}).';
+  final base = <String, dynamic>{
+    'liminar_id': liminarId,
+    'tipo_badge': pastaDestino.tipoBadge,
+    'titulo': titulo,
+    'mensagem': msg,
+    'lido': false,
+  };
+  final uids = usuarioIdsNotificacaoPasta(pastaDestino, setores);
+  if (uids.isEmpty) {
+    return [base];
+  }
   return [
-    for (final p in pastas)
+    for (final uid in uids)
       <String, dynamic>{
-        'liminar_id': liminarId,
-        'tipo_badge': p.tipoBadge,
-        'titulo': p.tituloAlertaNovoCadastro(),
-        'mensagem': p.mensagemAlertaNovoCadastro(
-          refIdentificacaoLiminar: refIdentificacaoLiminar,
-          nomePaciente: nomePaciente,
-          setores: setores,
-        ),
-        'lido': false,
+        ...base,
+        'usuario_destino_id': uid,
       },
   ];
 }

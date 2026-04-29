@@ -9,6 +9,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_historico_detalhes.dart';
+import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
@@ -91,6 +92,18 @@ class LiminaresMockRepository implements LiminaresRepository {
   int get alertasNaoLidos => _alertas.where((a) => !a.lido).length;
 
   @override
+  int alertasNaoLidosParaUsuario({
+    required String? usuarioId,
+    required bool administradorVeTodasPastas,
+  }) {
+    return contarAlertasNaoLidosVisiveis(
+      _alertas,
+      usuarioId,
+      verTodosOsAlertas: administradorVeTodasPastas,
+    );
+  }
+
+  @override
   Future<void> marcarAlertaLido(String id) async {
     for (final a in _alertas) {
       if (a.id == id) {
@@ -102,9 +115,19 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
-  Future<void> marcarTodosAlertasLidos() async {
+  Future<void> marcarTodosAlertasLidos({
+    String? usuarioId,
+    bool administradorVeTodasPastas = false,
+  }) async {
     for (final a in _alertas) {
-      a.lido = true;
+      if (a.lido) continue;
+      if (alertaLiminarVisivelParaUsuario(
+        a,
+        usuarioId,
+        verTodosOsAlertas: administradorVeTodasPastas,
+      )) {
+        a.lido = true;
+      }
     }
     _notify();
   }
@@ -548,27 +571,43 @@ class LiminaresMockRepository implements LiminaresRepository {
               '$refFluxo: use Liminares para abrir o processo e registrar o recebimento.',
           criadoEm: agoraCad,
           liminarId: id,
+          destinatarioUsuarioId: dto.assessorJuridicoId?.trim().isNotEmpty == true
+              ? dto.assessorJuridicoId!.trim()
+              : null,
         ),
       );
     }
     final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+    final nomePacienteAlerta = pac.nomeCompleto;
     var seq = 0;
     for (final p in pastasCad) {
-      _alertas.insert(
-        0,
-        AlertaLiminar(
-          id: 'al-${p.tipoBadge}-$id-${seq++}',
-          tipoBadge: p.tipoBadge,
-          titulo: p.tituloAlertaNovoCadastro(),
-          mensagem: p.mensagemAlertaNovoCadastro(
-            refIdentificacaoLiminar: refFluxo,
-            nomePaciente: pac.nomeCompleto,
-            setores: setoresAlerta,
+      final uids = usuarioIdsNotificacaoPasta(p, setoresAlerta);
+      void ins({String? dest}) {
+        _alertas.insert(
+          0,
+          AlertaLiminar(
+            id: 'al-${p.tipoBadge}-$id-${seq++}',
+            tipoBadge: p.tipoBadge,
+            titulo: p.tituloAlertaNovoCadastro(),
+            mensagem: p.mensagemAlertaNovoCadastro(
+              refIdentificacaoLiminar: refFluxo,
+              nomePaciente: nomePacienteAlerta,
+              setores: setoresAlerta,
+            ),
+            criadoEm: agoraCad,
+            liminarId: id,
+            destinatarioUsuarioId: dest,
           ),
-          criadoEm: agoraCad,
-          liminarId: id,
-        ),
-      );
+        );
+      }
+
+      if (uids.isEmpty) {
+        ins();
+      } else {
+        for (final uid in uids) {
+          ins(dest: uid);
+        }
+      }
     }
     _items.insert(0, l);
     _syncStatuses();
@@ -1393,16 +1432,34 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     if (dto.acao == AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho) {
-      _alertas.insert(
-        0,
-        liminarAlertaInformouAssessorPastaInMemory(
-          liminarId: l.id,
-          trilha: trilha,
-          processoSigadoc: l.processoSigadoc,
-          nomePaciente: l.nomePaciente,
-          criadoEm: agora,
-        ),
-      );
+      final setoresInf = await listarSetoresLiminar(apenasAtivos: true);
+      final uids = usuarioIdsNotificacaoPasta(trilha.pasta, setoresInf);
+      if (uids.isEmpty) {
+        _alertas.insert(
+          0,
+          liminarAlertaInformouAssessorPastaInMemory(
+            liminarId: l.id,
+            trilha: trilha,
+            processoSigadoc: l.processoSigadoc,
+            nomePaciente: l.nomePaciente,
+            criadoEm: agora,
+          ),
+        );
+      } else {
+        for (final uid in uids) {
+          _alertas.insert(
+            0,
+            liminarAlertaInformouAssessorPastaInMemory(
+              liminarId: l.id,
+              trilha: trilha,
+              processoSigadoc: l.processoSigadoc,
+              nomePaciente: l.nomePaciente,
+              criadoEm: agora,
+              destinatarioUsuarioId: uid,
+            ),
+          );
+        }
+      }
     }
     _syncStatuses();
     _notify();
@@ -1585,6 +1642,41 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (proc.isEmpty && sit.isEmpty && obs.isEmpty) {
       throw StateError('Preencha processo, situação do processo ou observação.');
     }
+    final setores = await listarSetoresLiminar(apenasAtivos: true);
+    LiminarSetor? setorPasta;
+    for (final s in setores) {
+      if (s.ativo && s.assessoramentoPasta == dto.pastaNumero) {
+        setorPasta = s;
+        break;
+      }
+    }
+    final respCad = setorPasta?.responsaveisSetorUsuarioIds ?? const <String>[];
+    final destino = resolverDestinoEnvioAssessorAoSetor(
+      responsaveisCadastradosIds: respCad,
+      pedidoVisivelTodoSetor: dto.enviarVisivelTodoSetor,
+      pedidoDestinatariosIds: dto.destinatariosResponsavelUsuarioIds,
+    );
+    final nomesHist = <String>[];
+    if (!destino.visivelTodos) {
+      for (final id in destino.destinatarioIds) {
+        var nome = id;
+        final pedIds = dto.destinatariosResponsavelUsuarioIds;
+        final pedNomes = dto.destinatariosResponsavelNomes;
+        for (var i = 0; i < pedIds.length; i++) {
+          if (pedIds[i].trim() == id &&
+              i < pedNomes.length &&
+              pedNomes[i].trim().isNotEmpty) {
+            nome = pedNomes[i].trim();
+            break;
+          }
+        }
+        nomesHist.add(nome);
+      }
+    }
+    trilha.tramiteUltimoEnvioVisivelTodosSetor = destino.visivelTodos;
+    trilha.tramiteUltimoEnvioDestinatariosResponsavelIds.clear();
+    trilha.tramiteUltimoEnvioDestinatariosResponsavelIds
+        .addAll(destino.destinatarioIds);
     trilha.tramiteProcessoRef = proc;
     trilha.tramiteSituacaoProcesso = sit;
     trilha.tramiteObservacaoAssessor = obs;
@@ -1613,13 +1705,17 @@ class LiminaresMockRepository implements LiminaresRepository {
             : null,
         campo: 'tramite.pasta.${dto.pastaNumero}.assessor_para_setor',
         valorAnterior: '—',
-        valorNovo: 'Assessor encaminhou ao setor responsável com dados do processo.',
+        valorNovo: destino.visivelTodos
+            ? 'Assessor encaminhou ao setor (visível para todo o setor).'
+            : 'Assessor encaminhou ao setor com responsáveis citados no detalhe do histórico.',
         detalhes: historicoDetalhesTramiteAssessorParaSetor(
           pastaNumero: dto.pastaNumero,
           tituloPasta: trilha.pasta.tituloAmigavel,
           processoRef: proc,
           situacaoProcesso: sit,
           observacao: obs,
+          visivelTodoSetor: destino.visivelTodos,
+          responsaveisCitadosNomes: nomesHist,
         ),
       ),
     );
@@ -1731,22 +1827,29 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (liIdx < 0) throw StateError('Liminar não encontrada.');
     final l = _items[liIdx];
     var idx = -1;
+    LiminarAtendimentoItem? itemAtivo;
     for (var i = 0; i < l.atendimentoItens.length; i++) {
-      if (l.atendimentoItens[i].id == itemId) {
+      final it = l.atendimentoItens[i];
+      if (it.id == itemId && it.competenciaAtiva) {
         idx = i;
+        itemAtivo = it;
         break;
       }
     }
-    if (idx < 0) throw StateError('Item não encontrado nesta liminar.');
-    final item = l.atendimentoItens[idx];
+    if (idx < 0 || itemAtivo == null) {
+      throw StateError('Item ativo não encontrado nesta liminar.');
+    }
+    final item = itemAtivo;
     final origPasta = pastaAssessoramentoDoItem(item);
     final destEnum = PastaAssessoramento.values
         .firstWhere((p) => p.numero == pastaDestinoNumero);
     if (origPasta.numero == pastaDestinoNumero) {
       throw StateError('O item já está vinculado a esta pasta.');
     }
+    final novoItem = item.copyNovaCompetenciaNaPasta(pastaDestinoNumero);
     final novos = List<LiminarAtendimentoItem>.from(l.atendimentoItens);
-    novos[idx] = item.copyWithPastaCompetencia(pastaDestinoNumero);
+    novos[idx] = item.copyMarcandoCompetenciaInativa();
+    novos.add(novoItem);
     final pastas =
         pastasAssessoramentoParaItensEComponente(novos, l.componente);
     final refTrilha = l.registradoEm ?? l.dataRecebimento;
@@ -1776,12 +1879,42 @@ class LiminaresMockRepository implements LiminaresRepository {
           tituloPastaOrigem: origPasta.tituloAmigavel,
           pastaDestino: destEnum.numero,
           tituloPastaDestino: destEnum.tituloAmigavel,
-          itemResumo: item.displayLabel,
+          itemResumo: novoItem.displayLabel,
           justificativa: j,
         ),
       ),
     );
     l2.situacaoGeral = situacaoGeralAgregadaDasPastas(l2.fluxoPastas);
+    final setoresTx = await listarSetoresLiminar(apenasAtivos: true);
+    final refLim = l2.processoJudicial.trim().isNotEmpty
+        ? l2.processoJudicial.trim()
+        : l2.nomePaciente.trim();
+    final uidsTx = usuarioIdsNotificacaoPasta(destEnum, setoresTx);
+    void insTx({String? dest}) {
+      _alertas.insert(
+        0,
+        AlertaLiminar(
+          id:
+              'al-tx-${l2.id}-${dest ?? 'all'}-${agora.millisecondsSinceEpoch}',
+          tipoBadge: destEnum.tipoBadge,
+          titulo: 'Competência transferida · ${destEnum.tipoBadge}',
+          mensagem:
+              '$refLim — ${l2.nomePaciente}: o item «${novoItem.displayLabel}» passou a esta pasta '
+              '(transferência registrada por ${usuarioNome.trim()}).',
+          criadoEm: agora,
+          liminarId: l2.id,
+          destinatarioUsuarioId: dest,
+        ),
+      );
+    }
+
+    if (uidsTx.isEmpty) {
+      insTx();
+    } else {
+      for (final uid in uidsTx) {
+        insTx(dest: uid);
+      }
+    }
     _items[liIdx] = l2;
     _syncStatuses();
     _notify();

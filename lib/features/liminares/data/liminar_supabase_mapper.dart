@@ -155,6 +155,13 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       tramiteSituacaoProcesso: m['tramite_situacao_processo']?.toString(),
       tramiteObservacaoAssessor: m['tramite_observacao_assessor']?.toString(),
       tramiteObservacaoSetor: m['tramite_observacao_setor']?.toString(),
+      tramiteUltimoEnvioVisivelTodosSetor: () {
+        final v = m['tramite_ultimo_envio_visivel_todos_setor'];
+        if (v == null) return null;
+        return v == true;
+      }(),
+      tramiteUltimoEnvioDestinatariosResponsavelIds: _parseStringList(
+          m['tramite_ultimo_envio_destinatarios_responsavel_ids']),
       cumprimentoRegistradoEm: _parseTs(m['cumprimento_registrado_em']),
       cumprimentoProtocoloResumo: m['cumprimento_protocolo_resumo']?.toString(),
       comunicacaoLog: _parseComunicacaoLog(m['comunicacao_log']),
@@ -300,6 +307,12 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
           'tramite_observacao_assessor': t.tramiteObservacaoAssessor!.trim(),
         if (t.tramiteObservacaoSetor?.trim().isNotEmpty == true)
           'tramite_observacao_setor': t.tramiteObservacaoSetor!.trim(),
+        if (t.tramiteUltimoEnvioVisivelTodosSetor != null)
+          'tramite_ultimo_envio_visivel_todos_setor':
+              t.tramiteUltimoEnvioVisivelTodosSetor,
+        if (t.tramiteUltimoEnvioDestinatariosResponsavelIds.isNotEmpty)
+          'tramite_ultimo_envio_destinatarios_responsavel_ids':
+              t.tramiteUltimoEnvioDestinatariosResponsavelIds,
         if (t.cumprimentoRegistradoEm != null)
           'cumprimento_registrado_em': t.cumprimentoRegistradoEm!.toUtc().toIso8601String(),
         if (t.cumprimentoProtocoloResumo?.trim().isNotEmpty == true)
@@ -765,5 +778,6 @@ AlertaLiminar alertaFromSupabaseRow(Map<String, dynamic> row) {
     criadoEm: criado,
     lido: row['lido'] == true,
     liminarId: row['liminar_id']?.toString(),
+    destinatarioUsuarioId: row['usuario_destino_id']?.toString(),
   );
 }

@@ -1,3 +1,4 @@
+import 'liminar_alertas_visibilidade.dart';
 import 'liminar_models.dart';
 
 /// KPI tocável no dashboard: ao selecionar, pastas e painéis usam só liminares deste recorte.
@@ -61,13 +62,22 @@ List<Liminar> liminaresAposFiltroKpi(
   List<Liminar> todos,
   DashboardKpiFiltro filtro,
   DateTime agora,
-  List<AlertaLiminar> alertas,
-) {
+  List<AlertaLiminar> alertas, {
+  String? usuarioIdAlertas,
+  bool administradorVeTodasPastasAlertas = false,
+}) {
   if (filtro == DashboardKpiFiltro.nenhum) return todos;
 
   final idsComAlertaNaoLido = <String>{
     for (final a in alertas)
-      if (!a.lido && a.liminarId != null && a.liminarId!.trim().isNotEmpty)
+      if (!a.lido &&
+          a.liminarId != null &&
+          a.liminarId!.trim().isNotEmpty &&
+          alertaLiminarVisivelParaUsuario(
+            a,
+            usuarioIdAlertas,
+            verTodosOsAlertas: administradorVeTodasPastasAlertas,
+          ))
         a.liminarId!.trim(),
   };
 

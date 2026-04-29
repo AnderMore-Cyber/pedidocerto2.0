@@ -7,6 +7,7 @@ import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
+import '../../domain/liminar_alertas_visibilidade.dart';
 import '../../domain/liminar_dashboard_kpi_filter.dart';
 import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_models.dart';
@@ -55,10 +56,16 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final agora = DateTime.now();
     final todos = widget.repo.all;
     final alertasRepo = widget.repo.alertas;
-    final naoLidos = widget.repo.alertasNaoLidos;
-
-    final filtrados =
-        liminaresAposFiltroKpi(todos, _filtroKpi, agora, alertasRepo);
+    final verTodos = widget.acesso.veTodasAsPastas;
+    final uid = widget.usuarioLogado?.id;
+    final filtrados = liminaresAposFiltroKpi(
+      todos,
+      _filtroKpi,
+      agora,
+      alertasRepo,
+      usuarioIdAlertas: uid,
+      administradorVeTodasPastasAlertas: verTodos,
+    );
     /// Com filtro ativo, os KPI usam o mesmo recorte das pastas / listas (coerência visual).
     final mPainel = computeDashboardMetrics(
       _filtroKpi == DashboardKpiFiltro.nenhum ? todos : filtrados,
@@ -68,19 +75,27 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
         ? null
         : filtrados.map((l) => l.id).toSet();
     final naoLidosNoRecorte = _filtroKpi == DashboardKpiFiltro.nenhum
-        ? naoLidos
-        : alertasRepo
-            .where((a) {
-              if (a.lido) return false;
-              final id = a.liminarId?.trim();
-              if (id == null || id.isEmpty) return false;
-              return escopoAlertas!.contains(id);
-            })
-            .length;
+        ? widget.repo.alertasNaoLidosParaUsuario(
+            usuarioId: uid,
+            administradorVeTodasPastas: verTodos,
+          )
+        : contarAlertasNaoLidosVisiveis(
+            alertasRepo
+                .where((a) {
+                  final id = a.liminarId?.trim();
+                  if (id == null || id.isEmpty) return false;
+                  return escopoAlertas!.contains(id);
+                })
+                .toList(),
+            uid,
+            verTodosOsAlertas: verTodos,
+          );
     final kpisPastas = computeKpisPastasAssessoramento(
       liminares: filtrados,
       alertas: alertasRepo,
       liminarIdsEscopoAlertas: escopoAlertas,
+      usuarioIdAlertas: uid,
+      administradorVeTodasPastasAlertas: verTodos,
     );
 
     final idsFiltrados = filtrados.map((l) => l.id).toSet();
@@ -155,7 +170,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _dashboardCabecalho(context, agora, todos.length, naoLidos),
+                _dashboardCabecalho(context, agora, todos.length, naoLidosNoRecorte),
                 if (widget.usuarioLogado?.sisLiminarAltaGestaoModulo == true ||
                     widget.acesso.simulacaoAtiva ==
                         SisLiminarSimulacaoPerfil.altaGestao) ...[
