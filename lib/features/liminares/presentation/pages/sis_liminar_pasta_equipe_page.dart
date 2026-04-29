@@ -60,6 +60,157 @@ String _resumoObjetoLiminar(Liminar l) {
   return NaturezaLiminar.fromDb(l.natureza).labelPt;
 }
 
+/// Carga de trabalho nesta competência (`statusParaExibicao`).
+class _KpiCargaCompetencia {
+  const _KpiCargaCompetencia({
+    required this.total,
+    required this.cumpridas,
+    required this.emAtraso,
+  });
+
+  final int total;
+  final int cumpridas;
+  final int emAtraso;
+
+  int get percentualCumpridas =>
+      total <= 0 ? 0 : ((100 * cumpridas / total).round());
+}
+
+_KpiCargaCompetencia _kpisLiminarLista(
+    Iterable<Liminar> lista, DateTime agora,) {
+  var total = 0;
+  var cumpridas = 0;
+  var atrasadas = 0;
+  for (final l in lista) {
+    total++;
+    final st = statusParaExibicao(l, agora);
+    if (st == StatusLiminar.cumprida) cumpridas++;
+    if (st == StatusLiminar.atrasada) atrasadas++;
+  }
+  return _KpiCargaCompetencia(
+    total: total,
+    cumpridas: cumpridas,
+    emAtraso: atrasadas,
+  );
+}
+
+List<Liminar> _liminaresDirecionadasAoAssessor(
+  List<Liminar> liminares,
+  PastaAssessoramento pasta,
+  String usuarioId,
+) =>
+    liminares.where((l) => _chaveAgrupamento(l, pasta) == usuarioId).toList();
+
+/// Indica que a competência já envolveu o setor (além do assessor), para KPI de responsáveis
+/// quando não há citação explícita no último envio.
+bool _setorJaEngajadoNaTrilha(LiminarTrilhaPasta t) {
+  if (t.encaminhouAoSetorEm != null) return true;
+  if (t.tramiteUltimoEnvioAoSetorEm != null) return true;
+  if (t.setorRecebeuEm != null) return true;
+  if (t.setorManifestouEm != null) return true;
+  final p = t.tramitePendencia?.trim().toLowerCase();
+  if (p == 'setor') return true;
+  return false;
+}
+
+/// Filas do setor: destinatários explícitos no último envio; senão «visível a todo o setor»;
+/// senão, se o setor já foi mobilizado nesta trilha (encaminhamento, trâmite, recebimento,
+/// manifestação ou pendência no setor), conta para todos os responsáveis cadastrados.
+List<Liminar> _liminaresNaFilaDoResponsavelSetor(
+  List<Liminar> recorte,
+  PastaAssessoramento pasta,
+  String usuarioId,
+  LiminarSetor? setorPasta,
+) {
+  if (setorPasta == null) return const [];
+  final uid = usuarioId.trim();
+  if (uid.isEmpty) return const [];
+  final cad = setorPasta.responsaveisSetorUsuarioIds
+      .map((x) => x.trim())
+      .where((x) => x.isNotEmpty)
+      .toSet();
+  if (!cad.contains(uid)) return const [];
+
+  final out = <Liminar>[];
+  for (final l in recorte) {
+    final t = _trilhaPara(l, pasta);
+    if (t == null) continue;
+    final dest = t.tramiteUltimoEnvioDestinatariosResponsavelIds
+        .map((x) => x.trim())
+        .where((x) => x.isNotEmpty)
+        .toSet();
+
+    final bool conta;
+    if (dest.isNotEmpty) {
+      conta = dest.contains(uid);
+    } else if (t.tramiteUltimoEnvioVisivelTodosSetor != false) {
+      conta = true;
+    } else if (_setorJaEngajadoNaTrilha(t)) {
+      conta = true;
+    } else {
+      conta = false;
+    }
+    if (conta) out.add(l);
+  }
+  return out;
+}
+
+Widget _kpiNumerosCompetenciaLeitura(
+  _KpiCargaCompetencia k, {
+  bool compactar = false,
+}) {
+  final fs = compactar ? 11.5 : 12.0;
+  Widget statChip(String titulo, String valor, Color cor) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compactar ? 8 : 10,
+        vertical: compactar ? 5 : 6,
+      ),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: cor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            titulo,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            valor,
+            style: TextStyle(
+              fontSize: fs + 2,
+              fontWeight: FontWeight.w800,
+              color: cor.withValues(alpha: 0.95),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  final gap = compactar ? 8.0 : 10.0;
+  return Wrap(
+    spacing: gap,
+    runSpacing: gap,
+    children: [
+      statChip('Total', '${k.total}', SisLiminarTheme.primaryBlue),
+      statChip('Cumpridas', '${k.cumpridas}', SisLiminarTheme.success),
+      statChip('Em atraso', '${k.emAtraso}', SisLiminarTheme.danger),
+      statChip(
+          '% cumpr.', '${k.percentualCumpridas}%', Colors.blueGrey.shade700),
+    ],
+  );
+}
+
 int? _diasAtrasoCorridos(Liminar l, DateTime agora) {
   final pf = l.prazoFinal;
   if (pf == null) return null;
@@ -79,28 +230,98 @@ int? _diasRestantesCorridos(Liminar l, DateTime agora) {
   return fim.difference(hoje).inDays;
 }
 
-/// Selo ao lado do processo: atraso (vermelho) ou dias restantes / vence hoje (cores do semáforo).
-Widget? _seloDiasPrazoLiminar(Liminar l, DateTime agora) {
-  if (_diasAtrasoCorridos(l, agora) case final d?) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.red.shade50,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.red.shade200),
+/// Esta pasta já registrou cumprimento nesta competência; ainda há outra pasta no fluxo sem cumprimento.
+bool _competenciaPastaCumpridaAguardaOutras(
+  Liminar l,
+  PastaAssessoramento pasta,
+) {
+  if (l.fluxoPastas.isEmpty) return false;
+  final t = _trilhaPara(l, pasta);
+  if (t == null ||
+      t.situacaoCumprimento != SituacaoGeralLiminar.cumprido) {
+    return false;
+  }
+  for (final tr in l.fluxoPastas) {
+    if (tr.situacaoCumprimento != SituacaoGeralLiminar.cumprido) {
+      return true;
+    }
+  }
+  return false;
+}
+
+Widget _pillSeloPrazo({
+  required String texto,
+  required Color bg,
+  required Color border,
+  required Color fg,
+}) {
+  return Container(
+    constraints: const BoxConstraints(maxWidth: 280),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: border),
+    ),
+    child: Text(
+      texto,
+      textAlign: TextAlign.right,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: fg,
       ),
-      child: Text(
-        '$d dia(s) em atraso',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: Colors.red.shade900,
-        ),
-      ),
+    ),
+  );
+}
+
+/// Selo ao lado do processo: estado de cumprimento (pasta/global), depois atraso ou dias restantes.
+Widget? _seloDiasPrazoLiminar(
+  Liminar l,
+  DateTime agora,
+  PastaAssessoramento pasta,
+) {
+  final st = statusParaExibicao(l, agora);
+
+  if (st == StatusLiminar.cumprida) {
+    return _pillSeloPrazo(
+      texto: 'Liminar cumprida',
+      bg: Colors.green.shade50,
+      border: Colors.green.shade200,
+      fg: Colors.green.shade900,
     );
   }
-  final st = statusParaExibicao(l, agora);
-  if (st == StatusLiminar.cumprida) return null;
+
+  if (_competenciaPastaCumpridaAguardaOutras(l, pasta)) {
+    return _pillSeloPrazo(
+      texto:
+          'Competência desta pasta cumprida — aguardando outras competências',
+      bg: Colors.indigo.shade50,
+      border: Colors.indigo.shade200,
+      fg: Colors.indigo.shade900,
+    );
+  }
+
+  if (st == StatusLiminar.emCumprimento) {
+    return _pillSeloPrazo(
+      texto: 'Em cumprimento',
+      bg: Colors.blue.shade50,
+      border: Colors.blue.shade200,
+      fg: Colors.blue.shade900,
+    );
+  }
+
+  if (_diasAtrasoCorridos(l, agora) case final d?) {
+    return _pillSeloPrazo(
+      texto: '$d dia(s) em atraso',
+      bg: Colors.red.shade50,
+      border: Colors.red.shade200,
+      fg: Colors.red.shade900,
+    );
+  }
+
   final pf = l.prazoFinal;
   if (pf == null) return null;
   final rest = _diasRestantesCorridos(l, agora);
@@ -250,13 +471,32 @@ String _papelUltimaMovPorCampoHistorico(String campo) {
   return 'Responsável do setor';
 }
 
-Widget _iconeAlertaPrazoLiminar(Liminar l, DateTime agora) {
+Widget _iconeAlertaPrazoLiminar(
+  Liminar l,
+  DateTime agora,
+  PastaAssessoramento pasta,
+) {
   final st = statusParaExibicao(l, agora);
   if (st == StatusLiminar.cumprida) {
     return Tooltip(
-      message: 'Cumprida',
+      message: 'Liminar cumprida',
       child: Icon(Icons.check_circle_outline,
           color: Colors.green.shade700, size: 26),
+    );
+  }
+  if (_competenciaPastaCumpridaAguardaOutras(l, pasta)) {
+    return Tooltip(
+      message:
+          'Competência desta pasta cumprida — aguardando outras competências',
+      child: Icon(Icons.hourglass_bottom,
+          color: Colors.indigo.shade700, size: 26),
+    );
+  }
+  if (st == StatusLiminar.emCumprimento) {
+    return Tooltip(
+      message: 'Em cumprimento',
+      child:
+          Icon(Icons.sync, color: Colors.blue.shade700, size: 26),
     );
   }
   final pf = l.prazoFinal;
@@ -581,6 +821,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             chavesOpcoes.add(_chaveAgrupamento(l, widget.pasta));
           }
 
+          final kpCargaSetorNaCompetencia =
+              _kpisLiminarLista(recorteParaKpis, agora);
+
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Center(
@@ -628,9 +871,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'As notificações ao salvar/enviar consideram os assessores vinculados ao setor da pasta. '
-                      'No cadastro da liminar é possível direcionar um assessor por pasta; abaixo as liminares '
-                      'aparecem agrupadas por esse direcionamento.',
+                      'As notificações ao salvar/enviar consideram assessores e responsáveis pelo setor '
+                      'cadastrados. No cadastro você direciona um assessor por competência — abaixo, o '
+                      'setor consolidado, cada responsável e cada assessor aparece com o mesmo tipo de KPI.',
                       style: TextStyle(
                           fontSize: 12,
                           height: 1.4,
@@ -643,7 +886,27 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         child: LayoutBuilder(
                           builder: (context, c) {
                             final wide = c.maxWidth > 920;
-                            final cabecalhoSetor = Column(
+
+                            final assessoresVisiveis = setorPasta == null
+                                ? const <String>[]
+                                : setorPasta.assessoresPastaUsuarioIds
+                                    .where((uid) =>
+                                        liminarFraseContemTokensBusca(
+                                        _nomeUsuario(usuarios, uid) ?? '',
+                                        _buscaEquipe.text))
+                                    .toList();
+
+                            final responsaveisVisiveis = setorPasta == null
+                                ? const <String>[]
+                                : setorPasta.responsaveisSetorUsuarioIds
+                                    .where((uid) =>
+                                        liminarFraseContemTokensBusca(
+                                        _nomeUsuario(usuarios, uid) ??
+                                            uid,
+                                        _buscaEquipe.text))
+                                    .toList();
+
+                            final colunaSetorEresponsaveis = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
@@ -659,146 +922,280 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                         fontSize: 13,
                                         color: Colors.grey.shade800),
                                   ),
-                                ] else
+                                ] else ...[
+                                  const SizedBox(height: 8),
                                   Text(
                                     'Não há setor com pasta ${widget.pasta.numero} no cadastro — use Configurações → Setores.',
                                     style: TextStyle(
                                         fontSize: 12,
                                         color: Colors.grey.shade700),
                                   ),
-                              ],
-                            );
-                            if (setorPasta == null) {
-                              return cabecalhoSetor;
-                            }
-                            final assessoresVisiveis = setorPasta
-                                .assessoresPastaUsuarioIds
-                                .where((uid) => liminarFraseContemTokensBusca(
-                                    _nomeUsuario(usuarios, uid) ?? '',
-                                    _buscaEquipe.text))
-                                .toList();
-                            final responsaveisVisiveis = setorPasta
-                                .responsaveisSetorUsuarioIds
-                                .where((uid) => liminarFraseContemTokensBusca(
-                                    _nomeUsuario(usuarios, uid) ?? '',
-                                    _buscaEquipe.text))
-                                .toList();
-                            final colunaEquipe = Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                TextField(
-                                  controller: _buscaEquipe,
-                                  readOnly: somenteLeitura,
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        'Pesquisar assessores / responsáveis',
-                                    hintText:
-                                        'Várias palavras em qualquer ordem (ignora acentos)',
-                                    prefixIcon: const Icon(Icons.search),
-                                    border: const OutlineInputBorder(),
-                                    isDense: true,
-                                    suffixIcon: !somenteLeitura &&
-                                            _buscaEquipe.text.isNotEmpty
-                                        ? IconButton(
-                                            tooltip: 'Limpar',
-                                            icon: const Icon(Icons.clear),
-                                            onPressed: () {
-                                              _buscaEquipe.clear();
-                                              setState(() {});
-                                            },
-                                          )
-                                        : null,
-                                  ),
-                                  onChanged: somenteLeitura
-                                      ? null
-                                      : (_) => setState(() {}),
-                                ),
+                                ],
                                 const SizedBox(height: 12),
-                                if (setorPasta
-                                    .assessoresPastaUsuarioIds.isNotEmpty) ...[
-                                  Text(
-                                    'Assessores cadastrados na pasta (setores)',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12,
-                                        color: Colors.indigo.shade900),
+                                Text(
+                                  'Setor · carga nesta competência (busca, prazo e direcionamento)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.blueGrey.shade800,
                                   ),
-                                  const SizedBox(height: 4),
-                                  if (assessoresVisiveis.isEmpty)
-                                    Text(
-                                      'Nenhum nome corresponde à pesquisa.',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade600),
-                                    )
-                                  else
-                                    for (final uid in assessoresVisiveis)
-                                      ListTile(
-                                        dense: true,
-                                        contentPadding: EdgeInsets.zero,
-                                        leading: const Icon(
-                                            Icons.person_search_outlined,
-                                            size: 20),
-                                        title: Text(
-                                            _nomeUsuario(usuarios, uid) ??
-                                                uid),
-                                      ),
-                                ] else
+                                ),
+                                const SizedBox(height: 6),
+                                _kpiNumerosCompetenciaLeitura(
+                                  kpCargaSetorNaCompetencia,
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  'Responsáveis do setor · carga no mesmo recorte da lista',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                    color: Colors.teal.shade900,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                if (setorPasta == null)
                                   Text(
-                                    'Nenhum assessor vinculado ao setor desta pasta — configure em Configurações do SisLiminar.',
+                                    'Cadastre o setor para listar os responsáveis com KPI aqui.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade700),
+                                  )
+                                else if (setorPasta.responsaveisSetorUsuarioIds
+                                    .isEmpty)
+                                  Text(
+                                    'Nenhum responsável cadastrado para este setor nesta pasta — '
+                                    'configure em Configurações do SisLiminar.',
                                     style: TextStyle(
                                         fontSize: 12,
                                         color: Colors.orange.shade900),
-                                  ),
-                                if (setorPasta.responsaveisSetorUsuarioIds
-                                    .isNotEmpty) ...[
-                                  const SizedBox(height: 8),
+                                  )
+                                else if (responsaveisVisiveis.isEmpty)
                                   Text(
-                                    'Responsáveis do setor',
+                                    'Nenhum responsável corresponde à pesquisa.',
                                     style: TextStyle(
-                                        fontWeight: FontWeight.w800,
                                         fontSize: 12,
-                                        color: Colors.teal.shade900),
-                                  ),
-                                  if (responsaveisVisiveis.isEmpty &&
-                                      _buscaEquipe.text.trim().isNotEmpty)
-                                    Text(
-                                      'Nenhum responsável corresponde à pesquisa.',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade600),
-                                    )
-                                  else
-                                    for (final uid in responsaveisVisiveis)
-                                      ListTile(
-                                        dense: true,
-                                        contentPadding: EdgeInsets.zero,
-                                        leading: const Icon(
-                                            Icons.engineering_outlined,
-                                            size: 20),
-                                        title: Text(
-                                            _nomeUsuario(usuarios, uid) ??
-                                                uid),
+                                        color: Colors.grey.shade600),
+                                  )
+                                else
+                                  for (var i = 0;
+                                      i < responsaveisVisiveis.length;
+                                      i++) ...[
+                                    Material(
+                                      color: Colors.grey.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Icon(
+                                                  Icons.engineering_outlined,
+                                                  size: 22,
+                                                  color: Colors.teal.shade900,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    _nomeUsuario(
+                                                            usuarios,
+                                                            responsaveisVisiveis[
+                                                                i]) ??
+                                                        responsaveisVisiveis[i],
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 14,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 8),
+                                            _kpiNumerosCompetenciaLeitura(
+                                              _kpisLiminarLista(
+                                                _liminaresNaFilaDoResponsavelSetor(
+                                                  recorteParaKpis,
+                                                  widget.pasta,
+                                                  responsaveisVisiveis[i],
+                                                  setorPasta,
+                                                ),
+                                                agora,
+                                              ),
+                                              compactar: true,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                ],
+                                    ),
+                                    if (i <
+                                        responsaveisVisiveis.length - 1)
+                                      const SizedBox(height: 10),
+                                  ],
                               ],
                             );
-                            if (wide) {
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(flex: 5, child: cabecalhoSetor),
-                                  const SizedBox(width: 20),
-                                  Expanded(flex: 7, child: colunaEquipe),
-                                ],
-                              );
-                            }
+
+                            final colunaAssessores = Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Assessores da pasta · carga no mesmo recorte da lista',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                      color: Colors.indigo.shade900),
+                                ),
+                                const SizedBox(height: 6),
+                                if (setorPasta == null)
+                                  Text(
+                                    'Após configurar o setor com esta competência em Configurações, '
+                                    'os assessores com KPI aparecem aqui.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade700),
+                                  )
+                                else if (setorPasta
+                                    .assessoresPastaUsuarioIds.isEmpty)
+                                  Text(
+                                    'Nenhum assessor vinculado ao setor desta pasta — configure em '
+                                    'Configurações do SisLiminar.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.orange.shade900),
+                                  )
+                                else if (assessoresVisiveis.isEmpty)
+                                  Text(
+                                    'Nenhum assessor corresponde à pesquisa.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade600),
+                                  )
+                                else
+                                  for (var i = 0;
+                                      i < assessoresVisiveis.length;
+                                      i++) ...[
+                                    Material(
+                                      color: Colors.grey.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Icon(
+                                                  Icons
+                                                      .person_search_outlined,
+                                                  size: 22,
+                                                  color:
+                                                      Colors.indigo.shade800,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    _nomeUsuario(
+                                                            usuarios,
+                                                            assessoresVisiveis[
+                                                                i]) ??
+                                                        assessoresVisiveis[i],
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 14,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 8),
+                                            _kpiNumerosCompetenciaLeitura(
+                                                _kpisLiminarLista(
+                                                  _liminaresDirecionadasAoAssessor(
+                                                  recorteParaKpis,
+                                                  widget.pasta,
+                                                  assessoresVisiveis[i],
+                                                ),
+                                                agora,
+                                              ),
+                                              compactar: true,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (i < assessoresVisiveis.length - 1)
+                                      const SizedBox(height: 10),
+                                  ],
+                              ],
+                            );
+
+                            final campoBuscaEncaminhamento = TextField(
+                              controller: _buscaEquipe,
+                              readOnly: somenteLeitura,
+                              decoration: InputDecoration(
+                                labelText:
+                                    'Pesquisar assessores ou responsáveis do setor',
+                                hintText:
+                                    'Várias palavras em qualquer ordem (ignora acentos)',
+                                prefixIcon: const Icon(Icons.search),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                                suffixIcon: !somenteLeitura &&
+                                        _buscaEquipe.text.isNotEmpty
+                                    ? IconButton(
+                                        tooltip: 'Limpar',
+                                        icon: const Icon(Icons.clear),
+                                        onPressed: () {
+                                          _buscaEquipe.clear();
+                                          setState(() {});
+                                        },
+                                      )
+                                    : null,
+                              ),
+                              onChanged:
+                                  somenteLeitura ? null : (_) => setState(() {}),
+                            );
+
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                cabecalhoSetor,
-                                const SizedBox(height: 14),
-                                colunaEquipe,
+                                campoBuscaEncaminhamento,
+                                const SizedBox(height: 12),
+                                if (wide)
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 5,
+                                        child: colunaSetorEresponsaveis,
+                                      ),
+                                      const SizedBox(width: 20),
+                                      Expanded(
+                                        flex: 7,
+                                        child: colunaAssessores,
+                                      ),
+                                    ],
+                                  )
+                                else
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      colunaSetorEresponsaveis,
+                                      const SizedBox(height: 14),
+                                      colunaAssessores,
+                                    ],
+                                  ),
                               ],
                             );
                           },
@@ -1108,7 +1505,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _iconeAlertaPrazoLiminar(l, agora),
+                                    _iconeAlertaPrazoLiminar(l, agora, widget.pasta),
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Column(
@@ -1133,7 +1530,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                                 ),
                                               ),
                                               if (_seloDiasPrazoLiminar(
-                                                      l, agora)
+                                                      l,
+                                                      agora,
+                                                      widget.pasta)
                                                   case final selo?) ...[
                                                 const SizedBox(width: 8),
                                                 selo,

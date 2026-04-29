@@ -8,6 +8,8 @@ import 'sis_liminar_perfil_operador.dart';
 bool usuarioVeTodasPastasSisLiminar(UsuarioModel? usuario) {
   if (usuario == null) return false;
   if (usuario.isAdministrador) return true;
+  /// Administradores do módulo jurídico enxergam o conjunto inteiro como gerência.
+  if (usuario.adminModuloJuridica) return true;
   if (usuario.sisLiminarAltaGestaoModulo) return true;
   if (usuario.sisLiminarGerenteModulo) return true;
   return false;

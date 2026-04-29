@@ -89,11 +89,16 @@ enum PastaAssessoramento {
     required String refIdentificacaoLiminar,
     required String nomePaciente,
     List<LiminarSetor> setores = const [],
+    String? objetoNestaCompetencia,
   }) {
     final ref = refIdentificacaoLiminar.trim();
     final n = nomePaciente.trim();
     final setor = setorEncaminhamentoResolvido(setores);
-    return 'Cadastro cita objetos da competência desta pasta. Referência: $ref · Paciente: $n. '
+    final obj = objetoNestaCompetencia?.trim();
+    final trechoObj = (obj != null && obj.isNotEmpty)
+        ? ' Objeto(s) nesta pasta: $obj.'
+        : '';
+    return 'Cadastro cita objetos da competência desta pasta.$trechoObj Referência: $ref · Paciente: $n. '
         'Setor de referência para encaminhamento: $setor.';
   }
 }
@@ -270,10 +275,14 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   required String nomePaciente,
   required Set<PastaAssessoramento> pastas,
   List<LiminarSetor> setores = const [],
+  LiminarCadastroDto? dtoResumoObjeto,
 }) {
   if (pastas.isEmpty) return [];
   final out = <Map<String, dynamic>>[];
   for (final p in pastas) {
+    final objeto = dtoResumoObjeto == null
+        ? null
+        : resumoObjetosPedidosNaCadastroDto(dtoResumoObjeto, p);
     final base = <String, dynamic>{
       'liminar_id': liminarId,
       'tipo_badge': p.tipoBadge,
@@ -282,6 +291,7 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
         refIdentificacaoLiminar: refIdentificacaoLiminar,
         nomePaciente: nomePaciente,
         setores: setores,
+        objetoNestaCompetencia: objeto,
       ),
       'lido': false,
     };
@@ -332,4 +342,55 @@ List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRow
         'usuario_destino_id': uid,
       },
   ];
+}
+
+/// Número da pasta (1–5) conforme [AlertaLiminar.tipoBadge], ex.: `Pasta 1`.
+int? numeroPastaPorTipoBadge(String tipoBadge) {
+  final t = tipoBadge.trim();
+  final m = RegExp(r'Pasta\s+(\d+)', caseSensitive: false).firstMatch(t);
+  if (m != null) {
+    final n = int.tryParse(m.group(1)!);
+    if (n != null && n >= 1 && n <= 5) return n;
+  }
+  for (final p in PastaAssessoramento.values) {
+    if (p.tipoBadge == t) return p.numero;
+  }
+  return null;
+}
+
+/// Texto do(s) objeto(s) pedido(s) **nesta** competência (alertas, POP, listagens por pasta).
+String resumoObjetosPedidosNaPasta(Liminar l, PastaAssessoramento pasta) {
+  final itens = l.atendimentoItens.where((i) {
+    if (!i.competenciaAtiva) return false;
+    return pastaAssessoramentoDoItem(i) == pasta;
+  }).toList();
+  if (itens.isNotEmpty) {
+    return resumoProcedimentosColuna(itens).trim();
+  }
+  final cobre = pastasAssessoramentoParaLiminar(l);
+  if (!cobre.contains(pasta)) return '';
+  if (cobre.length == 1) {
+    final p = l.procedimento.trim();
+    if (p.isNotEmpty) return p;
+    return NaturezaLiminar.fromDb(l.natureza).labelPt;
+  }
+  return '';
+}
+
+/// Resumo de pedidos para uma pasta usando os mesmos dados do cadastro novo (persistência antes do [Liminar] completo).
+String resumoObjetosPedidosNaCadastroDto(
+    LiminarCadastroDto dto, PastaAssessoramento pasta,) {
+  final itens = dto.atendimentoItens.where((i) {
+    if (!i.competenciaAtiva) return false;
+    return pastaAssessoramentoDoItem(i) == pasta;
+  }).toList();
+  if (itens.isNotEmpty) {
+    return resumoProcedimentosColuna(itens).trim();
+  }
+  final cobre = pastasAssessoramentoParaCadastroDto(dto);
+  if (!cobre.contains(pasta)) return '';
+  if (cobre.length == 1) {
+    return dto.natureza.labelPt;
+  }
+  return '';
 }

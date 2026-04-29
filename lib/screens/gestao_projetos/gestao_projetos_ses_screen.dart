@@ -5,6 +5,7 @@ import '../../modules/usuarios/models/usuario_model.dart';
 import '../../theme/pedido_certo_theme.dart';
 import '../../widgets/constrained_content.dart';
 import 'ses_layout/ses_projetos_shell.dart';
+import 'ses_layout/ses_projetos_suprime_snackbar_messenger.dart';
 
 /// Entrada do módulo SES-MT de projetos: shell principal (Painel, Cadastro,
 /// Lista, Árvore, Times, …).
@@ -43,7 +44,8 @@ class GestaoProjetosSesScreen extends StatelessWidget {
     final tituloModulo = ModuloSistema.titulo(ModuloSistema.projetosSes);
 
     if (!_temAcessoAoModulo) {
-      return Scaffold(
+      return SesProjetosSuprimeSnackbarsMessenger(
+        child: Scaffold(
         backgroundColor: const Color(0xFFF0F4F8),
         appBar: AppBar(
           leading: IconButton(
@@ -72,14 +74,17 @@ class GestaoProjetosSesScreen extends StatelessWidget {
             ),
           ),
         ),
-      );
+      ),
+    );
     }
 
-    return SesProjetosShell(
+    return SesProjetosSuprimeSnackbarsMessenger(
+      child: SesProjetosShell(
       usuarioLogado: usuarioLogado,
       onVoltarPortal: onVoltarAoPortal,
       onAbrirAdmin: onAbrirAdmin,
       podeGerirEquipes: _podeEquipes,
+      ),
     );
   }
 }

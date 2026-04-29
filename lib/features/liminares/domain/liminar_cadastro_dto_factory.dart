@@ -33,7 +33,8 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
 
   return LiminarCadastroDto(
     processoSigadoc: (processoSigadoc ?? l.processoSigadoc).trim(),
-    pacienteId: pid,
+    pacientesTodosIdsOrdenados: List<String>.from(l.pacientesIdsEfetivos),
+    categoriaRegistro: l.categoriaRegistro,
     representante:
         l.representante == null || l.representante!.trim().isEmpty ? null : l.representante!.trim(),
     componente:
@@ -41,6 +42,7 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
     atendimentoItens: List<LiminarAtendimentoItem>.from(l.atendimentoItens),
     prioridade: l.prioridade,
     prioridadeDpEstadual: l.prioridadeDpEstadual,
+    prioridadeDpP0Horas: l.prioridadeDpP0Horas,
     faixaEtaria: faixaStr,
     processoJudicial: l.processoJudicial.trim(),
     numeroOficio: (l.numeroOficio?.trim().isEmpty ?? true)
@@ -54,7 +56,7 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
         l.assessorJuridicoId.trim().isEmpty ? null : l.assessorJuridicoId.trim(),
     assessorJuridicoNome:
         l.assessorJuridicoNome.trim().isEmpty ? '—' : l.assessorJuridicoNome.trim(),
-    dataRecebimento: DateTime(l.dataRecebimento.year, l.dataRecebimento.month, l.dataRecebimento.day),
+    dataRecebimento: l.dataRecebimento,
     meioRecebimento: l.meioRecebimento.trim(),
     situacaoGeral: l.situacaoGeral,
     registradoEm: l.registradoEm ?? l.dataRecebimento,

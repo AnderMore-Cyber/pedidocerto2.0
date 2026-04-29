@@ -709,7 +709,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                       ),
                                                     ),
                                                     const SizedBox(height: 2),
-                                                    LiminarProcessoSigadocLabel(
+                                                      LiminarProcessoSigadocLabel(
                                                       l.processoSigadoc,
                                                       fontWeight:
                                                           FontWeight.w700,
@@ -718,7 +718,37 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   ],
                                                 ),
                                               ),
-                                              _chipStatus(statusParaExibicao(l, agora)),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.end,
+                                                children: [
+                                                  if (l.isPreliminar)
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                              bottom: 6),
+                                                      child: Chip(
+                                                        label: Text(
+                                                          CategoriaRegistroLiminar
+                                                              .preliminar
+                                                              .labelPtUi,
+                                                          style: const TextStyle(
+                                                              fontSize: 11),
+                                                        ),
+                                                        visualDensity:
+                                                            VisualDensity.compact,
+                                                        padding:
+                                                            EdgeInsets.zero,
+                                                        backgroundColor:
+                                                            Colors.blueGrey
+                                                                .shade100,
+                                                      ),
+                                                    ),
+                                                  _chipStatus(
+                                                      statusParaExibicao(
+                                                          l, agora)),
+                                                ],
+                                              ),
                                             ],
                                           ),
                                           const Divider(height: 20),
@@ -897,6 +927,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   style: TextStyle(
                                                     fontSize: 11,
                                                     color: Colors.grey.shade700,
+                                                  ),
+                                                ),
+                                              if (l.isPreliminar)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(top: 6),
+                                                  child: Align(
+                                                    alignment: Alignment.centerLeft,
+                                                    child: Chip(
+                                                      label: Text(
+                                                        CategoriaRegistroLiminar
+                                                            .preliminar
+                                                            .labelPtUi,
+                                                        style: const TextStyle(
+                                                            fontSize: 11),
+                                                      ),
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      backgroundColor:
+                                                          Colors.blueGrey.shade100,
+                                                    ),
                                                   ),
                                                 ),
                                             ],

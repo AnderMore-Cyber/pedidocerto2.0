@@ -52,7 +52,8 @@ enum PrioridadeDpEstadual {
   p0(
     'P0',
     'P0 — Imediata',
-    'Risco de vida ou ordem judicial com prazo inferior a 24 horas. Tramitação e resposta no topo da fila estadual.',
+    'Risco de vida ou ordem judicial ultra urgente. Na DP estadual o prazo mínimo de referência é 24 h desde o '
+    'recebimento — na prática há decisões em 2 h, 6 h ou 12 h; escolha a faixa abaixo quando aplicável.',
   ),
   p1(
     'P1',
@@ -116,6 +117,23 @@ enum NaturezaLiminar {
     final u = v.toUpperCase().trim();
     if (u.contains('EXTRA')) return NaturezaLiminar.extrajudicial;
     return NaturezaLiminar.judicial;
+  }
+}
+
+/// Judicialização completa (liminar) vs cadastro sobrestado até existir decisão com prazo e prioridades obrigatórias.
+enum CategoriaRegistroLiminar {
+  liminar('LIMINAR', 'Liminar'),
+  preliminar('PRELIMINAR', 'Sobrestado (Preliminar)');
+
+  const CategoriaRegistroLiminar(this.dbValue, this.labelPtUi);
+  final String dbValue;
+  final String labelPtUi;
+
+  static CategoriaRegistroLiminar fromDb(String? v) {
+    if (v == null || v.isEmpty) return CategoriaRegistroLiminar.liminar;
+    final u = v.toUpperCase().trim();
+    if (u == 'PRELIMINAR') return CategoriaRegistroLiminar.preliminar;
+    return CategoriaRegistroLiminar.liminar;
   }
 }
 
@@ -310,6 +328,8 @@ class Liminar {
     required this.procedimento,
     required this.prioridade,
     this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
+    /// Só faz sentido com [prioridadeDpEstadual] P0 — horas desde [dataRecebimento] (2 / 6 / 12 / 24).
+    this.prioridadeDpP0Horas,
     this.faixaEtaria,
     required this.processoJudicial,
     this.numeroOficio,
@@ -344,6 +364,8 @@ class Liminar {
     required this.status,
     required this.andamento,
     required this.situacaoAtual,
+    this.categoriaRegistro = CategoriaRegistroLiminar.liminar,
+    this.pacientesTodosIdsOrdenados = const [],
     this.dataProtocoloCumprimento,
     this.tipoCumprimento,
     this.numeroProtocolo,
@@ -380,6 +402,8 @@ class Liminar {
   final String procedimento;
   final PrioridadeLiminar prioridade;
   final PrioridadeDpEstadual prioridadeDpEstadual;
+  /// Com [prioridadeDpEstadual] P0 — prazo em horas desde data/hora de recebimento (persistido na API).
+  final int? prioridadeDpP0Horas;
   final String? faixaEtaria;
 
   final String processoJudicial;
@@ -423,6 +447,12 @@ class Liminar {
   String andamento;
   String situacaoAtual;
 
+  /// Judicialização: [liminar] (padrão) ou [preliminar] (sobrestado; dados operacionais mínimos).
+  final CategoriaRegistroLiminar categoriaRegistro;
+
+  /// Outros vínculos além da coluna espelho [pacienteId], na ordem gravada (`liminar_pacientes_lnk`).
+  final List<String> pacientesTodosIdsOrdenados;
+
   DateTime? dataProtocoloCumprimento;
   String? tipoCumprimento;
   String? numeroProtocolo;
@@ -462,6 +492,17 @@ class Liminar {
   }
 
   /// Pelo menos uma pasta cumprida e outra ainda não (várias pastas citadas).
+  bool get isPreliminar => categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+
+  /// Lista de IDs de todos os pacientes (sem duplicar o principal); vazio ⇒ só há [pacienteId] legado.
+  List<String> get pacientesIdsEfetivos {
+    final p = pacienteId?.trim();
+    if (pacientesTodosIdsOrdenados.isEmpty) {
+      return p != null && p.isNotEmpty ? [p] : [];
+    }
+    return pacientesTodosIdsOrdenados;
+  }
+
   bool get cumprimentoParcial {
     if (fluxoPastas.length < 2) return false;
     final ok = fluxoPastas.where((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido).length;
@@ -548,6 +589,39 @@ class LiminarSetor {
   final String? assessorPastaContatoEmail;
 }
 
+/// Ordem usada em [LiminaresRepository.listarPacientesLiminar].
+enum LiminarPacientesListagemOrdem {
+  nomeAZ,
+  nomeZA,
+  atualizacaoRecente,
+}
+
+/// Ordena [lista] no lugar, conforme [ordem] (útil após busca textual).
+void ordenarLiminarPacientesInPlace(
+  List<LiminarPaciente> lista,
+  LiminarPacientesListagemOrdem ordem,
+) {
+  int cmpNome(LiminarPaciente a, LiminarPaciente b) =>
+      a.nomeCompleto.toLowerCase().compareTo(b.nomeCompleto.toLowerCase());
+  switch (ordem) {
+    case LiminarPacientesListagemOrdem.nomeAZ:
+      lista.sort(cmpNome);
+      break;
+    case LiminarPacientesListagemOrdem.nomeZA:
+      lista.sort((a, b) => cmpNome(b, a));
+      break;
+    case LiminarPacientesListagemOrdem.atualizacaoRecente:
+      lista.sort((a, b) {
+        final ta = a.atualizadoEm ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final tb = b.atualizadoEm ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final c = tb.compareTo(ta);
+        if (c != 0) return c;
+        return cmpNome(a, b);
+      });
+      break;
+  }
+}
+
 /// Paciente cadastrado no SisLiminar (`public.liminar_pacientes`).
 class LiminarPaciente {
   const LiminarPaciente({
@@ -559,6 +633,7 @@ class LiminarPaciente {
     required this.sexo,
     this.dataNascimento,
     this.faixaEtariaCadastroSemDn,
+    this.atualizadoEm,
   });
 
   final String id;
@@ -575,6 +650,8 @@ class LiminarPaciente {
   final DateTime? dataNascimento;
   /// Usada só se [dataNascimento] for nula: valor escolhido no cadastro e reaproveitado nas próximas liminares.
   final FaixaEtariaLiminar? faixaEtariaCadastroSemDn;
+  /// Atualização no banco (`updated_at`); usado para ordenação «mais recentes» após busca.
+  final DateTime? atualizadoEm;
 
   LiminarPaciente copyWith({
     String? id,
@@ -585,8 +662,10 @@ class LiminarPaciente {
     String? sexo,
     DateTime? dataNascimento,
     FaixaEtariaLiminar? faixaEtariaCadastroSemDn,
+    DateTime? atualizadoEm,
     bool limparDataNascimento = false,
     bool limparFaixaCadastroSemDn = false,
+    bool limparAtualizadoEm = false,
   }) {
     return LiminarPaciente(
       id: id ?? this.id,
@@ -599,6 +678,7 @@ class LiminarPaciente {
       faixaEtariaCadastroSemDn: limparFaixaCadastroSemDn
           ? null
           : (faixaEtariaCadastroSemDn ?? this.faixaEtariaCadastroSemDn),
+      atualizadoEm: limparAtualizadoEm ? null : (atualizadoEm ?? this.atualizadoEm),
     );
   }
 }
@@ -621,12 +701,15 @@ class LiminarPacienteDuplicadoException implements Exception {
 class LiminarCadastroDto {
   LiminarCadastroDto({
     required this.processoSigadoc,
-    required this.pacienteId,
+    required List<String> pacientesTodosIdsOrdenados,
+    this.categoriaRegistro = CategoriaRegistroLiminar.liminar,
     this.representante,
     this.componente,
     required this.atendimentoItens,
     required this.prioridade,
     this.prioridadeDpEstadual = PrioridadeDpEstadual.p3,
+    /// Com DP P0: 2, 6, 12 ou 24 horas desde [dataRecebimento]. Ignorado quando não é P0.
+    this.prioridadeDpP0Horas,
     required this.faixaEtaria,
     required this.processoJudicial,
     required this.numeroOficio,
@@ -653,16 +736,30 @@ class LiminarCadastroDto {
     this.notificarAssessorParaInicioFluxo = false,
     this.assessorPastaDirecionadoUsuarioId = const {},
     this.pastasDefinirAssessorDepois = const {},
-  });
+  }) : pacientesTodosIdsOrdenados = pacientesTodosIdsOrdenados
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList() {
+    if (pacientesTodosIdsOrdenados.isEmpty) {
+      throw ArgumentError('Informe ao menos um paciente.');
+    }
+  }
 
   final String processoSigadoc;
-  /// ID em `liminar_pacientes` (seleção obrigatória na UI).
-  final String pacienteId;
+  /// Pacientes ordenados para `liminar_pacientes_lnk`; o primeiro deve coincidir com [pacienteId].
+  final List<String> pacientesTodosIdsOrdenados;
+
+  /// Alias do primeiro vínculo (coluna espelho `paciente_id` na tabela principal).
+  String get pacienteId => pacientesTodosIdsOrdenados.first;
+
+  final CategoriaRegistroLiminar categoriaRegistro;
   final String? representante;
   final String? componente;
   final List<LiminarAtendimentoItem> atendimentoItens;
   final PrioridadeLiminar prioridade;
   final PrioridadeDpEstadual prioridadeDpEstadual;
+  /// Com [prioridadeDpEstadual] P0 (2 / 6 / 12 ou 24 h corridas desde a data e hora de recebimento).
+  final int? prioridadeDpP0Horas;
   /// Valor [FaixaEtariaLiminar.dbValue] persistido em `liminares.faixa_etaria`.
   final String faixaEtaria;
   final String processoJudicial;
@@ -770,6 +867,7 @@ class FiltroLiminaresDto {
 class DashboardMetrics {
   DashboardMetrics({
     required this.totalAtivas,
+    required this.sobrestadosPreliminar,
     required this.vencendo24h,
     required this.vencendo72h,
     required this.cumpridasSemana,
@@ -784,6 +882,8 @@ class DashboardMetrics {
   });
 
   final int totalAtivas;
+  /// Cadastros só no fluxo Sobrestado (PRELIMINAR).
+  final int sobrestadosPreliminar;
   final int vencendo24h;
   final int vencendo72h;
   final int cumpridasSemana;

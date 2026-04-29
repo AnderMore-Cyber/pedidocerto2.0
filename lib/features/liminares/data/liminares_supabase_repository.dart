@@ -73,6 +73,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   static const _tLim = 'liminares';
   static const _tAlert = 'liminar_alertas';
   static const _tPac = 'liminar_pacientes';
+  static const _tPacLnk = 'liminar_pacientes_lnk';
   static const _tComTjmt = 'liminar_comarcas_tjmt';
   static const _tVaraTjmt = 'liminar_varas_tjmt';
   static const _tRep = 'liminar_representantes';
@@ -143,11 +144,75 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     _notify();
   }
 
+  Future<Map<String, List<String>>> _pacientesLiminarPorConjuntoIds(Set<String> liminarIds) async {
+    if (liminarIds.isEmpty) return {};
+    final res = await _c
+        .from(_tPacLnk)
+        .select('liminar_id,paciente_id,ordem')
+        .inFilter('liminar_id', liminarIds.toList());
+    final list = res as List<dynamic>;
+    final tmp = <String, List<(int, String)>>{};
+    for (final e in list) {
+      final r = Map<String, dynamic>.from(e as Map);
+      final lid = r['liminar_id']?.toString() ?? '';
+      final pid = r['paciente_id']?.toString() ?? '';
+      if (lid.isEmpty || pid.isEmpty) continue;
+      final o = int.tryParse(r['ordem']?.toString() ?? '0') ?? 0;
+      tmp.putIfAbsent(lid, () => []).add((o, pid));
+    }
+    final out = <String, List<String>>{};
+    for (final e in tmp.entries) {
+      e.value.sort((a, b) => a.$1.compareTo(b.$1));
+      out[e.key] = [for (final x in e.value) x.$2];
+    }
+    return out;
+  }
+
+  Future<void> _persistLinksPacientes(String liminarId, List<String> pacienteIdsOrdenados) async {
+    final limpo = pacienteIdsOrdenados.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    await _c.from(_tPacLnk).delete().eq('liminar_id', liminarId);
+    if (limpo.isEmpty) return;
+    final rows = <Map<String, dynamic>>[
+      for (var i = 0; i < limpo.length; i++)
+        {
+          'liminar_id': liminarId,
+          'paciente_id': limpo[i],
+          'ordem': i,
+        },
+    ];
+    await _c.from(_tPacLnk).insert(rows);
+  }
+
+  Future<String> _nomesPacientesListaOrdenada(List<String> idsOrdenados) async {
+    if (idsOrdenados.isEmpty) return '';
+    final res = await _c.from(_tPac).select('id,nome_completo').inFilter('id', idsOrdenados);
+    final raw = res as List<dynamic>;
+    final porId = <String, String>{};
+    for (final e in raw) {
+      final m = Map<String, dynamic>.from(e as Map);
+      final id = m['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      porId[id] = (m['nome_completo'] ?? '').toString().trim().isEmpty
+          ? '?'
+          : m['nome_completo'].toString().trim();
+    }
+    final partes = <String>[
+      for (final id in idsOrdenados) porId[id] ?? '?',
+    ];
+    return partes.join(' · ');
+  }
+
   Future<void> _reloadFromDb() async {
     final res = await _c.from(_tLim).select().order('data_recebimento', ascending: false);
     final list = res as List<dynamic>;
     _rawLiminares = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    _items = _rawLiminares.map(liminarFromSupabaseRow).toList();
+    final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
+    final lnkPor = await _pacientesLiminarPorConjuntoIds(ids);
+    _items = [
+      for (final row in _rawLiminares)
+        liminarFromSupabaseRow(row,
+            pacientesTodosIdsOrdenados: lnkPor[row['id']?.toString() ?? ''] ?? const []),
+    ];
     _syncStatuses();
 
     final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
@@ -166,7 +231,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final row = await _c.from(_tLim).select().eq('id', id).maybeSingle();
     if (row == null) return;
     final map = Map<String, dynamic>.from(row as Map);
-    final lim = liminarFromSupabaseRow(map);
+    final ord = (await _pacientesLiminarPorConjuntoIds({id}))[id];
+    final lim =
+        liminarFromSupabaseRow(map, pacientesTodosIdsOrdenados: ord ?? const []);
     final i = _items.indexWhere((e) => e.id == id);
     if (i >= 0) {
       _items[i] = lim;
@@ -208,11 +275,18 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   int alertasNaoLidosParaUsuario({
     required String? usuarioId,
     required bool administradorVeTodasPastas,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   }) {
     return contarAlertasNaoLidosVisiveis(
       _alertas,
       usuarioId,
       verTodosOsAlertas: administradorVeTodasPastas,
+      setores: setores,
+      perfilOperador: perfilOperador,
+      pastasPermitidasOverride: pastasPermitidasOverride,
+      liminarPorId: getById,
     );
   }
 
@@ -255,6 +329,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   Future<void> marcarTodosAlertasLidos({
     String? usuarioId,
     bool administradorVeTodasPastas = false,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   }) async {
     final alvos = _alertas
         .where((a) =>
@@ -263,6 +340,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
               a,
               usuarioId,
               verTodosOsAlertas: administradorVeTodasPastas,
+              setores: setores,
+              perfilOperador: perfilOperador,
+              pastasPermitidasOverride: pastasPermitidasOverride,
+              liminarPorId: getById,
             ))
         .map((a) => a.id)
         .where((id) => id.trim().isNotEmpty)
@@ -421,12 +502,31 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
-  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120}) async {
+  Future<List<LiminarPaciente>> listarPacientesLiminar({
+    String? filtro,
+    int limit = 120,
+    int offset = 0,
+    LiminarPacientesListagemOrdem ordem = LiminarPacientesListagemOrdem.atualizacaoRecente,
+  }) async {
     final q = filtro?.trim() ?? '';
     if (q.isNotEmpty) {
-      return buscarPacientesLiminar(q, limit: limit);
+      const tetoBusca = 600;
+      final full = await buscarPacientesLiminar(q, limit: tetoBusca);
+      ordenarLiminarPacientesInPlace(full, ordem);
+      if (offset >= full.length) return [];
+      final end = offset + limit;
+      if (end >= full.length) return full.sublist(offset);
+      return full.sublist(offset, end);
     }
-    final r = await _c.from(_tPac).select().order('updated_at', ascending: false).limit(limit);
+
+    final (String col, bool asc) = switch (ordem) {
+      LiminarPacientesListagemOrdem.nomeAZ => ('nome_completo', true),
+      LiminarPacientesListagemOrdem.nomeZA => ('nome_completo', false),
+      LiminarPacientesListagemOrdem.atualizacaoRecente => ('updated_at', false),
+    };
+    final start = offset;
+    final endInclusive = offset + limit - 1;
+    final r = await _c.from(_tPac).select().order(col, ascending: asc).range(start, endInclusive);
     final list = r as List<dynamic>;
     return list.map((e) => liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(e as Map))).toList();
   }
@@ -689,25 +789,37 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     String operadorNome = 'Usuário',
     String? operadorId,
   }) async {
-    final pacRow = await _c.from(_tPac).select().eq('id', dto.pacienteId).maybeSingle();
+    final ids = dto.pacientesTodosIdsOrdenados;
+    if (ids.isEmpty) {
+      throw StateError('Informe ao menos um paciente.');
+    }
+    final pacRow = await _c.from(_tPac).select().eq('id', ids.first).maybeSingle();
     if (pacRow == null) {
       throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
     }
     final pac = liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(pacRow as Map));
 
-    final prazo = calcularPrazoFinalPorClassificacao(
-      dto.dataRecebimento,
-      dto.prioridade,
-      dto.prioridadeDpEstadual,
-    );
+    final pre = dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+    final prazoComputado = pre
+        ? null
+        : calcularPrazoFinalPorClassificacao(
+            dto.dataRecebimento,
+            dto.prioridade,
+            dto.prioridadeDpEstadual,
+            prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
+          );
+
+    final nomeLista =
+        ids.length <= 1 ? pac.nomeCompleto.trim() : await _nomesPacientesListaOrdenada(ids);
+
     final protocoloReg = gerarProtocoloRegistroLiminar();
     final row = liminarCadastroToInsertRow(
       dto,
-      prazoFinal: prazo,
+      prazoFinal: prazoComputado,
       historicoAutorNome: operadorNome,
       createdByUuid: operadorId,
       pacienteId: pac.id,
-      nomePaciente: pac.nomeCompleto,
+      nomePaciente: nomeLista,
       sexoPaciente: pac.sexo,
       cpfCns: legendaCpfCnsPaciente(
         cpfDigitos: pac.cpfDigitos,
@@ -721,10 +833,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (id == null || id.isEmpty) {
       throw Exception('Resposta sem id ao cadastrar liminar.');
     }
-    if (dto.notificarAssessorParaInicioFluxo) {
+    await _persistLinksPacientes(id, ids);
+    if (!pre && dto.notificarAssessorParaInicioFluxo) {
       final refFluxo = dto.processoJudicial.trim().isNotEmpty
           ? 'CNJ ${dto.processoJudicial.trim()}'
-          : pac.nomeCompleto.trim();
+          : nomeLista;
       final fluxoRow = <String, dynamic>{
         'liminar_id': id,
         'tipo_badge': 'Fluxo',
@@ -740,19 +853,21 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       await _c.from(_tAlert).insert(fluxoRow);
     }
     final pastas = pastasAssessoramentoParaCadastroDto(dto);
-    final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
-    final refPastas = dto.processoJudicial.trim().isNotEmpty
-        ? dto.processoJudicial.trim()
-        : pac.nomeCompleto.trim();
-    final alertasPastas = liminarAlertasPastasAssessoramentoSupabaseRows(
-      liminarId: id,
-      refIdentificacaoLiminar: refPastas,
-      nomePaciente: pac.nomeCompleto,
-      pastas: pastas,
-      setores: setoresAlerta,
-    );
-    if (alertasPastas.isNotEmpty) {
-      await _c.from(_tAlert).insert(alertasPastas);
+    if (!pre) {
+      final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+      final refPastas =
+          dto.processoJudicial.trim().isNotEmpty ? dto.processoJudicial.trim() : nomeLista;
+      final alertasPastas = liminarAlertasPastasAssessoramentoSupabaseRows(
+        liminarId: id,
+        refIdentificacaoLiminar: refPastas,
+        nomePaciente: nomeLista,
+        pastas: pastas,
+        setores: setoresAlerta,
+        dtoResumoObjeto: dto,
+      );
+      if (alertasPastas.isNotEmpty) {
+        await _c.from(_tAlert).insert(alertasPastas);
+      }
     }
     await _reloadFromDb();
     _notify();
@@ -778,11 +893,15 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     }
     final pac = liminarPacienteFromSupabaseRow(Map<String, dynamic>.from(pacRow as Map));
 
-    final prazo = calcularPrazoFinalPorClassificacao(
-      dto.dataRecebimento,
-      dto.prioridade,
-      dto.prioridadeDpEstadual,
-    );
+    final pre = dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+    final prazo = pre
+        ? null
+        : calcularPrazoFinalPorClassificacao(
+            dto.dataRecebimento,
+            dto.prioridade,
+            dto.prioridadeDpEstadual,
+            prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
+          );
     final pastas = pastasAssessoramentoParaCadastroDto(dto);
     final refTrilha = l.registradoEm ?? l.dataRecebimento;
     final merged = mergeTrilhasAposEdicaoCadastro(
@@ -801,6 +920,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (historicoAdicionalAntesDaEdicao != null && historicoAdicionalAntesDaEdicao.isNotEmpty) {
       novoHist.addAll(historicoAdicionalAntesDaEdicao);
     }
+    final nomeLista = dto.pacientesTodosIdsOrdenados.length <= 1
+        ? pac.nomeCompleto.trim()
+        : await _nomesPacientesListaOrdenada(dto.pacientesTodosIdsOrdenados);
+
     novoHist.add(
       HistoricoAlteracaoLiminar(
         id: 'h-${agoraHist.millisecondsSinceEpoch}-edit',
@@ -813,7 +936,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         detalhes: historicoDetalhesSnapshotCadastroDto(
           dto,
           prazoFinal: prazo,
-          nomePaciente: pac.nomeCompleto,
+          nomePaciente: nomeLista,
         ),
       ),
     );
@@ -822,11 +945,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       dto,
       prazoFinal: prazo,
       pac: pac,
+      nomePacienteLista: nomeLista,
       fluxoPastas: merged,
       historico: novoHist,
     );
 
     await _c.from(_tLim).update(row).eq('id', liminarId);
+    await _persistLinksPacientes(liminarId, dto.pacientesTodosIdsOrdenados);
     await _reloadFromDb();
     _notify();
   }

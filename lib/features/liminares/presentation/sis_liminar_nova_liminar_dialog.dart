@@ -109,11 +109,68 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   PrioridadeLiminar _prio = PrioridadeLiminar.eletivo;
   PrioridadeDpEstadual _prioridadeDp = PrioridadeDpEstadual.p3;
 
+  /// Com [PrioridadeDpEstadual.p0]: faixa estadual em horas (2 / 6 / 12 / 24).
+  int _prioridadeDpP0Horas = 24;
+
   /// Quando true, não sobrescreve [_prio] ao mudar os itens solicitados.
   bool _prioridadeManual = false;
   PrioridadeInferidaResult _inferenciaPrioridade =
       inferirPrioridadePorItens(const []);
   LiminarPaciente? _pacienteSelecionado;
+  /// Outros vínculos (além da coluna espelho [paciente_selecionado]).
+  final List<String> _pacientesExtrasIds = [];
+  bool _incluirOutroPacienteModo = false;
+
+  bool _cadastroPreliminarNovo = false;
+  bool _promoverPreliminarEdicao = false;
+
+  bool get _gravarComoPreliminar =>
+      (widget.liminarParaEdicao == null && _cadastroPreliminarNovo) ||
+      (widget.liminarParaEdicao?.isPreliminar == true && !_promoverPreliminarEdicao);
+
+  /// Ordem gravada em [LiminarCadastroDto.pacientesTodosIdsOrdenados].
+  final Map<String, String> _cacheNomePacienteExtra = {};
+
+  List<String> _idsPacientesParaGravar() {
+    final p = _pacienteSelecionado?.id.trim() ?? '';
+    if (p.isEmpty) return <String>[];
+    final out = <String>[p];
+    for (final x in _pacientesExtrasIds) {
+      final t = x.trim();
+      if (t.isEmpty || out.contains(t)) continue;
+      out.add(t);
+    }
+    return out;
+  }
+
+  void _removerPacienteExtra(String id) {
+    setState(() {
+      _pacientesExtrasIds.remove(id);
+      _cacheNomePacienteExtra.remove(id);
+    });
+  }
+
+  void _iniciarBuscaOutroPaciente() {
+    if (_pacienteSelecionado == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content:
+              Text('Selecione primeiro o paciente principal na busca abaixo.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _incluirOutroPacienteModo = true;
+      _buscaPac.clear();
+      _resultadosPaciente = [];
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Busque na lista o próximo paciente para vincular.'),
+      ),
+    );
+  }
 
   /// Faixa efetiva desta liminar (persistida em `liminares.faixa_etaria`).
   FaixaEtariaLiminar? _faixaEtariaLiminar;
@@ -261,13 +318,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (!mounted) return;
 
     LiminarPaciente? pac;
-    final pacId = l.pacienteId;
-    if (pacId != null && pacId.isNotEmpty) {
-      pac = await widget.repo.pacienteLiminarPorId(pacId);
+    final idsTodos = l.pacientesIdsEfetivos;
+    final extras = <String>[];
+    if (idsTodos.isNotEmpty) {
+      pac = await widget.repo.pacienteLiminarPorId(idsTodos.first);
+      extras.addAll(idsTodos.skip(1));
     }
     if (!mounted) return;
 
     setState(() {
+      _pacientesExtrasIds
+        ..clear()
+        ..addAll(extras);
       _prioridadeManual = true;
       _procJud.text = l.processoJudicial;
       _numeroOficio.text = l.numeroOficio?.trim() ?? '';
@@ -285,11 +347,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _patrono = (pat == null || pat.isEmpty) ? null : pat;
       _meio = l.meioRecebimento.trim();
       _ligadaSecretarioSaudeMt = l.ligadaSecretarioSaudeMt;
-      _dataReceb = DateTime(
-        l.dataRecebimento.year,
-        l.dataRecebimento.month,
-        l.dataRecebimento.day,
-      );
+      _dataReceb = l.dataRecebimento;
+      _prioridadeDpP0Horas = l.prioridadeDpP0Horas ?? 24;
       _pacienteSelecionado = pac;
       _atendimentoItens
         ..clear()
@@ -309,6 +368,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       if (fe != null) _faixaEtariaLiminar = fe;
       _faixaPorDataNascimento = pac?.dataNascimento != null;
     });
+
+    for (final id in extras) {
+      final px = await widget.repo.pacienteLiminarPorId(id);
+      if (!mounted) return;
+      if (px != null) {
+        setState(() {
+          _cacheNomePacienteExtra[px.id] = px.nomeCompleto.trim();
+        });
+      }
+    }
 
     final comAlvo = l.comarca.trim().toLowerCase();
     LiminarComarcaTjmt? comMatch;
@@ -1084,6 +1153,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
+  /// Ao vincular 2º/3º paciente: exclui o principal e quem já foi vinculado.
+  List<LiminarPaciente> _resultadosPacienteExtrasSemDuplicados() {
+    final p = _pacienteSelecionado;
+    if (p == null) return const [];
+    final idP = p.id.trim();
+    return _resultadosPaciente.where((x) {
+      final id = x.id.trim();
+      if (id.isEmpty || id == idP) return false;
+      return !_pacientesExtrasIds.contains(id);
+    }).toList();
+  }
+
   Future<void> _abrirCadastroPaciente() async {
     final p =
         await showCadastroPacienteLiminarDialog(context, repo: widget.repo);
@@ -1127,6 +1208,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (resumo == null) {
       setState(() {
         _pacienteSelecionado = null;
+        _pacientesExtrasIds.clear();
+        _incluirOutroPacienteModo = false;
         _sincronizarFaixaEtaria();
       });
       return;
@@ -1134,7 +1217,20 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     final full = await widget.repo.pacienteLiminarPorId(resumo.id) ?? resumo;
     if (!mounted) return;
     setState(() {
-      _pacienteSelecionado = full;
+      if (_incluirOutroPacienteModo && _pacienteSelecionado != null) {
+        final id = full.id.trim();
+        if (id.isNotEmpty &&
+            id != _pacienteSelecionado!.id &&
+            !_pacientesExtrasIds.contains(id)) {
+          _pacientesExtrasIds.add(id);
+          _cacheNomePacienteExtra[id] = full.nomeCompleto.trim();
+        }
+        _incluirOutroPacienteModo = false;
+      } else {
+        _pacienteSelecionado = full;
+        _pacientesExtrasIds.removeWhere((x) => x == full.id);
+        _cacheNomePacienteExtra.remove(full.id);
+      }
       _resultadosPaciente = [];
       _buscaPac.clear();
       _sincronizarFaixaEtaria();
@@ -1344,13 +1440,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (!mounted) return;
 
     LiminarPaciente? pac;
-    final pacId = l.pacienteId;
-    if (pacId != null && pacId.isNotEmpty) {
-      pac = await widget.repo.pacienteLiminarPorId(pacId);
+    final idsOrig = l.pacientesIdsEfetivos;
+    final extrasEsp = <String>[];
+    if (idsOrig.isNotEmpty) {
+      pac = await widget.repo.pacienteLiminarPorId(idsOrig.first);
+      extrasEsp.addAll(idsOrig.skip(1));
     }
     if (!mounted) return;
 
     setState(() {
+      _pacientesExtrasIds
+        ..clear()
+        ..addAll(extrasEsp);
       _procJud.clear();
       _numeroOficio.text = l.numeroOficio?.trim() ?? '';
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
@@ -1390,6 +1491,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       if (fe != null) _faixaEtariaLiminar = fe;
       _faixaPorDataNascimento = pac?.dataNascimento != null;
     });
+
+    for (final id in extrasEsp) {
+      final px = await widget.repo.pacienteLiminarPorId(id);
+      if (!mounted) return;
+      if (px != null) {
+        setState(() {
+          _cacheNomePacienteExtra[px.id] = px.nomeCompleto.trim();
+        });
+      }
+    }
 
     final comAlvo = l.comarca.trim().toLowerCase();
     LiminarComarcaTjmt? comMatch;
@@ -1810,7 +1921,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           limEd == null ? matReg : (limEd.registranteMatricula?.trim() ?? '');
       final dto = LiminarCadastroDto(
         processoSigadoc: processoSigadocDto,
-        pacienteId: _pacienteSelecionado!.id,
+        pacientesTodosIdsOrdenados: _idsPacientesParaGravar(),
+        categoriaRegistro: _gravarComoPreliminar
+            ? CategoriaRegistroLiminar.preliminar
+            : CategoriaRegistroLiminar.liminar,
         representante: repGravar,
         componente: _montarComponenteParaGravar(),
         atendimentoItens: List<LiminarAtendimentoItem>.from(_atendimentoItens),
@@ -1836,8 +1950,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             : (limEd.assessorJuridicoNome.trim().isEmpty
                 ? '—'
                 : limEd.assessorJuridicoNome.trim()),
-        dataRecebimento: DateTime(
-            _dataReceb!.year, _dataReceb!.month, _dataReceb!.day),
+        dataRecebimento: _dataReceb!,
+        prioridadeDpP0Horas:
+            _prioridadeDp == PrioridadeDpEstadual.p0 ? _prioridadeDpP0Horas : null,
         meioRecebimento: _meio,
         situacaoGeral: SituacaoGeralLiminar.naoCumprido,
         registradoEm: registradoEm,
@@ -1852,7 +1967,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             limEd?.classificacaoSituacaoComplemento,
         urgencia: limEd?.urgencia ?? false,
         ligadaSecretarioSaudeMt: _ligadaSecretarioSaudeMt,
-        notificarAssessorParaInicioFluxo: limEd == null,
+        notificarAssessorParaInicioFluxo:
+            limEd == null && !_gravarComoPreliminar,
         assessorPastaDirecionadoUsuarioId: assMap,
         pastasDefinirAssessorDepois: defDepois,
       );
@@ -1924,11 +2040,33 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       lastDate: hoje.add(const Duration(days: 365)),
     );
     if (d != null) {
+      final ex = _dataReceb;
+      final tod = ex != null
+          ? TimeOfDay.fromDateTime(ex)
+          : const TimeOfDay(hour: 9, minute: 0);
       setState(() {
-        _dataReceb = d;
+        _dataReceb = DateTime(d.year, d.month, d.day, tod.hour, tod.minute);
         _sincronizarFaixaEtaria();
       });
     }
+  }
+
+  Future<void> _pickHoraRecebimento() async {
+    if (_dataReceb == null) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_dataReceb!),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    final dr = _dataReceb!;
+    setState(() {
+      _dataReceb =
+          DateTime(dr.year, dr.month, dr.day, picked.hour, picked.minute);
+    });
   }
 
   Widget _buildComarcaTjDropdown(BuildContext context) {
@@ -2702,7 +2840,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   }
 
   Widget _blocoInicioFormularioLiminar(BuildContext context) {
-    final dfData = DateFormat('dd/MM/yyyy', 'pt_BR');
+    final dfDataHora = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2724,7 +2862,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         if (widget.liminarParaEdicao == null) ...[
           const SizedBox(height: 16),
           Text(
-            'É liminar de descumprimento?',
+            'Tipo de cadastro *',
             style: Theme.of(context)
                 .textTheme
                 .labelLarge
@@ -2732,9 +2870,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não estiver no sistema, cadastre-a antes. '
-            'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação ao Secretário de Saúde é aplicada. '
-            'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo administrativo ganha # em destaque (laranja) e a marcação é aplicada.',
+            'Sobrestado (Pré) guarda o processo até existir decisão com prazo, prioridades cadastrais e vínculo ao Secretário.',
             style: TextStyle(
                 fontSize: 11, height: 1.35, color: Colors.grey.shade700),
           ),
@@ -2744,27 +2880,30 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             segments: const [
               ButtonSegment<bool>(
                 value: false,
-                label: Text('Não'),
-                icon: Icon(Icons.remove_done_outlined, size: 18),
+                label: Text('Liminar'),
+                icon: Icon(Icons.gavel_outlined, size: 18),
               ),
               ButtonSegment<bool>(
                 value: true,
-                label: Text('Sim'),
-                icon: Icon(Icons.warning_amber_outlined, size: 18),
+                label: Text('Sobrestado (Pré)'),
+                icon: Icon(Icons.hourglass_empty_outlined, size: 18),
               ),
             ],
-            selected: {_liminarDescumprimento},
+            selected: {_cadastroPreliminarNovo},
             onSelectionChanged: _salvando
                 ? null
                 : (Set<bool> s) {
                     if (s.isEmpty) return;
                     final v = s.first;
                     setState(() {
-                      _liminarDescumprimento = v;
-                      if (!v) {
+                      _cadastroPreliminarNovo = v;
+                      if (v) {
+                        _liminarDescumprimento = false;
                         _procJudOutra.clear();
                         _liminarOutraLookup = null;
+                        _buscandoLiminarOutra = false;
                         _ultimoIdEspelhoDescumprimento = null;
+                        _ligadaSecretarioSaudeMt = false;
                       }
                     });
                   },
@@ -2777,46 +2916,104 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               side: BorderSide(color: Colors.grey.shade400),
             ),
           ),
-          if (_liminarDescumprimento) ...[
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _procJudOutra,
-              keyboardType: TextInputType.number,
-              inputFormatters: [ProcessoJudicialCnjInputFormatter()],
-              decoration: InputDecoration(
-                labelText: 'CNJ da liminar original *',
-                border: const OutlineInputBorder(),
-                hintText: 'Ex.: 0001234-56.2025.8.11.0123',
-                helperText: _buscandoLiminarOutra
-                    ? 'Buscando liminar cadastrada...'
-                    : (_liminarOutraLookup == null &&
-                            processoJudicialCnjVinteDigitos(_procJudOutra.text)
-                        ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
-                        : (_liminarOutraLookup != null
-                            ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
-                                'Espelho aplicado: complete os dados desta nova liminar (incluindo CNJ, se judicial).'
-                            : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
-                suffixIcon: _buscandoLiminarOutra
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : null,
-              ),
-              validator: (x) {
-                if (!_liminarDescumprimento) return null;
-                final t = x?.trim() ?? '';
-                if (t.isEmpty) return 'Informe o CNJ da liminar original';
-                if (!processoJudicialCnjVinteDigitos(t)) {
-                  return 'Informe os 20 dígitos do CNJ (Res. CNJ 65/2008).';
-                }
-                return null;
-              },
+          const SizedBox(height: 14),
+          if (!_cadastroPreliminarNovo) ...[
+            Text(
+              'É liminar de descumprimento?',
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
+            const SizedBox(height: 8),
+            Text(
+              'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não estiver no sistema, cadastre-a antes. '
+              'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação ao Secretário de Saúde é aplicada. '
+              'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo administrativo ganha # em destaque (laranja) e a marcação é aplicada.',
+              style: TextStyle(
+                  fontSize: 11, height: 1.35, color: Colors.grey.shade700),
+            ),
+            const SizedBox(height: 10),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Não'),
+                  icon: Icon(Icons.remove_done_outlined, size: 18),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Sim'),
+                  icon: Icon(Icons.warning_amber_outlined, size: 18),
+                ),
+              ],
+              selected: {_liminarDescumprimento},
+              onSelectionChanged: _salvando
+                  ? null
+                  : (Set<bool> s) {
+                      if (s.isEmpty) return;
+                      final v = s.first;
+                      setState(() {
+                        _liminarDescumprimento = v;
+                        if (!v) {
+                          _procJudOutra.clear();
+                          _liminarOutraLookup = null;
+                          _ultimoIdEspelhoDescumprimento = null;
+                        }
+                      });
+                    },
+              multiSelectionEnabled: false,
+              emptySelectionAllowed: false,
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor:
+                    SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
+                selectedForegroundColor: SisLiminarTheme.sidebarBg,
+                side: BorderSide(color: Colors.grey.shade400),
+              ),
+            ),
+            if (_liminarDescumprimento) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _procJudOutra,
+                keyboardType: TextInputType.number,
+                inputFormatters: [ProcessoJudicialCnjInputFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'CNJ da liminar original *',
+                  border: const OutlineInputBorder(),
+                  hintText: 'Ex.: 0001234-56.2025.8.11.0123',
+                  helperText: _buscandoLiminarOutra
+                      ? 'Buscando liminar cadastrada...'
+                      : (_liminarOutraLookup == null &&
+                              processoJudicialCnjVinteDigitos(_procJudOutra.text)
+                          ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
+                          : (_liminarOutraLookup != null
+                              ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
+                                  'Espelho aplicado: complete os dados desta nova liminar (incluindo CNJ, se judicial).'
+                              : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
+                  suffixIcon: _buscandoLiminarOutra
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child:
+                                CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : null,
+                ),
+                validator: (x) {
+                  if (!_liminarDescumprimento) return null;
+                  final t = x?.trim() ?? '';
+                  if (t.isEmpty) return 'Informe o CNJ da liminar original';
+                  if (!processoJudicialCnjVinteDigitos(t)) {
+                    return 'Informe os 20 dígitos do CNJ (Res. CNJ 65/2008).';
+                  }
+                  return null;
+                },
+              ),
+            ],
           ],
         ],
         const SizedBox(height: 14),
@@ -2834,33 +3031,35 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           onSelect: (m) => setState(() => _meio = m),
         ),
         const SizedBox(height: 12),
-        Material(
-          color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(10),
-          child: CheckboxListTile(
-            value: _ligadaSecretarioSaudeMt,
-            onChanged: _salvando
-                ? null
-                : (v) => setState(() => _ligadaSecretarioSaudeMt = v ?? false),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            controlAffinity: ListTileControlAffinity.leading,
-            secondary: Icon(
-              Icons.workspace_premium_outlined,
-              color: Colors.amber.shade900,
-              size: 26,
-            ),
-            title: const Text(
-                'Liminar diretamente ligada ao Secretário de Saúde de MT'),
-            subtitle: Text(
-              'Prioridade máxima no acompanhamento; o dashboard destaca quantas seguem em aberto com essa marcação.',
-              style: TextStyle(
-                  fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+        if (!_gravarComoPreliminar) ...[
+          Material(
+            color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+            child: CheckboxListTile(
+              value: _ligadaSecretarioSaudeMt,
+              onChanged: _salvando
+                  ? null
+                  : (v) =>
+                      setState(() => _ligadaSecretarioSaudeMt = v ?? false),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              controlAffinity: ListTileControlAffinity.leading,
+              secondary: Icon(
+                Icons.workspace_premium_outlined,
+                color: Colors.amber.shade900,
+                size: 26,
+              ),
+              title: const Text(
+                  'Liminar diretamente ligada ao Secretário de Saúde de MT'),
+              subtitle: Text(
+                'Prioridade máxima no acompanhamento; o dashboard destaca quantas seguem em aberto com essa marcação.',
+                style: TextStyle(
+                    fontSize: 12, height: 1.35, color: Colors.grey.shade800),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Builder(
+          const SizedBox(height: 16),
+          Builder(
           builder: (context) {
             final diasClin = _prio.diasUteisPadrao;
             final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
@@ -2886,7 +3085,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Prazo final (calculado após a data de recebimento)',
+                              'Prazo final (após data e hora de recebimento)',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleSmall
@@ -2894,10 +3093,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Informe a data de recebimento abaixo. O sistema usará a prioridade no cadastro '
-                              '(${_prio.labelPt}: $diasClin dia(s) corrido(s)) e a DP estadual '
-                              '(${_prioridadeDp.dbValue}: $diasDp dia(s) corrido(s)); prevalece o prazo mais restritivo '
-                              '($diasEf dia(s) corrido(s) a partir da data informada).',
+                              'Informe data e horário de recebimento abaixo (o horário conta no prazo quando a DP for P0). ',
                               style: TextStyle(
                                   fontSize: 12,
                                   height: 1.35,
@@ -2911,9 +3107,15 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                 ),
               );
             }
-            final dr = DateTime(dr0.year, dr0.month, dr0.day);
-            final prazoCalc =
-                calcularPrazoFinalPorClassificacao(dr, _prio, _prioridadeDp);
+            final drReceb = dr0;
+            final hp =
+                _prioridadeDp == PrioridadeDpEstadual.p0 ? _prioridadeDpP0Horas : null;
+            final prazoCalc = calcularPrazoFinalPorClassificacao(
+              drReceb,
+              _prio,
+              _prioridadeDp,
+              prioridadeDpP0Horas: hp,
+            );
             return Card(
               margin: EdgeInsets.zero,
               elevation: 0,
@@ -2943,10 +3145,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'O prazo final considera a prioridade no cadastro (${_prio.labelPt}: $diasClin dia(s) corrido(s)) '
-                            'e a prioridade DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s) corrido(s)). '
-                            'Prevalece o prazo mais restritivo: neste caso, $diasEf dia(s) corrido(s) '
-                            'a partir da data de recebimento (calendário, incluindo fins de semana).',
+                            _prioridadeDp == PrioridadeDpEstadual.p0
+                                ? 'Com P0, a DP estadual usa ${_prioridadeDpP0Horas} h corridas desde o recebimento; '
+                                    'isso é comparado com a prioridade clínica (${_prio.labelPt}: $diasClin dia(s) corridos). '
+                                    'O sistema mantém o instante mais restritivo.'
+                                : 'O prazo final considera ${_prio.labelPt} ($diasClin dia(s) corrido(s)) '
+                                    'e DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s)); '
+                                    'aproximação em dias corridos: $diasEf (vide data de referência vs. resultado abaixo).',
                             style: TextStyle(
                                 fontSize: 12,
                                 height: 1.35,
@@ -2954,7 +3159,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Data limite: ${dfData.format(prazoCalc)}',
+                            'Limite (data/hora): ${dfDataHora.format(prazoCalc)}',
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 16,
@@ -2970,22 +3175,78 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             );
           },
         ),
+        ] else ...[
+          Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(color: Colors.blueGrey.shade300, width: 1.5),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.hourglass_empty,
+                      color: Colors.blueGrey.shade700, size: 28),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cadastro Sobrestado (Pré)',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Sem prazo final calculado e sem prioridade de Secretário / DP estadual '
+                          'até você complementar o registro como liminar.',
+                          style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: Colors.grey.shade800),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Data de recebimento *'),
+          title: const Text('Data e hora de recebimento *'),
           subtitle: Text(
             _dataReceb == null
-                ? 'Obrigatório — toque no calendário para informar'
-                : dfData.format(_dataReceb!),
+                ? 'Obrigatório — use o calendário e o relógio para informar'
+                : dfDataHora.format(_dataReceb!),
             style: TextStyle(
               color: _dataReceb == null ? Colors.orange.shade900 : null,
               fontWeight: _dataReceb == null ? FontWeight.w600 : null,
             ),
           ),
-          trailing: IconButton(
-            icon: const Icon(Icons.calendar_today_outlined),
-            onPressed: _salvando ? null : _pickData,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Data',
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _salvando ? null : _pickData,
+              ),
+              IconButton(
+                tooltip: 'Horário',
+                icon: const Icon(Icons.access_time_outlined),
+                onPressed:
+                    (_salvando || _dataReceb == null) ? null : _pickHoraRecebimento,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
@@ -3034,15 +3295,64 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      widget.liminarParaEdicao == null
-                          ? 'Nova liminar'
-                          : 'Editar liminar',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.liminarParaEdicao == null
+                              ? (_cadastroPreliminarNovo
+                                  ? 'Novo Sobrestado (Pré)'
+                                  : 'Nova liminar')
+                              : (widget.liminarParaEdicao!.isPreliminar
+                                  ? 'Editar Sobrestado (Pré)'
+                                  : 'Editar liminar'),
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        if (_promoverPreliminarEdicao &&
+                            widget.liminarParaEdicao?.isPreliminar == true)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Complementando como liminar (prioridades obrigatórias).',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: SisLiminarTheme.sidebarBg,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
+                      ],
                     ),
                   ),
+                  if (widget.liminarParaEdicao?.isPreliminar == true)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: TextButton(
+                        onPressed: _salvando
+                            ? null
+                            : () {
+                                setState(() {
+                                  _promoverPreliminarEdicao =
+                                      !_promoverPreliminarEdicao;
+                                });
+                                if (_promoverPreliminarEdicao) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Preencha prioridade no cadastro, DP estadual e vínculo ao Secretário, se aplicável.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Text(
+                          _promoverPreliminarEdicao ? 'Só pré' : 'Virar liminar',
+                        ),
+                      ),
+                    ),
                   IconButton(
                     onPressed: _salvando ? null : () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
@@ -3097,6 +3407,181 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             ),
                           ),
                         ),
+                        if (_pacientesExtrasIds.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final id in _pacientesExtrasIds)
+                                Chip(
+                                  avatar: Icon(
+                                    Icons.person_outline,
+                                    size: 18,
+                                    color: Colors.deepPurple.shade800,
+                                  ),
+                                  label: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 220),
+                                    child: Text(
+                                      (_cacheNomePacienteExtra[id]
+                                                      ?.isNotEmpty ==
+                                                  true
+                                              ? _cacheNomePacienteExtra[id]!
+                                              : 'Paciente')
+                                          .trim(),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  deleteIcon: const Icon(Icons.close, size: 18),
+                                  onDeleted: _salvando
+                                      ? null
+                                      : () => _removerPacienteExtra(id),
+                                ),
+                            ],
+                          ),
+                        ],
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed:
+                                _salvando ? null : _iniciarBuscaOutroPaciente,
+                            icon: const Icon(Icons.person_add_alt_1_outlined,
+                                size: 20),
+                            label: const Text(
+                                'Incluir outro paciente vinculado'),
+                          ),
+                        ),
+                        if (_incluirOutroPacienteModo) ...[
+                          const SizedBox(height: 12),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.teal.shade50
+                                  .withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.teal.shade200
+                                    .withValues(alpha: 0.9),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(Icons.manage_search_rounded,
+                                          size: 22,
+                                          color: Colors.teal.shade900),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Vincular outro paciente · buscar cadastro',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13,
+                                            color: Colors.teal.shade900,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: _salvando
+                                            ? null
+                                            : () {
+                                                setState(() {
+                                                  _incluirOutroPacienteModo =
+                                                      false;
+                                                  _buscaPac.clear();
+                                                  _resultadosPaciente = [];
+                                                });
+                                              },
+                                        child: const Text('Cancelar'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _buscaPac,
+                                    decoration: InputDecoration(
+                                      labelText:
+                                          'Nome ou CPF/CNS do outro paciente',
+                                      hintText:
+                                          'Mínimo 2 letras ou 4 dígitos para buscar',
+                                      border: const OutlineInputBorder(),
+                                      isDense: true,
+                                      suffixIcon: IconButton(
+                                        icon: const Icon(Icons.search),
+                                        tooltip: 'Buscar',
+                                        onPressed: _salvando || _buscandoPaciente
+                                            ? null
+                                            : _buscarPacientes,
+                                      ),
+                                    ),
+                                    textInputAction: TextInputAction.search,
+                                    onSubmitted: (_) =>
+                                        _buscarPacientes(),
+                                  ),
+                                  if (_buscandoPaciente)
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 8),
+                                      child: LinearProgressIndicator(
+                                          minHeight: 2),
+                                    ),
+                                  Builder(
+                                    builder: (context) {
+                                      final lista =
+                                          _resultadosPacienteExtrasSemDuplicados();
+                                      if (lista.isEmpty) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            'Resultados (${lista.length})',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.grey.shade800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                                maxHeight: 220),
+                                            child: ListView.builder(
+                                              shrinkWrap: true,
+                                              itemCount: lista.length,
+                                              itemBuilder: (context, i) {
+                                                final p = lista[i];
+                                                return ListTile(
+                                                  dense: true,
+                                                  title: Text(p.nomeCompleto),
+                                                  subtitle:
+                                                      Text(p.cpfCns ?? '—'),
+                                                  trailing: const Icon(
+                                                      Icons.touch_app_outlined,
+                                                      size: 20),
+                                                  onTap: _salvando
+                                                      ? null
+                                                      : () => _definirPaciente(
+                                                          p),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -3351,6 +3836,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           _atualizarInferenciaPrioridade();
                         }),
                       ),
+                      if (!_gravarComoPreliminar) ...[
                       const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
@@ -3579,12 +4065,59 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                         ? null
                                         : (v) {
                                             if (v) {
-                                              setState(() => _prioridadeDp = p);
+                                              setState(() {
+                                                _prioridadeDp = p;
+                                                if (p == PrioridadeDpEstadual.p0) {
+                                                  _prioridadeDpP0Horas = 24;
+                                                }
+                                              });
                                             }
                                           },
                                   ),
                               ],
                             ),
+                            if (_prioridadeDp == PrioridadeDpEstadual.p0) ...[
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Prazo DP P0 (horas corridas desde recebimento)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                    color: Colors.teal.shade900,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final nh in const [2, 6, 12, 24])
+                                    FilterChip(
+                                      label: Text('${nh} h'),
+                                      selected: _prioridadeDpP0Horas == nh,
+                                      showCheckmark: true,
+                                      checkmarkColor: Colors.teal.shade900,
+                                      selectedColor: Colors.teal.shade200,
+                                      side: BorderSide(
+                                        color: _prioridadeDpP0Horas == nh
+                                            ? Colors.teal.shade600
+                                            : Colors.teal.shade200,
+                                      ),
+                                      onSelected: _salvando
+                                          ? null
+                                          : (sel) {
+                                              if (sel) {
+                                                setState(() =>
+                                                    _prioridadeDpP0Horas = nh);
+                                              }
+                                            },
+                                    ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 10),
                             Container(
                               width: double.infinity,
@@ -3623,6 +4156,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           ],
                         ),
                       ),
+                      ],
                       const SizedBox(height: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

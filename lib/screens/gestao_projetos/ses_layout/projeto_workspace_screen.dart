@@ -20,7 +20,9 @@ import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../projeto_cadastro_screen.dart';
 import '../projetos_form_dialogs.dart';
 import '../tap_pdf_preview_screen.dart';
+import 'projeto_gantt_tab.dart';
 import 'ses_projetos_theme.dart';
+import 'ses_projetos_suprime_snackbar_messenger.dart';
 
 /// Papel do responsável nas tags minimalistas do Kanban (cores e tooltip).
 enum _KanbanRespPapel { etapa, entrega, homologacao, tarefa }
@@ -270,7 +272,7 @@ class ProjetoWorkspaceScreen extends StatefulWidget {
   final String projetoId;
   final UsuarioModel? usuarioLogado;
 
-  /// Índice inicial das abas (0 = Visão geral; Kanban = 2; Comentários = última).
+  /// Índice inicial das abas (0 = Visão geral; Gantt = 1; Kanban = 3; Comentários = última).
   final int initialTab;
 
   @override
@@ -331,6 +333,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   static const _tabLabels = [
     'Visão geral',
+    'Gantt',
     'Equipe',
     'Kanban',
     'Riscos',
@@ -351,7 +354,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     _load();
   }
 
-  static const _tabIndexComentarios = 7;
+  static const _tabIndexComentarios = 8;
 
   void _onTabWorkspaceChanged() {
     if (_tabController.indexIsChanging) return;
@@ -1174,40 +1177,49 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     );
   }
 
+  Widget _wrapProjetosSemSnackInferior(Widget child) =>
+      SesProjetosSuprimeSnackbarsMessenger(child: child);
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return _wrapProjetosSemSnackInferior(
+        const Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
     }
     final proj = _project;
     if (proj == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Projeto')),
-        body: const Center(child: Text('Projeto não encontrado.')),
+      return _wrapProjetosSemSnackInferior(
+        Scaffold(
+          appBar: AppBar(title: const Text('Projeto')),
+          body: const Center(child: Text('Projeto não encontrado.')),
+        ),
       );
     }
 
     if (!_acessoWorkspace(proj)) {
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Projeto'),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context).pop(),
+      return _wrapProjetosSemSnackInferior(
+        Scaffold(
+          appBar: AppBar(
+            title: const Text('Projeto'),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
           ),
-        ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Você não tem permissão para ver este projeto. '
-              'Peça para ser incluído na equipe do TAP (aba Equipe), '
-              'ou fale com a Alta Gestão.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.4,
-                color: Colors.grey.shade800,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Você não tem permissão para ver este projeto. '
+                'Peça para ser incluído na equipe do TAP (aba Equipe), '
+                'ou fale com a Alta Gestão.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.4,
+                  color: Colors.grey.shade800,
+                ),
               ),
             ),
           ),
@@ -1228,15 +1240,16 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final riscoCount = (_tree?.riscosMatriz ?? const []).length;
 
     final tabIx = _tabController.index;
-    final fabKanban = tabIx == 2;
-    final fabRisco = tabIx == 3;
+    final fabKanban = tabIx == 3;
+    final fabRisco = tabIx == 4;
     final projBloqueado = proj.status == StatusProjetoPublico.encerrado ||
         proj.status == StatusProjetoPublico.cancelado;
     final podePlano = _podeEditarPlanoEstrutura(proj);
     final mostrarFabPlano =
         fabKanban && podePlano && !projBloqueado && !_loading;
 
-    return Scaffold(
+    return _wrapProjetosSemSnackInferior(
+      Scaffold(
       backgroundColor: SesProjetosTheme.pageBg,
       appBar: AppBar(
         backgroundColor: SesProjetosTheme.cardWhite,
@@ -1384,9 +1397,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                 child: ColoredBox(
                   color: SesProjetosTheme.pageBg,
                   child: TabBarView(
+                    /// Sem arrastar lateral entre abas: o gesto conflita com rolagens
+                    /// horizontais (Gantt, Kanban mobile). Troca apenas pelas labels.
+                    physics: const NeverScrollableScrollPhysics(),
                     controller: _tabController,
                     children: [
                       _tabVisaoGeral(proj, progPct),
+                      _tabGantt(proj),
                       _tabEquipe(proj),
                       _tabKanban(),
                       _tabRiscos(proj),
@@ -1401,6 +1418,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
             ],
           );
         },
+      ),
       ),
     );
   }
@@ -8066,6 +8084,30 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     } catch (e) {
       if (mounted) await _snackErro(e);
     }
+  }
+
+  void _irParaKanbanNaEntrega(String demandId) {
+    final id = demandId.trim();
+    if (!mounted || id.isEmpty) return;
+    setState(() {
+      _kanbanSwimlanesExpandidas
+        ..clear()
+        ..add(id);
+      _kanbanOutrasEntregasListaAberta = false;
+    });
+    _tabController.animateTo(3);
+  }
+
+  Widget _tabGantt(ProjectModel proj) {
+    final tree = _tree;
+    if (tree == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return ProjetoGanttTab(
+      project: proj,
+      tree: tree,
+      onIrParaKanbanEntrega: _irParaKanbanNaEntrega,
+    );
   }
 
   Widget _tabEquipe(ProjectModel proj) {

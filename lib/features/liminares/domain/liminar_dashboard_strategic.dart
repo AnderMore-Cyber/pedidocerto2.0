@@ -1,0 +1,502 @@
+import 'package:intl/intl.dart';
+
+import 'liminar_assessoramento_pastas.dart';
+import 'liminar_models.dart';
+
+/// Nível da matriz de criticidade (metas de efetividade no prazo).
+enum NivelCriticidadeLiminar {
+  altissima,
+  alta,
+  media,
+}
+
+NivelCriticidadeLiminar nivelCriticidadeDeLiminar(Liminar l) {
+  if (l.ligadaSecretarioSaudeMt ||
+      l.prioridadeDpEstadual == PrioridadeDpEstadual.p0 ||
+      l.prioridade == PrioridadeLiminar.emergencia) {
+    return NivelCriticidadeLiminar.altissima;
+  }
+  if (l.prioridadeDpEstadual == PrioridadeDpEstadual.p1 ||
+      l.prioridade == PrioridadeLiminar.urgencia ||
+      l.classificacaoSituacao == ClassificacaoSituacaoTipo.depositoJudicial) {
+    return NivelCriticidadeLiminar.alta;
+  }
+  return NivelCriticidadeLiminar.media;
+}
+
+/// Meta de efetividade no prazo (0–1) para o termômetro.
+double metaEfetividadeNoPrazo(NivelCriticidadeLiminar n) {
+  switch (n) {
+    case NivelCriticidadeLiminar.altissima:
+      return 1.0;
+    case NivelCriticidadeLiminar.alta:
+      return 0.98;
+    case NivelCriticidadeLiminar.media:
+      return 0.95;
+  }
+}
+
+String labelNivelCriticidade(NivelCriticidadeLiminar n) {
+  switch (n) {
+    case NivelCriticidadeLiminar.altissima:
+      return 'Altíssima (vida / P0 / Sec. Saúde)';
+    case NivelCriticidadeLiminar.alta:
+      return 'Alta (urgência / P1 / bloqueios)';
+    case NivelCriticidadeLiminar.media:
+      return 'Média (demais obrigações)';
+  }
+}
+
+/// Cumprimento com protocolo até o último dia do prazo (eficiência).
+bool liminarCumpridaNoPrazo(Liminar l) {
+  if (!l.isCumprida) return false;
+  final dc = l.dataProtocoloCumprimento;
+  final pf = l.prazoFinal;
+  if (dc == null || pf == null) return true;
+  final ultimoDiaPrazo = DateTime(pf.year, pf.month, pf.day);
+  final diaProt = DateTime(dc.year, dc.month, dc.day);
+  return !diaProt.isAfter(ultimoDiaPrazo);
+}
+
+int diasLeadTimeCumprimento(Liminar l) {
+  if (!l.isCumprida) return -1;
+  final dc = l.dataProtocoloCumprimento;
+  if (dc == null) return -1;
+  final dr = l.dataRecebimento;
+  return dc.difference(dr).inDays;
+}
+
+List<Liminar> filtrarAnoCompetenciaChegada(List<Liminar> items, int? ano) {
+  if (ano == null) return items;
+  return items.where((l) => l.dataRecebimento.year == ano).toList();
+}
+
+class TermometroCriticidade {
+  const TermometroCriticidade({
+    required this.nivel,
+    required this.totalNoRecorte,
+    required this.cumpridasNoPrazo,
+  });
+
+  final NivelCriticidadeLiminar nivel;
+  final int totalNoRecorte;
+  final int cumpridasNoPrazo;
+
+  double get realizacao =>
+      totalNoRecorte <= 0 ? 0 : cumpridasNoPrazo / totalNoRecorte;
+
+  double get meta => metaEfetividadeNoPrazo(nivel);
+
+  /// 0–1 quanto da meta foi atingida (limitado a 1.2 para não estourar UI).
+  double get razaoVsMeta => meta <= 0 ? 0 : (realizacao / meta).clamp(0.0, 1.2);
+}
+
+class TermometroPastaCumprimento {
+  const TermometroPastaCumprimento({
+    required this.pasta,
+    required this.liminaresComPasta,
+    required this.cumpridasIntegralmente,
+  });
+
+  final PastaAssessoramento pasta;
+  final int liminaresComPasta;
+  final int cumpridasIntegralmente;
+
+  double get pctCumprimentoIntegral =>
+      liminaresComPasta <= 0 ? 0 : cumpridasIntegralmente / liminaresComPasta;
+}
+
+class PessoaRankingKpi {
+  const PessoaRankingKpi({
+    required this.nome,
+    required this.volumeCarteira,
+    required this.cumpridas,
+    required this.slaNoPrazoPct,
+    required this.leadTimeMedioDias,
+  });
+
+  final String nome;
+  final int volumeCarteira;
+  final int cumpridas;
+  final double slaNoPrazoPct;
+  final double leadTimeMedioDias;
+}
+
+class LiminarStrategicSnapshot {
+  const LiminarStrategicSnapshot({
+    required this.total,
+    required this.integralmenteCumpridas,
+    required this.cumprimentoParcial,
+    required this.emCumprimento,
+    required this.liminaresNoPrazoSLA,
+    required this.amostrasLeadTime,
+    required this.slaNoPrazoPct,
+    required this.leadTimeMedioDias,
+    required this.indiceMitigacaoAstreintesPct,
+    required this.termosCriticidade,
+    required this.termosPastas,
+    required this.rankingAssessores,
+    required this.rankingSetores,
+    required this.rankingAdministrativos,
+  });
+
+  final int total;
+  final int integralmenteCumpridas;
+  final int cumprimentoParcial;
+  final int emCumprimento;
+
+  /// Quantidade cumprindo o SLA (“no prazo”) no denominador estratégico.
+  final int liminaresNoPrazoSLA;
+
+  /// Liminares com lead time válido (protocolo − chegada) usado na média.
+  final int amostrasLeadTime;
+
+  /// Liminares cumpridas no prazo ÷ total no recorte (abertas contam como fora do SLA).
+  final double slaNoPrazoPct;
+
+  /// Média em dias (só liminares cumpridas com data de protocolo).
+  final double leadTimeMedioDias;
+
+  /// Proxy: mesmo SLA, interpretado como pressão sobre multas quando o cumprimento é tardio.
+  final double indiceMitigacaoAstreintesPct;
+
+  final List<TermometroCriticidade> termosCriticidade;
+  final List<TermometroPastaCumprimento> termosPastas;
+  final List<PessoaRankingKpi> rankingAssessores;
+  final List<PessoaRankingKpi> rankingSetores;
+  final List<PessoaRankingKpi> rankingAdministrativos;
+
+  double pct(int count) => total <= 0 ? 0 : (100.0 * count / total);
+
+  double get pctIntegralmente => pct(integralmenteCumpridas);
+  double get pctParcial => pct(cumprimentoParcial);
+  double get pctEmCumprimento => pct(emCumprimento);
+}
+
+LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
+  final total = items.length;
+  var integral = 0;
+  var parcial = 0;
+  var emCump = 0;
+  var noPrazo = 0;
+  var somaLead = 0;
+  var nLead = 0;
+
+  final porNivel = <NivelCriticidadeLiminar, ({int tot, int ok})>{
+    for (final n in NivelCriticidadeLiminar.values) n: (tot: 0, ok: 0),
+  };
+
+  for (final l in items) {
+    if (l.isCumprida && !l.cumprimentoParcial) integral++;
+    if (l.cumprimentoParcial) parcial++;
+    if (!l.isCumprida && l.status == StatusLiminar.emCumprimento) emCump++;
+    if (liminarCumpridaNoPrazo(l)) noPrazo++;
+
+    final niv = nivelCriticidadeDeLiminar(l);
+    final rec = porNivel[niv]!;
+    porNivel[niv] = (tot: rec.tot + 1, ok: rec.ok + (liminarCumpridaNoPrazo(l) ? 1 : 0));
+
+    final lt = diasLeadTimeCumprimento(l);
+    if (lt >= 0) {
+      somaLead += lt;
+      nLead++;
+    }
+  }
+
+  final slaPct = total <= 0 ? 0.0 : (100.0 * noPrazo / total);
+  final leadMed = nLead <= 0 ? 0.0 : somaLead / nLead;
+
+  final termosCrit = [
+    for (final n in NivelCriticidadeLiminar.values)
+      TermometroCriticidade(
+        nivel: n,
+        totalNoRecorte: porNivel[n]!.tot,
+        cumpridasNoPrazo: porNivel[n]!.ok,
+      ),
+  ];
+
+  final termosPastas = <TermometroPastaCumprimento>[
+    for (final pasta in PastaAssessoramento.values)
+      () {
+        var com = 0;
+        var ok = 0;
+        for (final l in items) {
+          if (!pastasAssessoramentoParaLiminar(l).contains(pasta)) continue;
+          com++;
+          if (l.isCumprida && !l.cumprimentoParcial) ok++;
+        }
+        return TermometroPastaCumprimento(
+          pasta: pasta,
+          liminaresComPasta: com,
+          cumpridasIntegralmente: ok,
+        );
+      }(),
+  ];
+
+  String keyAssessor(Liminar l) {
+    final n = l.assessorJuridicoNome.trim();
+    if (n.isEmpty || n == '—') return '—';
+    return n;
+  }
+
+  String keySetor(Liminar l) {
+    final n = (l.setorCompetente ?? '').trim();
+    if (n.isEmpty) return '—';
+    return n;
+  }
+
+  String keyAdm(Liminar l) {
+    final n = (l.tecnicoResponsavelNome ?? '').trim();
+    if (n.isEmpty) return '—';
+    return n;
+  }
+
+  List<PessoaRankingKpi> buildRank(
+    String Function(Liminar) keyFn,
+  ) {
+    final map = <String, List<Liminar>>{};
+    for (final l in items) {
+      final k = keyFn(l);
+      map.putIfAbsent(k, () => []).add(l);
+    }
+    map.removeWhere((k, v) => k == '—' || v.isEmpty);
+    final out = <PessoaRankingKpi>[];
+    for (final e in map.entries) {
+      final list = e.value;
+      final vol = list.length;
+      var cumpr = 0;
+      var noP = 0;
+      var sLt = 0;
+      var nL = 0;
+      for (final x in list) {
+        if (x.isCumprida) cumpr++;
+        if (liminarCumpridaNoPrazo(x)) noP++;
+        final lt = diasLeadTimeCumprimento(x);
+        if (lt >= 0) {
+          sLt += lt;
+          nL++;
+        }
+      }
+      out.add(
+        PessoaRankingKpi(
+          nome: e.key,
+          volumeCarteira: vol,
+          cumpridas: cumpr,
+          slaNoPrazoPct: vol <= 0 ? 0 : 100.0 * noP / vol,
+          leadTimeMedioDias: nL <= 0 ? 0 : sLt / nL,
+        ),
+      );
+    }
+    out.sort((a, b) => b.cumpridas.compareTo(a.cumpridas));
+    return out;
+  }
+
+  return LiminarStrategicSnapshot(
+    total: total,
+    integralmenteCumpridas: integral,
+    cumprimentoParcial: parcial,
+    emCumprimento: emCump,
+    liminaresNoPrazoSLA: noPrazo,
+    amostrasLeadTime: nLead,
+    slaNoPrazoPct: slaPct,
+    leadTimeMedioDias: leadMed,
+    indiceMitigacaoAstreintesPct: slaPct,
+    termosCriticidade: termosCrit,
+    termosPastas: termosPastas,
+    rankingAssessores: buildRank(keyAssessor),
+    rankingSetores: buildRank(keySetor),
+    rankingAdministrativos: buildRank(keyAdm),
+  );
+}
+
+// --- Série temporal (chegada / protocolo de cumprimento) ---
+
+enum SerieTemporalGranularidade {
+  ano,
+  semestre,
+  trimestre,
+  bimestre,
+  mes,
+  semana,
+  dia,
+}
+
+class PontoSerieTemporal {
+  const PontoSerieTemporal({
+    required this.inicio,
+    required this.fim,
+    required this.recebidas,
+    required this.cumpridas,
+    required this.rotulo,
+  });
+
+  final DateTime inicio;
+  final DateTime fim;
+  final int recebidas;
+  final int cumpridas;
+  final String rotulo;
+}
+
+DateTime _inicioDia(DateTime d) => DateTime(d.year, d.month, d.day);
+
+bool _dataEmIntervaloInclusivo(DateTime d, DateTime ini, DateTime fim) {
+  final x = _inicioDia(d);
+  final a = _inicioDia(ini);
+  final b = _inicioDia(fim);
+  return !x.isBefore(a) && !x.isAfter(b);
+}
+
+List<PontoSerieTemporal> computeSerieTemporalLiminares({
+  required List<Liminar> items,
+  required SerieTemporalGranularidade granularidade,
+}) {
+  if (items.isEmpty) return [];
+
+  var min = _inicioDia(items.first.dataRecebimento);
+  var max = min;
+  for (final l in items) {
+    final dr = _inicioDia(l.dataRecebimento);
+    if (dr.isBefore(min)) min = dr;
+    if (dr.isAfter(max)) max = dr;
+    final dc = l.dataProtocoloCumprimento;
+    if (dc != null) {
+      final dcp = _inicioDia(dc);
+      if (dcp.isBefore(min)) min = dcp;
+      if (dcp.isAfter(max)) max = dcp;
+    }
+  }
+  final hoje = _inicioDia(DateTime.now());
+  if (max.isBefore(hoje)) max = hoje;
+
+  final df = DateFormat('dd/MM/yyyy', 'pt_BR');
+  final out = <PontoSerieTemporal>[];
+
+  void pushBucket(DateTime ini, DateTime fim, String rotulo) {
+    var rec = 0;
+    var cum = 0;
+    for (final l in items) {
+      if (_dataEmIntervaloInclusivo(l.dataRecebimento, ini, fim)) rec++;
+      final dc = l.dataProtocoloCumprimento;
+      if (dc != null && _dataEmIntervaloInclusivo(dc, ini, fim)) cum++;
+    }
+    out.add(
+      PontoSerieTemporal(
+        inicio: ini,
+        fim: fim,
+        recebidas: rec,
+        cumpridas: cum,
+        rotulo: rotulo,
+      ),
+    );
+  }
+
+  switch (granularidade) {
+    case SerieTemporalGranularidade.ano:
+      for (var y = min.year; y <= max.year; y++) {
+        final ini = DateTime(y, 1, 1);
+        final fim = DateTime(y, 12, 31);
+        pushBucket(ini, fim, '$y');
+      }
+      break;
+    case SerieTemporalGranularidade.semestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (final s in <int>[1, 2]) {
+          final ini = DateTime(y, s == 1 ? 1 : 7, 1);
+          final fim = DateTime(y, s == 1 ? 6 : 12, s == 1 ? 30 : 31);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(
+            ini,
+            fim,
+            'S$s $y · ${df.format(ini)}–${df.format(fim)}',
+          );
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.trimestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (var q = 0; q < 4; q++) {
+          final m0 = q * 3 + 1;
+          final ini = DateTime(y, m0, 1);
+          final fim = DateTime(y, m0 + 3, 0);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(ini, fim, 'T${q + 1}/$y · ${df.format(ini)}–${df.format(fim)}');
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.bimestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (var b = 0; b < 6; b++) {
+          final m0 = b * 2 + 1;
+          final ini = DateTime(y, m0, 1);
+          final fim = DateTime(y, m0 + 2, 0);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(ini, fim, 'B${b + 1}/$y · ${df.format(ini)}–${df.format(fim)}');
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.mes:
+      var cy = min.year;
+      var cm = min.month;
+      while (true) {
+        final ini = DateTime(cy, cm, 1);
+        final fim = DateTime(cy, cm + 1, 0);
+        if (!fim.isBefore(min) && !ini.isAfter(max)) {
+          pushBucket(
+            ini,
+            fim,
+            '${df.format(ini)}–${df.format(fim)}',
+          );
+        }
+        cm++;
+        if (cm > 12) {
+          cm = 1;
+          cy++;
+        }
+        if (cy > max.year || (cy == max.year && cm > max.month)) break;
+      }
+      break;
+    case SerieTemporalGranularidade.semana:
+      DateTime segunda(DateTime d) {
+        final wd = d.weekday;
+        return _inicioDia(d.subtract(Duration(days: wd - 1)));
+      }
+      var cur = segunda(min);
+      final endW = segunda(max);
+      while (!cur.isAfter(endW)) {
+        final f = cur.add(const Duration(days: 6));
+        if (!f.isBefore(min) && !cur.isAfter(max)) {
+          pushBucket(cur, f, '${df.format(cur)}–${df.format(f)}');
+        }
+        cur = cur.add(const Duration(days: 7));
+      }
+      break;
+    case SerieTemporalGranularidade.dia:
+      var cur = min;
+      while (!cur.isAfter(max)) {
+        pushBucket(cur, cur, df.format(cur));
+        cur = cur.add(const Duration(days: 1));
+      }
+      break;
+  }
+
+  return out;
+}
+
+String labelGranularidadePt(SerieTemporalGranularidade g) {
+  switch (g) {
+    case SerieTemporalGranularidade.ano:
+      return 'Ano';
+    case SerieTemporalGranularidade.semestre:
+      return 'Semestre';
+    case SerieTemporalGranularidade.trimestre:
+      return 'Trimestre';
+    case SerieTemporalGranularidade.bimestre:
+      return 'Bimestre';
+    case SerieTemporalGranularidade.mes:
+      return 'Mês';
+    case SerieTemporalGranularidade.semana:
+      return 'Semana';
+    case SerieTemporalGranularidade.dia:
+      return 'Dia';
+  }
+}

@@ -269,7 +269,8 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
       final base = liminarCadastroDtoFromLiminar(atual);
       final dto = LiminarCadastroDto(
         processoSigadoc: base.processoSigadoc,
-        pacienteId: base.pacienteId,
+        pacientesTodosIdsOrdenados: List<String>.from(base.pacientesTodosIdsOrdenados),
+        categoriaRegistro: base.categoriaRegistro,
         representante: base.representante,
         componente: base.componente,
         atendimentoItens: novosItens,

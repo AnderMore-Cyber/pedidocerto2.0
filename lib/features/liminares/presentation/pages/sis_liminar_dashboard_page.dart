@@ -1,20 +1,21 @@
 import 'dart:math' as math;
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
-import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_alertas_visibilidade.dart';
-import '../../domain/liminar_dashboard_kpi_filter.dart';
+import '../../domain/liminar_assessoramento_kpis.dart';
+import '../../domain/liminar_dashboard_kpi_destaque.dart';
 import '../../domain/liminar_dashboard_metrics.dart';
+import '../../domain/liminar_dashboard_strategic.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/sis_liminar_simulacao_perfil.dart';
-import '../../domain/liminar_rules.dart';
 import '../sis_liminar_theme.dart';
-import '../widgets/liminar_processo_sigadoc_label.dart';
 
 class SisLiminarDashboardPage extends StatefulWidget {
   const SisLiminarDashboardPage({
@@ -23,28 +24,30 @@ class SisLiminarDashboardPage extends StatefulWidget {
     required this.onAbrirLiminar,
     this.usuarioLogado,
     required this.acesso,
+    this.setoresMenu = const [],
   });
 
   final LiminaresRepository repo;
   final void Function(String liminarId) onAbrirLiminar;
   final UsuarioModel? usuarioLogado;
   final SisLiminarAcessoEfetivo acesso;
+  final List<LiminarSetor> setoresMenu;
 
   @override
   State<SisLiminarDashboardPage> createState() => _SisLiminarDashboardPageState();
 }
 
 class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
-  DashboardKpiFiltro _filtroKpi = DashboardKpiFiltro.nenhum;
-  static const int _itensPorPaginaDashboard = 5;
-  int _paginaCriticas = 0;
-  int _paginaProximos7 = 0;
+  DashboardKpiDestaque _destaqueKpi = DashboardKpiDestaque.nenhum;
+  int? _anoCompetenciaChegada;
+  SerieTemporalGranularidade _granularidadeSerie = SerieTemporalGranularidade.mes;
+  int _limiteRanking = 5;
+  /// Mini-cartão em destaque no painel SLA/lead (só evidência na faixa colorida).
+  int? _destaquePainelEstrategico;
 
-  void _definirOuAlternarFiltro(DashboardKpiFiltro f) {
+  void _alternarDestaqueKpi(DashboardKpiDestaque d) {
     setState(() {
-      _filtroKpi = _filtroKpi == f ? DashboardKpiFiltro.nenhum : f;
-      _paginaCriticas = 0;
-      _paginaProximos7 = 0;
+      _destaqueKpi = _destaqueKpi == d ? DashboardKpiDestaque.nenhum : d;
     });
   }
 
@@ -54,110 +57,83 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final screenW = MediaQuery.sizeOf(context).width;
     final padH = screenW < 600 ? 12.0 : 20.0;
     final agora = DateTime.now();
-    final todos = widget.repo.all;
+    final todosRepo = widget.repo.all;
+    final todosAno =
+        filtrarAnoCompetenciaChegada(todosRepo, _anoCompetenciaChegada);
     final alertasRepo = widget.repo.alertas;
     final verTodos = widget.acesso.veTodasAsPastas;
     final uid = widget.usuarioLogado?.id;
-    final filtrados = liminaresAposFiltroKpi(
-      todos,
-      _filtroKpi,
+    Set<int>? pastasOvAlertas;
+    if (!verTodos) {
+      final v = widget.acesso.pastasVinculoUsuario(uid, widget.setoresMenu);
+      if (v.isNotEmpty) pastasOvAlertas = v;
+    }
+
+    final liminaresRecorte = liminaresPorCriterioDestaqueKpi(
+      todosAno,
+      _destaqueKpi,
       agora,
       alertasRepo,
       usuarioIdAlertas: uid,
       administradorVeTodasPastasAlertas: verTodos,
+      setoresAlertas: widget.setoresMenu,
+      perfilAlertas: widget.acesso.perfilOperador,
+      pastasPermitidasOverrideAlertas: pastasOvAlertas,
     );
-    /// Com filtro ativo, os KPI usam o mesmo recorte das pastas / listas (coerência visual).
-    final mPainel = computeDashboardMetrics(
-      _filtroKpi == DashboardKpiFiltro.nenhum ? todos : filtrados,
-      agora,
+    final idsRecorte = {
+      for (final l in liminaresRecorte)
+        if (l.id.trim().isNotEmpty) l.id.trim(),
+    };
+
+    var alertasNaoLidosRelacionadosRecorte = 0;
+    for (final al in alertasRepo) {
+      if (al.lido) continue;
+      final lid = al.liminarId?.trim();
+      if (lid == null || lid.isEmpty || !idsRecorte.contains(lid)) continue;
+      if (!alertaLiminarVisivelParaUsuario(
+        al,
+        uid,
+        verTodosOsAlertas: verTodos,
+        setores: widget.setoresMenu,
+        perfilOperador: widget.acesso.perfilOperador,
+        pastasPermitidasOverride: pastasOvAlertas,
+        liminarPorId: widget.repo.getById,
+      )) {
+        continue;
+      }
+      alertasNaoLidosRelacionadosRecorte++;
+    }
+
+    final strategic = computeStrategicSnapshot(liminaresRecorte);
+    final mPainel = computeDashboardMetrics(liminaresRecorte, agora);
+    final naoLidosNoRecorte = widget.repo.alertasNaoLidosParaUsuario(
+      usuarioId: uid,
+      administradorVeTodasPastas: verTodos,
+      setores: widget.setoresMenu,
+      perfilOperador: widget.acesso.perfilOperador,
+      pastasPermitidasOverride: pastasOvAlertas,
     );
-    final escopoAlertas = _filtroKpi == DashboardKpiFiltro.nenhum
-        ? null
-        : filtrados.map((l) => l.id).toSet();
-    final naoLidosNoRecorte = _filtroKpi == DashboardKpiFiltro.nenhum
-        ? widget.repo.alertasNaoLidosParaUsuario(
-            usuarioId: uid,
-            administradorVeTodasPastas: verTodos,
-          )
-        : contarAlertasNaoLidosVisiveis(
-            alertasRepo
-                .where((a) {
-                  final id = a.liminarId?.trim();
-                  if (id == null || id.isEmpty) return false;
-                  return escopoAlertas!.contains(id);
-                })
-                .toList(),
-            uid,
-            verTodosOsAlertas: verTodos,
-          );
     final kpisPastas = computeKpisPastasAssessoramento(
-      liminares: filtrados,
+      liminares: liminaresRecorte,
       alertas: alertasRepo,
-      liminarIdsEscopoAlertas: escopoAlertas,
+      liminarIdsEscopoAlertas:
+          _destaqueKpi != DashboardKpiDestaque.nenhum ? idsRecorte : null,
       usuarioIdAlertas: uid,
       administradorVeTodasPastasAlertas: verTodos,
+      setoresAlertas: widget.setoresMenu,
+      perfilOperadorAlertas: widget.acesso.perfilOperador,
+      pastasPermitidasOverrideAlertas: pastasOvAlertas,
     );
 
-    final idsFiltrados = filtrados.map((l) => l.id).toSet();
-    final criticasBase = widget.repo.getCriticas(limit: 500);
-    final criticasFull = (_filtroKpi == DashboardKpiFiltro.nenhum
-            ? criticasBase
-            : criticasBase.where((l) => idsFiltrados.contains(l.id)))
-        .toList()
-      ..sort((a, b) {
-        if (a.ligadaSecretarioSaudeMt != b.ligadaSecretarioSaudeMt) {
-          return a.ligadaSecretarioSaudeMt ? -1 : 1;
-        }
-        final pa = a.prazoFinal;
-        final pb = b.prazoFinal;
-        if (pa == null && pb == null) return 0;
-        if (pa == null) return 1;
-        if (pb == null) return -1;
-        return pa.compareTo(pb);
-      });
+    final seriePontos = computeSerieTemporalLiminares(
+      items: liminaresRecorte,
+      granularidade: _granularidadeSerie,
+    );
 
-    final totalCriticas = criticasFull.length;
-    final maxPagCriticas = totalCriticas == 0
-        ? 0
-        : ((totalCriticas - 1) ~/ _itensPorPaginaDashboard);
-    final pagCriticasEfetiva =
-        math.min(_paginaCriticas, maxPagCriticas).clamp(0, 999);
-    if (totalCriticas > 0 && pagCriticasEfetiva != _paginaCriticas) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _paginaCriticas = pagCriticasEfetiva);
-      });
-    }
-    final inicioCriticas = pagCriticasEfetiva * _itensPorPaginaDashboard;
-    final criticas = inicioCriticas >= totalCriticas
-        ? <Liminar>[]
-        : criticasFull.sublist(
-            inicioCriticas,
-            math.min(inicioCriticas + _itensPorPaginaDashboard, totalCriticas),
-          );
-
-    final prox7Base = widget.repo.getProximos7Dias();
-    final prox7Full = _filtroKpi == DashboardKpiFiltro.nenhum
-        ? prox7Base
-        : prox7Base.where((l) => idsFiltrados.contains(l.id)).toList();
-
-    final totalProx7 = prox7Full.length;
-    final maxPagProx7 = totalProx7 == 0
-        ? 0
-        : ((totalProx7 - 1) ~/ _itensPorPaginaDashboard);
-    final pagProx7Efetiva =
-        math.min(_paginaProximos7, maxPagProx7).clamp(0, 999);
-    if (totalProx7 > 0 && pagProx7Efetiva != _paginaProximos7) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _paginaProximos7 = pagProx7Efetiva);
-      });
-    }
-    final inicioProx7 = pagProx7Efetiva * _itensPorPaginaDashboard;
-    final prox7 = inicioProx7 >= totalProx7
-        ? <Liminar>[]
-        : prox7Full.sublist(
-            inicioProx7,
-            math.min(inicioProx7 + _itensPorPaginaDashboard, totalProx7),
-          );
+    final anosDisponiveis = <int>{
+      for (final l in todosRepo) l.dataRecebimento.year,
+    }.toList()
+      ..sort();
 
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
@@ -165,12 +141,27 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1560),
-            child: SingleChildScrollView(
+          child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(padH, 16, padH, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _dashboardCabecalho(context, agora, todos.length, naoLidosNoRecorte),
+                _dashboardCabecalho(
+                  context,
+                  agora,
+                  liminaresRecorte.length,
+                  todosAno.length,
+                  naoLidosNoRecorte,
+                  repo: widget.repo,
+                  usuarioId: uid,
+                  administradorVeTodasPastas: verTodos,
+                  setoresMenu: widget.setoresMenu,
+                  perfilOperador: widget.acesso.perfilOperador,
+                  pastasPermitidasOverrideAlertas: pastasOvAlertas,
+                  anosDisponiveis: anosDisponiveis,
+                  anoSelecionado: _anoCompetenciaChegada,
+                  onAno: (a) => setState(() => _anoCompetenciaChegada = a),
+                ),
                 if (widget.usuarioLogado?.sisLiminarAltaGestaoModulo == true ||
                     widget.acesso.simulacaoAtiva ==
                         SisLiminarSimulacaoPerfil.altaGestao) ...[
@@ -181,114 +172,55 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                   const SizedBox(height: 10),
                   _faixaSomenteLeitura(context),
                 ],
+                const SizedBox(height: 12),
+                _faixaKpisSlaLeadTime(
+                  context,
+                  strategic,
+                  destaqueIndex: _destaquePainelEstrategico,
+                  onDestaqueIndex: (i) => setState(() {
+                    _destaquePainelEstrategico =
+                        _destaquePainelEstrategico == i ? null : i;
+                  }),
+                ),
                 const SizedBox(height: 14),
                 _KpiGrid(
+                  strategic: strategic,
                   metrics: mPainel,
-                  alertasNaoLidos: naoLidosNoRecorte,
-                  filtro: _filtroKpi,
-                  totalNoRecorte: filtrados.length,
-                  filtroAtivo: _filtroKpi != DashboardKpiFiltro.nenhum,
-                  onFiltro: _definirOuAlternarFiltro,
+                  alertasNaoLidos: alertasNaoLidosRelacionadosRecorte,
+                  destaque: _destaqueKpi,
+                  totalCompetenciaAno: todosAno.length,
+                  totalAposFiltroKpi: liminaresRecorte.length,
+                  destaqueAtivo: _destaqueKpi != DashboardKpiDestaque.nenhum,
+                  onAlternarDestaque: _alternarDestaqueKpi,
                 ),
                 const SizedBox(height: 14),
                 _barraDistribuicaoStatusPainel(mPainel),
-                if (_filtroKpi != DashboardKpiFiltro.nenhum) ...[
+                if (_destaqueKpi != DashboardKpiDestaque.nenhum) ...[
                   const SizedBox(height: 10),
-                  _faixaFiltroAtivo(context, theme, _filtroKpi),
+                  _faixaDestaqueKpiAtivo(context, theme, _destaqueKpi),
                 ],
+                const SizedBox(height: 14),
+                _painelTermometrosCriticidadeResposta(context, strategic),
+                const SizedBox(height: 14),
+                _painelSerieTemporal(
+                  context,
+                  seriePontos,
+                  granularidade: _granularidadeSerie,
+                  onGranularidade: (g) =>
+                      setState(() => _granularidadeSerie = g),
+                ),
                 const SizedBox(height: 18),
-                _painelPastasAssessoramento(context, kpisPastas, _filtroKpi),
+                _painelPastasAssessoramento(
+                  context,
+                  kpisPastas,
+                  strategic.termosPastas,
+                ),
                 const SizedBox(height: 18),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    if (c.maxWidth > 900) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: _tabelaCriticas(
-                              context,
-                              theme,
-                              criticas,
-                              widget.onAbrirLiminar,
-                              paginaZeroBased: pagCriticasEfetiva,
-                              totalItens: totalCriticas,
-                              pageSize: _itensPorPaginaDashboard,
-                              onAnterior: pagCriticasEfetiva > 0
-                                  ? () => setState(() => _paginaCriticas--)
-                                  : null,
-                              onProxima: (pagCriticasEfetiva + 1) *
-                                          _itensPorPaginaDashboard <
-                                      totalCriticas
-                                  ? () => setState(() => _paginaCriticas++)
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _proximos7(
-                              context,
-                              theme,
-                              prox7,
-                              widget.onAbrirLiminar,
-                              paginaZeroBased: pagProx7Efetiva,
-                              totalItens: totalProx7,
-                              pageSize: _itensPorPaginaDashboard,
-                              onAnterior: pagProx7Efetiva > 0
-                                  ? () => setState(() => _paginaProximos7--)
-                                  : null,
-                              onProxima: (pagProx7Efetiva + 1) *
-                                          _itensPorPaginaDashboard <
-                                      totalProx7
-                                  ? () => setState(() => _paginaProximos7++)
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _tabelaCriticas(
-                          context,
-                          theme,
-                          criticas,
-                          widget.onAbrirLiminar,
-                          paginaZeroBased: pagCriticasEfetiva,
-                          totalItens: totalCriticas,
-                          pageSize: _itensPorPaginaDashboard,
-                          onAnterior: pagCriticasEfetiva > 0
-                              ? () => setState(() => _paginaCriticas--)
-                              : null,
-                          onProxima: (pagCriticasEfetiva + 1) *
-                                      _itensPorPaginaDashboard <
-                                  totalCriticas
-                              ? () => setState(() => _paginaCriticas++)
-                              : null,
-                        ),
-                        const SizedBox(height: 16),
-                        _proximos7(
-                          context,
-                          theme,
-                          prox7,
-                          widget.onAbrirLiminar,
-                          paginaZeroBased: pagProx7Efetiva,
-                          totalItens: totalProx7,
-                          pageSize: _itensPorPaginaDashboard,
-                          onAnterior: pagProx7Efetiva > 0
-                              ? () => setState(() => _paginaProximos7--)
-                              : null,
-                          onProxima: (pagProx7Efetiva + 1) *
-                                      _itensPorPaginaDashboard <
-                                  totalProx7
-                              ? () => setState(() => _paginaProximos7++)
-                              : null,
-                        ),
-                      ],
-                    );
-                  },
+                _painelRankingsProducao(
+                  context,
+                  strategic,
+                  limite: _limiteRanking,
+                  onLimite: (n) => setState(() => _limiteRanking = n),
                 ),
               ],
             ),
@@ -339,8 +271,8 @@ Widget _faixaVisaoExecutiva(BuildContext context) {
               ),
               const SizedBox(height: 4),
               Text(
-                'Painel consolidado para decisão: carteira, risco de prazo, pastas de assessoramento e fila crítica. '
-                'Use os cartões acima para filtrar o recorte.',
+                'Painel estratégico: SLA, criticidade, série temporal e produção por pessoa. '
+                'Igual aos cartões KPI: o recorte aplicado atualiza todas as métricas abaixo.',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.9),
                   fontSize: 12,
@@ -395,9 +327,10 @@ Widget _barraDistribuicaoStatusPainel(DashboardMetrics m) {
     total += m.porStatus[s] ?? 0;
   }
   if (total <= 0) return const SizedBox.shrink();
+  final nf = NumberFormat('#0.0', 'pt_BR');
   Color cor(StatusLiminar s) => switch (s) {
-        StatusLiminar.atrasada => Colors.red.shade700,
-        StatusLiminar.emCumprimento => Colors.orange.shade800,
+        StatusLiminar.atrasada => const Color(0xFFC62828),
+        StatusLiminar.emCumprimento => const Color(0xFF1565C0),
         StatusLiminar.aCumprir => SisLiminarTheme.primaryBlue,
         StatusLiminar.aguardandoManifestacao => SisLiminarTheme.purple,
         StatusLiminar.cumprida => SisLiminarTheme.success,
@@ -405,53 +338,75 @@ Widget _barraDistribuicaoStatusPainel(DashboardMetrics m) {
   return _DashboardCard(
     title: 'Distribuição por situação processual',
     subtitle:
-        'Proporção das liminares no recorte atual (cores alinhadas ao status exibido na lista).',
+        'Inclui em cumprimento, percentual por status e total — mesmas cores da lista.',
     minHeight: 56,
     bodyFixedHeight: false,
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          '$total liminar(es) no recorte',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 10),
         ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: Row(
             children: [
               for (final s in ordem)
                 if ((m.porStatus[s] ?? 0) > 0)
                   Expanded(
                     flex: m.porStatus[s] ?? 0,
-                    child: Container(
-                      height: 14,
-                      color: cor(s),
+                    child: Tooltip(
+                      message:
+                          '${s.labelPt}: ${m.porStatus[s]} · ${nf.format(100.0 * (m.porStatus[s] ?? 0) / total)}%',
+                      child: Container(
+                        height: 22,
+                        color: cor(s),
+                      ),
                     ),
                   ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Wrap(
-          spacing: 12,
-          runSpacing: 6,
+          spacing: 14,
+          runSpacing: 10,
           children: [
             for (final s in ordem)
-              if ((m.porStatus[s] ?? 0) > 0)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: cor(s),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${s.labelPt}: ${m.porStatus[s]}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                  ],
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: cor(s).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: cor(s).withValues(alpha: 0.35)),
                 ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 11,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: cor(s),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${s.labelPt}: ${m.porStatus[s] ?? 0} · ${nf.format(100.0 * (m.porStatus[s] ?? 0) / total)}%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color.lerp(cor(s), Colors.black87, 0.35),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
       ],
@@ -462,40 +417,777 @@ Widget _barraDistribuicaoStatusPainel(DashboardMetrics m) {
 Widget _dashboardCabecalho(
   BuildContext context,
   DateTime agora,
-  int totalLiminares,
-  int alertasNaoLidos,
-) {
+  int liminaresPainel,
+  int liminaresAnoCompetencia,
+  int alertasNaoLidos, {
+  required LiminaresRepository repo,
+  required String? usuarioId,
+  required bool administradorVeTodasPastas,
+  required List<LiminarSetor> setoresMenu,
+  required SisLiminarPerfilOperador? perfilOperador,
+  required Set<int>? pastasPermitidasOverrideAlertas,
+  required List<int> anosDisponiveis,
+  required int? anoSelecionado,
+  required ValueChanged<int?> onAno,
+}) {
   final theme = Theme.of(context);
   final df = DateFormat("EEEE, d 'de' MMMM 'de' yyyy", 'pt_BR');
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        df.format(agora),
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w800,
-          color: SisLiminarTheme.sidebarBg,
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  df.format(agora),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: SisLiminarTheme.sidebarBg,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$liminaresPainel liminar(es) nos painéis abaixo'
+                  '${liminaresPainel != liminaresAnoCompetencia ? ' ($liminaresAnoCompetencia no ano/competência selecionado)' : ''}'
+                  ' · $alertasNaoLidos alerta(s) não lido(s) no módulo. '
+                  'Os cartões KPI filtram SLA, série temporal, pastas e rankings — toque no mesmo cartão para limpar.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              DropdownButtonHideUnderline(
+                child: DropdownButton<int?>(
+                  value: anoSelecionado,
+                  hint: const Text('Ano chegada'),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Todos os anos'),
+                    ),
+                    for (final y in anosDisponiveis.reversed)
+                      DropdownMenuItem<int?>(
+                        value: y,
+                        child: Text('$y'),
+                      ),
+                  ],
+                  onChanged: onAno,
+                ),
+              ),
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  try {
+                    await repo.marcarTodosAlertasLidos(
+                      usuarioId: usuarioId,
+                      administradorVeTodasPastas: administradorVeTodasPastas,
+                      setores: setoresMenu,
+                      perfilOperador: perfilOperador,
+                      pastasPermitidasOverride: pastasPermitidasOverrideAlertas,
+                    );
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Alertas marcados como lidos.')),
+                    );
+                  } catch (e) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text('$e')));
+                  }
+                },
+                icon: const Icon(Icons.notifications_off_outlined, size: 18),
+                label: const Text('Encerrar alertas'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Widget _faixaKpisSlaLeadTime(
+  BuildContext context,
+  LiminarStrategicSnapshot s, {
+  required int? destaqueIndex,
+  required ValueChanged<int> onDestaqueIndex,
+}) {
+  final theme = Theme.of(context);
+  final nf = NumberFormat('#0.0', 'pt_BR');
+  final refSla =
+      'No prazo: ${s.liminaresNoPrazoSLA} / total ${s.total} · ref. meta legal 100%';
+  final refLead = s.amostrasLeadTime > 0
+      ? 'Média entre chegada e protocolo · n = ${s.amostrasLeadTime} cumprida(s) com datas'
+      : 'Sem protocolos com datas no recorte';
+  final refMit =
+      'Proxy do SLA · no prazo ${s.liminaresNoPrazoSLA} de ${s.total}';
+  final refInt = 'Ref. carteira: ${s.integralmenteCumpridas} de ${s.total}';
+  final refPar = 'Ref. carteira: ${s.cumprimentoParcial} de ${s.total}';
+  final refEm =
+      'Ref. carteira: ${s.emCumprimento} de ${s.total} (${nf.format(s.pctEmCumprimento)}%)';
+
+  return _DashboardCard(
+    title: 'Painel estratégico — cumprimento e risco',
+    subtitle:
+        'Meta legal: 100%. Benchmark de gestão: 95–98%. '
+        'SLA = cumpridas no prazo ÷ total no recorte (carteira aberta pesa no denominador). '
+        'Lead time = média em dias entre chegada e protocolo. Índice de astreintes usa o SLA como proxy de mitigação financeira.',
+    minHeight: 0,
+    bodyFixedHeight: false,
+    child: Wrap(
+      spacing: 14,
+      runSpacing: 12,
+      children: [
+        _miniKpiTile(
+          theme,
+          titulo: 'SLA (no prazo)',
+          valor: '${nf.format(s.slaNoPrazoPct)}%',
+          referencia: refSla,
+          icon: Icons.timer_outlined,
+          selecionado: destaqueIndex == 0,
+          onTap: () => onDestaqueIndex(0),
+        ),
+        _miniKpiTile(
+          theme,
+          titulo: 'Lead time médio',
+          valor: '${nf.format(s.leadTimeMedioDias)} d',
+          referencia: refLead,
+          icon: Icons.timeline_outlined,
+          selecionado: destaqueIndex == 1,
+          onTap: () => onDestaqueIndex(1),
+        ),
+        _miniKpiTile(
+          theme,
+          titulo: 'Mitigação multas (proxy)',
+          valor: '${nf.format(s.indiceMitigacaoAstreintesPct)}%',
+          referencia: refMit,
+          icon: Icons.savings_outlined,
+          selecionado: destaqueIndex == 2,
+          onTap: () => onDestaqueIndex(2),
+        ),
+        _miniKpiTile(
+          theme,
+          titulo: 'Integral',
+          valor: '${nf.format(s.pctIntegralmente)}%',
+          referencia: refInt,
+          icon: Icons.task_alt_outlined,
+          selecionado: destaqueIndex == 3,
+          onTap: () => onDestaqueIndex(3),
+        ),
+        _miniKpiTile(
+          theme,
+          titulo: 'Parcial',
+          valor: '${nf.format(s.pctParcial)}%',
+          referencia: refPar,
+          icon: Icons.pie_chart_outline_outlined,
+          selecionado: destaqueIndex == 4,
+          onTap: () => onDestaqueIndex(4),
+        ),
+        _miniKpiTile(
+          theme,
+          titulo: 'Em cumprimento',
+          valor: '${nf.format(s.pctEmCumprimento)}%',
+          referencia: refEm,
+          icon: Icons.play_circle_outline_rounded,
+          selecionado: destaqueIndex == 5,
+          onTap: () => onDestaqueIndex(5),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _miniKpiTile(
+  ThemeData theme, {
+  required String titulo,
+  required String valor,
+  required String referencia,
+  required IconData icon,
+  required bool selecionado,
+  required VoidCallback onTap,
+}) {
+  final base = theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
+  final fill = selecionado
+      ? SisLiminarTheme.sidebarBg.withValues(alpha: 0.06)
+      : base;
+  return Material(
+    color: Colors.transparent,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        width: 174,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selecionado
+                ? SisLiminarTheme.sidebarBg.withValues(alpha: 0.42)
+                : theme.dividerColor.withValues(alpha: 0.55),
+            width: selecionado ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: SisLiminarTheme.sidebarBg),
+            const SizedBox(height: 6),
+            Text(
+              valor,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              titulo,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              referencia,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11,
+                height: 1.35,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.82),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
         ),
       ),
-      const SizedBox(height: 6),
+    ),
+  );
+}
+
+Widget _painelTermometrosCriticidadeResposta(
+  BuildContext context,
+  LiminarStrategicSnapshot s,
+) {
+  final theme = Theme.of(context);
+  final nf = NumberFormat('#0.0', 'pt_BR');
+  return _DashboardCard(
+    title: 'Matriz de criticidade e tempo de resposta',
+    subtitle:
+        'Faixas: altíssima (100% meta), alta (98%), média (95%). Barra = realização no prazo ÷ meta da faixa.',
+    minHeight: 0,
+    bodyFixedHeight: false,
+    child: LayoutBuilder(
+      builder: (context, c) {
+        final criticColumns = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final t in s.termosCriticidade)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _termometroLinhaCriticidade(theme, t, nf),
+              ),
+          ],
+        );
+        final slaBox = _termometroSlaGlobalResumo(theme, s.slaNoPrazoPct, nf);
+        if (c.maxWidth > 920) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: criticColumns),
+              const SizedBox(width: 16),
+              Expanded(flex: 2, child: slaBox),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            criticColumns,
+            const SizedBox(height: 8),
+            slaBox,
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Widget _termometroLinhaCriticidade(
+    ThemeData theme, TermometroCriticidade t, NumberFormat nf) {
+  final metaPct = t.meta * 100;
+  final realPct = t.realizacao * 100;
+  final fill = t.razaoVsMeta.clamp(0.0, 1.0);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              labelNivelCriticidade(t.nivel),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'Meta ${nf.format(metaPct)}% · Real ${t.totalNoRecorte > 0 ? nf.format(realPct) : '—'}%',
+              textAlign: TextAlign.end,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: LinearProgressIndicator(
+          value: fill,
+          minHeight: 10,
+          backgroundColor: Colors.grey.shade300,
+          color: fill >= 0.95
+              ? SisLiminarTheme.success
+              : fill >= 0.85
+                  ? Colors.orange.shade700
+                  : Colors.red.shade700,
+        ),
+      ),
       Text(
-        '$totalLiminares liminar(es) carregada(s) · $alertasNaoLidos alerta(s) não lido(s). '
-        'As pastas abaixo refletem medicamentos, procedimentos, home care, acolhimento e especialidade.',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          height: 1.45,
+        'n=${t.totalNoRecorte} · cumpridas no prazo=${t.cumpridasNoPrazo}',
+        style: theme.textTheme.labelSmall
+            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+      ),
+    ],
+  );
+}
+
+Widget _termometroSlaGlobalResumo(ThemeData theme, double slaPct, NumberFormat nf) {
+  final fill = (slaPct / 100).clamp(0.0, 1.0);
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.35),
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'SLA global (resposta no prazo)',
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${nf.format(slaPct)}% em relação ao total exibido — referência 100%.',
+          maxLines: 4,
+          softWrap: true,
+          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900, height: 1.25),
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: LinearProgressIndicator(
+            value: fill,
+            minHeight: 14,
+            backgroundColor: Colors.grey.shade300,
+            color: SisLiminarTheme.primaryBlue,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _painelSerieTemporal(
+  BuildContext context,
+  List<PontoSerieTemporal> pontos, {
+  required SerieTemporalGranularidade granularidade,
+  required ValueChanged<SerieTemporalGranularidade> onGranularidade,
+}) {
+  final theme = Theme.of(context);
+  var pts = pontos;
+  if (pts.length > 48) {
+    pts = pts.sublist(pts.length - 48);
+  }
+  if (pts.isEmpty) {
+    return _DashboardCard(
+      title: 'Linha do tempo — chegadas × cumprimentos',
+      subtitle: 'Sem períodos no recorte atual.',
+      minHeight: 72,
+      bodyFixedHeight: false,
+      child: Text(
+        'Inclua liminares no período ou ajuste o ano de competência no topo.',
+        style: theme.textTheme.bodySmall,
+      ),
+    );
+  }
+  final maxY = pts
+      .map((p) => math.max(p.recebidas, p.cumpridas))
+      .fold<int>(1, math.max);
+
+  return _DashboardCard(
+    title: 'Linha do tempo — chegadas × cumprimentos',
+    subtitle:
+        'Azul: contagens por data de chegada. Verde: por data do protocolo de cumprimento. Eixos com referência dd/MM/yyyy.',
+    minHeight: 320,
+    bodyFixedHeight: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final g in SerieTemporalGranularidade.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(labelGranularidadePt(g)),
+                    selected: g == granularidade,
+                    onSelected: (_) => onGranularidade(g),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: LineChart(
+            LineChartData(
+              minX: 0,
+              maxX: (pts.length - 1).toDouble(),
+              minY: 0,
+              maxY: maxY.toDouble() * 1.12,
+              lineTouchData: LineTouchData(
+                enabled: true,
+                handleBuiltInTouches: true,
+                touchTooltipData: LineTouchTooltipData(
+                  tooltipBgColor: Colors.white,
+                  tooltipRoundedRadius: 10,
+                  tooltipPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  tooltipMargin: 8,
+                  maxContentWidth: 260,
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  tooltipBorder: BorderSide(color: Colors.grey.shade300, width: 1),
+                  getTooltipItems: (List<LineBarSpot> touchedSpots) {
+                    if (touchedSpots.isEmpty) return [];
+                    final i = touchedSpots.first.spotIndex.clamp(0, pts.length - 1);
+                    final p = pts[i];
+                    return [
+                      LineTooltipItem(
+                        '',
+                        const TextStyle(fontSize: 1, height: 0),
+                        textAlign: TextAlign.left,
+                        children: [
+                          TextSpan(
+                            text: '${p.rotulo}\n',
+                            style: const TextStyle(
+                              color: Color(0xFF263238),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              height: 1.35,
+                            ),
+                          ),
+                          const TextSpan(
+                            text: 'Chegadas ',
+                            style: TextStyle(
+                                color: Color(0xFF546E7A), fontSize: 11.5, height: 1.35),
+                          ),
+                          TextSpan(
+                            text: '${p.recebidas}',
+                            style: const TextStyle(
+                              color: SisLiminarTheme.primaryBlue,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const TextSpan(
+                            text: '\nCumprimentos ',
+                            style: TextStyle(
+                                color: Color(0xFF546E7A), fontSize: 11.5, height: 1.35),
+                          ),
+                          TextSpan(
+                            text: '${p.cumpridas}',
+                            style: const TextStyle(
+                              color: SisLiminarTheme.success,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                      for (var k = 1; k < touchedSpots.length; k++) null,
+                    ];
+                  },
+                ),
+              ),
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                getDrawingHorizontalLine: (v) =>
+                    FlLine(color: Colors.grey.withValues(alpha: 0.2), strokeWidth: 1),
+              ),
+              titlesData: FlTitlesData(
+                topTitles:
+                    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                rightTitles:
+                    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 32,
+                    getTitlesWidget: (v, m) => Text(
+                      '${v.toInt()}',
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                  ),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    interval: math.max(1, (pts.length / 7).ceilToDouble()),
+                    getTitlesWidget: (v, m) {
+                      final i = v.round().clamp(0, pts.length - 1);
+                      final p = pts[i];
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          p.rotulo,
+                          style: const TextStyle(fontSize: 9.5),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              borderData: FlBorderData(show: false),
+              lineBarsData: [
+                LineChartBarData(
+                  spots: [
+                    for (var i = 0; i < pts.length; i++)
+                      FlSpot(i.toDouble(), pts[i].recebidas.toDouble()),
+                  ],
+                  color: SisLiminarTheme.primaryBlue,
+                  barWidth: 2.5,
+                  dotData: const FlDotData(show: true),
+                ),
+                LineChartBarData(
+                  spots: [
+                    for (var i = 0; i < pts.length; i++)
+                      FlSpot(i.toDouble(), pts[i].cumpridas.toDouble()),
+                  ],
+                  color: SisLiminarTheme.success,
+                  barWidth: 2.5,
+                  dotData: const FlDotData(show: true),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            _legendaSerieCor(SisLiminarTheme.primaryBlue, 'Recebidas (chegada)'),
+            _legendaSerieCor(SisLiminarTheme.success, 'Cumprimentos (protocolo)'),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _legendaSerieCor(Color c, String texto) {
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          color: c,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text(
+        texto,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+}
+
+Widget _painelRankingsProducao(
+  BuildContext context,
+  LiminarStrategicSnapshot s, {
+  required int limite,
+  required ValueChanged<int> onLimite,
+}) {
+  final theme = Theme.of(context);
+  final nf = NumberFormat('#0.0', 'pt_BR');
+  List<PessoaRankingKpi> recorte(List<PessoaRankingKpi> l) {
+    if (limite >= 999) return l;
+    if (l.length <= limite) return l;
+    return l.sublist(0, limite);
+  }
+
+  return _DashboardCard(
+    title: 'Assessores, setores e administrativos',
+    subtitle:
+        'Produção (cumprimentos registrados), SLA próprio da carteira e lead time médio. Assessores = campo assessor jurídico; setores = setor competente; administrativos = técnico responsável.',
+    minHeight: 0,
+    bodyFixedHeight: false,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Text('Exibir:', style: theme.textTheme.labelLarge),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 5, label: Text('Top 5')),
+                ButtonSegment(value: 10, label: Text('Top 10')),
+                ButtonSegment(value: 999, label: Text('Todos')),
+              ],
+              selected: {limite},
+              onSelectionChanged: (set) => onLimite(set.first),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, c) {
+            if (c.maxWidth > 1100) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _rankingColTable(
+                        theme, 'Assessor jurídico', recorte(s.rankingAssessores), nf),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _rankingColTable(
+                        theme, 'Setor competente', recorte(s.rankingSetores), nf),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _rankingColTable(theme, 'Técnico / administrativo',
+                        recorte(s.rankingAdministrativos), nf),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _rankingColTable(
+                    theme, 'Assessor jurídico', recorte(s.rankingAssessores), nf),
+                const SizedBox(height: 14),
+                _rankingColTable(
+                    theme, 'Setor competente', recorte(s.rankingSetores), nf),
+                const SizedBox(height: 14),
+                _rankingColTable(theme, 'Técnico / administrativo',
+                    recorte(s.rankingAdministrativos), nf),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _rankingColTable(
+  ThemeData theme,
+  String titulo,
+  List<PessoaRankingKpi> linhas,
+  NumberFormat nf,
+) {
+  if (linhas.isEmpty) {
+    return Text('Sem dados: $titulo.', style: theme.textTheme.bodySmall);
+  }
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        titulo,
+        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 6),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          horizontalMargin: 8,
+          columnSpacing: 14,
+          columns: const [
+            DataColumn(label: Text('Nome')),
+            DataColumn(label: Text('Cart.'), numeric: true),
+            DataColumn(label: Text('Cumpr.'), numeric: true),
+            DataColumn(label: Text('SLA%'), numeric: true),
+            DataColumn(label: Text('Lead'), numeric: true),
+          ],
+          rows: [
+            for (final r in linhas)
+              DataRow(
+                cells: [
+                  DataCell(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: Text(
+                        r.nome,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 2,
+                      ),
+                    ),
+                  ),
+                  DataCell(Text('${r.volumeCarteira}')),
+                  DataCell(Text('${r.cumpridas}')),
+                  DataCell(Text(nf.format(r.slaNoPrazoPct))),
+                  DataCell(Text(nf.format(r.leadTimeMedioDias))),
+                ],
+              ),
+          ],
         ),
       ),
     ],
   );
 }
 
-Widget _faixaFiltroAtivo(
+Widget _faixaDestaqueKpiAtivo(
   BuildContext context,
   ThemeData theme,
-  DashboardKpiFiltro filtro,
+  DashboardKpiDestaque destaque,
 ) {
-  if (filtro == DashboardKpiFiltro.nenhum) return const SizedBox.shrink();
+  if (destaque == DashboardKpiDestaque.nenhum) return const SizedBox.shrink();
   return Material(
     color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.12),
     borderRadius: BorderRadius.circular(10),
@@ -504,12 +1196,14 @@ Widget _faixaFiltroAtivo(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.filter_alt_rounded, color: SisLiminarTheme.sidebarBg, size: 22),
+          const Icon(Icons.label_important_outline_rounded,
+              color: SisLiminarTheme.sidebarBg, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Filtro ativo: ${legendaFiltroKpi(filtro)} · pastas e painéis abaixo mostram só este recorte. '
-              'Toque de novo no mesmo KPI para limpar.',
+              'KPI em evidência: ${legendaDestaqueKpi(destaque)}. '
+              'Os painéis abaixo estão filtrados por este critério. '
+              'Toque de novo no mesmo cartão para voltar ao panorama completo do ano.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
             ),
           ),
@@ -523,7 +1217,7 @@ Widget _faixaFiltroAtivo(
 Widget _painelPastasAssessoramento(
   BuildContext context,
   List<PastaAssessoramentoKpi> kpis,
-  DashboardKpiFiltro filtroKpi,
+  List<TermometroPastaCumprimento> termosPastasStrategic,
 ) {
   final theme = Theme.of(context);
   const accents = <Color>[
@@ -537,8 +1231,7 @@ Widget _painelPastasAssessoramento(
   return _DashboardCard(
     title: 'Assessoramento por pasta',
     subtitle:
-        'Volume na competência, filas operacionais, atrasos, prioridade institucional (Secretário de Saúde MT) e novidades.'
-        '${filtroKpi != DashboardKpiFiltro.nenhum ? ' Valores conforme o filtro do painel superior.' : ''}',
+        'Volume na competência, filas operacionais, atrasos, prioridade institucional (Secretário de Saúde MT) e novidades.',
     minHeight: 72,
     bodyFixedHeight: false,
     child: LayoutBuilder(
@@ -670,6 +1363,28 @@ Widget _painelPastasAssessoramento(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (i < termosPastasStrategic.length &&
+                        termosPastasStrategic[i].liminaresComPasta > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Cumprimento integral nesta pasta: '
+                        '${(termosPastasStrategic[i].pctCumprimentoIntegral * 100).toStringAsFixed(1)}%',
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: termosPastasStrategic[i]
+                              .pctCumprimentoIntegral
+                              .clamp(0, 1),
+                          minHeight: 7,
+                          backgroundColor: cor.withValues(alpha: 0.12),
+                          color: SisLiminarTheme.success,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     const Divider(height: 10),
                     _metricaPastaIcone(
@@ -837,376 +1552,35 @@ class _DashboardCard extends StatelessWidget {
   }
 }
 
-Widget _rodapePaginacaoDashboard(
-  ThemeData theme, {
-  required int paginaZeroBased,
-  required int totalItens,
-  required int pageSize,
-  required VoidCallback? onAnterior,
-  required VoidCallback? onProxima,
-}) {
-  if (totalItens <= 0) return const SizedBox.shrink();
-  final totalPaginas = math.max(
-    1,
-    (totalItens + pageSize - 1) ~/ pageSize,
-  );
-  return Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Página ${paginaZeroBased + 1} de $totalPaginas · '
-            '$totalItens registro(s) · $pageSize por página',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        TextButton(
-          onPressed: onAnterior,
-          child: const Text('Anterior'),
-        ),
-        TextButton(
-          onPressed: onProxima,
-          child: const Text('Próxima'),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _tabelaCriticas(
-  BuildContext context,
-  ThemeData theme,
-  List<Liminar> criticas,
-  void Function(String liminarId) onAbrirLiminar, {
-  required int paginaZeroBased,
-  required int totalItens,
-  required int pageSize,
-  required VoidCallback? onAnterior,
-  required VoidCallback? onProxima,
-}) {
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
-      border: Border.all(
-        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-      ),
-      boxShadow: SisLiminarTheme.cardShadow,
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                'Liminares críticas',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const Spacer(),
-              TextButton(
-                onPressed: () {
-                  // Navegação para lista filtrada pode ser ligada ao shell no futuro.
-                },
-                child: const Text('Ver todas'),
-              ),
-            ],
-          ),
-          Text(
-            'Processos em situação crítica (ex.: atraso). Destaque laranja: prioridade máxima — ligação direta ao Secretário de Saúde de MT.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const Divider(height: 24),
-          LayoutBuilder(
-            builder: (context, c) {
-              if (c.maxWidth < 600) {
-                return Column(
-                  children: criticas
-                      .map(
-                        (l) => Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(
-                              color: l.ligadaSecretarioSaudeMt
-                                  ? const Color(0xFFE65100).withValues(alpha: 0.45)
-                                  : theme.colorScheme.outlineVariant,
-                              width: l.ligadaSecretarioSaudeMt ? 1.5 : 1,
-                            ),
-                          ),
-                          child: ListTile(
-                            title: LiminarProcessoSigadocLabel(
-                              l.processoSigadoc,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('${l.nomePaciente} · ${l.comarca}'),
-                                const SizedBox(height: 6),
-                                _chipPrioridadeCritica(l),
-                              ],
-                            ),
-                            trailing: FilledButton(
-                              onPressed: () => onAbrirLiminar(l.id),
-                              child: const Text('Abrir'),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                );
-              }
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  dataRowMinHeight: 64,
-                  dataRowMaxHeight: 88,
-                  headingRowColor: WidgetStatePropertyAll(
-                    theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                  ),
-                  columnSpacing: 20,
-                  columns: const [
-                    DataColumn(label: Text('Processo / paciente')),
-                    DataColumn(label: Text('Prioridade')),
-                    DataColumn(label: Text('Comarca')),
-                    DataColumn(label: Text('Prazo')),
-                    DataColumn(label: Text('Assessor')),
-                    DataColumn(label: Text('Ação')),
-                  ],
-                  rows: [
-                    for (final l in criticas)
-                      DataRow(
-                        cells: [
-                          DataCell(
-                            InkWell(
-                              onTap: () => onAbrirLiminar(l.id),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  LiminarProcessoSigadocLabel(
-                                    l.processoSigadoc,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  Text(
-                                    l.nomePaciente,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          DataCell(_chipPrioridadeCritica(l)),
-                          DataCell(Text(l.comarca)),
-                          DataCell(Text(_contador(l), style: const TextStyle(fontWeight: FontWeight.w700))),
-                          DataCell(
-                            Text(
-                              l.assessorJuridicoNome.trim().isEmpty || l.assessorJuridicoNome == '—'
-                                  ? '—'
-                                  : l.assessorJuridicoNome,
-                            ),
-                          ),
-                          DataCell(
-                            FilledButton(
-                              onPressed: () => onAbrirLiminar(l.id),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: SisLiminarTheme.primaryBlue,
-                              ),
-                              child: const Text('Abrir'),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
-          _rodapePaginacaoDashboard(
-            theme,
-            paginaZeroBased: paginaZeroBased,
-            totalItens: totalItens,
-            pageSize: pageSize,
-            onAnterior: onAnterior,
-            onProxima: onProxima,
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-String _contador(Liminar l) {
-  final d = duracaoAtePrazo(l.prazoFinal, DateTime.now());
-  if (d == null) return '—';
-  if (d.isNegative) {
-    final days = d.inDays.abs();
-    return '-${days}d';
-  }
-  return '${d.inDays}d ${d.inHours.remainder(24)}h';
-}
-
-Widget _chipPrioridadeCritica(Liminar l) {
-  if (l.ligadaSecretarioSaudeMt) {
-    return Material(
-      color: const Color(0xFFE65100).withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.workspace_premium_rounded, size: 16, color: Colors.orange.shade900),
-            const SizedBox(width: 6),
-            Text(
-              'Prioridade máx. · Sec. Saúde (MT)',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: Colors.orange.shade900,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-  return Text(
-    'Demais prioridades',
-    style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600),
-  );
-}
-
-Widget _proximos7(
-  BuildContext context,
-  ThemeData theme,
-  List<Liminar> list,
-  void Function(String liminarId) onAbrirLiminar, {
-  required int paginaZeroBased,
-  required int totalItens,
-  required int pageSize,
-  required VoidCallback? onAnterior,
-  required VoidCallback? onProxima,
-}) {
-  final df = DateFormat('dd/MM', 'pt_BR');
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusLg),
-      border: Border.all(
-        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-      ),
-      boxShadow: SisLiminarTheme.cardShadow,
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Próximos 7 dias',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          Text(
-            'Prazos a vencer',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const Divider(height: 20),
-          if (list.isEmpty)
-            Text(
-              'Nenhum vencimento.',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            )
-          else ...[
-            ...list.map(
-              (l) => ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  l.nomePaciente,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    LiminarProcessoSigadocLabel(
-                      l.processoSigadoc,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    Text(
-                      '${l.especialidade} · ${l.comarca}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-                trailing: Chip(
-                  label: Text(df.format(l.prazoFinal ?? DateTime.now())),
-                  backgroundColor: SisLiminarTheme.warning.withValues(alpha: 0.22),
-                  side: BorderSide.none,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                onTap: () => onAbrirLiminar(l.id),
-              ),
-            ),
-            _rodapePaginacaoDashboard(
-              theme,
-              paginaZeroBased: paginaZeroBased,
-              totalItens: totalItens,
-              pageSize: pageSize,
-              onAnterior: onAnterior,
-              onProxima: onProxima,
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
 class _KpiGrid extends StatelessWidget {
   const _KpiGrid({
+    required this.strategic,
     required this.metrics,
     required this.alertasNaoLidos,
-    required this.filtro,
-    required this.totalNoRecorte,
-    required this.filtroAtivo,
-    required this.onFiltro,
+    required this.destaque,
+    required this.totalCompetenciaAno,
+    required this.totalAposFiltroKpi,
+    required this.destaqueAtivo,
+    required this.onAlternarDestaque,
   });
 
+  final LiminarStrategicSnapshot strategic;
   final DashboardMetrics metrics;
   final int alertasNaoLidos;
-  final DashboardKpiFiltro filtro;
-  /// Quantidade de liminares no recorte atual (reflete o filtro KPI).
-  final int totalNoRecorte;
-  final bool filtroAtivo;
-  final void Function(DashboardKpiFiltro) onFiltro;
+  final DashboardKpiDestaque destaque;
+  /// Quantidade com ano de competência aplicado (filtro do topo).
+  final int totalCompetenciaAno;
+  /// Mesma base usada nos painéis (recorte KPI em vigor).
+  final int totalAposFiltroKpi;
+  final bool destaqueAtivo;
+  final void Function(DashboardKpiDestaque) onAlternarDestaque;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final m = metrics;
+    final s = strategic;
+    final nf = NumberFormat('#0.0', 'pt_BR');
     final fmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ');
     final corAlerta =
         alertasNaoLidos > 0 ? Colors.red.shade700 : theme.colorScheme.outline;
@@ -1219,12 +1593,24 @@ class _KpiGrid extends StatelessWidget {
         Icons.notifications_active_rounded,
         corAlerta,
       ),
-      _KpiItem('Vencendo em 24h', '${m.vencendo24h}', Icons.warning_amber_rounded,
-          SisLiminarTheme.danger),
-      _KpiItem('Vencendo em 72h', '${m.vencendo72h}', Icons.schedule_rounded,
-          SisLiminarTheme.warning),
-      _KpiItem('Cumpridas (semana)', '${m.cumpridasSemana}', Icons.check_circle_rounded,
-          SisLiminarTheme.success),
+      _KpiItem(
+        'Cumpridas integralmente',
+        '${s.integralmenteCumpridas} (${nf.format(s.pctIntegralmente)}%)',
+        Icons.task_alt_outlined,
+        SisLiminarTheme.success,
+      ),
+      _KpiItem(
+        'Cumprimento parcial',
+        '${s.cumprimentoParcial} (${nf.format(s.pctParcial)}%)',
+        Icons.pie_chart_outline_outlined,
+        SisLiminarTheme.warning,
+      ),
+      _KpiItem(
+        'Em cumprimento',
+        '${s.emCumprimento} (${nf.format(s.pctEmCumprimento)}%)',
+        Icons.play_circle_outline_rounded,
+        const Color(0xFF1565C0),
+      ),
       _KpiItem('Em atraso', '${m.emAtraso}', Icons.gavel_rounded,
           SisLiminarTheme.danger),
       _KpiItem('Aguard. manifestação', '${m.aguardandoManifestacao}',
@@ -1237,40 +1623,49 @@ class _KpiGrid extends StatelessWidget {
         Icons.workspace_premium_rounded,
         const Color(0xFFE65100),
       ),
+      _KpiItem(
+        'Sobrestado (Pré)',
+        '${m.sobrestadosPreliminar}',
+        Icons.hourglass_empty_rounded,
+        const Color(0xFF546E7A),
+      ),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (filtroAtivo)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Material(
-              color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.filter_list_rounded,
-                        size: 18, color: SisLiminarTheme.sidebarBg),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Números dos cartões = recorte atual ($totalNoRecorte liminar(es)). '
-                        'Pastas, críticas e próximos 7 dias seguem o mesmo filtro.',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          height: 1.35,
-                          fontWeight: FontWeight.w600,
-                        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.label_important_outline_rounded,
+                      size: 18, color: SisLiminarTheme.sidebarBg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      destaqueAtivo
+                          ? 'Ano/competência: $totalCompetenciaAno liminar(es) · '
+                              'com filtro do cartão: $totalAposFiltroKpi. '
+                              'SLA, série, pastas e rankings refletem esse recorte.'
+                          : 'Sem filtro de cartão: $totalCompetenciaAno liminar(es) no ano/competência. '
+                              'Toque num KPI para filtrar painéis e gráficos.',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
+        ),
         LayoutBuilder(
           builder: (context, c) {
             final w = c.maxWidth;
@@ -1295,80 +1690,47 @@ class _KpiGrid extends StatelessWidget {
               itemCount: items.length,
               itemBuilder: (context, i) {
                 final it = items[i];
-                final f = dashboardKpiFiltroPorIndiceCartao(i);
-                final sel = filtro == f;
+                final f = dashboardKpiDestaquePorIndiceCartao(i);
+                final sel = destaque == f;
                 final card = Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => onFiltro(f),
-                    splashColor: it.iconColor.withValues(alpha: 0.12),
-                    highlightColor: it.iconColor.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => onAlternarDestaque(f),
+                    splashColor: it.iconColor.withValues(alpha: 0.08),
+                    highlightColor: it.iconColor.withValues(alpha: 0.04),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
+                      duration: const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       decoration: BoxDecoration(
-                        gradient: sel
-                            ? LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  it.iconColor.withValues(alpha: 0.14),
-                                  Colors.white,
-                                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.06),
-                                ],
-                              )
-                            : null,
-                        color: sel ? null : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
+                        color: theme.colorScheme.surface,
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: sel
-                              ? SisLiminarTheme.sidebarActive
-                              : theme.colorScheme.outlineVariant
-                                  .withValues(alpha: 0.35),
-                          width: sel ? 2 : 1,
+                          color: sel ? it.iconColor : theme.colorScheme.outlineVariant
+                              .withValues(alpha: 0.35),
+                          width: sel ? 2.5 : 1,
+                          strokeAlign: BorderSide.strokeAlignInside,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: sel
-                                ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.22)
-                                : Colors.black.withValues(alpha: 0.06),
-                            blurRadius: sel ? 14 : 8,
-                            offset: Offset(0, sel ? 4 : 2),
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 6,
+                            offset: const Offset(0, 1),
                           ),
                         ],
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       child: Row(
                         children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: sel ? 48 : 44,
-                            height: sel ? 48 : 44,
+                          Container(
+                            width: 44,
+                            height: 44,
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  it.iconColor.withValues(alpha: 0.2),
-                                  it.iconColor.withValues(alpha: 0.08),
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: it.iconColor.withValues(alpha: sel ? 0.45 : 0.2),
-                              ),
-                              boxShadow: sel
-                                  ? [
-                                      BoxShadow(
-                                        color: it.iconColor.withValues(alpha: 0.25),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
+                              color: it.iconColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Icon(it.icon, color: it.iconColor, size: sel ? 24 : 22),
+                            child: Icon(it.icon, color: it.iconColor, size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1379,8 +1741,8 @@ class _KpiGrid extends StatelessWidget {
                                 Text(
                                   it.valor,
                                   style: theme.textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: sel ? 22 : 20,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 20,
                                     letterSpacing: -0.5,
                                     color: theme.colorScheme.onSurface,
                                   ),
@@ -1390,8 +1752,9 @@ class _KpiGrid extends StatelessWidget {
                                 Text(
                                   it.titulo,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    height: 1.25,
+                                    color: theme.colorScheme.onSurfaceVariant
+                                        .withValues(alpha: 0.95),
+                                    height: 1.28,
                                     fontWeight: FontWeight.w600,
                                   ),
                                   maxLines: 2,
@@ -1400,15 +1763,6 @@ class _KpiGrid extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (sel)
-                            const Padding(
-                              padding: EdgeInsets.only(left: 4),
-                              child: Icon(
-                                Icons.check_circle_rounded,
-                                size: 20,
-                                color: SisLiminarTheme.sidebarActive,
-                              ),
-                            ),
                         ],
                       ),
                     ),
@@ -1416,21 +1770,11 @@ class _KpiGrid extends StatelessWidget {
                 );
 
                 return Tooltip(
-                  message: filtroAtivo
-                      ? 'Toque para trocar o recorte ou no mesmo cartão para limpar o filtro. '
-                          'Critério: «${it.titulo}».'
-                      : 'Toque para filtrar pastas e painéis abaixo por «${it.titulo}». '
-                          'Toque de novo no mesmo cartão para limpar.',
+                  message: destaqueAtivo
+                      ? 'Destaque: «${it.titulo}». Toque noutro KPI para mudar o filtro ou no mesmo para limpar.'
+                      : 'Filtra SLA, gráficos, pastas e rankings por este indicador. Competência do ano permanece no topo.',
                   waitDuration: const Duration(milliseconds: 400),
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 180),
-                    opacity: filtroAtivo && !sel ? 0.58 : 1,
-                    child: AnimatedScale(
-                      duration: const Duration(milliseconds: 160),
-                      scale: sel ? 1.02 : 1,
-                      child: card,
-                    ),
-                  ),
+                  child: card,
                 );
               },
             );

@@ -13,6 +13,9 @@ String _fmtMoeda(double? v) {
 
 String _fmtDataD(DateTime d) => DateFormat('dd/MM/yyyy', 'pt_BR').format(d);
 
+String _fmtDataH(DateTime d) =>
+    '${DateFormat('dd/MM/yyyy', 'pt_BR').format(d)} · ${DateFormat('HH:mm', 'pt_BR').format(d)}';
+
 String _legendaAcompanhamento(String? codigo) {
   switch ((codigo ?? '').trim().toLowerCase()) {
     case 'alta':
@@ -30,7 +33,7 @@ String _legendaAcompanhamento(String? codigo) {
 /// Campos do cadastro (inicial ou após edição) exibidos no histórico.
 List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
   LiminarCadastroDto dto, {
-  required DateTime prazoFinal,
+  DateTime? prazoFinal,
   required String nomePaciente,
 }) {
   final pastas = pastasAssessoramentoParaCadastroDto(dto);
@@ -48,11 +51,12 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
     ),
     HistoricoDetalheItem(rotulo: 'Paciente', valor: nomePaciente.trim()),
     HistoricoDetalheItem(
-      rotulo: 'Data de recebimento',
-      valor: _fmtDataD(
-        DateTime(dto.dataRecebimento.year, dto.dataRecebimento.month,
-            dto.dataRecebimento.day),
-      ),
+      rotulo: 'Tipo de cadastro',
+      valor: dto.categoriaRegistro.labelPtUi,
+    ),
+    HistoricoDetalheItem(
+      rotulo: 'Data e hora de recebimento',
+      valor: _fmtDataH(dto.dataRecebimento),
     ),
     HistoricoDetalheItem(
         rotulo: 'Meio de recebimento', valor: dto.meioRecebimento.trim()),
@@ -60,14 +64,21 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
         rotulo: 'Prioridade (cadastro)', valor: dto.prioridade.labelPt),
     HistoricoDetalheItem(
         rotulo: 'Prioridade DP estadual',
-        valor: dto.prioridadeDpEstadual.tituloLinha),
+        valor: dto.prioridadeDpEstadual == PrioridadeDpEstadual.p0 &&
+                dto.prioridadeDpP0Horas != null
+            ? '${dto.prioridadeDpEstadual.tituloLinha} — ${dto.prioridadeDpP0Horas} h desde recebimento'
+            : dto.prioridadeDpEstadual.tituloLinha),
     HistoricoDetalheItem(
       rotulo: 'Faixa etária',
       valor: FaixaEtariaLiminar.fromDb(dto.faixaEtaria)?.labelPt ??
           dto.faixaEtaria.trim(),
     ),
     HistoricoDetalheItem(
-        rotulo: 'Prazo final calculado', valor: _fmtDataD(prazoFinal)),
+      rotulo: 'Prazo final calculado',
+      valor: prazoFinal == null
+          ? 'Ainda não definido (cadastro Sobrestado / pré-liminar)'
+          : _fmtDataH(prazoFinal),
+    ),
     HistoricoDetalheItem(rotulo: 'Natureza', valor: dto.natureza.labelPt),
     HistoricoDetalheItem(
       rotulo: 'Número do ofício',

@@ -20,10 +20,13 @@ abstract class LiminaresRepository {
 
   int get alertasNaoLidos;
 
-  /// Alertas não lidos que o usuário pode ver (respeita [AlertaLiminar.destinatarioUsuarioId]).
+  /// Alertas não lidos que o usuário pode ver (RBAC e pasta / setor).
   int alertasNaoLidosParaUsuario({
     required String? usuarioId,
     required bool administradorVeTodasPastas,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   });
 
   Future<void> marcarAlertaLido(String id);
@@ -32,6 +35,9 @@ abstract class LiminaresRepository {
   Future<void> marcarTodosAlertasLidos({
     String? usuarioId,
     bool administradorVeTodasPastas = false,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   });
 
   Liminar? getById(String id);
@@ -81,8 +87,16 @@ abstract class LiminaresRepository {
   /// Busca pacientes por nome ou por CPF/CNS (dígitos na consulta).
   Future<List<LiminarPaciente>> buscarPacientesLiminar(String consulta, {int limit = 30});
 
-  /// Lista pacientes cadastrados. Sem [filtro], ordena por atualização recente. Com filtro, usa busca textual.
-  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120});
+  /// Lista pacientes cadastrados com paginação (`offset` 0-based).
+  ///
+  /// Sem [filtro], [ordem] e o recorte são aplicados no banco (Supabase) ou em memória (mock).
+  /// Com [filtro], busca até ~600 candidatos, ordena em memória com [ordenarLiminarPacientesInPlace] e devolve a página.
+  Future<List<LiminarPaciente>> listarPacientesLiminar({
+    String? filtro,
+    int limit = 120,
+    int offset = 0,
+    LiminarPacientesListagemOrdem ordem = LiminarPacientesListagemOrdem.atualizacaoRecente,
+  });
 
   Future<LiminarPaciente?> pacienteLiminarPorId(String id);
 

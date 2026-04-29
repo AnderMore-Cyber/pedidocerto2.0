@@ -95,11 +95,18 @@ class LiminaresMockRepository implements LiminaresRepository {
   int alertasNaoLidosParaUsuario({
     required String? usuarioId,
     required bool administradorVeTodasPastas,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   }) {
     return contarAlertasNaoLidosVisiveis(
       _alertas,
       usuarioId,
       verTodosOsAlertas: administradorVeTodasPastas,
+      setores: setores,
+      perfilOperador: perfilOperador,
+      pastasPermitidasOverride: pastasPermitidasOverride,
+      liminarPorId: getById,
     );
   }
 
@@ -118,6 +125,9 @@ class LiminaresMockRepository implements LiminaresRepository {
   Future<void> marcarTodosAlertasLidos({
     String? usuarioId,
     bool administradorVeTodasPastas = false,
+    List<LiminarSetor> setores = const [],
+    SisLiminarPerfilOperador? perfilOperador,
+    Set<int>? pastasPermitidasOverride,
   }) async {
     for (final a in _alertas) {
       if (a.lido) continue;
@@ -125,6 +135,10 @@ class LiminaresMockRepository implements LiminaresRepository {
         a,
         usuarioId,
         verTodosOsAlertas: administradorVeTodasPastas,
+        setores: setores,
+        perfilOperador: perfilOperador,
+        pastasPermitidasOverride: pastasPermitidasOverride,
+        liminarPorId: getById,
       )) {
         a.lido = true;
       }
@@ -238,14 +252,26 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
-  Future<List<LiminarPaciente>> listarPacientesLiminar({String? filtro, int limit = 120}) async {
+  Future<List<LiminarPaciente>> listarPacientesLiminar({
+    String? filtro,
+    int limit = 120,
+    int offset = 0,
+    LiminarPacientesListagemOrdem ordem = LiminarPacientesListagemOrdem.atualizacaoRecente,
+  }) async {
     final q = filtro?.trim() ?? '';
+    List<LiminarPaciente> full;
     if (q.isNotEmpty) {
-      return buscarPacientesLiminar(q, limit: limit);
+      const tetoBusca = 600;
+      full = await buscarPacientesLiminar(q, limit: tetoBusca);
+      ordenarLiminarPacientesInPlace(full, ordem);
+    } else {
+      full = List<LiminarPaciente>.from(_pacientes);
+      ordenarLiminarPacientesInPlace(full, ordem);
     }
-    final list = List<LiminarPaciente>.from(_pacientes)..sort((a, b) => b.id.compareTo(a.id));
-    if (list.length > limit) return list.take(limit).toList();
-    return list;
+    if (offset >= full.length) return [];
+    final end = offset + limit;
+    if (end >= full.length) return full.sublist(offset);
+    return full.sublist(offset, end);
   }
 
   @override
@@ -304,6 +330,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       sexo: sexo,
       dataNascimento: dn,
       faixaEtariaCadastroSemDn: fxCadastro,
+      atualizadoEm: DateTime.now().toUtc(),
     );
     _pacientes.add(novo);
     return novo;
@@ -335,6 +362,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     } else if (faixaSemDataNascimento != null) {
       p = p.copyWith(faixaEtariaCadastroSemDn: faixaSemDataNascimento);
     }
+    p = p.copyWith(atualizadoEm: DateTime.now().toUtc());
     _pacientes[i] = p;
     _notify();
     return p;
@@ -388,6 +416,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       sexo: sexo,
       dataNascimento: p.dataNascimento,
       faixaEtariaCadastroSemDn: p.faixaEtariaCadastroSemDn,
+      atualizadoEm: DateTime.now().toUtc(),
     );
 
     if (limparDataNascimento) {
@@ -409,7 +438,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     _pacientes[i] = p;
 
     for (var j = 0; j < _items.length; j++) {
-      if (_items[j].pacienteId == pacienteId) {
+      if (_items[j].pacientesIdsEfetivos.contains(pacienteId)) {
         _items[j] = _liminarEspelhoPacienteMock(_items[j], p);
       }
     }
@@ -419,7 +448,27 @@ class LiminaresMockRepository implements LiminaresRepository {
 
   @override
   Future<List<Liminar>> liminaresPorPaciente(String pacienteId) async {
-    return _items.where((l) => l.pacienteId == pacienteId).toList();
+    return _items
+        .where((l) => l.pacientesIdsEfetivos.contains(pacienteId))
+        .toList();
+  }
+
+  String _mockNomePacientesLista(List<String> ids) {
+    if (ids.isEmpty) return '—';
+    final nomes = <String>[];
+    for (final id in ids) {
+      LiminarPaciente? found;
+      for (final p in _pacientes) {
+        if (p.id == id) {
+          found = p;
+          break;
+        }
+      }
+      if (found != null) nomes.add(found.nomeCompleto);
+    }
+    if (ids.length == 1 && nomes.length == 1) return nomes.first;
+    if (nomes.isEmpty) return '—';
+    return nomes.join(' · ');
   }
 
   @override
@@ -439,11 +488,18 @@ class LiminaresMockRepository implements LiminaresRepository {
       throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
     }
 
-    final prazo = calcularPrazoFinalPorClassificacao(
-      dto.dataRecebimento,
-      dto.prioridade,
-      dto.prioridadeDpEstadual,
-    );
+    final pre = dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+    final ids = dto.pacientesTodosIdsOrdenados;
+    final nomeLista = _mockNomePacientesLista(ids);
+
+    final prazo = pre
+        ? null
+        : calcularPrazoFinalPorClassificacao(
+            dto.dataRecebimento,
+            dto.prioridade,
+            dto.prioridadeDpEstadual,
+            prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
+          );
     final id = 'lim-${DateTime.now().millisecondsSinceEpoch}';
     final assessorId = dto.assessorJuridicoId?.trim();
     String? opt(String? s) {
@@ -459,7 +515,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     final detCadInicial = historicoDetalhesSnapshotCadastroDto(
       dto,
       prazoFinal: prazo,
-      nomePaciente: pac.nomeCompleto,
+      nomePaciente: nomeLista,
     );
     final hist = <HistoricoAlteracaoLiminar>[
       HistoricoAlteracaoLiminar(
@@ -468,7 +524,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         usuario: operadorNome,
         campo: 'cadastro',
         valorAnterior: '',
-        valorNovo: 'Liminar cadastrada no SisLiminar',
+        valorNovo: pre
+            ? 'Cadastro Sobrestado (pré-liminar) no SisLiminar'
+            : 'Liminar cadastrada no SisLiminar',
         detalhes: detCadInicial,
       ),
       if (dto.notificarAssessorParaInicioFluxo)
@@ -492,7 +550,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       processoSigadoc: dto.processoSigadoc.trim(),
       processoApenso: opt(dto.processoApenso),
       valorCausa: dto.valorCausa,
-      nomePaciente: pac.nomeCompleto,
+      nomePaciente: nomeLista,
       cpfCns: legendaCpfCnsPaciente(
         cpfDigitos: pac.cpfDigitos,
         cnsDigitos: pac.cnsDigitos,
@@ -500,6 +558,8 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
       sexoPaciente: pac.sexo,
       pacienteId: pac.id,
+      categoriaRegistro: dto.categoriaRegistro,
+      pacientesTodosIdsOrdenados: List<String>.from(ids),
       representante: opt(dto.representante),
       componente: opt(dto.componente),
       especialidade: resEsp.isEmpty ? '—' : resEsp,
@@ -507,6 +567,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       atendimentoItens: List<LiminarAtendimentoItem>.from(dto.atendimentoItens),
       prioridade: dto.prioridade,
       prioridadeDpEstadual: dto.prioridadeDpEstadual,
+      prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
       faixaEtaria: dto.faixaEtaria.trim(),
       processoJudicial: dto.processoJudicial.trim(),
       numeroOficio: opt(dto.numeroOficio),
@@ -522,7 +583,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       tecnicoResponsavelNome: null,
       setorCompetente: opt(dto.setorCompetente),
       setorCompetenteId: opt(dto.setorCompetenteId),
-      classificacaoStatus: ClassificacaoStatusProcesso.atendimentoInicialPrestado,
+      classificacaoStatus: pre
+          ? ClassificacaoStatusProcesso.sobrestado
+          : ClassificacaoStatusProcesso.atendimentoInicialPrestado,
       classificacaoSituacao: dto.classificacaoSituacao,
       classificacaoSituacaoComplemento:
           opt(dto.classificacaoSituacaoComplemento),
@@ -543,8 +606,10 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataRetornoSetor: null,
       manifestacaoSetor: null,
       status: StatusLiminar.aCumprir,
-      andamento: 'Cadastrada no sistema',
-      situacaoAtual: 'Aguardando análise e distribuição',
+      andamento: pre ? 'Sobrestada (cadastro inicial)' : 'Cadastrada no sistema',
+      situacaoAtual: pre
+          ? 'Sobrestada — pendente complementação judicial (prazo/prioridades)'
+          : 'Aguardando análise e distribuição',
       dataProtocoloCumprimento: null,
       tipoCumprimento: null,
       numeroProtocolo: null,
@@ -552,14 +617,14 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataManifestacaoAutos: null,
       protocoloRegistro: protocoloReg,
       urgencia: dto.urgencia,
-      ligadaSecretarioSaudeMt: dto.ligadaSecretarioSaudeMt,
+      ligadaSecretarioSaudeMt: pre ? false : dto.ligadaSecretarioSaudeMt,
       historico: hist,
       fluxoPastas: trilhasIni,
       chatInterno: const [],
     );
     final refFluxo = dto.processoJudicial.trim().isNotEmpty
         ? dto.processoJudicial.trim()
-        : pac.nomeCompleto.trim();
+        : nomeLista.trim();
     if (dto.notificarAssessorParaInicioFluxo) {
       _alertas.insert(
         0,
@@ -577,8 +642,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         ),
       );
     }
+    if (!pre) {
     final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
-    final nomePacienteAlerta = pac.nomeCompleto;
+    final nomePacienteAlerta = nomeLista;
     var seq = 0;
     for (final p in pastasCad) {
       final uids = usuarioIdsNotificacaoPasta(p, setoresAlerta);
@@ -593,6 +659,8 @@ class LiminaresMockRepository implements LiminaresRepository {
               refIdentificacaoLiminar: refFluxo,
               nomePaciente: nomePacienteAlerta,
               setores: setoresAlerta,
+              objetoNestaCompetencia:
+                  resumoObjetosPedidosNaCadastroDto(dto, p),
             ),
             criadoEm: agoraCad,
             liminarId: id,
@@ -608,6 +676,7 @@ class LiminaresMockRepository implements LiminaresRepository {
           ins(dest: uid);
         }
       }
+    }
     }
     _items.insert(0, l);
     _syncStatuses();
@@ -638,11 +707,25 @@ class LiminaresMockRepository implements LiminaresRepository {
       throw StateError('Paciente não encontrado. Selecione ou cadastre o paciente novamente.');
     }
 
-    final prazo = calcularPrazoFinalPorClassificacao(
-      dto.dataRecebimento,
-      dto.prioridade,
-      dto.prioridadeDpEstadual,
-    );
+    final pre = dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+    final nomeLista = _mockNomePacientesLista(dto.pacientesTodosIdsOrdenados);
+
+    final prazo = pre
+        ? null
+        : calcularPrazoFinalPorClassificacao(
+            dto.dataRecebimento,
+            dto.prioridade,
+            dto.prioridadeDpEstadual,
+            prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
+          );
+
+    final classificacaoResolvida = dto.categoriaRegistro ==
+            CategoriaRegistroLiminar.preliminar
+        ? ClassificacaoStatusProcesso.sobrestado
+        : (antiga.isPreliminar
+            ? ClassificacaoStatusProcesso.atendimentoInicialPrestado
+            : (antiga.classificacaoStatus ??
+                ClassificacaoStatusProcesso.atendimentoInicialPrestado));
     final pastas = pastasAssessoramentoParaCadastroDto(dto);
     final refTrilha = antiga.registradoEm ?? antiga.dataRecebimento;
     final merged = mergeTrilhasAposEdicaoCadastro(
@@ -672,7 +755,7 @@ class LiminaresMockRepository implements LiminaresRepository {
         detalhes: historicoDetalhesSnapshotCadastroDto(
           dto,
           prazoFinal: prazo,
-          nomePaciente: pac.nomeCompleto,
+          nomePaciente: nomeLista,
         ),
       ),
     );
@@ -692,7 +775,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       processoSigadoc: dto.processoSigadoc.trim(),
       processoApenso: opt(dto.processoApenso),
       valorCausa: dto.valorCausa,
-      nomePaciente: pac.nomeCompleto,
+      nomePaciente: nomeLista,
       cpfCns: legendaCpfCnsPaciente(
         cpfDigitos: pac.cpfDigitos,
         cnsDigitos: pac.cnsDigitos,
@@ -700,6 +783,8 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
       sexoPaciente: pac.sexo,
       pacienteId: pac.id,
+      categoriaRegistro: dto.categoriaRegistro,
+      pacientesTodosIdsOrdenados: List<String>.from(dto.pacientesTodosIdsOrdenados),
       representante: opt(dto.representante),
       componente: opt(dto.componente),
       especialidade: resEsp.isEmpty ? '—' : resEsp,
@@ -707,6 +792,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       atendimentoItens: List<LiminarAtendimentoItem>.from(dto.atendimentoItens),
       prioridade: dto.prioridade,
       prioridadeDpEstadual: dto.prioridadeDpEstadual,
+      prioridadeDpP0Horas: dto.prioridadeDpP0Horas,
       faixaEtaria: dto.faixaEtaria.trim(),
       processoJudicial: dto.processoJudicial.trim(),
       numeroOficio: opt(dto.numeroOficio),
@@ -722,7 +808,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       tecnicoResponsavelNome: antiga.tecnicoResponsavelNome,
       setorCompetente: opt(dto.setorCompetente),
       setorCompetenteId: opt(dto.setorCompetenteId),
-      classificacaoStatus: antiga.classificacaoStatus,
+      classificacaoStatus: classificacaoResolvida,
       classificacaoSituacao: dto.classificacaoSituacao,
       classificacaoSituacaoComplemento: opt(dto.classificacaoSituacaoComplemento),
       enviadaAssessorEm: antiga.enviadaAssessorEm,
@@ -750,7 +836,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       dataManifestacaoAutos: antiga.dataManifestacaoAutos,
       protocoloRegistro: antiga.protocoloRegistro,
       urgencia: dto.urgencia,
-      ligadaSecretarioSaudeMt: dto.ligadaSecretarioSaudeMt,
+      ligadaSecretarioSaudeMt: pre ? false : dto.ligadaSecretarioSaudeMt,
       anexos: List<AnexoLiminar>.from(antiga.anexos),
       historico: novoHist,
       fluxoPastas: merged,
@@ -2008,6 +2094,8 @@ Liminar _liminarEspelhoPacienteMock(Liminar l, LiminarPaciente p) {
     ),
     sexoPaciente: p.sexo,
     pacienteId: p.id,
+    categoriaRegistro: l.categoriaRegistro,
+    pacientesTodosIdsOrdenados: List<String>.from(l.pacientesTodosIdsOrdenados),
     representante: l.representante,
     componente: l.componente,
     especialidade: l.especialidade,
@@ -2207,6 +2295,8 @@ List<Liminar> _seedLiminares() {
       cpfCns: cpfFmt,
       sexoPaciente: sexoPac,
       pacienteId: 'pac-seed-$n',
+      categoriaRegistro: CategoriaRegistroLiminar.liminar,
+      pacientesTodosIdsOrdenados: ['pac-seed-$n'],
       representante: null,
       componente: 'Medicamento',
       especialidade: esp,

@@ -2,15 +2,29 @@ import 'dart:math' as math;
 
 import 'liminar_models.dart';
 
-/// Prazo final a partir da **data de recebimento**, usando prioridade clínica (SUS) e DP estadual.
-/// Contam-se **dias corridos** (calendário); prevalece o prazo **mais restritivo** (menor quantidade de dias).
+/// Prazo final a partir da **data e hora de recebimento**, prioridade clínica (SUS) e DP estadual.
+/// Nas escalas DP **P1–P3** usam-se **dias corridos** no calendário; em **P0**, o Estado pode operar por
+/// **horas corridas** (2 / 6 / 12 / 24). Prevalece o instante mais restritivo (o primeiro a ocorrer).
 DateTime calcularPrazoFinalPorClassificacao(
   DateTime dataRecebimento,
   PrioridadeLiminar prioridadeClinica,
-  PrioridadeDpEstadual prioridadeDp,
-) {
-  final dias = diasCorridosPrazoFinalEfetivos(prioridadeClinica, prioridadeDp);
-  return addCalendarDays(dataRecebimento, dias);
+  PrioridadeDpEstadual prioridadeDp, {
+  int? prioridadeDpP0Horas,
+}) {
+  final deadlineClin =
+      addCalendarDays(dataRecebimento, prioridadeClinica.diasUteisPadrao);
+
+  final DateTime deadlineDp;
+  if (prioridadeDp == PrioridadeDpEstadual.p0) {
+    var h = prioridadeDpP0Horas ?? 24;
+    if (h != 2 && h != 6 && h != 12 && h != 24) h = 24;
+    deadlineDp = dataRecebimento.add(Duration(hours: h));
+  } else {
+    deadlineDp = addCalendarDays(
+        dataRecebimento, prioridadeDp.diasUteisPadraoOperacional);
+  }
+
+  return deadlineClin.isBefore(deadlineDp) ? deadlineClin : deadlineDp;
 }
 
 /// Quantidade de dias corridos efetiva no cálculo (exibir no cadastro / resumo).

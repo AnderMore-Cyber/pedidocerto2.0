@@ -291,7 +291,7 @@ Future<Uint8List> gerarPdfLiminarResumo(
             if (l.protocoloRegistro != null &&
                 l.protocoloRegistro!.trim().isNotEmpty)
               linha('Protocolo de registro', l.protocoloRegistro!.trim()),
-            linha('Data recebimento', df.format(l.dataRecebimento)),
+            linha('Data/hora recebimento', dtf.format(l.dataRecebimento)),
             if (l.prazoFinal != null)
               linha('Prazo final', df.format(l.prazoFinal!)),
             linha('Valor da causa', moeda.format(l.valorCausa ?? 0)),

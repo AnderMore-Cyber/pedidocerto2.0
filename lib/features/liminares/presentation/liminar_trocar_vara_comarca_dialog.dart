@@ -266,7 +266,8 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
       final base = liminarCadastroDtoFromLiminar(l);
       final dto2 = LiminarCadastroDto(
         processoSigadoc: base.processoSigadoc,
-        pacienteId: base.pacienteId,
+        pacientesTodosIdsOrdenados: List<String>.from(base.pacientesTodosIdsOrdenados),
+        categoriaRegistro: base.categoriaRegistro,
         representante: base.representante,
         componente: base.componente,
         atendimentoItens: base.atendimentoItens,

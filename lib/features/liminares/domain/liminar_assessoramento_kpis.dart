@@ -2,6 +2,7 @@ import 'liminar_alertas_visibilidade.dart';
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
 import 'liminar_rules.dart';
+import 'sis_liminar_perfil_operador.dart';
 
 /// KPIs táticos por pasta de assessoramento.
 class PastaAssessoramentoKpi {
@@ -44,9 +45,13 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
   Set<String>? liminarIdsEscopoAlertas,
   String? usuarioIdAlertas,
   bool administradorVeTodasPastasAlertas = false,
+  List<LiminarSetor> setoresAlertas = const [],
+  SisLiminarPerfilOperador? perfilOperadorAlertas,
+  Set<int>? pastasPermitidasOverrideAlertas,
 }) {
   final agora = DateTime.now();
   final limite30 = agora.subtract(const Duration(days: 30));
+  final mapLim = {for (final l in liminares) l.id: l};
 
   int naoLidosPasta(PastaAssessoramento p) {
     final badge = p.tipoBadge;
@@ -56,6 +61,10 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
         a,
         usuarioIdAlertas,
         verTodosOsAlertas: administradorVeTodasPastasAlertas,
+        setores: setoresAlertas,
+        perfilOperador: perfilOperadorAlertas,
+        pastasPermitidasOverride: pastasPermitidasOverrideAlertas,
+        liminarPorId: (id) => mapLim[id],
       )) {
         return false;
       }

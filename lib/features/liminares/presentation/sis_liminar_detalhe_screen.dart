@@ -1571,7 +1571,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$ ')
                     .format(l.valorCausa ?? 0)),
             cell('Patrono', l.patrono ?? '—'),
-            cell('Data recebimento', df.format(l.dataRecebimento)),
+            cell('Data/hora recebimento', dtf.format(l.dataRecebimento)),
             if (l.registradoEm != null)
               cell('Data/hora do registro', dtf.format(l.registradoEm!)),
             if (l.registranteNome != null &&
@@ -1721,6 +1721,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             children: [
               _kv('Prioridade (clínica / SUS)', l.prioridade.labelPt),
               _kv('Prioridade DP estadual', l.prioridadeDpEstadual.tituloLinha),
+              if (l.prioridadeDpEstadual == PrioridadeDpEstadual.p0 &&
+                  l.prioridadeDpP0Horas != null)
+                _kv('Prazo P0 (horas)', '${l.prioridadeDpP0Horas} h corridas'),
               if (itensClass.isEmpty && l.atendimentoItens.isEmpty) ...[
                 _kv('Especialidade', l.especialidade),
                 _kv('Procedimento', l.procedimento),

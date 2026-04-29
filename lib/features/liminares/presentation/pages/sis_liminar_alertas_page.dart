@@ -5,6 +5,7 @@ import '../../data/liminares_repository.dart';
 import '../../domain/liminar_alertas_visibilidade.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/sis_liminar_perfil_operador.dart';
 import '../sis_liminar_theme.dart';
 
 class SisLiminarAlertasPage extends StatefulWidget {
@@ -14,12 +15,18 @@ class SisLiminarAlertasPage extends StatefulWidget {
     required this.onChanged,
     this.usuarioLogado,
     this.administradorVeTodasPastas = false,
+    this.setoresMenu = const [],
+    this.perfilOperador,
+    this.pastasPermitidasOverride,
   });
 
   final LiminaresRepository repo;
   final VoidCallback onChanged;
   final UsuarioModel? usuarioLogado;
   final bool administradorVeTodasPastas;
+  final List<LiminarSetor> setoresMenu;
+  final SisLiminarPerfilOperador? perfilOperador;
+  final Set<int>? pastasPermitidasOverride;
 
   @override
   State<SisLiminarAlertasPage> createState() => _SisLiminarAlertasPageState();
@@ -37,6 +44,10 @@ class _SisLiminarAlertasPageState extends State<SisLiminarAlertasPage> {
           a,
           widget.usuarioLogado?.id,
           verTodosOsAlertas: widget.administradorVeTodasPastas,
+          setores: widget.setoresMenu,
+          perfilOperador: widget.perfilOperador,
+          pastasPermitidasOverride: widget.pastasPermitidasOverride,
+          liminarPorId: widget.repo.getById,
         ))
           a,
     ];
@@ -71,6 +82,9 @@ class _SisLiminarAlertasPageState extends State<SisLiminarAlertasPage> {
                         usuarioId: widget.usuarioLogado?.id,
                         administradorVeTodasPastas:
                             widget.administradorVeTodasPastas,
+                        setores: widget.setoresMenu,
+                        perfilOperador: widget.perfilOperador,
+                        pastasPermitidasOverride: widget.pastasPermitidasOverride,
                       );
                       widget.onChanged();
                       if (mounted) setState(() {});

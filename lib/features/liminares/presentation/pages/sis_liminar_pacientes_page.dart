@@ -21,13 +21,17 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
   List<LiminarPaciente> _lista = [];
   bool _carregando = true;
   String? _erro;
+  int _paginaAtual = 0;
+  static const int _itensPorPagina = 25;
+  LiminarPacientesListagemOrdem _ordem = LiminarPacientesListagemOrdem.atualizacaoRecente;
+  bool _temMaisPaginas = false;
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
 
   @override
   void initState() {
     super.initState();
-    _carregar();
+    _recarregarLista(zerarPagina: true);
   }
 
   @override
@@ -36,17 +40,43 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
     super.dispose();
   }
 
-  Future<void> _carregar() async {
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
+  static String _rotuloOrdem(LiminarPacientesListagemOrdem o) {
+    switch (o) {
+      case LiminarPacientesListagemOrdem.nomeAZ:
+        return 'Nome (A–Z)';
+      case LiminarPacientesListagemOrdem.nomeZA:
+        return 'Nome (Z–A)';
+      case LiminarPacientesListagemOrdem.atualizacaoRecente:
+        return 'Mais recentes';
+    }
+  }
+
+  Future<void> _recarregarLista({bool zerarPagina = false}) async {
+    if (zerarPagina) {
+      setState(() {
+        _paginaAtual = 0;
+        _carregando = true;
+        _erro = null;
+      });
+    } else {
+      setState(() {
+        _carregando = true;
+        _erro = null;
+      });
+    }
     try {
-      final list = await widget.repo.listarPacientesLiminar(filtro: _busca.text,
-          limit: 200);
+      final bruto = await widget.repo.listarPacientesLiminar(
+        filtro: _busca.text,
+        limit: _itensPorPagina + 1,
+        offset: _paginaAtual * _itensPorPagina,
+        ordem: _ordem,
+      );
+      final temMais = bruto.length > _itensPorPagina;
+      final mostrar = bruto.length > _itensPorPagina ? bruto.sublist(0, _itensPorPagina) : bruto;
       if (!mounted) return;
       setState(() {
-        _lista = list;
+        _lista = mostrar;
+        _temMaisPaginas = temMais;
         _carregando = false;
       });
     } catch (e) {
@@ -64,156 +94,667 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
       repo: widget.repo,
       pacienteParaEditar: paciente,
     );
-    if (r != null && mounted) await _carregar();
+    if (r != null && mounted) await _recarregarLista(zerarPagina: false);
+  }
+
+  Future<void> _paginaAnterior() async {
+    if (_paginaAtual <= 0 || _carregando) return;
+    setState(() => _paginaAtual--);
+    await _recarregarLista(zerarPagina: false);
+  }
+
+  Future<void> _paginaSeguinte() async {
+    if (!_temMaisPaginas || _carregando) return;
+    setState(() => _paginaAtual++);
+    await _recarregarLista(zerarPagina: false);
+  }
+
+  static String? _formatarCpfExibicao(String? digitos) {
+    final d = digitos?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (d.length != 11) return null;
+    return '${d.substring(0, 3)}.${d.substring(3, 6)}.${d.substring(6, 9)}-${d.substring(9)}';
+  }
+
+  static String _iniciaisNome(String nome) {
+    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    if (p.isEmpty) return '?';
+    return p.map((e) => e[0].toUpperCase()).join();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final w = MediaQuery.sizeOf(context).width;
+    final padH = w < 600 ? 12.0 : 20.0;
+    final larguraUso = w < 720;
+
     return ColoredBox(
       color: SisLiminarTheme.pageBg,
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100),
+          constraints: const BoxConstraints(maxWidth: 1280),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
+            padding: EdgeInsets.fromLTRB(padH, 16, padH, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Banco de pacientes',
-                  style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Cadastro único por CPF/CNS. Alterações aqui atualizam o espelho nas liminares vinculadas (nome, sexo, documento).',
-                  style: TextStyle(fontSize: 13, height: 1.35, color: Colors.grey.shade700),
-                ),
-                const SizedBox(height: 16),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _busca,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.white,
-                          hintText: 'Buscar por nome, CPF ou CNS…',
-                          prefixIcon: const Icon(Icons.search),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                        ),
-                        onSubmitted: (_) => _carregar(),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                      ),
+                      child: Icon(
+                        Icons.groups_2_outlined,
+                        color: SisLiminarTheme.sidebarActive,
+                        size: 28,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: _carregando ? null : _carregar,
-                      style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.sidebarBg),
-                      icon: const Icon(Icons.refresh, size: 20),
-                      label: const Text('Buscar'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: _carregando ? null : () => _abrirCadastroOuEdicao(),
-                      style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.primaryBlue),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
-                      label: const Text('Novo paciente'),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Banco de pacientes',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Cadastro único por CPF/CNS. Alterações aqui atualizam o espelho nas liminares vinculadas (nome, sexo, documento).',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.4,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 20),
+                Material(
+                  color: SisLiminarTheme.surface,
+                  elevation: 0,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                    side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    child: larguraUso
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TextField(
+                                controller: _busca,
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                  hintText: 'Buscar por nome, CPF ou CNS…',
+                                  prefixIcon: const Icon(Icons.search_rounded),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(
+                                      color: theme.colorScheme.outline.withValues(alpha: 0.28),
+                                    ),
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                                ),
+                                onSubmitted: (_) => _recarregarLista(zerarPagina: true),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: _carregando ? null : () => _recarregarLista(zerarPagina: true),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: SisLiminarTheme.sidebarBg,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                      ),
+                                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                                      label: const Text('Buscar'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: _carregando
+                                          ? null
+                                          : () => _abrirCadastroOuEdicao(),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: SisLiminarTheme.primaryBlue,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                      ),
+                                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                                      label: const Text('Novo paciente'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: TextField(
+                                  controller: _busca,
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                    hintText: 'Buscar por nome, CPF ou CNS…',
+                                    prefixIcon: const Icon(Icons.search_rounded),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide(
+                                        color: theme.colorScheme.outline.withValues(alpha: 0.28),
+                                      ),
+                                    ),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 14,
+                                    ),
+                                  ),
+                                  onSubmitted: (_) => _recarregarLista(zerarPagina: true),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              FilledButton.icon(
+                                onPressed: _carregando ? null : () => _recarregarLista(zerarPagina: true),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: SisLiminarTheme.sidebarBg,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                ),
+                                icon: const Icon(Icons.refresh_rounded, size: 20),
+                                label: const Text('Buscar'),
+                              ),
+                              const SizedBox(width: 10),
+                              FilledButton.icon(
+                                onPressed: _carregando ? null : () => _abrirCadastroOuEdicao(),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: SisLiminarTheme.primaryBlue,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                ),
+                                icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                                label: const Text('Novo paciente'),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Ordenar',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButton<LiminarPacientesListagemOrdem>(
+                          isExpanded: true,
+                          value: _ordem,
+                          items: [
+                            for (final o in LiminarPacientesListagemOrdem.values)
+                              DropdownMenuItem(
+                                value: o,
+                                child: Text(_rotuloOrdem(o)),
+                              ),
+                          ],
+                          onChanged: _carregando
+                              ? null
+                              : (v) {
+                                  if (v == null || v == _ordem) return;
+                                  setState(() => _ordem = v);
+                                  _recarregarLista(zerarPagina: true);
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 16),
-                if (_erro != null)
+                if (_erro != null) ...[
                   Material(
                     color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(_erro!, style: TextStyle(color: Colors.red.shade900)),
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline_rounded, color: Colors.red.shade800),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(_erro!, style: TextStyle(color: Colors.red.shade900))),
+                        ],
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                ],
                 if (_carregando)
                   const Expanded(child: Center(child: CircularProgressIndicator()))
                 else if (_lista.isEmpty)
                   Expanded(
                     child: Center(
-                      child: Text(
-                        _busca.text.trim().isEmpty
-                            ? 'Nenhum paciente cadastrado.'
-                            : 'Nenhum resultado para esta busca.',
-                        style: theme.textTheme.bodyLarge,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person_search_rounded, size: 56, color: Colors.grey.shade400),
+                          const SizedBox(height: 16),
+                          Text(
+                            _busca.text.trim().isEmpty
+                                ? 'Nenhum paciente cadastrado.'
+                                : 'Nenhum resultado para esta busca.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium?.copyWith(color: Colors.grey.shade700),
+                          ),
+                        ],
                       ),
                     ),
                   )
                 else
                   Expanded(
-                    child: Card(
+                    child: Material(
+                      color: SisLiminarTheme.surface,
                       elevation: 0,
+                      shadowColor: Colors.transparent,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55)),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                            child: Text(
-                              '${_lista.length} paciente(s)',
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const Divider(height: 1),
-                          Expanded(
-                            child: ListView.separated(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              itemCount: _lista.length,
-                              separatorBuilder: (_, __) => const Divider(height: 1),
-                              itemBuilder: (context, i) {
-                                final p = _lista[i];
-                                return ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                                  title: Text(
-                                    p.nomeCompleto,
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
                                   ),
-                                  subtitle: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        p.cpfCns?.trim().isNotEmpty == true
-                                            ? p.cpfCns!
-                                            : '— sem CPF/CNS —',
-                                        style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    'Página ${_paginaAtual + 1} · ${_lista.length} paciente(s)',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Toque na linha ou em editar para alterar dados',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: theme.colorScheme.onSurfaceVariant,
                                       ),
-                                      Text(
-                                        '${p.sexo == 'M' ? 'Masculino' : 'Feminino'} · '
-                                        '${p.dataNascimento != null ? _df.format(p.dataNascimento!) : 'DN não informada'}',
-                                        style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!larguraUso)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                ),
+                                child: DefaultTextStyle(
+                                  style: theme.textTheme.labelSmall!.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    letterSpacing: 0.3,
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      SizedBox(width: 44),
+                                      Expanded(flex: 3, child: Text('PACIENTE')),
+                                      Expanded(flex: 4, child: Text('DOCUMENTOS & DADOS')),
+                                      SizedBox(width: 48),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            Expanded(
+                              child: ListView.separated(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                itemCount: _lista.length,
+                                separatorBuilder: (_, __) => Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: theme.colorScheme.outlineVariant
+                                      .withValues(alpha: 0.45),
+                                ),
+                                itemBuilder: (context, i) {
+                                  final p = _lista[i];
+                                  return _LinhaPaciente(
+                                    paciente: p,
+                                    compacto: larguraUso,
+                                    formatData: _df.format,
+                                    formatCpf: _formatarCpfExibicao,
+                                    iniciais: _iniciaisNome(p.nomeCompleto),
+                                    onOpen: () => _abrirCadastroOuEdicao(paciente: p),
+                                  );
+                                },
+                              ),
+                            ),
+                            Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                border: Border(
+                                  top: BorderSide(
+                                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    _temMaisPaginas ? 'Há mais resultados na próxima página' : 'Fim da lista nesta busca',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      TextButton(
+                                        onPressed: (_carregando || _paginaAtual <= 0)
+                                            ? null
+                                            : _paginaAnterior,
+                                        child: const Text('Anterior'),
+                                      ),
+                                      TextButton(
+                                        onPressed: (_carregando || !_temMaisPaginas)
+                                            ? null
+                                            : _paginaSeguinte,
+                                        child: const Text('Próxima'),
                                       ),
                                     ],
                                   ),
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.edit_outlined),
-                                    tooltip: 'Editar',
-                                    onPressed: () => _abrirCadastroOuEdicao(paciente: p),
-                                  ),
-                                  onTap: () => _abrirCadastroOuEdicao(paciente: p),
-                                );
-                              },
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinhaPaciente extends StatefulWidget {
+  const _LinhaPaciente({
+    required this.paciente,
+    required this.compacto,
+    required this.formatData,
+    required this.formatCpf,
+    required this.iniciais,
+    required this.onOpen,
+  });
+
+  final LiminarPaciente paciente;
+  final bool compacto;
+  final String Function(DateTime) formatData;
+  final String? Function(String? digitos) formatCpf;
+  final String iniciais;
+  final VoidCallback onOpen;
+
+  @override
+  State<_LinhaPaciente> createState() => _LinhaPacienteState();
+}
+
+class _LinhaPacienteState extends State<_LinhaPaciente> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = widget.paciente;
+    final cpfTxt = widget.formatCpf(p.cpfDigitos);
+    final cnsTxt = (p.cnsDigitos?.trim().isNotEmpty == true) ? p.cnsDigitos : null;
+    final sexoTxt = p.sexo == 'M' ? 'Masculino' : 'Feminino';
+    final dnTxt = p.dataNascimento != null
+        ? widget.formatData(p.dataNascimento!)
+        : 'DN não informada';
+
+    final chipsDoc = <Widget>[
+      if (cpfTxt != null)
+        _InfoChip(
+          icon: Icons.badge_outlined,
+          label: 'CPF $cpfTxt',
+        )
+      else if (p.cpfCns?.trim().isNotEmpty == true)
+        _InfoChip(
+          icon: Icons.badge_outlined,
+          label: p.cpfCns!.length > 24 ? '${p.cpfCns!.substring(0, 24)}…' : p.cpfCns!,
+        )
+      else
+        _InfoChip(
+          icon: Icons.no_accounts_outlined,
+          label: 'Sem CPF/CNS',
+          warning: true,
+        ),
+      if (cnsTxt != null)
+        _InfoChip(
+          icon: Icons.health_and_safety_outlined,
+          label: 'CNS $cnsTxt',
+        ),
+      _InfoChip(
+        icon: p.sexo == 'M' ? Icons.male_rounded : Icons.female_rounded,
+        label: sexoTxt,
+      ),
+      _InfoChip(
+        icon: Icons.cake_outlined,
+        label: dnTxt,
+      ),
+    ];
+
+    final bg = _hover
+        ? SisLiminarTheme.sidebarActive.withValues(alpha: 0.06)
+        : Colors.transparent;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Material(
+        color: bg,
+        child: InkWell(
+          onTap: widget.onOpen,
+          hoverColor: SisLiminarTheme.sidebarActive.withValues(alpha: 0.08),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: widget.compacto ? 10 : 8,
+            ),
+            child: widget.compacto
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          _AvatarPaciente(iniciais: widget.iniciais),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              p.nomeCompleto,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined),
+                            tooltip: 'Editar',
+                            onPressed: widget.onOpen,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: chipsDoc,
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _AvatarPaciente(iniciais: widget.iniciais),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          p.nomeCompleto,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 4,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.start,
+                          children: chipsDoc,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Editar',
+                        onPressed: widget.onOpen,
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AvatarPaciente extends StatelessWidget {
+  const _AvatarPaciente({required this.iniciais});
+
+  final String iniciais;
+
+  @override
+  Widget build(BuildContext context) {
+    return CircleAvatar(
+      radius: 22,
+      backgroundColor: SisLiminarTheme.sidebarActive.withValues(alpha: 0.18),
+      child: Text(
+        iniciais,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: SisLiminarTheme.sidebarActive,
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({
+    required this.icon,
+    required this.label,
+    this.warning = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool warning;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final base = warning ? Colors.orange.shade800 : theme.colorScheme.onSurfaceVariant;
+    final bg = warning
+        ? Colors.orange.shade50
+        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65);
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: warning ? 0.35 : 0.2),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: base),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                  color: warning ? Colors.orange.shade900 : base,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

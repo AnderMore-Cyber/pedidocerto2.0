@@ -22,6 +22,7 @@ import 'pages/sis_liminar_painel_assessoramento_page.dart';
 import 'pages/sis_liminar_pasta_equipe_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
+import 'widgets/alerta_liminar_popup_content.dart';
 
 /// Shell principal: sidebar + conteúdo (drawer no mobile).
 class SisLiminarShell extends StatefulWidget {
@@ -56,6 +57,29 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   /// Evita repetir o mesmo alerta em popups na sessão atual.
   final Set<String> _alertasPopupExibidosNaSessao = {};
   bool _dialogAlertaPopupAberto = false;
+
+  /// Não exibe pop-up para alertas não lidos já visíveis ao usuário (até sair do módulo).
+  void _suprimirTodosPopupsAlertasVisiveisNaSessao() {
+    final uid = _user?.id;
+    final acesso = _acesso;
+    if (acesso == null) return;
+    final verTodos = acesso.veTodasAsPastas;
+    for (final al in widget.repo.alertas) {
+      if (al.lido) continue;
+      if (!alertaLiminarVisivelParaUsuario(
+        al,
+        uid,
+        verTodosOsAlertas: verTodos,
+        setores: _setoresMenu,
+        perfilOperador: acesso.perfilOperador,
+        pastasPermitidasOverride: _pastasOvParaAlertas(),
+        liminarPorId: widget.repo.getById,
+      )) {
+        continue;
+      }
+      _alertasPopupExibidosNaSessao.add(al.id);
+    }
+  }
 
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
@@ -98,6 +122,23 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   UsuarioModel? get _user => _usuarioCache ?? widget.usuarioLogado;
 
+  Set<int>? _pastasOvParaAlertas() {
+    final acesso = _acesso;
+    if (acesso == null || acesso.veTodasAsPastas) return null;
+    final pv = acesso.pastasVinculoUsuario(_user?.id, _setoresMenu);
+    return pv.isNotEmpty ? pv : null;
+  }
+
+  Future<void> _marcarTodosAlertasComContexto() async {
+    return widget.repo.marcarTodosAlertasLidos(
+      usuarioId: _user?.id,
+      administradorVeTodasPastas: _acesso!.veTodasAsPastas,
+      setores: _setoresMenu,
+      perfilOperador: _acesso!.perfilOperador,
+      pastasPermitidasOverride: _pastasOvParaAlertas(),
+    );
+  }
+
   Future<void> _carregarAcessoEfetivo() async {
     final a = await SisLiminarAcessoEfetivo.resolver(_user);
     if (!mounted) return;
@@ -118,11 +159,30 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         a,
         uid,
         verTodosOsAlertas: verTodos,
+        setores: _setoresMenu,
+        perfilOperador: _acesso!.perfilOperador,
+        pastasPermitidasOverride: _pastasOvParaAlertas(),
+        liminarPorId: widget.repo.getById,
       );
     }).toList()
       ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
     if (candidatos.isEmpty) return;
     final a = candidatos.first;
+    Liminar? limSnap;
+    final lid = a.liminarId?.trim();
+    if (lid != null && lid.isNotEmpty) {
+      limSnap = widget.repo.getById(lid);
+      if (limSnap == null) {
+        try {
+          await widget.repo.refreshLiminarCache(lid);
+        } catch (_) {
+          /// Mantém fluxo sem bloquear o aviso; detalhes continuam só na mensagem.
+        }
+        if (mounted) {
+          limSnap = widget.repo.getById(lid);
+        }
+      }
+    }
     _alertasPopupExibidosNaSessao.add(a.id);
     _dialogAlertaPopupAberto = true;
     if (!mounted) {
@@ -133,8 +193,35 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(a.titulo),
-        content: SingleChildScrollView(child: Text(a.mensagem)),
-        actions: [
+        content: SizedBox(
+          width: 440,
+          child: AlertaLiminarPopupContent(alerta: a, liminar: limSnap),
+        ),
+        actionsAlignment: MainAxisAlignment.end,
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              _suprimirTodosPopupsAlertasVisiveisNaSessao();
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Parar avisos'),
+          ),
+          TextButton(
+            onPressed: () async {
+              try {
+                await _marcarTodosAlertasComContexto();
+                if (mounted) _refresh();
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('$e')),
+                  );
+                }
+              }
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Marcar todas lidas'),
+          ),
           if (a.liminarId != null && a.liminarId!.trim().isNotEmpty)
             TextButton(
               onPressed: () {
@@ -424,6 +511,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     final naoLidos = widget.repo.alertasNaoLidosParaUsuario(
       usuarioId: _user?.id,
       administradorVeTodasPastas: _acesso!.veTodasAsPastas,
+      setores: _setoresMenu,
+      perfilOperador: _acesso!.perfilOperador,
+      pastasPermitidasOverride: _pastasOvParaAlertas(),
     );
 
     Widget pageAtual() {
@@ -434,6 +524,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             onAbrirLiminar: _abrirDetalhe,
             usuarioLogado: _user,
             acesso: _acesso!,
+            setoresMenu: _setoresMenu,
           );
         case 1:
           return SisLiminarListaPage(
@@ -459,6 +550,9 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             onChanged: _refresh,
             usuarioLogado: _user,
             administradorVeTodasPastas: _acesso!.veTodasAsPastas,
+            setoresMenu: _setoresMenu,
+            perfilOperador: _acesso!.perfilOperador,
+            pastasPermitidasOverride: _pastasOvParaAlertas(),
           );
         case 5:
           if (!_podeAcessarConfiguracoes) {

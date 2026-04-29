@@ -70,6 +70,10 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
               final veTodas = acesso.veTodasAsPastas;
               final vinculo =
                   acesso.pastasVinculoUsuario(usuarioLogado?.id, setores);
+              Set<int>? pastasOvAlertas;
+              if (!veTodas) {
+                if (vinculo.isNotEmpty) pastasOvAlertas = vinculo;
+              }
 
               late final List<Liminar> liminaresEscopo;
               late final Set<String>? liminarIdsEscopoAlertas;
@@ -96,6 +100,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                 liminarIdsEscopoAlertas: liminarIdsEscopoAlertas,
                 usuarioIdAlertas: usuarioLogado?.id,
                 administradorVeTodasPastasAlertas: acesso.veTodasAsPastas,
+                setoresAlertas: setores,
+                perfilOperadorAlertas: acesso.perfilOperador,
+                pastasPermitidasOverrideAlertas: pastasOvAlertas,
               );
               final kpis = veTodas
                   ? kpisFull

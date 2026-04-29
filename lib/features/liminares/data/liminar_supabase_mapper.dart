@@ -36,6 +36,14 @@ DateTime? _dateFromUnixishInt(int n) {
   return null;
 }
 
+int? _parseDpP0Horas(dynamic v) {
+  if (v == null) return null;
+  final n = v is int ? v : int.tryParse(v.toString());
+  if (n == null) return null;
+  if (n == 2 || n == 6 || n == 12 || n == 24) return n;
+  return null;
+}
+
 String? _uuidOuNull(dynamic v) {
   final s = v?.toString().trim();
   if (s == null || s.isEmpty) return null;
@@ -444,7 +452,10 @@ List<HistoricoAlteracaoLiminar> _historicoOuSintese(Map<String, dynamic> row) {
 }
 
 /// Linha `public.liminares` → [Liminar].
-Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
+Liminar liminarFromSupabaseRow(
+  Map<String, dynamic> row, {
+  List<String> pacientesTodosIdsOrdenados = const [],
+}) {
   final id = row['id']?.toString() ?? '';
   final assessorId = row['assessor_juridico_id']?.toString() ?? '';
   final rawTec = row['tecnico_responsavel_id']?.toString();
@@ -467,6 +478,7 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     prioridade: PrioridadeLiminar.fromDb(row['prioridade']?.toString()),
     prioridadeDpEstadual:
         PrioridadeDpEstadual.fromDb(row['prioridade_dp_estadual']?.toString()),
+    prioridadeDpP0Horas: _parseDpP0Horas(row['prioridade_dp_p0_horas']),
     faixaEtaria: row['faixa_etaria']?.toString(),
     processoJudicial: row['processo_judicial']?.toString() ?? '',
     numeroOficio: _nullIfEmpty(row['numero_oficio']?.toString()),
@@ -507,6 +519,11 @@ Liminar liminarFromSupabaseRow(Map<String, dynamic> row) {
     status: StatusLiminar.fromDb(row['status']?.toString()),
     andamento: row['andamento']?.toString() ?? '',
     situacaoAtual: row['situacao_atual']?.toString() ?? '',
+    categoriaRegistro:
+        CategoriaRegistroLiminar.fromDb(row['categoria_registro']?.toString()),
+    pacientesTodosIdsOrdenados: pacientesTodosIdsOrdenados.isEmpty
+        ? (rawPacId != null && rawPacId.isNotEmpty ? [rawPacId] : <String>[])
+        : pacientesTodosIdsOrdenados,
     dataProtocoloCumprimento: _parseTs(row['data_protocolo_cumprimento']),
     tipoCumprimento: row['tipo_cumprimento']?.toString(),
     numeroProtocolo: row['numero_protocolo']?.toString(),
@@ -591,13 +608,14 @@ LiminarPaciente liminarPacienteFromSupabaseRow(Map<String, dynamic> row) {
     sexo: row['sexo']?.toString() ?? 'F',
     dataNascimento: _parseDateOnly(row['data_nascimento']),
     faixaEtariaCadastroSemDn: FaixaEtariaLiminar.fromDb(row['faixa_etaria_cadastro']?.toString()),
+    atualizadoEm: _parseTs(row['updated_at']),
   );
 }
 
 /// Monta o payload de `INSERT` em `public.liminares`.
 Map<String, dynamic> liminarCadastroToInsertRow(
   LiminarCadastroDto dto, {
-  required DateTime prazoFinal,
+  required DateTime? prazoFinal,
   required String historicoAutorNome,
   String? createdByUuid,
   required String pacienteId,
@@ -615,6 +633,10 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     nomePaciente: nomePacTrim,
   );
   final matHist = dto.registranteMatricula.trim();
+  final pre = dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar;
+  final textoCadastro = pre
+      ? 'Cadastro Sobrestado (pré-liminar) no SisLiminar'
+      : 'Liminar cadastrada no SisLiminar';
   final hist = <Map<String, dynamic>>[
     {
       'id': 'h-$agoraMs',
@@ -623,12 +645,12 @@ Map<String, dynamic> liminarCadastroToInsertRow(
       if (matHist.isNotEmpty) 'usuario_matricula': matHist,
       'campo': 'cadastro',
       'valor_anterior': '',
-      'valor_novo': 'Liminar cadastrada no SisLiminar',
+      'valor_novo': textoCadastro,
       'detalhes': [
         for (final d in detCad) {'rotulo': d.rotulo, 'valor': d.valor},
       ],
     },
-    if (dto.notificarAssessorParaInicioFluxo)
+    if (dto.notificarAssessorParaInicioFluxo && !pre)
       {
         'id': 'h-${agoraMs + 1}-env',
         'quando': agoraHist,
@@ -662,6 +684,11 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'atendimento_itens_json': atendimentoItensToJson(dto.atendimentoItens),
     'prioridade': dto.prioridade.dbValue,
     'prioridade_dp_estadual': dto.prioridadeDpEstadual.dbValue,
+    if (dto.prioridadeDpEstadual == PrioridadeDpEstadual.p0 &&
+        dto.prioridadeDpP0Horas != null)
+      'prioridade_dp_p0_horas': dto.prioridadeDpP0Horas,
+    if (dto.prioridadeDpEstadual != PrioridadeDpEstadual.p0)
+      'prioridade_dp_p0_horas': null,
     'faixa_etaria': dto.faixaEtaria.trim(),
     'processo_judicial': dto.processoJudicial.trim(),
     'processo_judicial_norm': _processoJudicialNormOuNull(dto.processoJudicial),
@@ -675,8 +702,9 @@ Map<String, dynamic> liminarCadastroToInsertRow(
         dto.assessorJuridicoNome.trim().isEmpty ? '—' : dto.assessorJuridicoNome.trim(),
     'setor_competente': _nullIfEmpty(dto.setorCompetente),
     'setor_competente_id': _uuidOuNull(dto.setorCompetenteId),
-    'classificacao_status':
-        ClassificacaoStatusProcesso.atendimentoInicialPrestado.dbValue,
+    'classificacao_status': pre
+        ? ClassificacaoStatusProcesso.sobrestado.dbValue
+        : ClassificacaoStatusProcesso.atendimentoInicialPrestado.dbValue,
     'classificacao_situacao': dto.classificacaoSituacao?.dbValue,
     'classificacao_situacao_complemento':
         _nullIfEmpty(dto.classificacaoSituacaoComplemento),
@@ -689,16 +717,19 @@ Map<String, dynamic> liminarCadastroToInsertRow(
     'registrante_nome': dto.registranteNome.trim(),
     'registrante_matricula': dto.registranteMatricula.trim(),
     'protocolo_registro': protocoloRegistro.trim(),
-    'prazo_final': prazoFinal.toUtc().toIso8601String(),
+    if (prazoFinal != null) 'prazo_final': prazoFinal.toUtc().toIso8601String(),
     'status': StatusLiminar.aCumprir.dbValue,
-    'andamento': 'Cadastrada no sistema',
-    'situacao_atual': 'Aguardando análise e distribuição',
+    'andamento': pre ? 'Sobrestada (cadastro inicial)' : 'Cadastrada no sistema',
+    'situacao_atual': pre
+        ? 'Sobrestada — pendente complementação judicial (prazo/prioridades)'
+        : 'Aguardando análise e distribuição',
     'urgencia': dto.urgencia,
-    'ligada_secretario_saude_mt': dto.ligadaSecretarioSaudeMt,
+    'ligada_secretario_saude_mt': pre ? false : dto.ligadaSecretarioSaudeMt,
     'anexos_json': <dynamic>[],
     'historico_json': hist,
     'fluxo_pastas_json': fluxoPastasToJsonList(trilhasIni),
     'chat_interno_json': <dynamic>[],
+    'categoria_registro': dto.categoriaRegistro.dbValue,
   };
   final cb = _nullIfEmpty(createdByUuid);
   if (cb != null) row['created_by'] = cb;
@@ -709,13 +740,14 @@ Map<String, dynamic> liminarCadastroToInsertRow(
 /// Payload de `UPDATE` em `public.liminares` (edição de cadastro; não altera protocolo nem dados do registro original).
 Map<String, dynamic> liminarCadastroToUpdateRow(
   LiminarCadastroDto dto, {
-  required DateTime prazoFinal,
+  required DateTime? prazoFinal,
   required LiminarPaciente pac,
+  String? nomePacienteLista,
   required List<LiminarTrilhaPasta> fluxoPastas,
   required List<HistoricoAlteracaoLiminar> historico,
 }) {
   final aid = _nullIfEmpty(dto.assessorJuridicoId);
-  final nomePac = pac.nomeCompleto.trim();
+  final nomePac = (nomePacienteLista ?? pac.nomeCompleto).trim();
   final cpfRow = _nullIfEmpty(
     legendaCpfCnsPaciente(
       cpfDigitos: pac.cpfDigitos,
@@ -739,6 +771,11 @@ Map<String, dynamic> liminarCadastroToUpdateRow(
     'atendimento_itens_json': atendimentoItensToJson(dto.atendimentoItens),
     'prioridade': dto.prioridade.dbValue,
     'prioridade_dp_estadual': dto.prioridadeDpEstadual.dbValue,
+    if (dto.prioridadeDpEstadual == PrioridadeDpEstadual.p0 &&
+        dto.prioridadeDpP0Horas != null)
+      'prioridade_dp_p0_horas': dto.prioridadeDpP0Horas,
+    if (dto.prioridadeDpEstadual != PrioridadeDpEstadual.p0)
+      'prioridade_dp_p0_horas': null,
     'faixa_etaria': dto.faixaEtaria.trim(),
     'processo_judicial': dto.processoJudicial.trim(),
     'processo_judicial_norm': _processoJudicialNormOuNull(dto.processoJudicial),
@@ -759,12 +796,19 @@ Map<String, dynamic> liminarCadastroToUpdateRow(
     'data_recebimento': dto.dataRecebimento.toUtc().toIso8601String(),
     'meio_recebimento': dto.meioRecebimento.trim(),
     'situacao_geral': situacaoGeralAgregadaDasPastas(fluxoPastas).dbValue,
-    'prazo_final': prazoFinal.toUtc().toIso8601String(),
+    if (prazoFinal != null) 'prazo_final': prazoFinal.toUtc().toIso8601String(),
     'urgencia': dto.urgencia,
-    'ligada_secretario_saude_mt': dto.ligadaSecretarioSaudeMt,
+    'ligada_secretario_saude_mt': dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar
+        ? false
+        : dto.ligadaSecretarioSaudeMt,
     'fluxo_pastas_json': fluxoPastasToJsonList(fluxoPastas),
     'historico_json': historicoToJsonList(historico),
     'paciente_id': pac.id,
+    'categoria_registro': dto.categoriaRegistro.dbValue,
+    'classificacao_status':
+        dto.categoriaRegistro == CategoriaRegistroLiminar.preliminar
+            ? ClassificacaoStatusProcesso.sobrestado.dbValue
+            : ClassificacaoStatusProcesso.atendimentoInicialPrestado.dbValue,
   };
 }
 
