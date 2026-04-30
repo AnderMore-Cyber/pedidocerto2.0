@@ -20,5 +20,7 @@ LiminarVaraTjmt varaTjmtFromRow(Map<String, dynamic> row) {
     telefones: row['telefones']?.toString(),
     email: row['email']?.toString(),
     horarioFuncionamento: row['horario_funcionamento']?.toString(),
+    // Coluna opcional até migração: `ALTER TABLE liminar_varas_tjmt ADD COLUMN IF NOT EXISTS eh_plantao boolean NOT NULL DEFAULT false;`
+    ehPlantao: row['eh_plantao'] == true,
   );
 }

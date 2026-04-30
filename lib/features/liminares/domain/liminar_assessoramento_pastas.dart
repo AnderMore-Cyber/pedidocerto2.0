@@ -394,3 +394,33 @@ String resumoObjetosPedidosNaCadastroDto(
   }
   return '';
 }
+
+/// Pastas de competência citadas na liminar (fichas, alertas «Fluxo», impressão resumida).
+String textoResumoPastasCitadas(Liminar l) {
+  final pastas = pastasAssessoramentoParaLiminar(l).toList()
+    ..sort((a, b) => a.numero.compareTo(b.numero));
+  if (pastas.isEmpty) return '';
+  return pastas
+      .map((p) =>
+          '${p.tipoBadge} (${p.marcaDaguaAssessoramento}) · ${p.tituloAmigavel}')
+      .join('; ');
+}
+
+/// Objeto do pedido em toda a liminar (itens ativos + fallback do cadastro resumido).
+String resumoObjetoPedidoLiminarIntegral(Liminar l) {
+  final r = resumoProcedimentosColuna(l.atendimentoItens).trim();
+  if (r.isNotEmpty) return r;
+  final esp = l.especialidade.trim();
+  final proc = l.procedimento.trim();
+  if (esp.isNotEmpty || proc.isNotEmpty) {
+    final parts = <String>[];
+    if (esp.isNotEmpty) parts.add('Especialidade: $esp');
+    if (proc.isNotEmpty) parts.add('Procedimento: $proc');
+    return parts.join(' · ');
+  }
+  final cobre = pastasAssessoramentoParaLiminar(l);
+  if (cobre.length == 1) {
+    return NaturezaLiminar.fromDb(l.natureza).labelPt;
+  }
+  return '';
+}

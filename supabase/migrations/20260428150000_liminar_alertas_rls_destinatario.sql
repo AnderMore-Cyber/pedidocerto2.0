@@ -50,6 +50,10 @@ REVOKE ALL ON FUNCTION public.liminar_alertas_session_pode_ler_ou_atualizar(uuid
 GRANT EXECUTE ON FUNCTION public.liminar_alertas_session_pode_ler_ou_atualizar(uuid) TO authenticated;
 
 DROP POLICY IF EXISTS liminar_alertas_all_authenticated ON public.liminar_alertas;
+DROP POLICY IF EXISTS liminar_alertas_select_destinatario ON public.liminar_alertas;
+DROP POLICY IF EXISTS liminar_alertas_insert_authenticated ON public.liminar_alertas;
+DROP POLICY IF EXISTS liminar_alertas_update_destinatario ON public.liminar_alertas;
+DROP POLICY IF EXISTS liminar_alertas_delete_authenticated ON public.liminar_alertas;
 
 CREATE POLICY liminar_alertas_select_destinatario ON public.liminar_alertas
   FOR SELECT TO authenticated

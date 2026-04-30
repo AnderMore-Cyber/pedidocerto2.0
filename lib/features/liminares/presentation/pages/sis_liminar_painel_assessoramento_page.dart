@@ -359,6 +359,9 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                               onAbrirLiminar: onAbrirLiminar,
                                               usuarioLogado: usuarioLogado,
                                               acessoPastas: acesso,
+                                              contextoAbertura:
+                                                  SisLiminarPastaEquipeContexto
+                                                      .equipeCompleta,
                                             ),
                                           ),
                                         );

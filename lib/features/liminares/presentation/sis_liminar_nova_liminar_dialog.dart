@@ -101,6 +101,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final _apenso = TextEditingController();
   final _valor = TextEditingController();
   final _rep = TextEditingController();
+  final _filtroComarcaTj = TextEditingController();
 
   /// Rótulo institucional (ver [kPatronoOpcoesLiminar]); `null` = não informado.
   String? _patrono;
@@ -267,7 +268,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   Future<void> _abrirHomeCareFormulario() async {
     final form = await showLiminarHomeCareFormDialog(context);
-    if (!mounted || form == null) return;
+    if (!mounted) return;
+    if (form == null) {
+      setState(() {
+        if (!_atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.homeCare)) {
+          _componentes.remove(_componenteHomeCare);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
     setState(() {
       _atendimentoItens.add(LiminarAtendimentoItem.homeCareForm(form));
       _sincronizarChipsComInferenciaDosItens();
@@ -280,7 +292,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       context,
       faixaConsultaTravada: _faixaConsultaTravadaLiminar,
     );
-    if (!mounted || item == null) return;
+    if (!mounted) return;
+    if (item == null) {
+      setState(() {
+        if (!_atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.consulta)) {
+          _componentes.remove(_componenteEspecialidadeMedica);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
     setState(() {
       _atendimentoItens.add(item);
       _sincronizarChipsComInferenciaDosItens();
@@ -484,6 +507,31 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
+  List<LiminarComarcaTjmt> _comarcasTjFiltradasParaDropdown() {
+    final q = _filtroComarcaTj.text.trim().toLowerCase();
+    Iterable<LiminarComarcaTjmt> iter = _comarcasTj;
+    if (q.isNotEmpty) {
+      iter = _comarcasTj.where((c) {
+        final rot = c.rotulo.toLowerCase();
+        final nom = c.nome.toLowerCase();
+        final cod = c.codigo.toString();
+        return rot.contains(q) || nom.contains(q) || cod.contains(q);
+      });
+    }
+    final list = iter.toList();
+    final selId = _comarcaTjId;
+    if (selId != null &&
+        selId.isNotEmpty &&
+        !list.any((c) => c.id == selId)) {
+      for (final c in _comarcasTj) {
+        if (c.id == selId) {
+          return [c, ...list];
+        }
+      }
+    }
+    return list;
+  }
+
   Future<void> _onComarcaTjChanged(String? id) async {
     LiminarComarcaTjmt? com;
     if (id != null) {
@@ -573,6 +621,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   void _sincronizarChipsComInferenciaDosItens() {
     for (final l in _componentesInferidosDosItens()) {
       _componentes.add(l);
+    }
+  }
+
+  /// Desmarca chips cujo tipo não possui mais itens em [_atendimentoItens] (ex.: removeu o último pela lixeira).
+  void _removerChipsDeCategoriasSemItens() {
+    final comItens = _componentesInferidosDosItens();
+    for (final op in _componentesOpcoes) {
+      if (_componentes.contains(op) && !comItens.contains(op)) {
+        _componentes.remove(op);
+      }
     }
   }
 
@@ -891,7 +949,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             e.key: Set<String>.from(e.value),
         },
       );
-      if (!mounted || r == null) return;
+      if (!mounted) return;
+      if (r == null) {
+        setState(() {
+          if (!_atendimentoItens
+              .any((i) => i.tipo == LiminarAtendimentoTipo.acolhimento)) {
+            _componentes.remove(_componenteAcolhimento);
+          }
+          _sincronizarChipsComInferenciaDosItens();
+          _atualizarInferenciaPrioridade();
+        });
+        return;
+      }
       setState(() {
         _componentes.add(_componenteAcolhimento);
         _acolhimentoPorCategoria
@@ -917,7 +986,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       descricoesNestaLiminar: extras,
       repoParaPadronizacao: widget.repo,
     );
-    if (!mounted || item == null) return;
+    if (!mounted) return;
+    if (item == null) {
+      setState(() {
+        if (!_atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.insumoCatmat)) {
+          _componentes.remove(_componenteInsumos);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
     setState(() {
       final dup =
           _atendimentoItens.any((i) => liminarItensInsumoMesmaChave(i, item));
@@ -931,7 +1011,22 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   Future<void> _abrirFluxoMedicamentoPosSelecionarChip() async {
     if (!mounted || _salvando) return;
     final pick = await showLiminarMedicamentoBuscaUnificadaDialog(context);
-    if (!mounted || pick == null) return;
+    if (!mounted) return;
+    if (pick == null) {
+      setState(() {
+        if (!_atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.medicamentoCatmed ||
+              i.tipo == LiminarAtendimentoTipo.medicamentoSigtap ||
+              i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao,
+        )) {
+          _componentes.remove(_componenteMedicamento);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
 
     final m = pick.catmed;
     if (m != null) {
@@ -997,14 +1092,43 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         _sincronizarChipsComInferenciaDosItens();
         _atualizarInferenciaPrioridade();
       });
+      return;
     }
+
+    setState(() {
+      if (!_atendimentoItens.any(
+        (i) =>
+            i.tipo == LiminarAtendimentoTipo.medicamentoCatmed ||
+            i.tipo == LiminarAtendimentoTipo.medicamentoSigtap ||
+            i.tipo == LiminarAtendimentoTipo.medicamentoManualRevisao,
+      )) {
+        _componentes.remove(_componenteMedicamento);
+      }
+      _sincronizarChipsComInferenciaDosItens();
+      _atualizarInferenciaPrioridade();
+    });
   }
 
   /// Abre a busca SIGTAP (mesma base do cadastro) e inclui o procedimento em [_atendimentoItens].
   Future<void> _abrirSigtapParaIncluirProcedimento() async {
     if (!mounted || _salvando) return;
     final p = await showLiminarSigtapBuscaDialog(context);
-    if (!mounted || p == null) return;
+    if (!mounted) return;
+    if (p == null) {
+      setState(() {
+        if (!_atendimentoItens.any(
+          (i) =>
+              i.tipo == LiminarAtendimentoTipo.procedimentoSigtap ||
+              i.tipo == LiminarAtendimentoTipo.procedimentoCustom ||
+              i.tipo == LiminarAtendimentoTipo.cirurgia,
+        )) {
+          _componentes.remove(_componenteProcedimento);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
     setState(() {
       final dup = _atendimentoItens.any(
         (i) =>
@@ -1028,7 +1152,18 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   Future<void> _abrirBuscaLeitoFluxo() async {
     if (!mounted || _salvando) return;
     final sel = await showLiminarBuscaLeitoDialog(context);
-    if (!mounted || sel == null) return;
+    if (!mounted) return;
+    if (sel == null) {
+      setState(() {
+        if (!_atendimentoItens
+            .any((i) => i.tipo == LiminarAtendimentoTipo.buscaLeito)) {
+          _componentes.remove(_componenteBuscaLeito);
+        }
+        _sincronizarChipsComInferenciaDosItens();
+        _atualizarInferenciaPrioridade();
+      });
+      return;
+    }
     setState(() {
       _atendimentoItens.add(LiminarAtendimentoItem.buscaLeito(sel));
       _sincronizarChipsComInferenciaDosItens();
@@ -1117,6 +1252,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _valor.dispose();
     _rep.removeListener(_onRepresentanteChanged);
     _rep.dispose();
+    _filtroComarcaTj.dispose();
     _relogioRegistro?.cancel();
     super.dispose();
   }
@@ -2102,38 +2238,66 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         child: const SizedBox(height: 8),
       );
     }
-    return DropdownButtonFormField<String?>(
-      // ignore: deprecated_member_use — valor controlado ao trocar comarca; initialValue não atualiza.
-      value: _comarcaTjId,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: labComarca,
-        border: const OutlineInputBorder(),
-        helperText:
-            'TJMT — ordem 01 a 85. OK = há varas no cadastro; X = use o campo ao lado para descrever a vara.',
-        isDense: true,
-      ),
-      selectedItemBuilder: (context) => [
-        for (final c in _comarcasTj)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _linhaComarcaComIndicador(context, c, umaLinha: true),
+    final opts = _comarcasTjFiltradasParaDropdown();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _filtroComarcaTj,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: 'Buscar comarca',
+            prefixIcon: const Icon(Icons.search, size: 22),
+            border: const OutlineInputBorder(),
+            isDense: true,
+            helperText:
+                'Filtra por código, nome ou rótulo TJMT. A seleção atual permanece visível.',
           ),
-      ],
-      items: [
-        for (final c in _comarcasTj)
-          DropdownMenuItem<String?>(
-            value: c.id,
-            child: _linhaComarcaComIndicador(context, c),
+        ),
+        if (opts.isEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Nenhuma comarca coincide com a busca.',
+            style: TextStyle(color: Colors.red.shade800, fontSize: 13),
           ),
+        ] else ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String?>(
+            // ignore: deprecated_member_use — valor controlado ao trocar comarca; initialValue não atualiza.
+            value: _comarcaTjId,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: labComarca,
+              border: const OutlineInputBorder(),
+              helperText:
+                  'TJMT — ordem 01 a 85. OK = há varas no cadastro; X = use o campo ao lado para descrever a vara.',
+              isDense: true,
+            ),
+            selectedItemBuilder: (context) => [
+              for (final c in opts)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _linhaComarcaComIndicador(context, c, umaLinha: true),
+                ),
+            ],
+            items: [
+              for (final c in opts)
+                DropdownMenuItem<String?>(
+                  value: c.id,
+                  child: _linhaComarcaComIndicador(context, c),
+                ),
+            ],
+            onChanged: _salvando ? null : (v) => _onComarcaTjChanged(v),
+            validator: (v) {
+              if (!_comarcaVaraObrigatorias) return null;
+              return (v == null || v.isEmpty)
+                  ? 'Obrigatório para natureza judicial'
+                  : null;
+            },
+          ),
+        ],
       ],
-      onChanged: _salvando ? null : (v) => _onComarcaTjChanged(v),
-      validator: (v) {
-        if (!_comarcaVaraObrigatorias) return null;
-        return (v == null || v.isEmpty)
-            ? 'Obrigatório para natureza judicial'
-            : null;
-      },
     );
   }
 
@@ -3829,10 +3993,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           _atendimentoItens
                             ..clear()
                             ..addAll(v);
+                          _rebuildAcolhimentoMapFromItens();
+                          _removerChipsDeCategoriasSemItens();
                           _sincronizarChipsComInferenciaDosItens();
-                          if (_componentes.contains(_componenteAcolhimento)) {
-                            _rebuildAcolhimentoMapFromItens();
-                          }
                           _atualizarInferenciaPrioridade();
                         }),
                       ),

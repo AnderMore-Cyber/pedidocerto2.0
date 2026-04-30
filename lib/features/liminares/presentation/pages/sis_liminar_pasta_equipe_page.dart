@@ -13,6 +13,17 @@ import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../sis_liminar_theme.dart';
+import '../widgets/sis_liminar_ajuda_campo.dart';
+
+/// Origem da abertura: define se a tela foca assessores, responsáveis ou a equipe completa.
+enum SisLiminarPastaEquipeContexto {
+  /// Painel de assessoramento / rotas sem atalho: mostra setor, responsáveis e assessores.
+  equipeCompleta,
+  /// Menu lateral «Pastas» (vínculo como assessor da pasta).
+  focoAssessoresPasta,
+  /// Menu lateral «Setores» (vínculo como responsável pelo setor).
+  focoResponsaveisSetor,
+}
 
 String? _nomeUsuario(List<UsuarioModel> usuarios, String? id) {
   if (id == null || id.isEmpty) return null;
@@ -113,9 +124,10 @@ bool _setorJaEngajadoNaTrilha(LiminarTrilhaPasta t) {
   return false;
 }
 
-/// Filas do setor: destinatários explícitos no último envio; senão «visível a todo o setor»;
-/// senão, se o setor já foi mobilizado nesta trilha (encaminhamento, trâmite, recebimento,
-/// manifestação ou pendência no setor), conta para todos os responsáveis cadastrados.
+/// Filas do responsável: somente quando ele é destinatário explícito no último envio ao setor.
+/// Sem destinatários explícitos, a carga «do setor» fica só no bloco consolidado acima — não se
+/// replica em cada cartão (evita o mesmo total para todos os responsáveis). Exceção: se só há
+/// um responsável cadastrado, a fila compartilhada conta para ele.
 List<Liminar> _liminaresNaFilaDoResponsavelSetor(
   List<Liminar> recorte,
   PastaAssessoramento pasta,
@@ -125,11 +137,11 @@ List<Liminar> _liminaresNaFilaDoResponsavelSetor(
   if (setorPasta == null) return const [];
   final uid = usuarioId.trim();
   if (uid.isEmpty) return const [];
-  final cad = setorPasta.responsaveisSetorUsuarioIds
+  final idsCad = setorPasta.responsaveisSetorUsuarioIds
       .map((x) => x.trim())
       .where((x) => x.isNotEmpty)
-      .toSet();
-  if (!cad.contains(uid)) return const [];
+      .toList();
+  if (!idsCad.contains(uid)) return const [];
 
   final out = <Liminar>[];
   for (final l in recorte) {
@@ -143,10 +155,10 @@ List<Liminar> _liminaresNaFilaDoResponsavelSetor(
     final bool conta;
     if (dest.isNotEmpty) {
       conta = dest.contains(uid);
-    } else if (t.tramiteUltimoEnvioVisivelTodosSetor != false) {
-      conta = true;
-    } else if (_setorJaEngajadoNaTrilha(t)) {
-      conta = true;
+    } else if (idsCad.length == 1 && idsCad.first == uid) {
+      final setorMobilizado = t.tramiteUltimoEnvioVisivelTodosSetor != false ||
+          _setorJaEngajadoNaTrilha(t);
+      conta = setorMobilizado;
     } else {
       conta = false;
     }
@@ -159,16 +171,17 @@ Widget _kpiNumerosCompetenciaLeitura(
   _KpiCargaCompetencia k, {
   bool compactar = false,
 }) {
-  final fs = compactar ? 11.5 : 12.0;
+  final fsTitulo = compactar ? 8.5 : 10.0;
+  final fsValor = compactar ? 12.0 : 14.0;
   Widget statChip(String titulo, String valor, Color cor) {
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compactar ? 8 : 10,
-        vertical: compactar ? 5 : 6,
+        horizontal: compactar ? 6 : 10,
+        vertical: compactar ? 4 : 6,
       ),
       decoration: BoxDecoration(
         color: cor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: cor.withValues(alpha: 0.35)),
       ),
       child: Column(
@@ -178,16 +191,16 @@ Widget _kpiNumerosCompetenciaLeitura(
           Text(
             titulo,
             style: TextStyle(
-              fontSize: 10,
+              fontSize: fsTitulo,
               fontWeight: FontWeight.w600,
               color: Colors.grey.shade700,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           Text(
             valor,
             style: TextStyle(
-              fontSize: fs + 2,
+              fontSize: fsValor,
               fontWeight: FontWeight.w800,
               color: cor.withValues(alpha: 0.95),
             ),
@@ -197,7 +210,7 @@ Widget _kpiNumerosCompetenciaLeitura(
     );
   }
 
-  final gap = compactar ? 8.0 : 10.0;
+  final gap = compactar ? 6.0 : 10.0;
   return Wrap(
     spacing: gap,
     runSpacing: gap,
@@ -546,6 +559,7 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
     this.incorporadaNoShell = false,
     this.usuarioLogado,
     this.acessoPastas,
+    this.contextoAbertura = SisLiminarPastaEquipeContexto.equipeCompleta,
   });
 
   final LiminaresRepository repo;
@@ -560,6 +574,9 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
 
   /// Vínculo e visão ampla após simulação (admin) ou perfil efetivo.
   final SisLiminarAcessoEfetivo? acessoPastas;
+
+  /// Pastas (assessor) vs Setores (responsável) no shell alteram o recorte da equipe exibida.
+  final SisLiminarPastaEquipeContexto contextoAbertura;
 
   @override
   State<SisLiminarPastaEquipePage> createState() =>
@@ -640,6 +657,24 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     });
   }
 
+  String _textoIntroEncaminhamento() {
+    switch (widget.contextoAbertura) {
+      case SisLiminarPastaEquipeContexto.focoAssessoresPasta:
+        return 'Aberta pelo menu Pastas (vínculo como assessor da competência). '
+            'Só são listados os assessores e a carga vinculada ao direcionamento no cadastro da liminar — '
+            'é a mesma lógica da pasta que o assessor usa para ver o que está com ele.';
+      case SisLiminarPastaEquipeContexto.focoResponsaveisSetor:
+        return 'Aberta pelo menu Setores (vínculo como responsável). '
+            'O bloco superior consolida o setor; cada responsável mostra apenas liminares em que foi '
+            'indicado como destinatário no encaminhamento ao setor. Itens só «visíveis ao setor» sem '
+            'nome aparecem no total consolidado, sem repetir o mesmo número em cada pessoa.';
+      case SisLiminarPastaEquipeContexto.equipeCompleta:
+        return 'Notificações ao salvar/enviar usam assessores e responsáveis cadastrados no setor. '
+            'Abaixo: total do setor, fila por responsável (quando há destinatário explícito) e por assessor '
+            '(direcionamento no cadastro).';
+    }
+  }
+
   Widget _kpiChipInterativo({
     required String titulo,
     required int valor,
@@ -655,7 +690,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
         borderRadius: BorderRadius.circular(8),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
             color: cor.withValues(alpha: selecionado ? 0.22 : 0.12),
             borderRadius: BorderRadius.circular(8),
@@ -670,7 +705,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               Text(
                 titulo,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 9.5,
                   color: Colors.grey.shade800,
                   fontWeight:
                       selecionado ? FontWeight.w800 : FontWeight.w500,
@@ -679,7 +714,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               Text(
                 '$valor',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 14,
                   fontWeight: FontWeight.w800,
                   color: selecionado
                       ? cor.withValues(alpha: 0.95)
@@ -717,6 +752,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           }
           final setores = snap.data!.setores;
           final usuarios = snap.data!.usuarios;
+          final focoAss = widget.contextoAbertura ==
+              SisLiminarPastaEquipeContexto.focoAssessoresPasta;
+          final focoResp = widget.contextoAbertura ==
+              SisLiminarPastaEquipeContexto.focoResponsaveisSetor;
           final u = widget.usuarioLogado;
           final acc = widget.acessoPastas;
           final somenteLeitura = acc?.somenteLeitura ?? false;
@@ -864,16 +903,29 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           ),
                         ),
                       ),
-                    Text(
-                      'Encaminhamento e equipe',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Encaminhamento e equipe',
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        SisLiminarAjudaCampo(
+                          titulo: 'Encaminhamento e equipe',
+                          texto:
+                              'Mostra quem acompanha esta competência (pasta) no fluxo das liminares: '
+                              'assessores jurídicos direcionados no cadastro e responsáveis pela unidade/setor '
+                              'quando o processo é encaminhado ao setor. Os números refletem busca, filtro de '
+                              'prazo e direcionamento aplicados nesta tela, alinhados à lista de processos abaixo.',
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'As notificações ao salvar/enviar consideram assessores e responsáveis pelo setor '
-                      'cadastrados. No cadastro você direciona um assessor por competência — abaixo, o '
-                      'setor consolidado, cada responsável e cada assessor aparece com o mesmo tipo de KPI.',
+                      _textoIntroEncaminhamento(),
                       style: TextStyle(
                           fontSize: 12,
                           height: 1.4,
@@ -945,12 +997,37 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                   kpCargaSetorNaCompetencia,
                                 ),
                                 const SizedBox(height: 14),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Responsáveis do setor · fila explícita no encaminhamento',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                          color: Colors.teal.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                    SisLiminarAjudaCampo(
+                                      titulo: 'Responsáveis do setor',
+                                      texto:
+                                          'Gestores vinculados ao setor desta pasta em Configurações. '
+                                          'O KPI individual só inclui liminares em que esta pessoa foi marcada como '
+                                          'destinatária no encaminhamento ao setor; o bloco «Setor» acima consolida toda a pasta.',
+                                      size: 17,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
                                 Text(
-                                  'Responsáveis do setor · carga no mesmo recorte da lista',
+                                  'Cada cartão mostra só processos em que este responsável foi indicado como '
+                                  'destinatário no trâmite ao setor. O consolidado de toda a pasta continua no bloco do setor acima.',
                                   style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
-                                    color: Colors.teal.shade900,
+                                    fontSize: 10.5,
+                                    height: 1.35,
+                                    color: Colors.grey.shade600,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
@@ -1043,12 +1120,26 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             final colunaAssessores = Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  'Assessores da pasta · carga no mesmo recorte da lista',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 12,
-                                      color: Colors.indigo.shade900),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Assessores da pasta · carga no mesmo recorte da lista',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                            color: Colors.indigo.shade900),
+                                      ),
+                                    ),
+                                    SisLiminarAjudaCampo(
+                                      titulo: 'Assessores da pasta',
+                                      texto:
+                                          'Usuários jurídicos direcionados nesta competência no cadastro da liminar. '
+                                          'Os números mostram quantos processos do recorte atual estão atribuídos a '
+                                          'cada assessor pelo campo de direcionamento.',
+                                      size: 17,
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 6),
                                 if (setorPasta == null)
@@ -1142,8 +1233,11 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                               controller: _buscaEquipe,
                               readOnly: somenteLeitura,
                               decoration: InputDecoration(
-                                labelText:
-                                    'Pesquisar assessores ou responsáveis do setor',
+                                labelText: focoAss
+                                    ? 'Pesquisar assessores da pasta'
+                                    : focoResp
+                                        ? 'Pesquisar responsáveis do setor'
+                                        : 'Pesquisar assessores ou responsáveis do setor',
                                 hintText:
                                     'Várias palavras em qualquer ordem (ignora acentos)',
                                 prefixIcon: const Icon(Icons.search),
@@ -1175,15 +1269,18 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        flex: 5,
-                                        child: colunaSetorEresponsaveis,
-                                      ),
-                                      const SizedBox(width: 20),
-                                      Expanded(
-                                        flex: 7,
-                                        child: colunaAssessores,
-                                      ),
+                                      if (!focoAss)
+                                        Expanded(
+                                          flex: 5,
+                                          child: colunaSetorEresponsaveis,
+                                        ),
+                                      if (!focoAss && !focoResp)
+                                        const SizedBox(width: 20),
+                                      if (!focoResp)
+                                        Expanded(
+                                          flex: 7,
+                                          child: colunaAssessores,
+                                        ),
                                     ],
                                   )
                                 else
@@ -1191,9 +1288,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      colunaSetorEresponsaveis,
-                                      const SizedBox(height: 14),
-                                      colunaAssessores,
+                                      if (!focoAss) colunaSetorEresponsaveis,
+                                      if (!focoAss && !focoResp)
+                                        const SizedBox(height: 14),
+                                      if (!focoResp) colunaAssessores,
                                     ],
                                   ),
                               ],
@@ -1203,10 +1301,24 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Text(
-                      'Painel da competência',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Painel da competência',
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        SisLiminarAjudaCampo(
+                          titulo: 'Painel da competência',
+                          texto:
+                              'Resumo por status das liminares desta pasta, usando a mesma busca, filtro de prazo '
+                              'e direcionamento da tela (mas sem o filtro de status). Toque num bloco para '
+                              'restringir a lista abaixo àquele status; «Total» remove o filtro de status.',
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -1426,7 +1538,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Liminares por assessor direcionado (${filtradas.length})',
+                      focoResp
+                          ? 'Liminares nesta pasta (${filtradas.length})'
+                          : 'Liminares por assessor direcionado (${filtradas.length})',
                       style: theme.textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),

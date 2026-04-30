@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../features/liminares/data/liminares_mock_repository.dart';
 import '../../features/liminares/data/liminares_repository.dart';
 import '../../features/liminares/data/liminares_supabase_repository.dart';
+import '../../features/liminares/data/sis_liminar_suporte_chat_repository.dart';
 import '../../features/liminares/presentation/sis_liminar_shell.dart';
 import '../../modules/sistema/modulo_sistema.dart';
 import '../../services/offline/connectivity_listenable.dart';
@@ -31,6 +32,8 @@ class GestaoJuridicaSesScreen extends StatefulWidget {
 class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
   LiminaresRepository? _repo;
   bool _carregando = true;
+  final SisLiminarSuporteChatRepositoryMemory _suporteChat =
+      SisLiminarSuporteChatRepositoryMemory();
 
   void _onConnectivityForSync() {
     if (!pedidoCertoOnline.value) return;
@@ -134,6 +137,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
     return SisLiminarShell(
       usuarioLogado: widget.usuarioLogado,
       repo: _repo!,
+      suporteChatRepository: _suporteChat,
       onVoltarAoPortal: widget.onVoltarAoPortal,
       onAbrirAdmin: widget.onAbrirAdmin,
     );

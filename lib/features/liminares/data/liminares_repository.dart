@@ -187,6 +187,7 @@ abstract class LiminaresRepository {
     String? telefones,
     String? email,
     String? horarioFuncionamento,
+    bool ehPlantao = false,
   });
 
   Future<LiminarVaraTjmt> atualizarVaraTjmt(LiminarVaraTjmt vara);
@@ -194,6 +195,38 @@ abstract class LiminaresRepository {
   Future<void> excluirVaraTjmt({
     required String comarcaId,
     required String varaId,
+  });
+
+  /// Quantas liminares usam exatamente este par comarca/vara (texto gravado no cadastro).
+  int contarLiminaresComComarcaVaraTexto({
+    required String comarcaRotulo,
+    required String varaNome,
+  });
+
+  /// Painel: totais por par comarca + vara (apenas textos não vazios).
+  List<LiminarContagemPorComarcaVara> contagemLiminaresAgrupadaComarcaVara();
+
+  /// Atualiza o campo [Liminar.comarca] quando o rótulo TJMT muda.
+  Future<int> propagarRenomeacaoComarcaEmLiminares({
+    required String rotuloAnterior,
+    required String rotuloNovo,
+  });
+
+  /// Atualiza [Liminar.vara] nas liminares da comarca cujo texto de vara mudou.
+  Future<int> propagarRenomeacaoVaraEmLiminares({
+    required String comarcaRotulo,
+    required String nomeVaraAnterior,
+    required String nomeVaraNovo,
+  });
+
+  /// Redistribuição interna do assessor jurídico; registra em [Liminar.historico].
+  Future<void> redistribuirAssessorJuridicoLiminar({
+    required String liminarId,
+    required String novoAssessorId,
+    required String novoAssessorNome,
+    required String operadorNome,
+    String? operadorMatricula,
+    String? observacao,
   });
 
   /// Lista nomes já cadastrados (para sugestões). [filtro] restringe por substring (sem case).

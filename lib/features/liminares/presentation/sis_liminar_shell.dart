@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
+import '../data/sis_liminar_suporte_chat_repository.dart';
 import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
@@ -20,6 +21,7 @@ import 'pages/sis_liminar_lista_page.dart';
 import 'pages/sis_liminar_pacientes_page.dart';
 import 'pages/sis_liminar_painel_assessoramento_page.dart';
 import 'pages/sis_liminar_pasta_equipe_page.dart';
+import 'pages/sis_liminar_suporte_chat_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/alerta_liminar_popup_content.dart';
@@ -30,12 +32,14 @@ class SisLiminarShell extends StatefulWidget {
     super.key,
     this.usuarioLogado,
     required this.repo,
+    required this.suporteChatRepository,
     required this.onVoltarAoPortal,
     this.onAbrirAdmin,
   });
 
   final UsuarioModel? usuarioLogado;
   final LiminaresRepository repo;
+  final SisLiminarSuporteChatRepository suporteChatRepository;
   final VoidCallback onVoltarAoPortal;
   final VoidCallback? onAbrirAdmin;
 
@@ -51,6 +55,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   /// Visão direta de uma pasta (atalhos na sidebar); sobrepõe a página atual.
   PastaAssessoramento? _atalhoPasta;
+  SisLiminarPastaEquipeContexto _atalhoPastaContexto =
+      SisLiminarPastaEquipeContexto.equipeCompleta;
   bool _acessosAssessorExpandido = false;
   bool _acessosSetorExpandido = false;
   List<LiminarSetor> _setoresMenu = const [];
@@ -189,13 +195,25 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       _dialogAlertaPopupAberto = false;
       return;
     }
+    var setoresPopup = const <LiminarSetor>[];
+    try {
+      setoresPopup = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+    } catch (_) {}
+    if (!mounted) {
+      _dialogAlertaPopupAberto = false;
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(a.titulo),
         content: SizedBox(
           width: 440,
-          child: AlertaLiminarPopupContent(alerta: a, liminar: limSnap),
+          child: AlertaLiminarPopupContent(
+            alerta: a,
+            liminar: limSnap,
+            setores: setoresPopup,
+          ),
         ),
         actionsAlignment: MainAxisAlignment.end,
         actions: <Widget>[
@@ -296,6 +314,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   _acesso!.pastasVinculoUsuario(_user?.id, s),
             )) {
           _atalhoPasta = null;
+          _atalhoPastaContexto = SisLiminarPastaEquipeContexto.equipeCompleta;
         }
       });
     } catch (_) {
@@ -347,7 +366,21 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     return numsPainel.contains(p.numero);
   }
 
-  void _fecharAtalhoPasta() => setState(() => _atalhoPasta = null);
+  void _abrirSuporteChat() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => SisLiminarSuporteChatPage(
+          repo: widget.suporteChatRepository,
+          usuarioLogado: _user,
+        ),
+      ),
+    );
+  }
+
+  void _fecharAtalhoPasta() => setState(() {
+        _atalhoPasta = null;
+        _atalhoPastaContexto = SisLiminarPastaEquipeContexto.equipeCompleta;
+      });
 
   Widget _painelAtalhosPastas({
     required bool fecharDrawerAoEscolher,
@@ -358,6 +391,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     required String titulo,
     required Set<int> numerosPastas,
     required String mensagemVazio,
+    required SisLiminarPastaEquipeContexto contextoAoAbrir,
   }) {
     final pastas = _pastasOrdenadas(numerosPastas);
 
@@ -435,7 +469,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                     );
                     return;
                   }
-                  setState(() => _atalhoPasta = p);
+                  setState(() {
+                    _atalhoPasta = p;
+                    _atalhoPastaContexto = contextoAoAbrir;
+                  });
                   if (fecharDrawerAoEscolher) Navigator.of(context).pop();
                 },
               ),
@@ -456,11 +493,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           expandido: _acessosAssessorExpandido,
           onExpandido: (v) => setState(() => _acessosAssessorExpandido = v),
           icone: Icons.shortcut_outlined,
-          titulo: 'Acessos das pastas',
+          titulo: 'Pastas',
           numerosPastas: numsAss,
           mensagemVazio:
               'Nenhuma pasta vinculada ao seu usuário como assessor da pasta. '
               'Gerente ou administrador vê todas; demais precisam de vínculo em Configurações (setores).',
+          contextoAoAbrir: SisLiminarPastaEquipeContexto.focoAssessoresPasta,
         ),
         _painelAtalhosPastas(
           fecharDrawerAoEscolher: fecharDrawerAoEscolher,
@@ -468,12 +506,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           expandido: _acessosSetorExpandido,
           onExpandido: (v) => setState(() => _acessosSetorExpandido = v),
           icone: Icons.apartment_outlined,
-          titulo: 'Acessos do setor',
+          titulo: 'Setores',
           numerosPastas: numsSet,
           mensagemVazio:
               'Nenhuma pasta vinculada como responsável pelo setor. '
               'Após o assessor enviar ao setor, use as pastas listadas aqui para as movimentações do setor — '
               'o vínculo de responsável é feito em Configurações (setores).',
+          contextoAoAbrir: SisLiminarPastaEquipeContexto.focoResponsaveisSetor,
         ),
       ],
     );
@@ -587,6 +626,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           incorporadaNoShell: true,
           usuarioLogado: _user,
           acessoPastas: _acesso!,
+          contextoAbertura: _atalhoPastaContexto,
         );
       }
       return pageAtual();
@@ -642,6 +682,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               }
               setState(() {
                 _atalhoPasta = null;
+                _atalhoPastaContexto =
+                    SisLiminarPastaEquipeContexto.equipeCompleta;
                 _index = i;
               });
               if (narrow) Navigator.of(context).pop();
@@ -703,6 +745,16 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         onTap: () {
                           Navigator.of(context).pop();
                           widget.onVoltarAoPortal();
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.support_agent_outlined,
+                            color: Colors.white70),
+                        title: const Text('Suporte',
+                            style: TextStyle(color: Colors.white70)),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          _abrirSuporteChat();
                         },
                       ),
                       navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
@@ -776,6 +828,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 setState(() {
                   if (_acesso?.menuApenasDashboard == true) {
                     _atalhoPasta = null;
+                    _atalhoPastaContexto =
+                        SisLiminarPastaEquipeContexto.equipeCompleta;
                     _index = 0;
                   }
                 });
@@ -834,6 +888,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                       }
                     : () => setState(() {
                           _atalhoPasta = null;
+                          _atalhoPastaContexto =
+                              SisLiminarPastaEquipeContexto.equipeCompleta;
                           _index = 4;
                         }),
               ),
@@ -909,6 +965,15 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            ListTile(
+                              leading: const Icon(Icons.support_agent_outlined,
+                                  color: Colors.white70),
+                              title: const Text(
+                                'Suporte',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                              onTap: _abrirSuporteChat,
+                            ),
                             navItem(Icons.dashboard_outlined, 0, 'Dashboard'),
                             if (_acesso?.menuApenasDashboard != true) ...[
                               navItem(Icons.list_alt, 1, 'Liminares'),

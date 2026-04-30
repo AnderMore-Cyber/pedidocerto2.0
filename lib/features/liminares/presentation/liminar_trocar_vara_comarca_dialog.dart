@@ -60,6 +60,7 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
   String? _comarcaId;
   String? _varaId;
   final _varaLivre = TextEditingController();
+  final _filtroComarcaBusca = TextEditingController();
   final _obs = TextEditingController();
 
   bool _salvando = false;
@@ -73,6 +74,7 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
   @override
   void dispose() {
     _varaLivre.dispose();
+    _filtroComarcaBusca.dispose();
     _obs.dispose();
     super.dispose();
   }
@@ -200,6 +202,31 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
         ),
       ],
     );
+  }
+
+  List<LiminarComarcaTjmt> _comarcasFiltradasParaDropdown() {
+    final q = _filtroComarcaBusca.text.trim().toLowerCase();
+    Iterable<LiminarComarcaTjmt> iter = _comarcas;
+    if (q.isNotEmpty) {
+      iter = _comarcas.where((c) {
+        final rot = c.rotulo.toLowerCase();
+        final nom = c.nome.toLowerCase();
+        final cod = c.codigo.toString();
+        return rot.contains(q) || nom.contains(q) || cod.contains(q);
+      });
+    }
+    final list = iter.toList();
+    final selId = _comarcaId;
+    if (selId != null &&
+        selId.isNotEmpty &&
+        !list.any((c) => c.id == selId)) {
+      for (final c in _comarcas) {
+        if (c.id == selId) {
+          return [c, ...list];
+        }
+      }
+    }
+    return list;
   }
 
   Future<void> _salvar() async {
@@ -373,32 +400,55 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
                         const SizedBox(height: 12),
                         if (_comarcas.isEmpty)
                           const Text('Não foi possível carregar comarcas.')
-                        else
-                          DropdownButtonFormField<String?>(
-                            // ignore: deprecated_member_use — valor controlado ao trocar comarca
-                            value: _comarcaId,
-                            isExpanded: true,
+                        else ...[
+                          TextField(
+                            controller: _filtroComarcaBusca,
+                            onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
-                              labelText: 'Comarca *',
+                              labelText: 'Buscar comarca',
+                              prefixIcon: Icon(Icons.search, size: 22),
                               border: OutlineInputBorder(),
                               isDense: true,
+                              helperText:
+                                  'Filtra por código, nome ou rótulo TJMT.',
                             ),
-                            selectedItemBuilder: (context) => [
-                              for (final c in _comarcas)
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: _linhaComarca(c, umaLinha: true),
-                                ),
-                            ],
-                            items: [
-                              for (final c in _comarcas)
-                                DropdownMenuItem<String?>(
-                                  value: c.id,
-                                  child: _linhaComarca(c),
-                                ),
-                            ],
-                            onChanged: _salvando ? null : (v) => _onComarcaChanged(v),
                           ),
+                          const SizedBox(height: 10),
+                          if (_comarcasFiltradasParaDropdown().isEmpty)
+                            Text(
+                              'Nenhuma comarca coincide com a busca.',
+                              style: TextStyle(
+                                color: theme.colorScheme.error,
+                                fontSize: 13,
+                              ),
+                            )
+                          else
+                            DropdownButtonFormField<String?>(
+                              // ignore: deprecated_member_use — valor controlado ao trocar comarca
+                              value: _comarcaId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Comarca *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              selectedItemBuilder: (context) => [
+                                for (final c in _comarcasFiltradasParaDropdown())
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: _linhaComarca(c, umaLinha: true),
+                                  ),
+                              ],
+                              items: [
+                                for (final c in _comarcasFiltradasParaDropdown())
+                                  DropdownMenuItem<String?>(
+                                    value: c.id,
+                                    child: _linhaComarca(c),
+                                  ),
+                              ],
+                              onChanged: _salvando ? null : (v) => _onComarcaChanged(v),
+                            ),
+                        ],
                         const SizedBox(height: 12),
                         if (_carregandoVaras)
                           const LinearProgressIndicator()

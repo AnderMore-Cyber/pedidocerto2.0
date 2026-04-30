@@ -23,11 +23,36 @@ class _SisLiminarTjmtComarcasVarasPageState
   LiminarComarcaTjmt? _selecionada;
   List<LiminarVaraTjmt> _varas = [];
   bool _varasCarregando = false;
+  List<LiminarContagemPorComarcaVara> _contagemJv = [];
 
   @override
   void initState() {
     super.initState();
     _recarregarComarcas();
+    _recarregarContagemLiminares();
+  }
+
+  void _recarregarContagemLiminares() {
+    setState(() {
+      _contagemJv = widget.repo.contagemLiminaresAgrupadaComarcaVara();
+    });
+  }
+
+  int _liminaresNaComarca(LiminarComarcaTjmt c) {
+    final r = c.rotulo;
+    var n = 0;
+    for (final x in _contagemJv) {
+      if (x.comarca == r) n += x.total;
+    }
+    return n;
+  }
+
+  int _liminaresNaVara(LiminarComarcaTjmt c, LiminarVaraTjmt v) {
+    final r = c.rotulo;
+    for (final x in _contagemJv) {
+      if (x.comarca == r && x.vara == v.nome.trim()) return x.total;
+    }
+    return 0;
   }
 
   Future<void> _recarregarComarcas() async {
@@ -213,7 +238,8 @@ class _SisLiminarTjmtComarcasVarasPageState
         );
         _snack('Comarca incluída.');
       } else {
-        await widget.repo.atualizarComarcaTjmt(
+        final rotuloAntes = existente.rotulo;
+        final nova = await widget.repo.atualizarComarcaTjmt(
           id: existente.id,
           codigo: cod,
           nome: nome,
@@ -221,8 +247,20 @@ class _SisLiminarTjmtComarcasVarasPageState
           sortOrder: sort,
         );
         _snack('Comarca atualizada.');
+        if (rotuloAntes != nova.rotulo) {
+          final n = await widget.repo.propagarRenomeacaoComarcaEmLiminares(
+            rotuloAnterior: rotuloAntes,
+            rotuloNovo: nova.rotulo,
+          );
+          if (mounted && n > 0) {
+            _snack(
+              'Texto de comarca alinhado em $n liminar(es) com a nova nomenclatura.',
+            );
+          }
+        }
       }
       await _recarregarComarcas();
+      _recarregarContagemLiminares();
     } catch (e) {
       _snack('Erro ao gravar comarca: $e', erro: true);
     }
@@ -256,6 +294,7 @@ class _SisLiminarTjmtComarcasVarasPageState
       _snack('Comarca excluída.');
       if (_selecionada?.id == c.id) _selecionada = null;
       await _recarregarComarcas();
+      _recarregarContagemLiminares();
     } catch (e) {
       _snack('Erro ao excluir: $e', erro: true);
     }
@@ -278,72 +317,85 @@ class _SisLiminarTjmtComarcasVarasPageState
     final emailCtrl = TextEditingController(text: existente?.email ?? '');
     final horCtrl =
         TextEditingController(text: existente?.horarioFuncionamento ?? '');
+    final holder = _PlantaoVaraHolder(existente?.ehPlantao ?? false);
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existente == null ? 'Nova vara' : 'Editar vara'),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: nomeCtrl,
-                  decoration: const InputDecoration(labelText: 'Nome da vara'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: ordemCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Ordem (sort_order)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existente == null ? 'Nova vara' : 'Editar vara'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nomeCtrl,
+                    decoration: const InputDecoration(labelText: 'Nome da vara'),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: endCtrl,
-                  decoration: const InputDecoration(labelText: 'Endereço'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: cidadeCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Cidade / UF / CEP'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: telCtrl,
-                  decoration: const InputDecoration(labelText: 'Telefones'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: emailCtrl,
-                  decoration: const InputDecoration(labelText: 'E-mail'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: horCtrl,
-                  maxLines: 2,
-                  decoration:
-                      const InputDecoration(labelText: 'Horário de funcionamento'),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ordemCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Ordem (sort_order)',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Vara de plantão'),
+                    subtitle: const Text(
+                      'Destaque operacional nas listagens e cadastros.',
+                    ),
+                    value: holder.ehPlantao,
+                    onChanged: (v) =>
+                        setLocal(() => holder.ehPlantao = v),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: endCtrl,
+                    decoration: const InputDecoration(labelText: 'Endereço'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: cidadeCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Cidade / UF / CEP'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: telCtrl,
+                    decoration: const InputDecoration(labelText: 'Telefones'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: emailCtrl,
+                    decoration: const InputDecoration(labelText: 'E-mail'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: horCtrl,
+                    maxLines: 2,
+                    decoration:
+                        const InputDecoration(labelText: 'Horário de funcionamento'),
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Salvar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Salvar'),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -370,9 +422,11 @@ class _SisLiminarTjmtComarcasVarasPageState
           telefones: telCtrl.text,
           email: emailCtrl.text,
           horarioFuncionamento: horCtrl.text,
+          ehPlantao: holder.ehPlantao,
         );
         _snack('Vara incluída.');
       } else {
+        final nomeAntigo = existente.nome.trim();
         await widget.repo.atualizarVaraTjmt(
           LiminarVaraTjmt(
             id: existente.id,
@@ -387,11 +441,25 @@ class _SisLiminarTjmtComarcasVarasPageState
             email: emailCtrl.text.trim().isEmpty ? null : emailCtrl.text.trim(),
             horarioFuncionamento:
                 horCtrl.text.trim().isEmpty ? null : horCtrl.text.trim(),
+            ehPlantao: holder.ehPlantao,
           ),
         );
         _snack('Vara atualizada.');
+        if (nomeAntigo != nome.trim()) {
+          final n = await widget.repo.propagarRenomeacaoVaraEmLiminares(
+            comarcaRotulo: c.rotulo,
+            nomeVaraAnterior: nomeAntigo,
+            nomeVaraNovo: nome.trim(),
+          );
+          if (mounted && n > 0) {
+            _snack(
+              'Nome da vara alinhado em $n liminar(es) com a nova nomenclatura.',
+            );
+          }
+        }
       }
       await _carregarVaras(c);
+      _recarregarContagemLiminares();
     } catch (e) {
       _snack('Erro ao gravar vara: $e', erro: true);
     }
@@ -405,6 +473,18 @@ class _SisLiminarTjmtComarcasVarasPageState
   Future<void> _confirmarExcluirVara(LiminarVaraTjmt v) async {
     final c = _selecionada;
     if (c == null) return;
+    final nLim = widget.repo.contarLiminaresComComarcaVaraTexto(
+      comarcaRotulo: c.rotulo,
+      varaNome: v.nome,
+    );
+    if (nLim > 0) {
+      _snack(
+        'Não é possível excluir: $nLim liminar(es) citam esta vara '
+        '(comarca «${c.rotulo}» / «${v.nome}»). Ajuste ou transfira os processos antes.',
+        erro: true,
+      );
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -428,6 +508,7 @@ class _SisLiminarTjmtComarcasVarasPageState
       await widget.repo.excluirVaraTjmt(comarcaId: c.id, varaId: v.id);
       _snack('Vara excluída.');
       await _carregarVaras(c);
+      _recarregarContagemLiminares();
     } catch (e) {
       _snack('Erro ao excluir: $e', erro: true);
     }
@@ -455,33 +536,44 @@ class _SisLiminarTjmtComarcasVarasPageState
                     ),
                   ),
                 )
-              : LayoutBuilder(
-                  builder: (ctx, c) {
-                    final narrow = c.maxWidth < 900;
-                    final comarcasPainel = _painelComarcas(narrow);
-                    final varasPainel = _painelVaras(narrow);
-                    if (narrow) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            comarcasPainel,
-                            const SizedBox(height: 20),
-                            varasPainel,
-                          ],
-                        ),
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(width: 360, child: comarcasPainel),
-                        const VerticalDivider(width: 1),
-                        Expanded(child: varasPainel),
-                      ],
-                    );
-                  },
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: _painelDashboardContagem(),
+                    ),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (ctx, c) {
+                          final narrow = c.maxWidth < 900;
+                          final comarcasPainel = _painelComarcas(narrow);
+                          final varasPainel = _painelVaras(narrow);
+                          if (narrow) {
+                            return SingleChildScrollView(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  comarcasPainel,
+                                  const SizedBox(height: 20),
+                                  varasPainel,
+                                ],
+                              ),
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(width: 360, child: comarcasPainel),
+                              const VerticalDivider(width: 1),
+                              Expanded(child: varasPainel),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
     );
   }
@@ -547,6 +639,7 @@ class _SisLiminarTjmtComarcasVarasPageState
 
   Widget _tileComarca(LiminarComarcaTjmt c) {
     final sel = _selecionada?.id == c.id;
+    final nCom = _liminaresNaComarca(c);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       color: sel
@@ -555,9 +648,8 @@ class _SisLiminarTjmtComarcasVarasPageState
       child: ListTile(
         title: Text(c.rotulo, maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          c.categoria == 'comarca_nao_instalada'
-              ? 'Comarca não instalada'
-              : 'Entrância única',
+          '${c.categoria == 'comarca_nao_instalada' ? 'Comarca não instalada' : 'Entrância única'}'
+          ' · ${nCom > 0 ? '$nCom liminar(es)' : 'sem liminares'}',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         selected: sel,
@@ -583,7 +675,93 @@ class _SisLiminarTjmtComarcasVarasPageState
     );
   }
 
+  Widget _painelDashboardContagem() {
+    final total =
+        _contagemJv.fold<int>(0, (acc, e) => acc + e.total);
+    final sorted = [..._contagemJv]..sort((a, b) {
+        final c = a.comarca.compareTo(b.comarca);
+        if (c != 0) return c;
+        return a.vara.compareTo(b.vara);
+      });
+    return Material(
+      color: SisLiminarTheme.surface,
+      elevation: 0,
+      borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+      child: ExpansionTile(
+        initiallyExpanded: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.only(left: 8, right: 8, bottom: 12),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Quantitativo de liminares por comarca e vara',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Atualizar totais',
+              onPressed: _recarregarContagemLiminares,
+              icon: const Icon(Icons.analytics_outlined, size: 22),
+            ),
+          ],
+        ),
+        subtitle: Text(
+          '$total liminar(es) · ${sorted.length} combinação(ões) comarca/vara '
+          '(texto nos cadastros)',
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+        ),
+        children: [
+          if (sorted.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Nenhuma liminar com comarca e vara preenchidos, '
+                'ou repositório sem dados.',
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: Scrollbar(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: sorted.length,
+                  itemBuilder: (ctx, i) {
+                    final e = sorted[i];
+                    return ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      title: Text(
+                        e.comarca,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        e.vara,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Chip(
+                        label: Text('${e.total}'),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _listaVarasCorpo(bool narrow) {
+    final comSel = _selecionada;
     final conteudo = _varas.isEmpty
         ? Center(
             child: Text(
@@ -597,6 +775,15 @@ class _SisLiminarTjmtComarcasVarasPageState
             itemCount: _varas.length,
             itemBuilder: (ctx, i) {
               final v = _varas[i];
+              final nVar = comSel != null
+                  ? _liminaresNaVara(comSel, v)
+                  : 0;
+              final linhas = <String>[
+                if (v.ehPlantao) 'Plantão',
+                if (nVar > 0) '$nVar liminar(es)' else 'sem liminares',
+                if (v.email != null && v.email!.trim().isNotEmpty)
+                  v.email!.trim(),
+              ];
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
@@ -605,13 +792,12 @@ class _SisLiminarTjmtComarcasVarasPageState
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: v.email != null
-                      ? Text(
-                          v.email!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      : null,
+                  subtitle: Text(
+                    linhas.join(' · '),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -687,4 +873,9 @@ class _SisLiminarTjmtComarcasVarasPageState
       ),
     );
   }
+}
+
+class _PlantaoVaraHolder {
+  _PlantaoVaraHolder(this.ehPlantao);
+  bool ehPlantao;
 }

@@ -28,6 +28,7 @@ class LiminarVaraTjmt {
     this.telefones,
     this.email,
     this.horarioFuncionamento,
+    this.ehPlantao = false,
   });
 
   final String id;
@@ -39,4 +40,19 @@ class LiminarVaraTjmt {
   final String? telefones;
   final String? email;
   final String? horarioFuncionamento;
+  /// Vara em regime de plantão (exibe nas listagens / cadastro).
+  final bool ehPlantao;
+}
+
+/// Agregação para painel administrativo (quantidade de liminares por jurisdição textual).
+class LiminarContagemPorComarcaVara {
+  const LiminarContagemPorComarcaVara({
+    required this.comarca,
+    required this.vara,
+    required this.total,
+  });
+
+  final String comarca;
+  final String vara;
+  final int total;
 }

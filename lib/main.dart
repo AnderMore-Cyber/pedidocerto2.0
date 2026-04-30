@@ -30,6 +30,7 @@ import 'services/web_push_logout_cleanup.dart';
 import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
 import 'widgets/aprovar_usuario_cadastro_dialog.dart';
+import 'widgets/app_update_floating_prompt.dart';
 import 'app_navigator.dart';
 
 /// True quando o usuário entrou pelo link "Redefinir senha" do e-mail (web).
@@ -140,7 +141,16 @@ class PedidoCertoApp extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const OfflineSystemBanner(),
-            Expanded(child: child ?? const SizedBox.shrink()),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                clipBehavior: Clip.none,
+                children: [
+                  child ?? const SizedBox.shrink(),
+                  const AppUpdateFloatingPrompt(),
+                ],
+              ),
+            ),
           ],
         );
       },

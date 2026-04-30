@@ -16,6 +16,7 @@ import '../domain/liminar_rules.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/sis_liminar_visibilidade.dart';
 import 'liminar_incluir_item_extra_dialog.dart';
+import 'liminar_redistribuir_assessor_dialog.dart';
 import 'liminar_trocar_vara_comarca_dialog.dart';
 import 'registrar_cumprimento_sheet.dart';
 import 'sis_liminar_nova_liminar_dialog.dart';
@@ -68,6 +69,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   /// [setState] (ex.: após [refreshLiminarCache]), que causava loading eterno
   /// ou “travada” na primeira abertura.
   late Future<List<LiminarSetor>> _cargaSetores;
+
+  /// Só o bloco prazo final + itens do topo: pode recolher para as abas ganharem altura.
+  bool _faixaPrazoItensTopoExpandida = true;
 
   @override
   void initState() {
@@ -222,15 +226,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            flex: 2,
+            flex: 1,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final canEvitarRolagemTopo =
-                    constraints.maxWidth >= 900 && constraints.maxHeight > 140;
                 return SingleChildScrollView(
-                  physics: canEvitarRolagemTopo
-                      ? const NeverScrollableScrollPhysics()
-                      : const ClampingScrollPhysics(),
+                  physics: const ClampingScrollPhysics(),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -317,11 +317,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                       .isEmpty
                                   ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
                                   : l.processoJudicial.trim();
-                              final statusEx = statusParaExibicao(l, agora);
+                              final statusExLocal = statusParaExibicao(l, agora);
                               final badges = <Widget>[
                                 _badge(
-                                  statusEx.labelPt,
-                                  statusEx == StatusLiminar.atrasada
+                                  statusExLocal.labelPt,
+                                  statusExLocal == StatusLiminar.atrasada
                                       ? Colors.red
                                       : Colors.blue,
                                 ),
@@ -527,24 +527,43 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                         ),
                                       ),
                                     if (varaTxt.isNotEmpty)
-                                      Builder(
-                                        builder: (context) {
-                                          final estVara = TextStyle(
-                                            fontSize: 11,
-                                            height: 1.25,
-                                            color: Colors.grey.shade600,
-                                          );
-                                          final tx = Text(
+                                      Theme(
+                                        data: Theme.of(context).copyWith(
+                                          dividerColor: Colors.transparent,
+                                        ),
+                                        child: ExpansionTile(
+                                          tilePadding: EdgeInsets.zero,
+                                          childrenPadding:
+                                              const EdgeInsets.only(bottom: 6),
+                                          title: Text(
+                                            'Vara',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.grey.shade700,
+                                            ),
+                                          ),
+                                          subtitle: Text(
                                             varaTxt,
-                                            maxLines: 2,
+                                            maxLines: 3,
                                             overflow: TextOverflow.ellipsis,
-                                            style: estVara,
-                                          );
-                                          return varaTxt.length > 120
-                                              ? Tooltip(
-                                                  message: varaTxt, child: tx)
-                                              : tx;
-                                        },
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              height: 1.25,
+                                              color: Colors.grey.shade600,
+                                            ),
+                                          ),
+                                          children: [
+                                            SelectableText(
+                                              varaTxt,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                height: 1.35,
+                                                color: Colors.grey.shade800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                   ],
                                 ],
@@ -553,16 +572,53 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                           ),
                         ),
                       ),
-                      _faixaPrazoFinalEItensSolicitados(
-                        context,
-                        l,
-                        setoresCache,
-                        pastasVis,
-                        visaoIntegral,
-                        df,
-                        agora,
-                        ladoALado: constraints.maxWidth >= 900,
-                      ),
+                      Material(
+                        color: Colors.blueGrey.shade50,
+                        child: InkWell(
+                          onTap: () => setState(() =>
+                              _faixaPrazoItensTopoExpandida =
+                                  !_faixaPrazoItensTopoExpandida),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _faixaPrazoItensTopoExpandida
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  size: 22,
+                                  color: Colors.blueGrey.shade800,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    _faixaPrazoItensTopoExpandida
+                                        ? 'Recolher prazo final e itens solicitados (as abas ganham altura)'
+                                        : 'Mostrar prazo final e itens solicitados',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.blueGrey.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        ),
+                      if (_faixaPrazoItensTopoExpandida)
+                        _faixaPrazoFinalEItensSolicitados(
+                          context,
+                          l,
+                          setoresCache,
+                          pastasVis,
+                          visaoIntegral,
+                          df,
+                          agora,
+                          ladoALado: constraints.maxWidth >= 900,
+                        ),
                     ],
                   ),
                 );
@@ -588,7 +644,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ),
           ),
           Expanded(
-            flex: 5,
+            flex: 6,
             child: ListenableBuilder(
               listenable: _tab,
               builder: (context, _) {
@@ -749,6 +805,26 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             },
             icon: const Icon(Icons.account_balance_outlined, size: 18),
             label: const Text('Comarca/vara', style: labelStyle)),
+        OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: _paddingBotoesTopo,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () {
+              showLiminarRedistribuirAssessorDialog(
+                context: context,
+                repo: widget.repo,
+                liminar: l,
+                usuarioLogado: widget.usuarioLogado,
+                onConcluido: () {
+                  widget.onChanged();
+                  setState(() {});
+                },
+              );
+            },
+            icon: const Icon(Icons.swap_horiz, size: 18),
+            label: const Text('Assessor jurídico', style: labelStyle)),
         OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               visualDensity: VisualDensity.compact,
@@ -1360,8 +1436,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 children: [
                   Text(
                     item.displayLabel,
-                    maxLines: compacto ? 2 : 4,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: compacto ? 2 : null,
+                    overflow:
+                        compacto ? TextOverflow.ellipsis : TextOverflow.clip,
                     style: TextStyle(
                       fontSize: compacto ? 12 : 13.5,
                       fontWeight: FontWeight.w600,
@@ -1371,8 +1448,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   const SizedBox(height: 2),
                   Text(
                     'Pasta ${p.numero} · ${p.tituloAmigavel} — ref. $setorRef',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: compacto ? 1 : null,
+                    overflow:
+                        compacto ? TextOverflow.ellipsis : TextOverflow.clip,
                     style: TextStyle(
                       fontSize: compacto ? 10.5 : 11.5,
                       color: theme.colorScheme.onSurfaceVariant,
@@ -1383,10 +1461,17 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               ),
             ),
             Tooltip(
-              message: p.tituloAmigavel,
+              message:
+                  '${p.tipoBadge} · ${p.tituloAmigavel} · Setor ref.: $setorRef\n'
+                  'Tramitação: use o ícone → para mover a competência do item para outra pasta.',
               child: Chip(
+                avatar: Icon(
+                  Icons.account_balance,
+                  size: 16,
+                  color: theme.colorScheme.primary,
+                ),
                 label: Text(
-                  p.marcaDaguaAssessoramento,
+                  setorRef,
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -1540,7 +1625,15 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       child: LayoutBuilder(
         builder: (context, c) {
           final n = c.maxWidth > 1000 ? 3 : (c.maxWidth > 600 ? 2 : 1);
-          Widget cell(String k, String v) => Padding(
+          Widget cell(
+            String k,
+            String v, {
+            bool expansivelSeLongo = false,
+            int limiteChars = 200,
+          }) {
+            final t = v.trim();
+            if (t.isEmpty) {
+              return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1548,20 +1641,79 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     Text(k,
                         style: TextStyle(
                             fontSize: 12, color: Colors.grey.shade600)),
-                    Text(v,
+                    const Text('—', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              );
+            }
+            final longo = expansivelSeLongo && t.length > limiteChars;
+            if (!longo) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(k,
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600)),
+                    SelectableText(t,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
                 ),
               );
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  initiallyExpanded: false,
+                  title: Text(
+                    k,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  subtitle: Text(
+                    t,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      height: 1.3,
+                    ),
+                  ),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(
+                        t,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
           final dtf = DateFormat('dd/MM/yyyy HH:mm:ss', 'pt_BR');
           final judTxt = l.processoJudicial.trim().isEmpty
               ? '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})'
               : l.processoJudicial;
+          final pastasCitadasGrid = textoResumoPastasCitadas(l);
+          final objetoIntegralGrid = resumoObjetoPedidoLiminarIntegral(l);
           final items = [
             if (l.protocoloRegistro != null &&
                 l.protocoloRegistro!.trim().isNotEmpty)
               cell('Protocolo de registro', l.protocoloRegistro!.trim()),
-            cell('Vara', l.vara),
+            cell('Vara', l.vara, expansivelSeLongo: true),
             cell('Comarca', l.comarca),
             cell('Natureza', NaturezaLiminar.fromDb(l.natureza).labelPt),
             if (l.numeroOficio != null && l.numeroOficio!.trim().isNotEmpty)
@@ -1589,6 +1741,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               cell(
                 'Cumprimento por pasta / setor de referência',
                 textoResumoCumprimentoPastas(l.fluxoPastas),
+                expansivelSeLongo: true,
               ),
             cell('Processo apenso', l.processoApenso ?? '—'),
             cell('Assessor jurídico', l.assessorJuridicoNome),
@@ -1614,6 +1767,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
               cell(
                 'Complemento da situação',
                 l.classificacaoSituacaoComplemento!.trim(),
+                expansivelSeLongo: true,
               ),
           ];
           return Column(
@@ -1621,6 +1775,96 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             children: [
               _destaqueProcessoJudicialCnj(judTxt),
               const SizedBox(height: 8),
+              if (pastasCitadasGrid.isNotEmpty || objetoIntegralGrid.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius:
+                          BorderRadius.circular(SisLiminarTheme.radiusMd),
+                      border: Border.all(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .outlineVariant
+                            .withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Theme(
+                      data: Theme.of(context)
+                          .copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        initiallyExpanded: true,
+                        tilePadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        childrenPadding:
+                            const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                        title: Text(
+                          'Pastas citadas e objeto do pedido',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.grey.shade900,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Recolher libera espaço para a grade de dados processuais abaixo.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.25,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (pastasCitadasGrid.isNotEmpty) ...[
+                                Text(
+                                  'Pastas citadas',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                SelectableText(
+                                  pastasCitadasGrid,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                              if (pastasCitadasGrid.isNotEmpty &&
+                                  objetoIntegralGrid.isNotEmpty)
+                                const SizedBox(height: 14),
+                              if (objetoIntegralGrid.isNotEmpty) ...[
+                                Text(
+                                  'Objeto da liminar',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                SelectableText(
+                                  objetoIntegralGrid,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               Wrap(
                 spacing: 16,
                 runSpacing: 16,

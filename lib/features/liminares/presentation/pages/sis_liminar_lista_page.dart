@@ -15,6 +15,7 @@ import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_nova_liminar_dialog.dart';
 import '../sis_liminar_theme.dart';
 import '../widgets/liminar_processo_sigadoc_label.dart';
+import '../widgets/sis_liminar_ajuda_campo.dart';
 
 class SisLiminarListaPage extends StatefulWidget {
   const SisLiminarListaPage({
@@ -109,6 +110,48 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     return pastas
         .map((p) => 'P${p.numero} · ${p.marcaDaguaAssessoramento}')
         .join(' · ');
+  }
+
+  InputDecoration _decFiltroComAjuda({
+    required String label,
+    required String tituloAjuda,
+    required String textoAjuda,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      border: const OutlineInputBorder(),
+      isDense: true,
+      suffixIcon:
+          SisLiminarAjudaCampo(titulo: tituloAjuda, texto: textoAjuda, size: 18),
+    );
+  }
+
+  DataColumn _dataColAjuda(
+    String label,
+    String tituloAjuda,
+    String textoAjuda, {
+    bool numeric = false,
+  }) {
+    return DataColumn(
+      numeric: numeric,
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 2,
+            ),
+          ),
+          SisLiminarAjudaCampo(
+            titulo: tituloAjuda,
+            texto: textoAjuda,
+            size: 16,
+          ),
+        ],
+      ),
+    );
   }
 
   Color _corStatus(StatusLiminar s) {
@@ -374,11 +417,20 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                           color: SisLiminarTheme.sidebarActive,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'Filtros avançados',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
+                        Expanded(
+                          child: Text(
+                            'Filtros avançados',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
+                        ),
+                        SisLiminarAjudaCampo(
+                          titulo: 'Filtros avançados',
+                          texto:
+                              'Restringem a tabela de limin por status, identificação do processo, paciente, '
+                              'comarca, vara, prioridades e pasta de assessoramento. Use em conjunto para '
+                              'afunilar resultados; limpe um filtro alterando de volta para «Todas» / vazio.',
                         ),
                       ],
                     ),
@@ -388,6 +440,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Status',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SisLiminarAjudaCampo(
+                                  titulo: 'Filtro por status',
+                                  texto:
+                                      'Cada chip corresponde a um estágio do fluxo da liminar (em cumprimento, '
+                                      'atrasada, cumprida, etc.). Selecione um ou vários; a lista mostra apenas '
+                                      'processos que estão em algum dos status marcados.',
+                                  size: 17,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
@@ -418,10 +490,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 220 : double.infinity,
                                       child: TextFormField(
                                         controller: _filtroProcessoJudicial,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Processo judicial (CNJ)',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Processo judicial (CNJ)',
+                                          tituloAjuda: 'Processo judicial (CNJ)',
+                                          textoAjuda:
+                                              'Número único do processo na Justiça (padrão CNJ). O filtro localiza '
+                                              'qualquer processo cujo número contenha o texto digitado.',
                                         ),
                                         onChanged: (_) => setState(() => _page = 0),
                                       ),
@@ -430,10 +504,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       width: c.maxWidth > 500 ? 220 : double.infinity,
                                       child: TextFormField(
                                         controller: _filtroPaciente,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Paciente',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Paciente',
+                                          tituloAjuda: 'Paciente',
+                                          textoAjuda:
+                                              'Nome da pessoa vinculada à liminar. Busca por trecho do nome.',
                                         ),
                                         onChanged: (_) => setState(() => _page = 0),
                                       ),
@@ -443,10 +518,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _comarca,
                                         isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Comarca',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Comarca',
+                                          tituloAjuda: 'Comarca',
+                                          textoAjuda:
+                                              'Circunscrição judiciária onde o processo tramita. Restringe a lista '
+                                              'à comarca escolhida.',
                                         ),
                                         items: [
                                           const DropdownMenuItem<String?>(
@@ -475,10 +552,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _vara,
                                         isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Vara',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Vara',
+                                          tituloAjuda: 'Vara',
+                                          textoAjuda:
+                                              'Unidade judicial específica dentro da comarca (ex.: 1ª Vara Cível). '
+                                              'Filtra process distribuídos na vara selecionada.',
                                         ),
                                         items: [
                                           const DropdownMenuItem<String?>(
@@ -507,10 +586,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _prioridade,
                                         isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Prioridade',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Prioridade',
+                                          tituloAjuda: 'Prioridade',
+                                          textoAjuda:
+                                              'Grau de urgência cadastrado na liminar (ex.: urgência, eletivo).',
                                         ),
                                         items: [
                                           const DropdownMenuItem<String?>(
@@ -535,10 +615,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       child: DropdownButtonFormField<bool?>(
                                         initialValue: _prioridadeSecretarioSaude,
                                         isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Prioridade Sec. Saúde',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Prioridade Sec. Saúde',
+                                          tituloAjuda: 'Prioridade secretário(a) de saúde',
+                                          textoAjuda:
+                                              'Indica se a liminar foi marcada com prioridade definida pela '
+                                              'secretaria de saúde (critério institucional de gestão).',
                                         ),
                                         items: const [
                                           DropdownMenuItem<bool?>(
@@ -565,10 +647,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       child: DropdownButtonFormField<int?>(
                                         initialValue: _pastaCitadaNumero,
                                         isExpanded: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Pasta citada',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Pasta citada',
+                                          tituloAjuda: 'Pasta de assessoramento',
+                                          textoAjuda:
+                                              'Competência temática (ex.: medicamentos, NAJ) em que a liminar possui '
+                                              'itens ou trâmite. Filtra processos que citam aquela pasta.',
                                         ),
                                         items: [
                                           const DropdownMenuItem<int?>(
@@ -838,20 +922,59 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                   fontWeight: FontWeight.w800,
                                   color: theme.colorScheme.onSurface,
                                 ),
-                                columns: const [
-                                  DataColumn(label: Text('Processo judicial (CNJ)')),
-                                  DataColumn(label: Text('Paciente')),
-                                  DataColumn(label: Text('Prioridade')),
-                                  DataColumn(
-                                    label: Text('Valor da causa'),
+                                columns: [
+                                  _dataColAjuda(
+                                    'Processo judicial (CNJ)',
+                                    'Processo judicial (CNJ)',
+                                    'Identificador oficial na Justiça. A linha também exibe o SES-PRO, quando houver.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Paciente',
+                                    'Paciente',
+                                    'Pessoa atendida vinculada ao pedido de liminar.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Prioridade',
+                                    'Prioridade',
+                                    'Nível de urgência cadastrado (impacta alertas e ordenação).',
+                                  ),
+                                  _dataColAjuda(
+                                    'Valor da causa',
+                                    'Valor da causa',
+                                    'Valor econômico informado no processo, exibido em reais.',
                                     numeric: true,
                                   ),
-                                  DataColumn(label: Text('Comarca')),
-                                  DataColumn(label: Text('Vara')),
-                                  DataColumn(label: Text('Pastas citadas')),
-                                  DataColumn(label: Text('Prazo')),
-                                  DataColumn(label: Text('Status')),
-                                  DataColumn(label: Text('Ações')),
+                                  _dataColAjuda(
+                                    'Comarca',
+                                    'Comarca',
+                                    'Unidade geográfica do foro onde o processo tramita.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Vara',
+                                    'Vara',
+                                    'Órgão julgador específico dentro da comarca.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Pastas citadas',
+                                    'Pastas citadas',
+                                    'Competências de assessoramento (pastas) em que há itens ou movimentação '
+                                    'para esta liminar.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Prazo',
+                                    'Prazo',
+                                    'Data limite relevante ao cumprimento ou manifestação, conforme regras do sistema.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Status',
+                                    'Status',
+                                    'Situação atual calculada a partir de prazos, cumprimentos e trâmites.',
+                                  ),
+                                  _dataColAjuda(
+                                    'Ações',
+                                    'Ações',
+                                    'Atalhos para abrir o detalhe do processo ou outras operações permitidas ao seu perfil.',
+                                  ),
                                 ],
                                 rows: [
                                   for (final l in itemsMostrados)

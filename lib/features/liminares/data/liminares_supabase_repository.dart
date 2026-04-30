@@ -1248,6 +1248,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     String? telefones,
     String? email,
     String? horarioFuncionamento,
+    bool ehPlantao = false,
   }) async {
     final row = await _c.from(_tVaraTjmt).insert({
       'comarca_id': comarcaId,
@@ -1258,6 +1259,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'telefones': _tjmtTextoOpcional(telefones),
       'email': _tjmtTextoOpcional(email),
       'horario_funcionamento': _tjmtTextoOpcional(horarioFuncionamento),
+      'eh_plantao': ehPlantao,
     }).select().single();
     _notify();
     return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));
@@ -1274,6 +1276,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'telefones': _tjmtTextoOpcional(vara.telefones),
       'email': _tjmtTextoOpcional(vara.email),
       'horario_funcionamento': _tjmtTextoOpcional(vara.horarioFuncionamento),
+      'eh_plantao': vara.ehPlantao,
     }).eq('id', vara.id).select().single();
     _notify();
     return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));
@@ -1285,6 +1288,143 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     required String varaId,
   }) async {
     await _c.from(_tVaraTjmt).delete().eq('id', varaId).eq('comarca_id', comarcaId);
+    _notify();
+  }
+
+  bool _mesmaComarcaVaraTexto(Liminar l, String comarcaRotulo, String varaNome) {
+    return l.comarca.trim() == comarcaRotulo.trim() &&
+        l.vara.trim() == varaNome.trim();
+  }
+
+  @override
+  int contarLiminaresComComarcaVaraTexto({
+    required String comarcaRotulo,
+    required String varaNome,
+  }) {
+    var n = 0;
+    for (final l in all) {
+      if (_mesmaComarcaVaraTexto(l, comarcaRotulo, varaNome)) n++;
+    }
+    return n;
+  }
+
+  @override
+  List<LiminarContagemPorComarcaVara> contagemLiminaresAgrupadaComarcaVara() {
+    final map = <String, int>{};
+    for (final l in all) {
+      final c = l.comarca.trim();
+      final v = l.vara.trim();
+      if (c.isEmpty && v.isEmpty) continue;
+      final k = '$c\x00$v';
+      map[k] = (map[k] ?? 0) + 1;
+    }
+    final out = <LiminarContagemPorComarcaVara>[];
+    for (final e in map.entries) {
+      final parts = e.key.split('\x00');
+      out.add(LiminarContagemPorComarcaVara(
+        comarca: parts[0],
+        vara: parts.length > 1 ? parts[1] : '',
+        total: e.value,
+      ));
+    }
+    out.sort((a, b) => b.total.compareTo(a.total));
+    return out;
+  }
+
+  @override
+  Future<int> propagarRenomeacaoComarcaEmLiminares({
+    required String rotuloAnterior,
+    required String rotuloNovo,
+  }) async {
+    final a = rotuloAnterior.trim();
+    final b = rotuloNovo.trim();
+    if (a.isEmpty || b.isEmpty || a == b) return 0;
+    final nAntes = all.where((l) => l.comarca.trim() == a).length;
+    if (nAntes == 0) return 0;
+    await _c.from(_tLim).update({'comarca': b}).eq('comarca', a);
+    await _reloadFromDb();
+    _notify();
+    return nAntes;
+  }
+
+  @override
+  Future<int> propagarRenomeacaoVaraEmLiminares({
+    required String comarcaRotulo,
+    required String nomeVaraAnterior,
+    required String nomeVaraNovo,
+  }) async {
+    final c = comarcaRotulo.trim();
+    final va = nomeVaraAnterior.trim();
+    final vn = nomeVaraNovo.trim();
+    if (c.isEmpty || va.isEmpty || vn.isEmpty || va == vn) return 0;
+    final nAntes = contarLiminaresComComarcaVaraTexto(
+      comarcaRotulo: c,
+      varaNome: va,
+    );
+    if (nAntes == 0) return 0;
+    await _c
+        .from(_tLim)
+        .update({'vara': vn})
+        .eq('comarca', c)
+        .eq('vara', va);
+    await _reloadFromDb();
+    _notify();
+    return nAntes;
+  }
+
+  @override
+  Future<void> redistribuirAssessorJuridicoLiminar({
+    required String liminarId,
+    required String novoAssessorId,
+    required String novoAssessorNome,
+    required String operadorNome,
+    String? operadorMatricula,
+    String? observacao,
+  }) async {
+    final nid = novoAssessorId.trim();
+    final nnome = novoAssessorNome.trim();
+    if (nid.isEmpty || nnome.isEmpty) {
+      throw StateError('Assessor de destino obrigatório.');
+    }
+    await _reloadLiminarRowIntoCache(liminarId);
+    final l = getById(liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final anteriorId = l.assessorJuridicoId.trim();
+    final anteriorNome = l.assessorJuridicoNome.trim();
+    if (nid == anteriorId) {
+      throw StateError('O assessor selecionado já está vinculado a esta liminar.');
+    }
+    final agora = DateTime.now();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    final obs = observacao?.trim();
+    novos.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-assr',
+        quando: agora,
+        usuario: operadorNome.trim(),
+        usuarioMatricula: () {
+          final m = operadorMatricula?.trim();
+          if (m == null || m.isEmpty) return null;
+          return m;
+        }(),
+        campo: 'assessor_juridico.redistribuicao',
+        valorAnterior: anteriorNome.isEmpty
+            ? '—'
+            : (anteriorId.isEmpty
+                ? anteriorNome
+                : '$anteriorNome (id $anteriorId)'),
+        valorNovo: '$nnome (id $nid)',
+        detalhes: (obs != null && obs.isNotEmpty)
+            ? [HistoricoDetalheItem(rotulo: 'Observação', valor: obs)]
+            : const [],
+      ),
+    );
+    await _c.from(_tLim).update({
+      'assessor_juridico_id': nid,
+      'assessor_juridico_nome': nnome,
+      'historico_json': historicoToJsonList(novos),
+    }).eq('id', liminarId);
+    await _reloadFromDb();
     _notify();
   }
 

@@ -7,6 +7,34 @@ import '../../domain/liminar_models.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 
+PastaAssessoramento? _pastaAssessoramentoDeNumero(int? n) {
+  if (n == null || n < 1 || n > 5) return null;
+  for (final p in PastaAssessoramento.values) {
+    if (p.numero == n) return p;
+  }
+  return null;
+}
+
+String _linhaTituloPastaENumero(int pastaNum) {
+  final p = _pastaAssessoramentoDeNumero(pastaNum);
+  if (p == null) return 'Pasta $pastaNum';
+  return '${p.tipoBadge} · ${p.tituloAmigavel}';
+}
+
+String _textoResumoTransferenciaItem(
+  HistoricoAlteracaoLiminar h,
+  LiminarHistoricoBlocoVisual vis,
+) {
+  final o = vis.pastaOrigemTransferencia;
+  final d = vis.pastaDestinoTransferencia;
+  final origemTxt =
+      o != null ? _linhaTituloPastaENumero(o) : (h.valorAnterior.trim().isEmpty ? '—' : h.valorAnterior.trim());
+  final destTxt =
+      d != null ? _linhaTituloPastaENumero(d) : (h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim());
+  return 'Tramitação entre competências: o item passou de $origemTxt para $destTxt. '
+      'À esquerda no quadro acima = quem envia; à direita = quem passa a responder nesta pasta.';
+}
+
 String _tituloAmigavel(HistoricoAlteracaoLiminar h) {
   final c = h.campo;
   if (c.startsWith('tramite.pasta.')) {
@@ -566,10 +594,12 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
             ),
           ),
           Text(
-            'Pasta $pastaNum',
+            _linhaTituloPastaENumero(pastaNum),
             style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+              color: recebe
+                  ? theme.colorScheme.onPrimaryContainer.withValues(alpha: 0.95)
+                  : theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -690,6 +720,38 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                     ],
                     if (vis.exibirFaixaTransferencia)
                       _faixaTransferenciaPastas(theme, vis),
+                    if (h.campo == 'atendimento.transferir_pasta') ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFF93C5FD)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.compare_arrows,
+                                size: 20, color: Color(0xFF1D4ED8)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Tramitação entre setores: o quadro acima indica origem (envia) e destino (recebe). '
+                                'A sigla corresponde ao setor de referência da pasta no fluxo (ex.: ATCRUE para procedimentos, '
+                                'NAJ para a pasta de especialidade). Veja o item e as pastas nos detalhes abaixo.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  height: 1.38,
+                                  color: const Color(0xFF1E3A5F),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -777,7 +839,9 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                           border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: SelectableText(
-                          h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim(),
+                          h.campo == 'atendimento.transferir_pasta'
+                              ? _textoResumoTransferenciaItem(h, vis)
+                              : (h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim()),
                           style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
                         ),
                       ),

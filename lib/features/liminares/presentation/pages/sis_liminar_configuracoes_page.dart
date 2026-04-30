@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -183,58 +184,71 @@ class _SisLiminarConfiguracoesPageState
       builder: (ctx) {
         final ordenados = [...setoresFiltrados]
           ..sort((a, b) => a.sigla.compareTo(b.sigla));
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Text(
-                  papel == _PapelVinculo.assessorPasta
-                      ? 'Vincular como assessor da pasta'
-                      : 'Vincular como responsável do setor',
-                  style: Theme.of(ctx)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontWeight: FontWeight.w800),
+        return LayoutBuilder(
+          builder: (ctx, c) {
+            final maxH = c.maxHeight;
+            const folgaAlca = 12.0;
+            final alturaConteudo = math.min(
+              (MediaQuery.sizeOf(ctx).height * 0.44).clamp(260.0, 440.0),
+              maxH - folgaAlca,
+            );
+            return SafeArea(
+              top: false,
+              child: SizedBox(
+                height: alturaConteudo.clamp(200.0, maxH - folgaAlca),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                      child: Text(
+                        papel == _PapelVinculo.assessorPasta
+                            ? 'Vincular como assessor da pasta'
+                            : 'Vincular como responsável do setor',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Text(
+                        usuario.nome,
+                        style: TextStyle(
+                            fontSize: 13, color: Colors.grey.shade700),
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                        itemCount: ordenados.length,
+                        separatorBuilder: (_, __) => const Divider(
+                            height: 1, color: SisLiminarTheme.outline),
+                        itemBuilder: (c, i) {
+                          final s = ordenados[i];
+                          final ja = papel == _PapelVinculo.assessorPasta
+                              ? s.assessoresPastaUsuarioIds.contains(uid)
+                              : s.responsaveisSetorUsuarioIds.contains(uid);
+                          return ListTile(
+                            title: Text(s.sigla,
+                                style:
+                                    const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text(_rotuloSetorLista(s)),
+                            trailing: ja
+                                ? const Icon(Icons.check_circle,
+                                    color: SisLiminarTheme.success, size: 22)
+                                : null,
+                            onTap: () => Navigator.pop(ctx, s),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Text(
-                  usuario.nome,
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                ),
-              ),
-              SizedBox(
-                height:
-                    (MediaQuery.sizeOf(ctx).height * 0.42).clamp(220.0, 420.0),
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-                  itemCount: ordenados.length,
-                  separatorBuilder: (_, __) =>
-                      const Divider(height: 1, color: SisLiminarTheme.outline),
-                  itemBuilder: (c, i) {
-                    final s = ordenados[i];
-                    final ja = papel == _PapelVinculo.assessorPasta
-                        ? s.assessoresPastaUsuarioIds.contains(uid)
-                        : s.responsaveisSetorUsuarioIds.contains(uid);
-                    return ListTile(
-                      title: Text(s.sigla,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text(_rotuloSetorLista(s)),
-                      trailing: ja
-                          ? const Icon(Icons.check_circle,
-                              color: SisLiminarTheme.success, size: 22)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, s),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
