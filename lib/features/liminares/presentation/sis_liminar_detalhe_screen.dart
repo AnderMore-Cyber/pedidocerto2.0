@@ -87,6 +87,17 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   /// Só o bloco prazo final + itens do topo: pode recolher para as abas ganharem altura.
   bool _faixaPrazoItensTopoExpandida = true;
 
+  /// Bloco acima das abas (CNJ, ações, pacientes, comarca/vara, faixa de prazo).
+  bool _cabecalhoAcimaDasAbasExpandido = true;
+
+  String _judHeaderLiminar(Liminar l) {
+    final pj = l.processoJudicial.trim();
+    if (pj.isEmpty) {
+      return '— (${NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial ? 'extrajudicial' : 'não informado'})';
+    }
+    return pj;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -239,15 +250,94 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            flex: 1,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Sem Expanded: o topo usa a altura real do conteúdo e empurra o TabBar.
+              // Teto evita engolir o painel das abas quando o cabeçalho é enorme.
+              final headerCap = constraints.maxHeight * 0.58;
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: headerCap),
+                child: ListView(
+                  shrinkWrap: true,
                   physics: const ClampingScrollPhysics(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                  padding: EdgeInsets.zero,
+                  children: [
+                      Material(
+                        color: Colors.blueGrey.shade50,
+                        elevation: 0,
+                        child: InkWell(
+                          onTap: () => setState(() {
+                            _cabecalhoAcimaDasAbasExpandido =
+                                !_cabecalhoAcimaDasAbasExpandido;
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _cabecalhoAcimaDasAbasExpandido
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  size: 22,
+                                  color: Colors.blueGrey.shade800,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _cabecalhoAcimaDasAbasExpandido
+                                        ? 'Recolher dados acima das abas (processo, pacientes, ações e prazo)'
+                                        : 'Expandir dados da liminar acima das abas',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.blueGrey.shade900,
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!_cabecalhoAcimaDasAbasExpandido)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(
+                                  SisLiminarTheme.radiusMd),
+                              border: Border.all(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: SelectableText(
+                                [
+                                  _judHeaderLiminar(l),
+                                  statusParaExibicao(l, agora).labelPt,
+                                  l.nomePacientesParaListagens.trim(),
+                                  if (l.comarca.trim().isNotEmpty)
+                                    l.comarca.trim(),
+                                ].join(' · '),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.35,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey.shade900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_cabecalhoAcimaDasAbasExpandido) ...[
                       if (!visaoIntegral) ...[
                         Material(
                           color: Colors.indigo.shade50,
@@ -484,7 +574,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                   FutureBuilder<List<LiminarPaciente>>(
                                     future: _cargaPacientes,
                                     builder: (context, snap) {
-                                      final ids = l.pacientesIdsEfetivos;
+                                      final ids =
+                                          l.pacientesIdsCoerentesComEspelhoNomes;
                                       final carregando = snap.connectionState !=
                                           ConnectionState.done;
                                       final porId = <String, LiminarPaciente>{
@@ -646,10 +737,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                           ladoALado: constraints.maxWidth >= 900,
                         ),
                     ],
-                  ),
-                );
-              },
-            ),
+                  ],
+                ),
+            );
+            },
           ),
           Material(
             color: Colors.white,
@@ -1072,7 +1163,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SelectableText(
-          l.nomePaciente,
+          l.nomePacientesParaListagens,
           style: const TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 14,

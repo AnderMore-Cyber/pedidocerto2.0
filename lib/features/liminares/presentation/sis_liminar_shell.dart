@@ -11,6 +11,7 @@ import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
 import '../domain/sis_liminar_visibilidade.dart';
 import '../data/sis_liminar_acesso_efetivo.dart';
+import '../data/sis_liminar_alertas_popup_silencio_prefs.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
 import '../data/sis_liminar_simulacao_prefs.dart';
@@ -21,8 +22,8 @@ import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
 import 'pages/sis_liminar_pacientes_page.dart';
-import 'pages/sis_liminar_painel_assessoramento_page.dart';
 import 'pages/sis_liminar_pasta_equipe_page.dart';
+import 'pages/sis_liminar_tjmt_comarcas_varas_page.dart';
 import 'pages/sis_liminar_suporte_chat_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
@@ -71,6 +72,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   /// Evita repetir o mesmo alerta em popups na sessão atual.
   final Set<String> _alertasPopupExibidosNaSessao = {};
   bool _dialogAlertaPopupAberto = false;
+  /// `yyyy-MM-dd` dos prefs quando o utilizador pediu «Parar avisos» (silêncio até o fim do dia civil).
+  String? _diaPrefsSilencioPopupsAlertas;
 
   /// Não exibe pop-up para alertas não lidos já visíveis ao usuário (até sair do módulo).
   void _suprimirTodosPopupsAlertasVisiveisNaSessao() {
@@ -95,6 +98,20 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
   }
 
+  bool _popupsAlertasSilenciadosParaHoje() {
+    return SisLiminarAlertasPopupSilencioPrefs.diaSalvoEhHoje(
+      _diaPrefsSilencioPopupsAlertas,
+    );
+  }
+
+  Future<void> _carregarSilencioPopupsDosPrefs() async {
+    final d = await SisLiminarAlertasPopupSilencioPrefs.getDiaSilenciado(
+      _user?.id,
+    );
+    if (!mounted) return;
+    setState(() => _diaPrefsSilencioPopupsAlertas = d);
+  }
+
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
 
@@ -102,7 +119,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     'Dashboard',
     'Liminares',
     'Pacientes',
-    'Assessoramento',
+    'Comarcas e Varas',
     'Alertas',
     'Configurações'
   ];
@@ -121,6 +138,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _usuarioCache = widget.usuarioLogado;
       _carregarSetoresMenu();
+      SisLiminarAlertasPopupSilencioPrefs.getDiaSilenciado(
+              widget.usuarioLogado?.id)
+          .then((d) {
+        if (!mounted) return;
+        setState(() => _diaPrefsSilencioPopupsAlertas = d);
+      });
     }
     if (identical(oldWidget.repo, widget.repo)) {
       final o =
@@ -164,6 +187,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   Future<void> _mostrarProximoPopupAlertaSeAplicavel() async {
     if (!mounted || _acesso == null || _dialogAlertaPopupAberto) return;
+    if (_popupsAlertasSilenciadosParaHoje()) return;
     final uid = _user?.id;
     final verTodos = _acesso!.veTodasAsPastas;
     final candidatos = widget.repo.alertas.where((a) {
@@ -226,9 +250,28 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         actionsAlignment: MainAxisAlignment.end,
         actions: <Widget>[
           TextButton(
-            onPressed: () {
+            onPressed: () async {
+              await SisLiminarAlertasPopupSilencioPrefs
+                  .silenciarRestanteDoDiaLocal(usuarioId: _user?.id);
               _suprimirTodosPopupsAlertasVisiveisNaSessao();
-              Navigator.of(ctx).pop();
+              if (mounted) {
+                setState(() {
+                  _diaPrefsSilencioPopupsAlertas =
+                      SisLiminarAlertasPopupSilencioPrefs.diaLocalHoje();
+                });
+              }
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    behavior: SnackBarBehavior.floating,
+                    content: Text(
+                      'Pop-ups de alerta suspensos até amanhã (novo dia civil). '
+                      'Os alertas continuam na lista «Alertas».',
+                    ),
+                  ),
+                );
+              }
             },
             child: const Text('Parar avisos'),
           ),
@@ -279,6 +322,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         _index = 0;
       }
     });
+    await _carregarSilencioPopupsDosPrefs();
     await _carregarAcessoEfetivo();
   }
 
@@ -585,12 +629,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 2:
           return SisLiminarPacientesPage(repo: widget.repo);
         case 3:
-          return SisLiminarPainelAssessoramentoPage(
-            repo: widget.repo,
-            usuarioLogado: _user,
-            onAbrirLiminar: _abrirDetalhe,
-            acesso: _acesso!,
-          );
+          return SisLiminarTjmtComarcasVarasPage(repo: widget.repo);
         case 4:
           return SisLiminarAlertasPage(
             repo: widget.repo,
@@ -769,8 +808,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                       if (_acesso?.menuApenasDashboard != true) ...[
                         navItem(Icons.list_alt, 1, 'Liminares'),
                         navItem(Icons.people_outline, 2, 'Pacientes'),
-                        navItem(
-                            Icons.folder_special_outlined, 3, 'Assessoramento'),
+                        navItem(Icons.account_balance_outlined, 3,
+                            'Comarcas e Varas'),
                         navItem(Icons.notifications_outlined, 4, 'Alertas',
                             badge: naoLidos),
                         if (_podeAcessarConfiguracoes)
@@ -986,8 +1025,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                             if (_acesso?.menuApenasDashboard != true) ...[
                               navItem(Icons.list_alt, 1, 'Liminares'),
                               navItem(Icons.people_outline, 2, 'Pacientes'),
-                              navItem(Icons.folder_special_outlined, 3,
-                                  'Assessoramento'),
+                              navItem(Icons.account_balance_outlined, 3,
+                                  'Comarcas e Varas'),
                               navItem(
                                   Icons.notifications_outlined, 4, 'Alertas',
                                   badge: naoLidos),

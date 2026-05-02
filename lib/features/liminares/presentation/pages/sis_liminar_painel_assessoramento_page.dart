@@ -1084,7 +1084,7 @@ class _MiniProcessoRow extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$adm · ${l.nomePaciente}',
+                            '$adm · ${l.nomePacientesParaListagens}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: Colors.grey.shade800),

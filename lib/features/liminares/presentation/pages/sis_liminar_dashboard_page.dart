@@ -449,12 +449,36 @@ Widget _dashboardCabecalho(
                     color: SisLiminarTheme.sidebarBg,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '$liminaresPainel',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: SisLiminarTheme.primaryBlue,
+                          height: 1.05,
+                          letterSpacing: -0.6,
+                        ),
+                      ),
+                      TextSpan(
+                        text:
+                            ' liminar(es) nos painéis${liminaresPainel != liminaresAnoCompetencia ? ' · $liminaresAnoCompetencia no ano/competência' : ''}',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Text(
-                  '$liminaresPainel liminar(es) nos painéis abaixo'
-                  '${liminaresPainel != liminaresAnoCompetencia ? ' ($liminaresAnoCompetencia no ano/competência selecionado)' : ''}'
-                  ' · $alertasNaoLidos alerta(s) não lido(s) no módulo. '
-                  'Os cartões KPI filtram SLA, série temporal, pastas e rankings — toque no mesmo cartão para limpar.',
+                  '$alertasNaoLidos alerta(s) não lido(s) no módulo. '
+                  'Os cartões KPI filtram SLA, série temporal, pastas e rankings — '
+                  'toque no mesmo cartão para limpar.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.45,
@@ -1615,8 +1639,14 @@ class _KpiGrid extends StatelessWidget {
           SisLiminarTheme.danger),
       _KpiItem('Aguard. manifestação', '${m.aguardandoManifestacao}',
           Icons.trending_up_rounded, SisLiminarTheme.purple),
-      _KpiItem('Valor em risco', fmt.format(m.valorEmRisco), Icons.attach_money_rounded,
-          theme.colorScheme.onSurfaceVariant),
+      _KpiItem(
+        'Valor em risco · não cumpridas',
+        fmt.format(m.valorEmRisco),
+        Icons.attach_money_rounded,
+        theme.colorScheme.onSurfaceVariant,
+        rodape:
+            '${m.quantidadeLiminaresCumpridas} cumprida(s) · ${fmt.format(m.valorCausaCumpridas)} em valor de causa já quitado',
+      ),
       _KpiItem(
         'Prioridade Sec. Saúde (MT)',
         '${m.ativasLigadasSecretarioSaudeMt}',
@@ -1638,27 +1668,89 @@ class _KpiGrid extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 10),
           child: Material(
             color: SisLiminarTheme.sidebarBg.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Icon(Icons.label_important_outline_rounded,
-                      size: 18, color: SisLiminarTheme.sidebarBg),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      destaqueAtivo
-                          ? 'Ano/competência: $totalCompetenciaAno liminar(es) · '
-                              'com filtro do cartão: $totalAposFiltroKpi. '
-                              'SLA, série, pastas e rankings refletem esse recorte.'
-                          : 'Sem filtro de cartão: $totalCompetenciaAno liminar(es) no ano/competência. '
-                              'Toque num KPI para filtrar painéis e gráficos.',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color:
+                            SisLiminarTheme.primaryBlue.withValues(alpha: 0.38),
                       ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$totalCompetenciaAno',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              color: SisLiminarTheme.primaryBlue,
+                              height: 1.05,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Total de liminares',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (destaqueAtivo &&
+                              totalAposFiltroKpi != totalCompetenciaAno) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '$totalAposFiltroKpi no recorte do cartão',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: SisLiminarTheme.sidebarBg,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.info_outline_rounded,
+                            size: 20,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            destaqueAtivo
+                                ? 'Ano/competência mantém o total ao lado. '
+                                    'SLA, série temporal, pastas e rankings usam '
+                                    '$totalAposFiltroKpi liminar(es) filtrada(s) pelo cartão.'
+                                : 'Base do ano/competência acima. Toque num KPI '
+                                    'abaixo para filtrar painéis e gráficos ao mesmo recorte.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -1685,7 +1777,7 @@ class _KpiGrid extends StatelessWidget {
                 crossAxisCount: cross,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: cross == 1 ? 3.2 : 2.1,
+                childAspectRatio: cross == 1 ? 2.75 : 1.88,
               ),
               itemCount: items.length,
               itemBuilder: (context, i) {
@@ -1760,6 +1852,20 @@ class _KpiGrid extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
+                                if (it.rodape != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    it.rodape!,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                      height: 1.32,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11,
+                                    ),
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1786,9 +1892,17 @@ class _KpiGrid extends StatelessWidget {
 }
 
 class _KpiItem {
-  _KpiItem(this.titulo, this.valor, this.icon, this.iconColor);
+  _KpiItem(
+    this.titulo,
+    this.valor,
+    this.icon,
+    this.iconColor, {
+    this.rodape,
+  });
+
   final String titulo;
   final String valor;
   final IconData icon;
   final Color iconColor;
+  final String? rodape;
 }

@@ -43,6 +43,7 @@ class SisLiminarListaPage extends StatefulWidget {
 class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   final _filtroProcessoJudicial = TextEditingController();
   final _filtroPaciente = TextEditingController();
+  final _filtroProtocoloRegistro = TextEditingController();
   final Set<StatusLiminar> _statusSel = {};
   String? _comarca;
   String? _vara;
@@ -60,6 +61,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   void dispose() {
     _filtroProcessoJudicial.dispose();
     _filtroPaciente.dispose();
+    _filtroProtocoloRegistro.dispose();
     super.dispose();
   }
 
@@ -78,6 +80,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       apenasPrioridadeSecretarioSaude: _prioridadeSecretarioSaude,
       processoJudicialTexto: _filtroProcessoJudicial.text,
       pacienteTexto: _filtroPaciente.text,
+      protocoloRegistroTexto: _filtroProtocoloRegistro.text,
       varaTexto: _vara,
       pastaAssessoramentoNumero: _pastaCitadaNumero,
       page: _page,
@@ -523,6 +526,20 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       ),
                                     ),
                                     SizedBox(
+                                      width: c.maxWidth > 500 ? 260 : double.infinity,
+                                      child: TextFormField(
+                                        controller: _filtroProtocoloRegistro,
+                                        decoration: _decFiltroComAjuda(
+                                          label: 'Protocolo de registro',
+                                          tituloAjuda: 'Protocolo de registro',
+                                          textoAjuda:
+                                              'Código interno atribuído no cadastro da liminar (ex.: REG-SES-LIM-…). '
+                                              'Busca por qualquer trecho do protocolo.',
+                                        ),
+                                        onChanged: (_) => setState(() => _page = 0),
+                                      ),
+                                    ),
+                                    SizedBox(
                                       width: c.maxWidth > 500 ? 200 : double.infinity,
                                       child: DropdownButtonFormField<String?>(
                                         initialValue: _comarca,
@@ -846,7 +863,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           ),
                                           const Divider(height: 20),
                                           Text(
-                                            l.nomePaciente,
+                                            l.nomePacientesParaListagens,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -1045,7 +1062,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Text(
-                                                l.nomePaciente,
+                                                l.nomePacientesParaListagens,
                                                 style: const TextStyle(
                                                   fontWeight: FontWeight.w600,
                                                 ),

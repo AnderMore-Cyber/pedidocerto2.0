@@ -720,7 +720,8 @@ class _SisLiminarConfiguracoesPageState
       icon: Icons.account_balance_outlined,
       title: 'Comarcas e varas (TJMT)',
       subtitle:
-          'Base usada nos cadastros de liminar: editar, incluir ou excluir comarcas e varas no Supabase.',
+          'Comarcas: catálogo TJMT (somente consulta na app). Varas: incluir, editar '
+          '(propaga nome nas liminares) e excluir só sem liminar vinculada.',
       child: _navTile(
         context,
         icon: Icons.map_outlined,

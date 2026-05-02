@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
@@ -170,6 +171,7 @@ List<Liminar> _liminaresNaFilaDoResponsavelSetor(
 Widget _kpiNumerosCompetenciaLeitura(
   _KpiCargaCompetencia k, {
   bool compactar = false,
+  WrapAlignment wrapAlignment = WrapAlignment.start,
 }) {
   final fsTitulo = compactar ? 8.5 : 10.0;
   final fsValor = compactar ? 12.0 : 14.0;
@@ -213,7 +215,9 @@ Widget _kpiNumerosCompetenciaLeitura(
   final gap = compactar ? 6.0 : 10.0;
   return Wrap(
     spacing: gap,
-    runSpacing: gap,
+    runSpacing: compactar ? 4 : gap,
+    alignment: wrapAlignment,
+    crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       statChip('Total', '${k.total}', SisLiminarTheme.primaryBlue),
       statChip('Cumpridas', '${k.cumpridas}', SisLiminarTheme.success),
@@ -629,7 +633,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
       out = out.where((l) {
         final pj = l.processoJudicial.trim().toLowerCase();
         final ps = l.processoSigadoc.trim().toLowerCase();
-        final np = l.nomePaciente.trim().toLowerCase();
+        final np = l.nomePacientesParaListagens.trim().toLowerCase();
         return pj.contains(q) || ps.contains(q) || np.contains(q);
       }).toList();
     }
@@ -1120,49 +1124,68 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                       color: Colors.grey.shade50,
                                       borderRadius: BorderRadius.circular(10),
                                       child: Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 8),
+                                        child: Row(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                              CrossAxisAlignment.center,
                                           children: [
-                                            Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Icon(
-                                                  Icons.engineering_outlined,
-                                                  size: 22,
-                                                  color: Colors.teal.shade900,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    _nomeUsuario(
-                                                            usuarios,
-                                                            responsaveisVisiveis[
-                                                                i]) ??
-                                                        responsaveisVisiveis[i],
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      fontSize: 14,
+                                            Expanded(
+                                              flex: 5,
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    Icons.engineering_outlined,
+                                                    size: 20,
+                                                    color:
+                                                        Colors.teal.shade900,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      _nomeUsuario(
+                                                              usuarios,
+                                                              responsaveisVisiveis[
+                                                                  i]) ??
+                                                          responsaveisVisiveis[
+                                                              i],
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 14,
+                                                      ),
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                     ),
                                                   ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 8),
-                                            _kpiNumerosCompetenciaLeitura(
-                                              _kpisLiminarLista(
-                                                _liminaresNaFilaDoResponsavelSetor(
-                                                  recorteParaKpis,
-                                                  widget.pasta,
-                                                  responsaveisVisiveis[i],
-                                                  setorPasta,
-                                                ),
-                                                agora,
+                                                ],
                                               ),
-                                              compactar: true,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              flex: 6,
+                                              child: Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child:
+                                                    _kpiNumerosCompetenciaLeitura(
+                                                  _kpisLiminarLista(
+                                                    _liminaresNaFilaDoResponsavelSetor(
+                                                      recorteParaKpis,
+                                                      widget.pasta,
+                                                      responsaveisVisiveis[i],
+                                                      setorPasta,
+                                                    ),
+                                                    agora,
+                                                  ),
+                                                  compactar: true,
+                                                  wrapAlignment:
+                                                      WrapAlignment.end,
+                                                ),
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -1170,7 +1193,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                     ),
                                     if (i <
                                         responsaveisVisiveis.length - 1)
-                                      const SizedBox(height: 10),
+                                      const SizedBox(height: 6),
                                   ],
                               ],
                             );
@@ -1233,57 +1256,74 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                       color: Colors.grey.shade50,
                                       borderRadius: BorderRadius.circular(10),
                                       child: Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 8),
+                                        child: Row(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                              CrossAxisAlignment.center,
                                           children: [
-                                            Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Icon(
-                                                  Icons
-                                                      .person_search_outlined,
-                                                  size: 22,
-                                                  color:
-                                                      Colors.indigo.shade800,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    _nomeUsuario(
-                                                            usuarios,
-                                                            assessoresVisiveis[
-                                                                i]) ??
-                                                        assessoresVisiveis[i],
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      fontSize: 14,
+                                            Expanded(
+                                              flex: 5,
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .person_search_outlined,
+                                                    size: 20,
+                                                    color: Colors
+                                                        .indigo.shade800,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      _nomeUsuario(
+                                                              usuarios,
+                                                              assessoresVisiveis[
+                                                                  i]) ??
+                                                          assessoresVisiveis[i],
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 14,
+                                                      ),
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                     ),
                                                   ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 8),
-                                            _kpiNumerosCompetenciaLeitura(
-                                                _kpisLiminarLista(
-                                                  _liminaresDirecionadasAoAssessor(
-                                                  recorteParaKpis,
-                                                  widget.pasta,
-                                                  assessoresVisiveis[i],
-                                                ),
-                                                agora,
+                                                ],
                                               ),
-                                              compactar: true,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              flex: 6,
+                                              child: Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child:
+                                                    _kpiNumerosCompetenciaLeitura(
+                                                  _kpisLiminarLista(
+                                                    _liminaresDirecionadasAoAssessor(
+                                                      recorteParaKpis,
+                                                      widget.pasta,
+                                                      assessoresVisiveis[i],
+                                                    ),
+                                                    agora,
+                                                  ),
+                                                  compactar: true,
+                                                  wrapAlignment:
+                                                      WrapAlignment.end,
+                                                ),
+                                              ),
                                             ),
                                           ],
                                         ),
                                       ),
                                     ),
                                     if (i < assessoresVisiveis.length - 1)
-                                      const SizedBox(height: 10),
+                                      const SizedBox(height: 6),
                                   ],
                               ],
                             );
@@ -1794,9 +1834,81 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                               ),
                                             ),
                                           ],
+                                          if (l.protocoloRegistro
+                                                  ?.trim()
+                                                  .isNotEmpty ==
+                                              true) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              'Protocolo de registro',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.grey.shade600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.center,
+                                              children: [
+                                                Expanded(
+                                                  child: SelectableText(
+                                                    l.protocoloRegistro!.trim(),
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          Colors.grey.shade900,
+                                                    ),
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                  tooltip: 'Copiar protocolo',
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  padding: EdgeInsets.zero,
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minWidth: 34,
+                                                    minHeight: 34,
+                                                  ),
+                                                  icon: Icon(
+                                                    Icons.copy_outlined,
+                                                    size: 18,
+                                                    color:
+                                                        Colors.grey.shade700,
+                                                  ),
+                                                  onPressed: () {
+                                                    Clipboard.setData(
+                                                      ClipboardData(
+                                                        text: l.protocoloRegistro!
+                                                            .trim(),
+                                                      ),
+                                                    );
+                                                    ScaffoldMessenger.of(ctx)
+                                                        .showSnackBar(
+                                                      const SnackBar(
+                                                        content: Text(
+                                                          'Protocolo copiado',
+                                                        ),
+                                                        behavior:
+                                                            SnackBarBehavior
+                                                                .floating,
+                                                        duration: Duration(
+                                                          seconds: 2,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ],
+                                            ),
+                                          ],
                                           const SizedBox(height: 4),
                                           Text(
-                                            '${l.nomePaciente} · Comarca ${l.comarca.trim()}',
+                                            '${l.nomePacientesParaListagens} · Comarca ${l.comarca.trim()}',
                                             style:
                                                 const TextStyle(fontSize: 13),
                                           ),

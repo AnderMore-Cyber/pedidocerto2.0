@@ -17,6 +17,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   var secMt = 0;
   var preliminar = 0;
   double valorRisco = 0;
+  double valorCausaCumpridas = 0;
 
   final porStatus = <StatusLiminar, int>{for (final s in StatusLiminar.values) s: 0};
   final porComarca = <String, int>{};
@@ -29,6 +30,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   for (final l in items) {
     if (l.isCumprida) {
       porStatus[StatusLiminar.cumprida] = (porStatus[StatusLiminar.cumprida] ?? 0) + 1;
+      valorCausaCumpridas += l.valorCausa ?? 0;
       final dp = l.dataProtocoloCumprimento;
       if (dp != null && !dp.isBefore(inicioSemana) && dp.isBefore(fimSemana)) {
         cumprSem++;
@@ -78,6 +80,7 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
     emAtraso: atraso,
     aguardandoManifestacao: aguard,
     valorEmRisco: valorRisco,
+    valorCausaCumpridas: valorCausaCumpridas,
     ativasLigadasSecretarioSaudeMt: secMt,
     porStatus: porStatus,
     porComarca: porComarca,

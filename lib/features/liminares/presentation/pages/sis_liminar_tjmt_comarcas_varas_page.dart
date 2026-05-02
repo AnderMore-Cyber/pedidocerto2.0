@@ -124,182 +124,6 @@ class _SisLiminarTjmtComarcasVarasPageState
     );
   }
 
-  Future<void> _dialogComarca({LiminarComarcaTjmt? existente}) async {
-    final codigoCtrl = TextEditingController(
-      text: existente != null ? '${existente.codigo}' : '',
-    );
-    final nomeCtrl = TextEditingController(text: existente?.nome ?? '');
-    final ordemCtrl = TextEditingController(
-      text: existente != null ? '${existente.codigo}' : '',
-    );
-    var categoria = existente?.categoria ?? 'entrancia_unica';
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existente == null ? 'Nova comarca' : 'Editar comarca'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: codigoCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Código TJMT (1–85)',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nomeCtrl,
-                    decoration: const InputDecoration(labelText: 'Nome'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: ordemCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Ordem na lista (sort_order)',
-                      helperText: 'Costuma coincidir com o código',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Categoria',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilterChip(
-                        label: const Text('Entrância única'),
-                        selected: categoria == 'entrancia_unica',
-                        onSelected: (_) => setLocal(
-                          () => categoria = 'entrancia_unica',
-                        ),
-                      ),
-                      FilterChip(
-                        label: const Text('Comarca não instalada'),
-                        selected: categoria == 'comarca_nao_instalada',
-                        onSelected: (_) => setLocal(
-                          () => categoria = 'comarca_nao_instalada',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Salvar'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-
-    final cod = int.tryParse(codigoCtrl.text.trim());
-    final ord = int.tryParse(ordemCtrl.text.trim());
-    if (cod == null || cod < 1 || cod > 85) {
-      _snack('Código inválido (use 1–85).', erro: true);
-      return;
-    }
-    final sort = ord ?? cod;
-    final nome = nomeCtrl.text.trim();
-    if (nome.isEmpty) {
-      _snack('Nome obrigatório.', erro: true);
-      return;
-    }
-
-    try {
-      if (existente == null) {
-        await widget.repo.inserirComarcaTjmt(
-          codigo: cod,
-          nome: nome,
-          categoria: categoria,
-          sortOrder: sort,
-        );
-        _snack('Comarca incluída.');
-      } else {
-        final rotuloAntes = existente.rotulo;
-        final nova = await widget.repo.atualizarComarcaTjmt(
-          id: existente.id,
-          codigo: cod,
-          nome: nome,
-          categoria: categoria,
-          sortOrder: sort,
-        );
-        _snack('Comarca atualizada.');
-        if (rotuloAntes != nova.rotulo) {
-          final n = await widget.repo.propagarRenomeacaoComarcaEmLiminares(
-            rotuloAnterior: rotuloAntes,
-            rotuloNovo: nova.rotulo,
-          );
-          if (mounted && n > 0) {
-            _snack(
-              'Texto de comarca alinhado em $n liminar(es) com a nova nomenclatura.',
-            );
-          }
-        }
-      }
-      await _recarregarComarcas();
-      _recarregarContagemLiminares();
-    } catch (e) {
-      _snack('Erro ao gravar comarca: $e', erro: true);
-    }
-  }
-
-  Future<void> _confirmarExcluirComarca(LiminarComarcaTjmt c) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Excluir comarca'),
-        content: Text(
-          'Excluir «${c.rotulo}»? Todas as varas vinculadas serão removidas '
-          '(cascata no banco). Liminares já cadastradas mantêm texto de comarca/vara.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: SisLiminarTheme.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Excluir'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await widget.repo.excluirComarcaTjmt(c.id);
-      _snack('Comarca excluída.');
-      if (_selecionada?.id == c.id) _selecionada = null;
-      await _recarregarComarcas();
-      _recarregarContagemLiminares();
-    } catch (e) {
-      _snack('Erro ao excluir: $e', erro: true);
-    }
-  }
-
   Future<void> _dialogVara({LiminarVaraTjmt? existente}) async {
     final c = _selecionada;
     if (c == null) return;
@@ -333,7 +157,12 @@ class _SisLiminarTjmtComarcasVarasPageState
                 children: [
                   TextField(
                     controller: nomeCtrl,
-                    decoration: const InputDecoration(labelText: 'Nome da vara'),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome da vara',
+                      helperText:
+                          'Se alterar o nome, as liminares que citam esta vara nesta comarca '
+                          'terão o texto da vara atualizado automaticamente.',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -603,17 +432,13 @@ class _SisLiminarTjmtComarcasVarasPageState
                   onPressed: _recarregarComarcas,
                   icon: const Icon(Icons.refresh),
                 ),
-                FilledButton.icon(
-                  onPressed: () => _dialogComarca(),
-                  icon: const Icon(Icons.add, size: 20),
-                  label: const Text('Nova'),
-                ),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              'Dados em liminar_comarcas_tjmt. Alterações refletem nos '
-              'cadastros de liminar após recarregar listas.',
+              'Catálogo TJMT em liminar_comarcas_tjmt — apenas consulta e seleção '
+              '(nova comarca, edição e exclusão não estão disponíveis nesta tela). '
+              'As varas à direita podem ser mantidas normalmente.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             const SizedBox(height: 12),
@@ -657,20 +482,6 @@ class _SisLiminarTjmtComarcasVarasPageState
           setState(() => _selecionada = c);
           _carregarVaras(c);
         },
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              onPressed: () => _dialogComarca(existente: c),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline,
-                  size: 20, color: SisLiminarTheme.danger),
-              onPressed: () => _confirmarExcluirComarca(c),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -802,14 +613,17 @@ class _SisLiminarTjmtComarcasVarasPageState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
+                        tooltip: 'Editar vara',
                         icon: const Icon(Icons.edit_outlined, size: 20),
                         onPressed: () => _dialogVara(existente: v),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            size: 20, color: SisLiminarTheme.danger),
-                        onPressed: () => _confirmarExcluirVara(v),
-                      ),
+                      if (nVar == 0)
+                        IconButton(
+                          tooltip: 'Excluir vara',
+                          icon: const Icon(Icons.delete_outline,
+                              size: 20, color: SisLiminarTheme.danger),
+                          onPressed: () => _confirmarExcluirVara(v),
+                        ),
                     ],
                   ),
                 ),
@@ -857,7 +671,8 @@ class _SisLiminarTjmtComarcasVarasPageState
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Tabela liminar_varas_tjmt. Ordem única por comarca.',
+                    'Tabela liminar_varas_tjmt. Ordem única por comarca. '
+                    'Exclusão só aparece quando não há liminar com esta vara nesta comarca.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),

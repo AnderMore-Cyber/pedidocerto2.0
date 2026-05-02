@@ -282,7 +282,7 @@ Future<Uint8List> gerarPdfLiminarResumo(
                     : l.processoJudicial.trim()),
             if (l.numeroOficio != null && l.numeroOficio!.trim().isNotEmpty)
               linha('Número do ofício', l.numeroOficio!.trim()),
-            linha('Paciente', l.nomePaciente),
+            linha('Paciente', l.nomePacientesParaListagens),
             if (l.cpfCns != null && l.cpfCns!.trim().isNotEmpty)
               linha('CPF/CNS', l.cpfCns!.trim()),
             linha('Comarca', l.comarca.trim()),

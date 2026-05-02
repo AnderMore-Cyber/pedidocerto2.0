@@ -512,6 +512,37 @@ class Liminar {
     return pacientesTodosIdsOrdenados;
   }
 
+  /// Nomes para listagens e cartões — combina [nomePaciente] com [pacientesIdsEfetivos] para não exibir
+  /// mais pacientes do que os ainda vinculados quando `nome_paciente` ficou desatualizado.
+  String get nomePacientesParaListagens {
+    final ids = pacientesIdsEfetivos;
+    final raw = nomePaciente.trim();
+    if (raw.isEmpty || ids.isEmpty) return raw;
+    final parts = raw
+        .split(RegExp(r'\s·\s'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.length <= ids.length) return raw;
+    return parts.take(ids.length).join(' · ');
+  }
+
+  /// IDs mostrados nos cartões do topo — alinhados ao número de nomes no espelho quando há divergência.
+  List<String> get pacientesIdsCoerentesComEspelhoNomes {
+    final ids = pacientesIdsEfetivos;
+    final raw = nomePaciente.trim();
+    if (raw.isEmpty || ids.isEmpty) return ids;
+    final parts = raw
+        .split(RegExp(r'\s·\s'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return ids;
+    final n =
+        ids.length < parts.length ? ids.length : parts.length;
+    return ids.take(n).toList();
+  }
+
   bool get cumprimentoParcial {
     if (fluxoPastas.length < 2) return false;
     final ok = fluxoPastas.where((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido).length;
@@ -847,6 +878,7 @@ class FiltroLiminaresDto {
     this.apenasPrioridadeSecretarioSaude,
     this.processoJudicialTexto,
     this.pacienteTexto,
+    this.protocoloRegistroTexto,
     this.varaTexto,
     this.pastaAssessoramentoNumero,
     this.setorCompetente,
@@ -870,6 +902,7 @@ class FiltroLiminaresDto {
   final bool? apenasPrioridadeSecretarioSaude;
   final String? processoJudicialTexto;
   final String? pacienteTexto;
+  final String? protocoloRegistroTexto;
   final String? varaTexto;
   /// Pasta citada na liminar (1–5).
   final int? pastaAssessoramentoNumero;
@@ -891,6 +924,7 @@ class DashboardMetrics {
     required this.emAtraso,
     required this.aguardandoManifestacao,
     required this.valorEmRisco,
+    required this.valorCausaCumpridas,
     required this.ativasLigadasSecretarioSaudeMt,
     required this.porStatus,
     required this.porComarca,
@@ -906,7 +940,10 @@ class DashboardMetrics {
   final int cumpridasSemana;
   final int emAtraso;
   final int aguardandoManifestacao;
+  /// Soma do valor da causa das liminares **ainda não cumpridas** (carteira em litígio).
   final double valorEmRisco;
+  /// Soma do valor da causa das liminares já cumpridas (`isCumprida`).
+  final double valorCausaCumpridas;
   /// Liminares não cumpridas marcadas como ligação direta ao Secretário de Saúde de MT.
   final int ativasLigadasSecretarioSaudeMt;
 
@@ -919,6 +956,10 @@ class DashboardMetrics {
   /// últimos 30 dias, chave yyyy-MM-dd
   final Map<String, int> entradasPorDia;
   final Map<String, int> cumprimentosPorDia;
+
+  /// Quantidade de liminares cumpridas no mesmo recorte de [porStatus].
+  int get quantidadeLiminaresCumpridas =>
+      porStatus[StatusLiminar.cumprida] ?? 0;
 }
 
 class PaginatedResult<T> {

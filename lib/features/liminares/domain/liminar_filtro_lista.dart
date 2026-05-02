@@ -50,6 +50,14 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
     final q = filtro.pacienteTexto!.trim().toLowerCase();
     list = list.where((l) => l.nomePaciente.toLowerCase().contains(q)).toList();
   }
+  if (filtro.protocoloRegistroTexto != null &&
+      filtro.protocoloRegistroTexto!.trim().isNotEmpty) {
+    final q = filtro.protocoloRegistroTexto!.trim().toLowerCase();
+    list = list.where((l) {
+      final p = l.protocoloRegistro?.trim().toLowerCase() ?? '';
+      return p.contains(q);
+    }).toList();
+  }
   if (filtro.varaTexto != null && filtro.varaTexto!.trim().isNotEmpty) {
     final q = filtro.varaTexto!.trim().toLowerCase();
     list = list.where((l) => l.vara.toLowerCase().contains(q)).toList();
@@ -85,6 +93,7 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
       return l.processoSigadoc.toLowerCase().contains(q) ||
           l.nomePaciente.toLowerCase().contains(q) ||
           l.processoJudicial.toLowerCase().contains(q) ||
+          (l.protocoloRegistro ?? '').toLowerCase().contains(q) ||
           l.especialidade.toLowerCase().contains(q) ||
           l.procedimento.toLowerCase().contains(q) ||
           l.atendimentoItens.any((i) => i.displayLabel.toLowerCase().contains(q));
