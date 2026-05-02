@@ -9,6 +9,9 @@ import '../domain/sis_liminar_perfil_operador.dart';
 abstract class LiminaresRepository {
   void Function()? get onChanged;
 
+  /// Quando `true`, a lista vem do mock local (fallback), não do Supabase — típico de ~18 registros de demonstração.
+  bool get usaDadosDemonstracaoLocal;
+
   Future<void> init();
 
   /// Envia operações enfileiradas offline e tenta recarregar do Supabase (web / IndexedDB).

@@ -29,6 +29,10 @@ class LiminaresMockRepository implements LiminaresRepository {
 
   @override
   final void Function()? onChanged;
+
+  @override
+  bool get usaDadosDemonstracaoLocal => true;
+
   late List<Liminar> _items;
   final List<AlertaLiminar> _alertas = [];
   final List<LiminarPaciente> _pacientes = [];

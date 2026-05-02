@@ -56,10 +56,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   static final _moeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
-  /// Exclusão: admin global, gerente do módulo (servidor) ou perfil local «Gerente» — não administrativo nem sem perfil.
+  /// Exclusão: apenas administrador global do sistema (alinhado ao RLS em `liminares`).
   bool get _podeExcluirLiminar => usuarioPodeExcluirLiminarNoSisLiminar(
         usuario: widget.usuarioLogado,
-        perfilEfetivo: widget.perfilSisLiminar,
       );
 
   @override
@@ -338,7 +337,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         if (_podeExcluirLiminar)
           IconButton(
             icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade700),
-            tooltip: 'Excluir (gerente do módulo ou administrador)',
+            tooltip: 'Excluir (apenas administrador do sistema)',
             onPressed: () => _confirmarExcluirLiminar(l),
           ),
       ],
@@ -362,7 +361,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       builder: (context, snapSetores) {
         final res = widget.repo.getLiminares(_filtro());
         final restringe =
-            !perfilVeLiminarIntegral(widget.perfilSisLiminar) && snapSetores.hasData;
+            widget.usuarioLogado?.isAdministrador != true &&
+            !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
+            snapSetores.hasData;
         final pastasOv = widget.acessoPastas != null &&
                 widget.acessoPastas!.pastasVinculoForcado.isNotEmpty
             ? widget.acessoPastas!.pastasVinculoForcado
@@ -376,11 +377,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                     liminar: l,
                     setores: snapSetores.data!,
                     pastasPermitidasOverride: pastasOv,
+                    usuario: widget.usuarioLogado,
                   ),
                 )
                 .toList()
             : res.items;
-        if (!perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
+        if (widget.usuarioLogado?.isAdministrador != true &&
+            !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
             snapSetores.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),

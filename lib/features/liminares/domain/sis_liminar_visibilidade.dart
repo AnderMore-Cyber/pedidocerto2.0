@@ -28,16 +28,11 @@ bool usuarioPodeManipularNoSisLiminar(UsuarioModel? usuario) {
   return !usuarioEhConvidadoSisLiminar(usuario);
 }
 
-/// Excluir liminar: administrador global, alta gestão, gerente do módulo (servidor) ou perfil local «Gerente».
+/// Excluir liminar: somente [UsuarioModel.isAdministrador] (RLS em `public.liminares` alinhado).
 bool usuarioPodeExcluirLiminarNoSisLiminar({
   required UsuarioModel? usuario,
-  required SisLiminarPerfilOperador? perfilEfetivo,
 }) {
-  if (usuario?.isAdministrador == true) return true;
-  if (usuario?.sisLiminarAltaGestaoModulo == true) return true;
-  if (usuario?.sisLiminarGerenteModulo == true) return true;
-  if (perfilEfetivo == SisLiminarPerfilOperador.gestor) return true;
-  return false;
+  return usuario?.isAdministrador == true;
 }
 
 /// União das pastas em que o usuário é assessor da pasta **ou** responsável pelo setor (cadastro de setores).
@@ -139,7 +134,9 @@ bool liminarVisivelParaPerfilOperador({
   required Liminar liminar,
   required List<LiminarSetor> setores,
   Set<int>? pastasPermitidasOverride,
+  UsuarioModel? usuario,
 }) {
+  if (usuario?.isAdministrador == true) return true;
   if (usuarioId == null || usuarioId.isEmpty) return true;
   if (perfilVeLiminarIntegral(perfil)) return true;
 

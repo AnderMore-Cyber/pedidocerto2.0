@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/liminares/data/liminares_mock_repository.dart';
 import '../../features/liminares/data/liminares_repository.dart';
@@ -32,6 +33,9 @@ class GestaoJuridicaSesScreen extends StatefulWidget {
 class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
   LiminaresRepository? _repo;
   bool _carregando = true;
+  bool _recarregandoSupabase = false;
+  StreamSubscription<AuthState>? _authSub;
+  int _autoRetrySupabase = 0;
   final SisLiminarSuporteChatRepositoryMemory _suporteChat =
       SisLiminarSuporteChatRepositoryMemory();
 
@@ -41,17 +45,93 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
     if (r != null) unawaited(r.syncPendingOfflineOperations());
   }
 
+  void _ouvirAuthParaRecarregar() {
+    _authSub?.cancel();
+    _authSub =
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      final ev = data.event;
+      if (ev != AuthChangeEvent.signedIn &&
+          ev != AuthChangeEvent.tokenRefreshed &&
+          ev != AuthChangeEvent.userUpdated) {
+        return;
+      }
+      if (!mounted) return;
+      if (_repo is! LiminaresMockRepository) return;
+      unawaited(_recarregarRepoSupabase(silencioso: true));
+    });
+  }
+
+  /// Após cair no mock, sessão JWT pode restaurar milissegundos depois — tenta de novo poucas vezes.
+  Future<void> _agendarAutoRetrySupabase() async {
+    if (_autoRetrySupabase >= 4) return;
+    _autoRetrySupabase++;
+    await Future<void>.delayed(
+      Duration(milliseconds: 350 + 250 * _autoRetrySupabase),
+    );
+    if (!mounted || _repo is! LiminaresMockRepository) return;
+    await _recarregarRepoSupabase(silencioso: true);
+    if (mounted && _repo is LiminaresMockRepository) {
+      await _agendarAutoRetrySupabase();
+    }
+  }
+
+  Future<void> _recarregarRepoSupabase({bool silencioso = false}) async {
+    if (_recarregandoSupabase) return;
+    if (!mounted) return;
+    setState(() => _recarregandoSupabase = true);
+    void onDataChanged() {
+      if (mounted) setState(() {});
+    }
+    try {
+      final r = LiminaresSupabaseRepository(onChanged: onDataChanged);
+      await r.init();
+      if (!mounted) return;
+      setState(() {
+        _repo = r;
+        _recarregandoSupabase = false;
+      });
+      unawaited(r.syncPendingOfflineOperations());
+      if (!silencioso && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Conectado ao Supabase — ${r.all.length} liminar(es) carregada(s).',
+            ),
+          ),
+        );
+      }
+    } catch (e, st) {
+      debugPrint(
+        'SisLiminar: nova tentativa Supabase falhou — $e',
+      );
+      debugPrint('$st');
+      if (!mounted) return;
+      setState(() => _recarregandoSupabase = false);
+      if (!silencioso && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Ainda não foi possível ler o Supabase: $e',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     ensurePedidoCertoConnectivityHooked();
     pedidoCertoOnline.addListener(_onConnectivityForSync);
+    _ouvirAuthParaRecarregar();
     _bootstrapRepo();
   }
 
   @override
   void dispose() {
     pedidoCertoOnline.removeListener(_onConnectivityForSync);
+    _authSub?.cancel();
     super.dispose();
   }
 
@@ -69,7 +149,12 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
         _carregando = false;
       });
       unawaited(r.syncPendingOfflineOperations());
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint(
+        'SisLiminar: não foi possível carregar liminares do Supabase — '
+        'usando conjunto fixo de demonstração (~18 registros). Erro: $e',
+      );
+      debugPrint('$st');
       final r = LiminaresMockRepository(onChanged: onDataChanged);
       await r.init();
       if (!mounted) return;
@@ -78,6 +163,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
         _carregando = false;
       });
       unawaited(r.syncPendingOfflineOperations());
+      unawaited(_agendarAutoRetrySupabase());
     }
   }
 
@@ -134,12 +220,17 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
       );
     }
 
+    final mock = _repo!.usaDadosDemonstracaoLocal;
+
     return SisLiminarShell(
       usuarioLogado: widget.usuarioLogado,
       repo: _repo!,
       suporteChatRepository: _suporteChat,
       onVoltarAoPortal: widget.onVoltarAoPortal,
       onAbrirAdmin: widget.onAbrirAdmin,
+      recarregandoSupabase: _recarregandoSupabase,
+      onTentarRecarregarSupabase:
+          mock ? () => _recarregarRepoSupabase(silencioso: false) : null,
     );
   }
 }

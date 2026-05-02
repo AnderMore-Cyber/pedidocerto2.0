@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
@@ -35,6 +37,8 @@ class SisLiminarShell extends StatefulWidget {
     required this.suporteChatRepository,
     required this.onVoltarAoPortal,
     this.onAbrirAdmin,
+    this.onTentarRecarregarSupabase,
+    this.recarregandoSupabase = false,
   });
 
   final UsuarioModel? usuarioLogado;
@@ -42,6 +46,10 @@ class SisLiminarShell extends StatefulWidget {
   final SisLiminarSuporteChatRepository suporteChatRepository;
   final VoidCallback onVoltarAoPortal;
   final VoidCallback? onAbrirAdmin;
+
+  /// Quando em modo demonstração: tenta novamente [LiminaresSupabaseRepository.init].
+  final Future<void> Function()? onTentarRecarregarSupabase;
+  final bool recarregandoSupabase;
 
   @override
   State<SisLiminarShell> createState() => _SisLiminarShellState();
@@ -999,12 +1007,75 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
             ),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              child: KeyedSubtree(
-                key: ValueKey<Object>(_atalhoPasta ?? _index),
-                child: conteudoPrincipal(),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.repo.usaDadosDemonstracaoLocal)
+                  Material(
+                    color: Colors.deepOrange.shade100,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.warning_amber_rounded,
+                              color: Colors.deepOrange.shade900, size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Modo demonstração: o app não conseguiu ler `liminares` no Supabase '
+                              '(sessão ausente, projeto/url diferente ou erro de rede/RLS). '
+                              'Por isso aparecem ~18 registros fictícios — não os ~594 da base. '
+                              'Confira login no sistema e se o projeto em `lib/config/supabase_public.dart` '
+                              'é o mesmo do Table Editor; depois use «Recarregar do Supabase».',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.deepOrange.shade900,
+                              ),
+                            ),
+                          ),
+                          if (widget.onTentarRecarregarSupabase != null) ...[
+                            const SizedBox(width: 10),
+                            widget.recarregandoSupabase
+                                ? Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: SizedBox(
+                                      width: 28,
+                                      height: 28,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.deepOrange.shade900,
+                                      ),
+                                    ),
+                                  )
+                                : TextButton(
+                                    onPressed: widget.recarregandoSupabase
+                                        ? null
+                                        : () {
+                                            final f =
+                                                widget.onTentarRecarregarSupabase;
+                                            if (f != null) unawaited(f());
+                                          },
+                                    child: const Text('Recarregar do Supabase'),
+                                  ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    child: KeyedSubtree(
+                      key: ValueKey<Object>(_atalhoPasta ?? _index),
+                      child: conteudoPrincipal(),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

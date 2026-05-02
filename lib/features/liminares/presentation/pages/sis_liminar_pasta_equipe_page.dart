@@ -590,6 +590,14 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   _FiltroPrazo _filtroPrazo = _FiltroPrazo.todos;
   String? _filtroAssessorChave;
 
+  /// Natureza no cadastro: quando verdadeiro, todo o recorte (painel, equipe, lista) usa só extrajudiciais.
+  bool _filtroSomenteExtrajudicial = false;
+
+  static const int _kLimPorPaginaListaPasta = 25;
+
+  /// Lista agrupada por assessor (abaixo dos filtros): página 0-based.
+  int _paginaListaPastaEquipe = 0;
+
   @override
   void dispose() {
     _busca.dispose();
@@ -613,7 +621,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     }
   }
 
-  /// Busca, prazo e direcionamento — **sem** filtro de status (para KPIs estáveis).
+  /// Busca, prazo, direcionamento e natureza (cadastro) — **sem** filtro de status (para KPIs estáveis).
   List<Liminar> _filtrarExcetoStatus(List<Liminar> todos, DateTime agora) {
     final q = _busca.text.trim().toLowerCase();
     var out = todos;
@@ -632,6 +640,13 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               (l) => _chaveAgrupamento(l, widget.pasta) == _filtroAssessorChave)
           .toList();
     }
+    if (_filtroSomenteExtrajudicial) {
+      out = out
+          .where((l) =>
+              NaturezaLiminar.fromDb(l.natureza) ==
+              NaturezaLiminar.extrajudicial)
+          .toList();
+    }
     return out;
   }
 
@@ -644,11 +659,15 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   }
 
   void _limparFiltroStatus() {
-    setState(() => _filtroStatus = null);
+    setState(() {
+      _filtroStatus = null;
+      _paginaListaPastaEquipe = 0;
+    });
   }
 
   void _alternarFiltroStatusChip(StatusLiminar status) {
     setState(() {
+      _paginaListaPastaEquipe = 0;
       if (_filtroStatus == status) {
         _filtroStatus = null;
       } else {
@@ -830,6 +849,44 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                 .toLowerCase()
                 .compareTo(_rotuloAgrupamento(b, usuarios).toLowerCase()));
 
+          final ordenadasListaCompleta = <Liminar>[
+            for (final ch in chavesOrdenadas)
+              ..._ordenarLiminaresNoGrupoDaPasta(porChave[ch]!, agora),
+          ];
+          final totalListaCards = ordenadasListaCompleta.length;
+          final numPaginasLista = totalListaCards == 0
+              ? 1
+              : ((totalListaCards - 1) ~/ _kLimPorPaginaListaPasta) + 1;
+          final pagIdxLista = totalListaCards == 0
+              ? 0
+              : _paginaListaPastaEquipe.clamp(0, numPaginasLista - 1);
+          if (pagIdxLista != _paginaListaPastaEquipe) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                setState(() => _paginaListaPastaEquipe = pagIdxLista);
+              }
+            });
+          }
+          final iniLista = pagIdxLista * _kLimPorPaginaListaPasta;
+          final sliceLista = totalListaCards == 0
+              ? <Liminar>[]
+              : ordenadasListaCompleta.sublist(
+                  iniLista,
+                  (iniLista + _kLimPorPaginaListaPasta) > totalListaCards
+                      ? totalListaCards
+                      : iniLista + _kLimPorPaginaListaPasta,
+                );
+
+          final porChavePagina = <String, List<Liminar>>{};
+          for (final l in sliceLista) {
+            final k = _chaveAgrupamento(l, widget.pasta);
+            porChavePagina.putIfAbsent(k, () => []).add(l);
+          }
+          final chavesPagina = porChavePagina.keys.toList()
+            ..sort((a, b) => _rotuloAgrupamento(a, usuarios).toLowerCase().compareTo(
+                  _rotuloAgrupamento(b, usuarios).toLowerCase(),
+                ));
+
           var nAtraso = 0;
           var nCump = 0;
           var nEm = 0;
@@ -918,8 +975,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           texto:
                               'Mostra quem acompanha esta competência (pasta) no fluxo das liminares: '
                               'assessores jurídicos direcionados no cadastro e responsáveis pela unidade/setor '
-                              'quando o processo é encaminhado ao setor. Os números refletem busca, filtro de '
-                              'prazo e direcionamento aplicados nesta tela, alinhados à lista de processos abaixo.',
+                              'quando o processo é encaminhado ao setor. Os números refletem busca, '
+                              'natureza (cadastro), filtro de prazo e direcionamento desta tela, '
+                              'alinhados à lista de processos abaixo.',
                         ),
                       ],
                     ),
@@ -985,7 +1043,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 ],
                                 const SizedBox(height: 12),
                                 Text(
-                                  'Setor · carga nesta competência (busca, prazo e direcionamento)',
+                                  'Setor · carga nesta competência (busca, natureza, prazo e direcionamento)',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -1136,7 +1194,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                       texto:
                                           'Usuários jurídicos direcionados nesta competência no cadastro da liminar. '
                                           'Os números mostram quantos processos do recorte atual estão atribuídos a '
-                                          'cada assessor pelo campo de direcionamento.',
+                                          'cada assessor pelo campo de direcionamento — o mesmo recorte dos filtros '
+                                          'abaixo (busca, natureza, prazo e direcionamento).',
                                       size: 17,
                                     ),
                                   ],
@@ -1314,8 +1373,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         SisLiminarAjudaCampo(
                           titulo: 'Painel da competência',
                           texto:
-                              'Resumo por status das liminares desta pasta, usando a mesma busca, filtro de prazo '
-                              'e direcionamento da tela (mas sem o filtro de status). Toque num bloco para '
+                              'Resumo por status das liminares desta pasta, usando a mesma busca, natureza (cadastro), '
+                              'filtro de prazo e direcionamento (sem o filtro de status). Toque num bloco para '
                               'restringir a lista abaixo àquele status; «Total» remove o filtro de status.',
                         ),
                       ],
@@ -1324,10 +1383,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                     Text(
                       somenteLeitura
                           ? 'Painel informativo: em modo leitura os filtros por status estão desativados. '
-                              'Contagem com busca, prazo e direcionamento (${recorteParaKpis.length} de '
+                              'Contagem com busca, natureza, prazo e direcionamento (${recorteParaKpis.length} de '
                               '${liminaresBase.length} nesta pasta).'
                           : 'Toque em um bloco para filtrar por status — o mesmo filtro do menu «Status» abaixo. '
-                              'Os números do painel usam busca, prazo e direcionamento, sem o filtro de status '
+                              'Os números do painel usam busca, natureza, prazo e direcionamento, sem o filtro de status '
                               '(${recorteParaKpis.length} de ${liminaresBase.length} nesta pasta).',
                       style:
                           TextStyle(fontSize: 12, color: Colors.grey.shade700),
@@ -1447,7 +1506,9 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       ),
                       onChanged: somenteLeitura
                           ? null
-                          : (_) => setState(() {}),
+                          : (_) => setState(() {
+                                _paginaListaPastaEquipe = 0;
+                              }),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -1474,7 +1535,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             ],
                             onChanged: somenteLeitura
                                 ? null
-                                : (v) => setState(() => _filtroStatus = v),
+                                : (v) => setState(() {
+                                      _filtroStatus = v;
+                                      _paginaListaPastaEquipe = 0;
+                                    }),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -1504,7 +1568,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 ? null
                                 : (v) {
                                     if (v != null) {
-                                      setState(() => _filtroPrazo = v);
+                                      setState(() {
+                                        _filtroPrazo = v;
+                                        _paginaListaPastaEquipe = 0;
+                                      });
                                     }
                                   },
                           ),
@@ -1534,7 +1601,38 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       ],
                       onChanged: somenteLeitura
                           ? null
-                          : (v) => setState(() => _filtroAssessorChave = v),
+                          : (v) => setState(() {
+                                _filtroAssessorChave = v;
+                                _paginaListaPastaEquipe = 0;
+                              }),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<bool>(
+                      initialValue: _filtroSomenteExtrajudicial,
+                      decoration: const InputDecoration(
+                        labelText: 'Natureza (cadastro)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem<bool>(
+                          value: false,
+                          child: Text('Todas (judicial e extrajudicial)'),
+                        ),
+                        DropdownMenuItem<bool>(
+                          value: true,
+                          child: Text('Apenas extrajudiciais'),
+                        ),
+                      ],
+                      onChanged: somenteLeitura
+                          ? null
+                          : (v) {
+                              if (v == null) return;
+                              setState(() {
+                                _filtroSomenteExtrajudicial = v;
+                                _paginaListaPastaEquipe = 0;
+                              });
+                            },
                     ),
                     const SizedBox(height: 20),
                     Text(
@@ -1544,6 +1642,20 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       style: theme.textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
+                    if (filtradas.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        totalListaCards <= _kLimPorPaginaListaPasta
+                            ? 'Lista paginada: até $_kLimPorPaginaListaPasta cartões por página (todas visíveis nesta página).'
+                            : 'Lista paginada: até $_kLimPorPaginaListaPasta por página · '
+                                'mostrando ${sliceLista.length} na página ${pagIdxLista + 1} de $numPaginasLista.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     if (filtradas.isEmpty)
                       Padding(
@@ -1555,8 +1667,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                       )
-                    else
-                      for (final ch in chavesOrdenadas) ...[
+                    else ...[
+                      for (final ch in chavesPagina) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6, top: 10),
                           child: Row(
@@ -1573,7 +1685,14 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 ),
                               ),
                               Text(
-                                '${porChave[ch]?.length ?? 0}',
+                                (() {
+                                  final tot = porChave[ch]?.length ?? 0;
+                                  final vis =
+                                      porChavePagina[ch]?.length ?? 0;
+                                  return vis >= tot
+                                      ? '$tot'
+                                      : '$vis / $tot';
+                                })(),
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: Colors.grey.shade700,
@@ -1583,15 +1702,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             ],
                           ),
                         ),
-                        for (final l in (List<Liminar>.from(porChave[ch]!)
-                          ..sort((a, b) {
-                            final da = liminarEmDestaqueAtencaoAssessorNaPasta(
-                                a, widget.pasta);
-                            final db = liminarEmDestaqueAtencaoAssessorNaPasta(
-                                b, widget.pasta);
-                            if (da != db) return da ? -1 : 1;
-                            return _compareUrg(a, b, agora);
-                          })))
+                        for (final l in _ordenarLiminaresNoGrupoDaPasta(
+                            porChavePagina[ch]!, agora))
                           Builder(
                             builder: (ctx) {
                               final destaque =
@@ -1736,10 +1848,55 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                 ),
                               ),
                             ),
-                              );
+                          );
                             },
                           ),
                       ],
+                      if (filtradas.isNotEmpty && numPaginasLista > 1)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 14, bottom: 4),
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              IconButton(
+                                tooltip: 'Página anterior',
+                                onPressed: pagIdxLista > 0
+                                    ? () => setState(
+                                        () => _paginaListaPastaEquipe =
+                                            pagIdxLista - 1,
+                                      )
+                                    : null,
+                                icon: const Icon(Icons.chevron_left),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                child: Text(
+                                  'Página ${pagIdxLista + 1} de $numPaginasLista',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                    color: Colors.grey.shade800,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Próxima página',
+                                onPressed: pagIdxLista < numPaginasLista - 1
+                                    ? () => setState(
+                                        () => _paginaListaPastaEquipe =
+                                            pagIdxLista + 1,
+                                      )
+                                    : null,
+                                icon: const Icon(Icons.chevron_right),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -1764,6 +1921,21 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
       ),
       body: corpo,
     );
+  }
+
+  List<Liminar> _ordenarLiminaresNoGrupoDaPasta(
+    List<Liminar> itens,
+    DateTime agora,
+  ) {
+    return List<Liminar>.from(itens)
+      ..sort((a, b) {
+        final da =
+            liminarEmDestaqueAtencaoAssessorNaPasta(a, widget.pasta);
+        final db =
+            liminarEmDestaqueAtencaoAssessorNaPasta(b, widget.pasta);
+        if (da != db) return da ? -1 : 1;
+        return _compareUrg(a, b, agora);
+      });
   }
 
   int _compareUrg(Liminar a, Liminar b, DateTime agora) {

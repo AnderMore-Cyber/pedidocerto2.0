@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -69,6 +69,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   final void Function()? onChanged;
+
+  @override
+  bool get usaDadosDemonstracaoLocal => false;
 
   static const _tLim = 'liminares';
   static const _tAlert = 'liminar_alertas';
@@ -207,7 +210,17 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final list = res as List<dynamic>;
     _rawLiminares = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
-    final lnkPor = await _pacientesLiminarPorConjuntoIds(ids);
+
+    Map<String, List<String>> lnkPor = {};
+    try {
+      lnkPor = await _pacientesLiminarPorConjuntoIds(ids);
+    } catch (e, st) {
+      debugPrint(
+        'SisLiminar: liminares carregadas; vínculos paciente falhou (continua sem multi-paciente): $e',
+      );
+      debugPrint('$st');
+    }
+
     _items = [
       for (final row in _rawLiminares)
         liminarFromSupabaseRow(row,
@@ -215,14 +228,21 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     ];
     _syncStatuses();
 
-    final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
-    final alist = ar as List<dynamic>;
-    _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    _alertas
-      ..clear()
-      ..addAll(
-        _rawAlertas.map(alertaFromSupabaseRow),
-      );
+    try {
+      final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
+      final alist = ar as List<dynamic>;
+      _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _alertas
+        ..clear()
+        ..addAll(
+          _rawAlertas.map(alertaFromSupabaseRow),
+        );
+    } catch (e, st) {
+      debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
+      debugPrint('$st');
+      _rawAlertas = [];
+      _alertas.clear();
+    }
     await _saveOfflineSnapshot();
   }
 

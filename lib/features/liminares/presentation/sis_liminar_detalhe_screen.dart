@@ -180,6 +180,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           liminar: l,
           setores: setores,
           pastasPermitidasOverride: widget.pastasPermitidasOverride,
+          usuario: widget.usuarioLogado,
         )) {
           return Scaffold(
             appBar: AppBar(title: const Text('Liminar')),
@@ -670,7 +671,6 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   Future<void> _confirmarExcluirLiminar(BuildContext context, Liminar l) async {
     if (!usuarioPodeExcluirLiminarNoSisLiminar(
       usuario: widget.usuarioLogado,
-      perfilEfetivo: widget.perfilSisLiminar,
     )) {
       return;
     }
@@ -720,7 +720,6 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     const labelStyle = TextStyle(fontSize: 12);
     final podeExcluir = usuarioPodeExcluirLiminarNoSisLiminar(
       usuario: widget.usuarioLogado,
-      perfilEfetivo: widget.perfilSisLiminar,
     );
     final temPastas = l.fluxoPastas.isNotEmpty;
     return [
@@ -878,7 +877,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       ] else ...[
         Tooltip(
           message:
-              'Edição integral e impressão completa: gerente do módulo ou administrativo. Exclusão: só gerente do módulo ou administrador do sistema.',
+              'Edição integral e impressão completa: gerente do módulo ou administrativo. '
+              'Exclusão: apenas administrador do sistema.',
           child:
               Icon(Icons.lock_outline, size: 20, color: Colors.grey.shade600),
         ),
