@@ -1036,7 +1036,15 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   @override
   Future<void> excluirLiminar(String id) async {
     try {
-      await _c.from(_tLim).delete().eq('id', id);
+      final res = await _c.from(_tLim).delete().eq('id', id).select('id');
+      final deleted = List<dynamic>.from(res as List<dynamic>);
+      if (deleted.isEmpty) {
+        throw StateError(
+          'A exclusão não foi aplicada no servidor (nenhuma linha removida). '
+          'Liminares judiciais: só administrador do sistema pode excluir. '
+          'Extrajudiciais: administrador ou quem cadastrou o registro.',
+        );
+      }
       await _reloadFromDb();
     } catch (e) {
       if (!_deveTentarModoOffline(e)) rethrow;
