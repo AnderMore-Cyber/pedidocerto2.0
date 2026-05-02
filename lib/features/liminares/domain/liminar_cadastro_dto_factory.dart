@@ -1,6 +1,7 @@
 import 'liminar_atendimento_item.dart';
 import 'liminar_faixa_etaria.dart';
 import 'liminar_models.dart';
+import 'paciente_classificacao_etaria_vinculo_liminar.dart';
 
 /// Monta [LiminarCadastroDto] a partir de uma [Liminar] já persistida (edições pontuais / inclusões).
 LiminarCadastroDto liminarCadastroDtoFromLiminar(
@@ -83,5 +84,8 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
     notificarAssessorParaInicioFluxo: false,
     assessorPastaDirecionadoUsuarioId: mapAss,
     pastasDefinirAssessorDepois: setDep,
+    pacientesClassEtariaPorPacienteId:
+        Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+            l.pacientesClassEtariaPorPacienteId),
   );
 }

@@ -12,6 +12,7 @@ import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_rules.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/sis_liminar_visibilidade.dart';
@@ -63,7 +64,20 @@ class SisLiminarDetalheScreen extends StatefulWidget {
 class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tab;
-  late final Future<LiminarPaciente?> _cargaPaciente;
+  late Future<List<LiminarPaciente>> _cargaPacientes;
+
+  Future<List<LiminarPaciente>> _carregarPacientesDaLiminar(Liminar? lim) async {
+    if (lim == null) return [];
+    final ids = lim.pacientesIdsEfetivos;
+    if (ids.isEmpty) return [];
+    final results =
+        await Future.wait(ids.map(widget.repo.pacienteLiminarPorId));
+    final out = <LiminarPaciente>[];
+    for (final p in results) {
+      if (p != null) out.add(p);
+    }
+    return out;
+  }
 
   /// Uma única instância por tela — evita reiniciar o [FutureBuilder] a cada
   /// [setState] (ex.: após [refreshLiminarCache]), que causava loading eterno
@@ -79,10 +93,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     _tab = TabController(length: 5, vsync: this);
     _cargaSetores = widget.repo.listarSetoresLiminar(apenasAtivos: true);
     final l0 = widget.repo.getById(widget.liminarId);
-    final pid = l0?.pacienteId;
-    _cargaPaciente = (pid != null && pid.isNotEmpty)
-        ? widget.repo.pacienteLiminarPorId(pid)
-        : Future<LiminarPaciente?>.value(null);
+    _cargaPacientes = _carregarPacientesDaLiminar(l0);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         await widget.repo.refreshLiminarCache(widget.liminarId);
@@ -114,6 +125,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         }
       }
       if (mounted) {
+        final l1 = widget.repo.getById(widget.liminarId);
+        _cargaPacientes = _carregarPacientesDaLiminar(l1);
         widget.onChanged();
         setState(() {});
       }
@@ -261,22 +274,24 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                           ),
                         ),
                       ],
-                      FutureBuilder<LiminarPaciente?>(
-                        future: _cargaPaciente,
+                      FutureBuilder<List<LiminarPaciente>>(
+                        future: _cargaPacientes,
                         builder: (context, snap) {
                           if (snap.connectionState != ConnectionState.done) {
                             return const SizedBox.shrink();
                           }
-                          final p = snap.data;
-                          if (p?.dataNascimento == null) {
+                          final lista = snap.data ?? const <LiminarPaciente>[];
+                          final algumDesalinhado = lista.any((p) {
+                            if (p.dataNascimento == null) return false;
+                            return liminarFaixaDesalinhadaComDataNascimento(
+                              dataNascimentoPaciente: p.dataNascimento!,
+                              faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
+                              dataRecebimentoLiminar: l.dataRecebimento,
+                            );
+                          });
+                          if (!algumDesalinhado) {
                             return const SizedBox.shrink();
                           }
-                          final des = liminarFaixaDesalinhadaComDataNascimento(
-                            dataNascimentoPaciente: p!.dataNascimento!,
-                            faixaEtariaPersistidaNaLiminar: l.faixaEtaria,
-                            dataRecebimentoLiminar: l.dataRecebimento,
-                          );
-                          if (!des) return const SizedBox.shrink();
                           return Material(
                             color: Colors.amber.shade50,
                             child: Padding(
@@ -290,9 +305,13 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
-                                      'do paciente, o esperado na data de recebimento seria outra classificação. '
-                                      'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
+                                      lista.length > 1
+                                          ? 'A faixa etária registrada nesta liminar pode estar incorreta para um ou mais pacientes: '
+                                              'com as datas de nascimento, o esperado na data de recebimento seria outra classificação. '
+                                              'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).'
+                                          : 'A faixa etária registrada nesta liminar pode estar incorreta: com a data de nascimento '
+                                              'do paciente, o esperado na data de recebimento seria outra classificação. '
+                                              'Revise o cadastro e corrija se necessário (novo registro ou ajuste futuro no processo).',
                                       style: TextStyle(
                                           fontSize: 12,
                                           height: 1.35,
@@ -462,57 +481,63 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                     ),
                                   ],
                                   const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      SelectableText(
-                                        l.nomePaciente,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14,
-                                          height: 1.2,
-                                        ),
-                                      ),
-                                      if (l.cpfCns != null &&
-                                          l.cpfCns!.trim().isNotEmpty)
-                                        SelectableText(
-                                          '· ${l.cpfCns}',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: Colors.grey.shade800,
+                                  FutureBuilder<List<LiminarPaciente>>(
+                                    future: _cargaPacientes,
+                                    builder: (context, snap) {
+                                      final ids = l.pacientesIdsEfetivos;
+                                      final carregando = snap.connectionState !=
+                                          ConnectionState.done;
+                                      final porId = <String, LiminarPaciente>{
+                                        for (final p in snap.data ?? [])
+                                          if (p.id.trim().isNotEmpty) p.id: p,
+                                      };
+
+                                      if (ids.isEmpty) {
+                                        if (l.nomePaciente.trim().isEmpty) {
+                                          return Text(
+                                            'Nenhum paciente vinculado.',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: Colors.grey.shade700,
+                                            ),
+                                          );
+                                        }
+                                        return _linhaPacienteEspelhoLiminar(
+                                            context, l);
+                                      }
+
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Text(
+                                            ids.length > 1
+                                                ? 'Pacientes'
+                                                : 'Paciente',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.grey.shade700,
+                                              letterSpacing: 0.2,
+                                            ),
                                           ),
-                                        ),
-                                      if (l.sexoPaciente == 'M' ||
-                                          l.sexoPaciente == 'F')
-                                        Chip(
-                                          avatar: Icon(
-                                            l.sexoPaciente == 'M'
-                                                ? Icons.male
-                                                : Icons.female,
-                                            size: 16,
-                                            color: l.sexoPaciente == 'M'
-                                                ? Colors.blue.shade800
-                                                : Colors.pink.shade700,
-                                          ),
-                                          label: Text(
-                                            l.sexoPaciente == 'M'
-                                                ? 'Masculino'
-                                                : 'Feminino',
-                                            style:
-                                                const TextStyle(fontSize: 12),
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                          materialTapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 4),
-                                          labelPadding:
-                                              const EdgeInsets.only(right: 6),
-                                        ),
-                                    ],
+                                          const SizedBox(height: 6),
+                                          for (var i = 0; i < ids.length; i++) ...[
+                                            _cartaoPacienteCabecalho(
+                                              context,
+                                              liminar: l,
+                                              pacienteId: ids[i],
+                                              paciente: porId[ids[i]],
+                                              ordem: i + 1,
+                                              total: ids.length,
+                                              carregando: carregando,
+                                            ),
+                                            if (i < ids.length - 1)
+                                              const SizedBox(height: 8),
+                                          ],
+                                        ],
+                                      );
+                                    },
                                   ),
                                   if (comarcaTxt.isNotEmpty ||
                                       varaTxt.isNotEmpty) ...[
@@ -671,6 +696,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   Future<void> _confirmarExcluirLiminar(BuildContext context, Liminar l) async {
     if (!usuarioPodeExcluirLiminarNoSisLiminar(
       usuario: widget.usuarioLogado,
+      liminar: l,
     )) {
       return;
     }
@@ -720,6 +746,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     const labelStyle = TextStyle(fontSize: 12);
     final podeExcluir = usuarioPodeExcluirLiminarNoSisLiminar(
       usuario: widget.usuarioLogado,
+      liminar: l,
     );
     final temPastas = l.fluxoPastas.isNotEmpty;
     return [
@@ -878,12 +905,208 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         Tooltip(
           message:
               'Edição integral e impressão completa: gerente do módulo ou administrativo. '
-              'Exclusão: apenas administrador do sistema.',
+              'Exclusão: administrador do sistema; em extrajudiciais, também quem realizou o cadastro.',
           child:
               Icon(Icons.lock_outline, size: 20, color: Colors.grey.shade600),
         ),
+        if (podeExcluir)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade800,
+              visualDensity: VisualDensity.compact,
+              padding: _paddingBotoesTopo,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => _confirmarExcluirLiminar(context, l),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Excluir', style: labelStyle),
+          ),
       ],
     ];
+  }
+
+  Widget _cartaoPacienteCabecalho(
+    BuildContext context, {
+    required Liminar liminar,
+    required String pacienteId,
+    required LiminarPaciente? paciente,
+    required int ordem,
+    required int total,
+    required bool carregando,
+  }) {
+    final cls = liminar.pacientesClassEtariaPorPacienteId[pacienteId] ??
+        (paciente != null
+            ? PacienteClassificacaoEtariaVinculoLiminar.inferir(
+                dataNascimento: paciente.dataNascimento,
+                dataReferencia: liminar.dataRecebimento,
+              )
+            : PacienteClassificacaoEtariaVinculoLiminar.adulto);
+    final nome = paciente?.nomeCompleto ??
+        (carregando ? 'Carregando paciente…' : 'Paciente não encontrado');
+    final subt = _subtituloDocsPacienteCabecalho(paciente, carregando);
+    final linha2 = paciente == null
+        ? subt
+        : '${paciente.sexo == 'M' ? 'Masculino' : 'Feminino'} · $subt';
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (total > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Paciente $ordem de $total',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SelectableText(
+                  nome,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    height: 1.2,
+                  ),
+                ),
+                _chipClassificacaoEtariaVinculo(cls),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SelectableText(
+              linha2,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey.shade800,
+                height: 1.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chipClassificacaoEtariaVinculo(
+      PacienteClassificacaoEtariaVinculoLiminar c) {
+    final isCrianca =
+        c == PacienteClassificacaoEtariaVinculoLiminar.crianca;
+    final color =
+        isCrianca ? Colors.deepPurple.shade700 : Colors.blueGrey.shade700;
+    return Chip(
+      avatar: Icon(
+        isCrianca ? Icons.child_care_outlined : Icons.person_outline,
+        size: 16,
+        color: color,
+      ),
+      label: Text(
+        c.labelPt,
+        style: TextStyle(fontSize: 12, color: color),
+      ),
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      labelPadding: const EdgeInsets.only(right: 6),
+      backgroundColor: color.withValues(alpha: 0.08),
+      side: BorderSide(color: color.withValues(alpha: 0.35)),
+    );
+  }
+
+  String _subtituloDocsPacienteCabecalho(
+      LiminarPaciente? paciente, bool carregando) {
+    if (paciente == null) {
+      return carregando ? '…' : '—';
+    }
+    final cpf = _formatarCpfCabecalheLiminar(paciente.cpfDigitos);
+    final cns = _formatarCnsCabecalheLiminar(paciente.cnsDigitos);
+    final parts = <String>[];
+    if (cpf != null) parts.add(cpf);
+    if (cns != null) parts.add('CNS $cns');
+    if (parts.isEmpty &&
+        paciente.cpfCns != null &&
+        paciente.cpfCns!.trim().isNotEmpty) {
+      parts.add(paciente.cpfCns!.trim());
+    }
+    if (parts.isEmpty) parts.add('sem CPF/CNS');
+    return parts.join(' · ');
+  }
+
+  String? _formatarCpfCabecalheLiminar(String? digitos) {
+    final d = digitos?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (d.length != 11) {
+      if (d.isEmpty) return null;
+      return d;
+    }
+    return '${d.substring(0, 3)}.${d.substring(3, 6)}.${d.substring(6, 9)}-${d.substring(9)}';
+  }
+
+  String? _formatarCnsCabecalheLiminar(String? digitos) {
+    final d = digitos?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (d.length != 15) {
+      if (d.isEmpty) return null;
+      return d;
+    }
+    return '${d.substring(0, 3)} ${d.substring(3, 7)} ${d.substring(7, 11)} ${d.substring(11)}';
+  }
+
+  Widget _linhaPacienteEspelhoLiminar(BuildContext context, Liminar l) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SelectableText(
+          l.nomePaciente,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            height: 1.2,
+          ),
+        ),
+        if (l.cpfCns != null && l.cpfCns!.trim().isNotEmpty)
+          SelectableText(
+            '· ${l.cpfCns}',
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.grey.shade800,
+            ),
+          ),
+        if (l.sexoPaciente == 'M' || l.sexoPaciente == 'F')
+          Chip(
+            avatar: Icon(
+              l.sexoPaciente == 'M' ? Icons.male : Icons.female,
+              size: 16,
+              color: l.sexoPaciente == 'M'
+                  ? Colors.blue.shade800
+                  : Colors.pink.shade700,
+            ),
+            label: Text(
+              l.sexoPaciente == 'M' ? 'Masculino' : 'Feminino',
+              style: const TextStyle(fontSize: 12),
+            ),
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            labelPadding: const EdgeInsets.only(right: 6),
+          ),
+      ],
+    );
   }
 
   Widget _badge(String t, Color c) {

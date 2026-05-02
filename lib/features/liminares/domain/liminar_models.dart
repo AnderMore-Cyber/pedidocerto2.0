@@ -1,4 +1,5 @@
 import 'liminar_atendimento_item.dart';
+import 'paciente_classificacao_etaria_vinculo_liminar.dart';
 import 'liminar_chat_interno.dart';
 import 'liminar_faixa_etaria.dart';
 import 'liminar_fluxo_pasta.dart';
@@ -354,6 +355,8 @@ class Liminar {
     this.registradoEm,
     this.registranteNome,
     this.registranteMatricula,
+    /// `public.liminares.created_by` — usuário que realizou o cadastro (RLS de exclusão em extrajudiciais).
+    this.cadastranteUsuarioId,
     this.dataRecebimentoAssessor,
     this.prazoFinal,
     this.documentoElaborado,
@@ -366,6 +369,7 @@ class Liminar {
     required this.situacaoAtual,
     this.categoriaRegistro = CategoriaRegistroLiminar.liminar,
     this.pacientesTodosIdsOrdenados = const [],
+    this.pacientesClassEtariaPorPacienteId = const {},
     this.dataProtocoloCumprimento,
     this.tipoCumprimento,
     this.numeroProtocolo,
@@ -434,6 +438,7 @@ class Liminar {
   final DateTime? registradoEm;
   final String? registranteNome;
   final String? registranteMatricula;
+  final String? cadastranteUsuarioId;
   DateTime? dataRecebimentoAssessor;
   final DateTime? prazoFinal;
 
@@ -452,6 +457,10 @@ class Liminar {
 
   /// Outros vínculos além da coluna espelho [pacienteId], na ordem gravada (`liminar_pacientes_lnk`).
   final List<String> pacientesTodosIdsOrdenados;
+
+  /// Classificação adulto/criança por paciente nesta liminar (`liminar_pacientes_lnk.classificacao_etaria`).
+  final Map<String, PacienteClassificacaoEtariaVinculoLiminar>
+      pacientesClassEtariaPorPacienteId;
 
   DateTime? dataProtocoloCumprimento;
   String? tipoCumprimento;
@@ -736,7 +745,11 @@ class LiminarCadastroDto {
     this.notificarAssessorParaInicioFluxo = false,
     this.assessorPastaDirecionadoUsuarioId = const {},
     this.pastasDefinirAssessorDepois = const {},
-  }) : pacientesTodosIdsOrdenados = pacientesTodosIdsOrdenados
+    Map<String, PacienteClassificacaoEtariaVinculoLiminar>?
+        pacientesClassEtariaPorPacienteId,
+  })  : pacientesClassEtariaPorPacienteId =
+            pacientesClassEtariaPorPacienteId ?? const {},
+        pacientesTodosIdsOrdenados = pacientesTodosIdsOrdenados
             .map((e) => e.trim())
             .where((e) => e.isNotEmpty)
             .toList() {
@@ -793,6 +806,10 @@ class LiminarCadastroDto {
 
   /// Pastas em que o usuário optou por definir o assessor depois (sem UUID nesta etapa).
   final Set<int> pastasDefinirAssessorDepois;
+
+  /// Adulto/criança por `paciente_id` alinhado a [pacientesTodosIdsOrdenados].
+  final Map<String, PacienteClassificacaoEtariaVinculoLiminar>
+      pacientesClassEtariaPorPacienteId;
 }
 
 /// Aplica escolhas de direcionamento do cadastro sobre trilhas já montadas (insert ou merge).
@@ -955,6 +972,7 @@ extension LiminarMutacaoLeve on Liminar {
       registradoEm: registradoEm,
       registranteNome: registranteNome,
       registranteMatricula: registranteMatricula,
+      cadastranteUsuarioId: cadastranteUsuarioId,
       dataRecebimentoAssessor: dataRecebimentoAssessor,
       prazoFinal: prazoFinal,
       documentoElaborado: documentoElaborado,
@@ -967,6 +985,9 @@ extension LiminarMutacaoLeve on Liminar {
       situacaoAtual: situacaoAtual,
       categoriaRegistro: categoriaRegistro,
       pacientesTodosIdsOrdenados: List<String>.from(pacientesTodosIdsOrdenados),
+      pacientesClassEtariaPorPacienteId:
+          Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+              pacientesClassEtariaPorPacienteId),
       dataProtocoloCumprimento: dataProtocoloCumprimento,
       tipoCumprimento: tipoCumprimento,
       numeroProtocolo: numeroProtocolo,
@@ -1028,6 +1049,7 @@ extension LiminarMutacaoLeve on Liminar {
       registradoEm: registradoEm,
       registranteNome: registranteNome,
       registranteMatricula: registranteMatricula,
+      cadastranteUsuarioId: cadastranteUsuarioId,
       dataRecebimentoAssessor: dataRecebimentoAssessor,
       prazoFinal: prazoFinal,
       documentoElaborado: documentoElaborado,
@@ -1040,6 +1062,9 @@ extension LiminarMutacaoLeve on Liminar {
       situacaoAtual: situacaoAtual,
       categoriaRegistro: categoriaRegistro,
       pacientesTodosIdsOrdenados: List<String>.from(pacientesTodosIdsOrdenados),
+      pacientesClassEtariaPorPacienteId:
+          Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+              pacientesClassEtariaPorPacienteId),
       dataProtocoloCumprimento: dataProtocoloCumprimento,
       tipoCumprimento: tipoCumprimento,
       numeroProtocolo: numeroProtocolo,

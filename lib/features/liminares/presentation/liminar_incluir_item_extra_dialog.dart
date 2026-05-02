@@ -7,6 +7,7 @@ import '../domain/liminar_atendimento_item.dart';
 import '../domain/liminar_cadastro_dto_factory.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/liminar_acolhimento_picker_dialog.dart';
 import 'widgets/liminar_busca_leito_dialog.dart';
@@ -302,6 +303,9 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
         notificarAssessorParaInicioFluxo: base.notificarAssessorParaInicioFluxo,
         assessorPastaDirecionadoUsuarioId: base.assessorPastaDirecionadoUsuarioId,
         pastasDefinirAssessorDepois: base.pastasDefinirAssessorDepois,
+        pacientesClassEtariaPorPacienteId:
+            Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+                base.pacientesClassEtariaPorPacienteId),
       );
 
       final pasta = pastaAssessoramentoDoItem(itemRefHistorico);

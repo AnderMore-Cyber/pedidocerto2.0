@@ -103,7 +103,94 @@ enum PastaAssessoramento {
   }
 }
 
+/// Destinatários do alerta «nova liminar nesta pasta»: só o assessor **direcionado** no cadastro.
+/// Quando a pasta está em «definir depois» ou sem UUID, usa [usuarioIdsQuandoSemAssessorDirecionado]
+/// (gerentes/alta gestão/admin jurídico — consultados no repositório).
+Set<String> destinatariosAlertaNovaLiminarNaPasta({
+  required PastaAssessoramento pasta,
+  required Map<int, String> assessorPastaDirecionadoUsuarioId,
+  required Set<int> pastasDefinirAssessorDepois,
+  required Set<String> usuarioIdsQuandoSemAssessorDirecionado,
+}) {
+  final u = <String>{};
+  final n = pasta.numero;
+  if (!pastasDefinirAssessorDepois.contains(n)) {
+    final id = assessorPastaDirecionadoUsuarioId[n]?.trim();
+    if (id != null && id.isNotEmpty) u.add(id);
+  }
+  if (u.isEmpty) {
+    u.addAll(usuarioIdsQuandoSemAssessorDirecionado);
+  }
+  return u;
+}
+
+/// Quem recebe alerta quando o assessor envia ao setor: responsáveis citados ou todo o vínculo do setor na pasta.
+List<String> destinatariosAlertaEnvioAssessorAoSetor({
+  required bool visivelTodoSetor,
+  required List<String> destinatariosExplicitosIds,
+  required List<String> responsaveisSetorIds,
+  required List<String> assessoresPastaIds,
+}) {
+  final out = <String>{};
+  if (visivelTodoSetor) {
+    for (final id in responsaveisSetorIds) {
+      final t = id.trim();
+      if (t.isNotEmpty) out.add(t);
+    }
+    for (final id in assessoresPastaIds) {
+      final t = id.trim();
+      if (t.isNotEmpty) out.add(t);
+    }
+  } else {
+    for (final id in destinatariosExplicitosIds) {
+      final t = id.trim();
+      if (t.isNotEmpty) out.add(t);
+    }
+  }
+  return out.toList();
+}
+
+/// Linhas para `insert` em `liminar_alertas` — assessor encaminhou ao setor responsável.
+List<Map<String, dynamic>> liminarAlertasEnvioAssessorAoSetorSupabaseRows({
+  required String liminarId,
+  required PastaAssessoramento pasta,
+  required String refIdentificacaoLiminar,
+  required String nomePaciente,
+  required NaturezaLiminar natureza,
+  required String setorSigla,
+  required List<String> destinatariosUsuarioIds,
+}) {
+  if (destinatariosUsuarioIds.isEmpty) return [];
+  final extrajudicial = natureza == NaturezaLiminar.extrajudicial;
+  final prefixoTitulo = extrajudicial ? '[EXTRAJUDICIAL] ' : '';
+  final prefixoMsg =
+      extrajudicial ? 'IMPORTANTE — Liminar EXTRAJUDICIAL (sem processo judicial CNJ). ' : '';
+  final sig = setorSigla.trim();
+  final titulo =
+      '$prefixoTitulo${pasta.tipoBadge}: encaminhamento ao setor ($sig)';
+  final msg = '$prefixoMsg'
+      'O assessor da pasta (${pasta.tituloAmigavel}) enviou dados ao setor $sig. '
+      'Referência: ${refIdentificacaoLiminar.trim()} · Paciente: ${nomePaciente.trim()}. '
+      'Abra a liminar na aba «Fluxo e trâmites das pastas».';
+  return [
+    for (final raw in destinatariosUsuarioIds.toSet())
+      if (raw.trim().isNotEmpty)
+        <String, dynamic>{
+          'liminar_id': liminarId,
+          'tipo_badge': pasta.tipoBadge,
+          'titulo': titulo,
+          'mensagem': msg,
+          'lido': false,
+          'usuario_destino_id': raw.trim(),
+        },
+  ];
+}
+
 /// Assessores da pasta e responsáveis pelos setores vinculados a [p] (`usuarios.id`).
+///
+/// **Legado:** notificações passavam a incluir todos os assessores do setor na pasta.
+/// Preferir [destinatariosAlertaNovaLiminarNaPasta] com assessor direcionado no cadastro.
+@Deprecated('Use destinatariosAlertaNovaLiminarNaPasta / assessor na trilha.')
 Set<String> usuarioIdsNotificacaoPasta(
   PastaAssessoramento p,
   List<LiminarSetor> setores,
@@ -276,6 +363,9 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   required Set<PastaAssessoramento> pastas,
   List<LiminarSetor> setores = const [],
   LiminarCadastroDto? dtoResumoObjeto,
+  required Map<int, String> assessorPastaDirecionadoUsuarioId,
+  required Set<int> pastasDefinirAssessorDepois,
+  required Set<String> usuarioIdsQuandoSemAssessorDirecionado,
 }) {
   if (pastas.isEmpty) return [];
   final out = <Map<String, dynamic>>[];
@@ -295,16 +385,19 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
       ),
       'lido': false,
     };
-    final uids = usuarioIdsNotificacaoPasta(p, setores);
-    if (uids.isEmpty) {
-      out.add(base);
-    } else {
-      for (final uid in uids) {
-        out.add({
-          ...base,
-          'usuario_destino_id': uid,
-        });
-      }
+    final uids = destinatariosAlertaNovaLiminarNaPasta(
+      pasta: p,
+      assessorPastaDirecionadoUsuarioId: assessorPastaDirecionadoUsuarioId,
+      pastasDefinirAssessorDepois: pastasDefinirAssessorDepois,
+      usuarioIdsQuandoSemAssessorDirecionado: usuarioIdsQuandoSemAssessorDirecionado,
+    );
+    for (final uid in uids) {
+      final t = uid.trim();
+      if (t.isEmpty) continue;
+      out.add({
+        ...base,
+        'usuario_destino_id': t,
+      });
     }
   }
   return out;
@@ -318,7 +411,8 @@ List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRow
   required String nomePaciente,
   required String itemResumo,
   required String usuarioTransferiuNome,
-  required List<LiminarSetor> setores,
+  String? assessorPastaDestinoUsuarioId,
+  required Set<String> usuarioIdsQuandoSemAssessorDirecionado,
 }) {
   final titulo = 'Competência transferida · ${pastaDestino.tipoBadge}';
   final msg =
@@ -331,16 +425,17 @@ List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRow
     'mensagem': msg,
     'lido': false,
   };
-  final uids = usuarioIdsNotificacaoPasta(pastaDestino, setores);
-  if (uids.isEmpty) {
-    return [base];
-  }
+  final uids = <String>{};
+  final aid = assessorPastaDestinoUsuarioId?.trim();
+  if (aid != null && aid.isNotEmpty) uids.add(aid);
+  if (uids.isEmpty) uids.addAll(usuarioIdsQuandoSemAssessorDirecionado);
   return [
     for (final uid in uids)
-      <String, dynamic>{
-        ...base,
-        'usuario_destino_id': uid,
-      },
+      if (uid.trim().isNotEmpty)
+        <String, dynamic>{
+          ...base,
+          'usuario_destino_id': uid.trim(),
+        },
   ];
 }
 

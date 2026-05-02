@@ -8,6 +8,7 @@ import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 
 DateTime? _parseTs(dynamic v) {
   if (v == null) return null;
@@ -455,6 +456,8 @@ List<HistoricoAlteracaoLiminar> _historicoOuSintese(Map<String, dynamic> row) {
 Liminar liminarFromSupabaseRow(
   Map<String, dynamic> row, {
   List<String> pacientesTodosIdsOrdenados = const [],
+  Map<String, PacienteClassificacaoEtariaVinculoLiminar>
+      pacientesClassEtariaPorPacienteId = const {},
 }) {
   final id = row['id']?.toString() ?? '';
   final assessorId = row['assessor_juridico_id']?.toString() ?? '';
@@ -507,6 +510,7 @@ Liminar liminarFromSupabaseRow(
     registradoEm: _parseTs(row['registrado_em']),
     registranteNome: row['registrante_nome']?.toString(),
     registranteMatricula: row['registrante_matricula']?.toString(),
+    cadastranteUsuarioId: _uuidOuNull(row['created_by']),
     dataRecebimentoAssessor: _parseTs(row['data_recebimento_assessor']),
     prazoFinal: _parseTs(row['prazo_final']),
     documentoElaborado: row['documento_elaborado']?.toString(),
@@ -524,6 +528,7 @@ Liminar liminarFromSupabaseRow(
     pacientesTodosIdsOrdenados: pacientesTodosIdsOrdenados.isEmpty
         ? (rawPacId != null && rawPacId.isNotEmpty ? [rawPacId] : <String>[])
         : pacientesTodosIdsOrdenados,
+    pacientesClassEtariaPorPacienteId: pacientesClassEtariaPorPacienteId,
     dataProtocoloCumprimento: _parseTs(row['data_protocolo_cumprimento']),
     tipoCumprimento: row['tipo_cumprimento']?.toString(),
     numeroProtocolo: row['numero_protocolo']?.toString(),

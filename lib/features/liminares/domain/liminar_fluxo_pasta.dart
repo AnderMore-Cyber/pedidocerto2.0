@@ -560,14 +560,29 @@ String _desfechoPacienteLegendaPt(String? cod) {
   return c;
 }
 
+/// Destinatários com perfil de «assessor da pasta» na trilha: UUID direcionado ou fallback (gerência).
+Set<String> destinatariosAlertaAssessorNaTrilhaOuFallback({
+  required LiminarTrilhaPasta trilha,
+  required Set<String> usuarioIdsQuandoSemAssessorDirecionado,
+}) {
+  final u = <String>{};
+  if (!trilha.definirAssessorPastaDepois) {
+    final id = trilha.assessorDirecionadoUsuarioId?.trim();
+    if (id != null && id.isNotEmpty) u.add(id);
+  }
+  if (u.isEmpty) u.addAll(usuarioIdsQuandoSemAssessorDirecionado);
+  return u;
+}
+
 /// Linhas para `insert` em `public.liminar_alertas` quando o setor confirma ter informado o assessor da pasta (após alta/óbito).
 List<Map<String, dynamic>> liminarAlertasInformouAssessorPastaSupabaseRows({
   required String liminarId,
   required LiminarTrilhaPasta trilha,
   required String processoSigadoc,
   required String nomePaciente,
-  required List<LiminarSetor> setores,
+  required Set<String> destinatariosUsuarioIds,
 }) {
+  if (destinatariosUsuarioIds.isEmpty) return [];
   final p = trilha.pasta;
   final titulo = '${p.tipoBadge}: assessor informado — $processoSigadoc';
   final mensagem =
@@ -581,16 +596,13 @@ List<Map<String, dynamic>> liminarAlertasInformouAssessorPastaSupabaseRows({
     'mensagem': mensagem,
     'lido': false,
   };
-  final uids = usuarioIdsNotificacaoPasta(p, setores);
-  if (uids.isEmpty) {
-    return [base];
-  }
   return [
-    for (final uid in uids)
-      <String, dynamic>{
-        ...base,
-        'usuario_destino_id': uid,
-      },
+    for (final uid in destinatariosUsuarioIds)
+      if (uid.trim().isNotEmpty)
+        <String, dynamic>{
+          ...base,
+          'usuario_destino_id': uid.trim(),
+        },
   ];
 }
 

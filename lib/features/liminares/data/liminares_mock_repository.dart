@@ -7,6 +7,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_alertas_visibilidade.dart';
@@ -564,6 +565,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       pacienteId: pac.id,
       categoriaRegistro: dto.categoriaRegistro,
       pacientesTodosIdsOrdenados: List<String>.from(ids),
+      pacientesClassEtariaPorPacienteId:
+          Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+              dto.pacientesClassEtariaPorPacienteId),
       representante: opt(dto.representante),
       componente: opt(dto.componente),
       especialidade: resEsp.isEmpty ? '—' : resEsp,
@@ -602,6 +606,10 @@ class LiminaresMockRepository implements LiminaresRepository {
       registradoEm: dto.registradoEm,
       registranteNome: dto.registranteNome.trim(),
       registranteMatricula: dto.registranteMatricula.trim(),
+      cadastranteUsuarioId:
+          (operadorId != null && operadorId.trim().isNotEmpty)
+              ? operadorId.trim()
+              : null,
       dataRecebimentoAssessor: null,
       prazoFinal: prazo,
       documentoElaborado: null,
@@ -647,40 +655,40 @@ class LiminaresMockRepository implements LiminaresRepository {
       );
     }
     if (!pre) {
-    final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
-    final nomePacienteAlerta = nomeLista;
-    var seq = 0;
-    for (final p in pastasCad) {
-      final uids = usuarioIdsNotificacaoPasta(p, setoresAlerta);
-      void ins({String? dest}) {
-        _alertas.insert(
-          0,
-          AlertaLiminar(
-            id: 'al-${p.tipoBadge}-$id-${seq++}',
-            tipoBadge: p.tipoBadge,
-            titulo: p.tituloAlertaNovoCadastro(),
-            mensagem: p.mensagemAlertaNovoCadastro(
-              refIdentificacaoLiminar: refFluxo,
-              nomePaciente: nomePacienteAlerta,
-              setores: setoresAlerta,
-              objetoNestaCompetencia:
-                  resumoObjetosPedidosNaCadastroDto(dto, p),
-            ),
-            criadoEm: agoraCad,
-            liminarId: id,
-            destinatarioUsuarioId: dest,
-          ),
+      final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
+      final nomePacienteAlerta = nomeLista;
+      var seq = 0;
+      const fallbackCadastro = <String>{};
+      for (final pasta in pastasCad) {
+        final uids = destinatariosAlertaNovaLiminarNaPasta(
+          pasta: pasta,
+          assessorPastaDirecionadoUsuarioId: dto.assessorPastaDirecionadoUsuarioId,
+          pastasDefinirAssessorDepois: dto.pastasDefinirAssessorDepois,
+          usuarioIdsQuandoSemAssessorDirecionado: fallbackCadastro,
         );
-      }
-
-      if (uids.isEmpty) {
-        ins();
-      } else {
         for (final uid in uids) {
-          ins(dest: uid);
+          final t = uid.trim();
+          if (t.isEmpty) continue;
+          _alertas.insert(
+            0,
+            AlertaLiminar(
+              id: 'al-${pasta.tipoBadge}-$id-${seq++}',
+              tipoBadge: pasta.tipoBadge,
+              titulo: pasta.tituloAlertaNovoCadastro(),
+              mensagem: pasta.mensagemAlertaNovoCadastro(
+                refIdentificacaoLiminar: refFluxo,
+                nomePaciente: nomePacienteAlerta,
+                setores: setoresAlerta,
+                objetoNestaCompetencia:
+                    resumoObjetosPedidosNaCadastroDto(dto, pasta),
+              ),
+              criadoEm: agoraCad,
+              liminarId: id,
+              destinatarioUsuarioId: t,
+            ),
+          );
         }
       }
-    }
     }
     _items.insert(0, l);
     _syncStatuses();
@@ -789,6 +797,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       pacienteId: pac.id,
       categoriaRegistro: dto.categoriaRegistro,
       pacientesTodosIdsOrdenados: List<String>.from(dto.pacientesTodosIdsOrdenados),
+      pacientesClassEtariaPorPacienteId:
+          Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+              dto.pacientesClassEtariaPorPacienteId),
       representante: opt(dto.representante),
       componente: opt(dto.componente),
       especialidade: resEsp.isEmpty ? '—' : resEsp,
@@ -823,6 +834,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       registradoEm: antiga.registradoEm,
       registranteNome: antiga.registranteNome,
       registranteMatricula: antiga.registranteMatricula,
+      cadastranteUsuarioId: antiga.cadastranteUsuarioId,
       dataRecebimentoAssessor: antiga.dataRecebimentoAssessor,
       prazoFinal: prazo,
       documentoElaborado: antiga.documentoElaborado,
@@ -1657,21 +1669,17 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     if (dto.acao == AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho) {
-      final setoresInf = await listarSetoresLiminar(apenasAtivos: true);
-      final uids = usuarioIdsNotificacaoPasta(trilha.pasta, setoresInf);
-      if (uids.isEmpty) {
-        _alertas.insert(
-          0,
-          liminarAlertaInformouAssessorPastaInMemory(
-            liminarId: l.id,
-            trilha: trilha,
-            processoSigadoc: l.processoSigadoc,
-            nomePaciente: l.nomePaciente,
-            criadoEm: agora,
-          ),
-        );
+      const fallbackInf = <String>{};
+      final destInf = destinatariosAlertaAssessorNaTrilhaOuFallback(
+        trilha: trilha,
+        usuarioIdsQuandoSemAssessorDirecionado: fallbackInf,
+      );
+      if (destInf.isEmpty) {
+        // Sem assessor direcionado e sem fallback mock — não gera alerta «broadcast».
       } else {
-        for (final uid in uids) {
+        for (final uid in destInf) {
+          final t = uid.trim();
+          if (t.isEmpty) continue;
           _alertas.insert(
             0,
             liminarAlertaInformouAssessorPastaInMemory(
@@ -1680,7 +1688,7 @@ class LiminaresMockRepository implements LiminaresRepository {
               processoSigadoc: l.processoSigadoc,
               nomePaciente: l.nomePaciente,
               criadoEm: agora,
-              destinatarioUsuarioId: uid,
+              destinatarioUsuarioId: t,
             ),
           );
         }
@@ -1945,6 +1953,47 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     l.situacaoAtual = 'Trâmite · Pasta ${dto.pastaNumero} · aguardando setor';
+    var destinatarios = destinatariosAlertaEnvioAssessorAoSetor(
+      visivelTodoSetor: destino.visivelTodos,
+      destinatariosExplicitosIds: destino.destinatarioIds,
+      responsaveisSetorIds: setorPasta?.responsaveisSetorUsuarioIds ?? const [],
+      assessoresPastaIds: setorPasta?.assessoresPastaUsuarioIds ?? const [],
+    );
+    final refLimEnvio = l.processoJudicial.trim().isNotEmpty
+        ? l.processoJudicial.trim()
+        : l.nomePaciente.trim();
+    final siglaSetor = setorPasta?.sigla.trim().isNotEmpty == true
+        ? setorPasta!.sigla.trim()
+        : trilha.pasta.setorEncaminhamentoResolvido(setores);
+    final natureza = NaturezaLiminar.fromDb(l.natureza);
+    final extrajudicial = natureza == NaturezaLiminar.extrajudicial;
+    final prefixoTitulo = extrajudicial ? '[EXTRAJUDICIAL] ' : '';
+    final prefixoMsg = extrajudicial
+        ? 'IMPORTANTE — Liminar EXTRAJUDICIAL (sem processo judicial CNJ). '
+        : '';
+    final tituloAl =
+        '$prefixoTitulo${trilha.pasta.tipoBadge}: encaminhamento ao setor ($siglaSetor)';
+    final msgAl = '$prefixoMsg'
+        'O assessor da pasta (${trilha.pasta.tituloAmigavel}) enviou dados ao setor $siglaSetor. '
+        'Referência: $refLimEnvio · Paciente: ${l.nomePaciente.trim()}. '
+        'Abra a liminar na aba «Fluxo e trâmites das pastas».';
+    var seqAl = 0;
+    for (final raw in destinatarios) {
+      final uDest = raw.trim();
+      if (uDest.isEmpty) continue;
+      _alertas.insert(
+        0,
+        AlertaLiminar(
+          id: 'al-envset-${l.id}-${dto.pastaNumero}-${seqAl++}-${agoraFim.millisecondsSinceEpoch}',
+          tipoBadge: trilha.pasta.tipoBadge,
+          titulo: tituloAl,
+          mensagem: msgAl,
+          criadoEm: agoraFim,
+          liminarId: l.id,
+          destinatarioUsuarioId: uDest,
+        ),
+      );
+    }
     _syncStatuses();
     _notify();
   }
@@ -2110,11 +2159,28 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     l2.situacaoGeral = situacaoGeralAgregadaDasPastas(l2.fluxoPastas);
-    final setoresTx = await listarSetoresLiminar(apenasAtivos: true);
+    LiminarTrilhaPasta? trilhaDest;
+    for (final t in l2.fluxoPastas) {
+      if (t.pasta.numero == destEnum.numero) {
+        trilhaDest = t;
+        break;
+      }
+    }
+    var definirDepoisTx = false;
+    String? aidTx;
+    if (trilhaDest != null) {
+      definirDepoisTx = trilhaDest.definirAssessorPastaDepois;
+      aidTx = trilhaDest.assessorDirecionadoUsuarioId?.trim();
+    }
+    const fallbackTx = <String>{};
+    final uidsTx = <String>{};
+    if (!definirDepoisTx && aidTx != null && aidTx.isNotEmpty) {
+      uidsTx.add(aidTx);
+    }
+    if (uidsTx.isEmpty) uidsTx.addAll(fallbackTx);
     final refLim = l2.processoJudicial.trim().isNotEmpty
         ? l2.processoJudicial.trim()
         : l2.nomePaciente.trim();
-    final uidsTx = usuarioIdsNotificacaoPasta(destEnum, setoresTx);
     void insTx({String? dest}) {
       _alertas.insert(
         0,
@@ -2134,7 +2200,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     }
 
     if (uidsTx.isEmpty) {
-      insTx();
+      // Sem destinatário específico no mock.
     } else {
       for (final uid in uidsTx) {
         insTx(dest: uid);
@@ -2235,6 +2301,10 @@ Liminar _liminarEspelhoPacienteMock(Liminar l, LiminarPaciente p) {
     pacienteId: p.id,
     categoriaRegistro: l.categoriaRegistro,
     pacientesTodosIdsOrdenados: List<String>.from(l.pacientesTodosIdsOrdenados),
+    pacientesClassEtariaPorPacienteId:
+        Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+            l.pacientesClassEtariaPorPacienteId),
+    cadastranteUsuarioId: l.cadastranteUsuarioId,
     representante: l.representante,
     componente: l.componente,
     especialidade: l.especialidade,

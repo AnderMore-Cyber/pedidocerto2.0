@@ -14,6 +14,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_chat_interno.dart';
@@ -147,31 +148,48 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     _notify();
   }
 
-  Future<Map<String, List<String>>> _pacientesLiminarPorConjuntoIds(Set<String> liminarIds) async {
+  Future<Map<String, PacientesLiminarLinksSnapshot>> _pacientesLiminarPorConjuntoIds(
+      Set<String> liminarIds,) async {
     if (liminarIds.isEmpty) return {};
     final res = await _c
         .from(_tPacLnk)
-        .select('liminar_id,paciente_id,ordem')
+        .select('liminar_id,paciente_id,ordem,classificacao_etaria')
         .inFilter('liminar_id', liminarIds.toList());
     final list = res as List<dynamic>;
-    final tmp = <String, List<(int, String)>>{};
+    final tmp = <String, List<(int, String, PacienteClassificacaoEtariaVinculoLiminar)>>{};
     for (final e in list) {
       final r = Map<String, dynamic>.from(e as Map);
       final lid = r['liminar_id']?.toString() ?? '';
       final pid = r['paciente_id']?.toString() ?? '';
       if (lid.isEmpty || pid.isEmpty) continue;
       final o = int.tryParse(r['ordem']?.toString() ?? '0') ?? 0;
-      tmp.putIfAbsent(lid, () => []).add((o, pid));
+      final cls = PacienteClassificacaoEtariaVinculoLiminar.fromDb(
+        r['classificacao_etaria']?.toString(),
+      );
+      tmp.putIfAbsent(lid, () => []).add((o, pid, cls));
     }
-    final out = <String, List<String>>{};
+    final out = <String, PacientesLiminarLinksSnapshot>{};
     for (final e in tmp.entries) {
       e.value.sort((a, b) => a.$1.compareTo(b.$1));
-      out[e.key] = [for (final x in e.value) x.$2];
+      final ids = <String>[];
+      final clsMap = <String, PacienteClassificacaoEtariaVinculoLiminar>{};
+      for (final x in e.value) {
+        ids.add(x.$2);
+        clsMap[x.$2] = x.$3;
+      }
+      out[e.key] = PacientesLiminarLinksSnapshot(
+        idsOrdenados: ids,
+        classEtariaPorPacienteId: clsMap,
+      );
     }
     return out;
   }
 
-  Future<void> _persistLinksPacientes(String liminarId, List<String> pacienteIdsOrdenados) async {
+  Future<void> _persistLinksPacientes(
+    String liminarId,
+    List<String> pacienteIdsOrdenados,
+    Map<String, PacienteClassificacaoEtariaVinculoLiminar> classPorPaciente,
+  ) async {
     final limpo = pacienteIdsOrdenados.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     await _c.from(_tPacLnk).delete().eq('liminar_id', liminarId);
     if (limpo.isEmpty) return;
@@ -181,9 +199,30 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           'liminar_id': liminarId,
           'paciente_id': limpo[i],
           'ordem': i,
+          'classificacao_etaria':
+              (classPorPaciente[limpo[i]] ?? PacienteClassificacaoEtariaVinculoLiminar.adulto)
+                  .dbValue,
         },
     ];
     await _c.from(_tPacLnk).insert(rows);
+  }
+
+  Future<Set<String>> _usuarioIdsVisaoAmplaAlertasSisLiminar() async {
+    try {
+      final res = await _c.from('usuarios').select('id').or(
+            'sis_liminar_gerente_modulo.eq.true,sis_liminar_alta_gestao_modulo.eq.true,admin_modulo_juridica.eq.true',
+          );
+      final list = res as List<dynamic>;
+      final out = <String>{};
+      for (final e in list) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final id = m['id']?.toString() ?? '';
+        if (id.isNotEmpty) out.add(id);
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
   }
 
   Future<String> _nomesPacientesListaOrdenada(List<String> idsOrdenados) async {
@@ -211,7 +250,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     _rawLiminares = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
 
-    Map<String, List<String>> lnkPor = {};
+    Map<String, PacientesLiminarLinksSnapshot> lnkPor = {};
     try {
       lnkPor = await _pacientesLiminarPorConjuntoIds(ids);
     } catch (e, st) {
@@ -223,8 +262,14 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
     _items = [
       for (final row in _rawLiminares)
-        liminarFromSupabaseRow(row,
-            pacientesTodosIdsOrdenados: lnkPor[row['id']?.toString() ?? ''] ?? const []),
+        liminarFromSupabaseRow(
+          row,
+          pacientesTodosIdsOrdenados:
+              lnkPor[row['id']?.toString() ?? '']?.idsOrdenados ?? const [],
+          pacientesClassEtariaPorPacienteId:
+              lnkPor[row['id']?.toString() ?? '']?.classEtariaPorPacienteId ??
+                  const {},
+        ),
     ];
     _syncStatuses();
 
@@ -251,9 +296,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final row = await _c.from(_tLim).select().eq('id', id).maybeSingle();
     if (row == null) return;
     final map = Map<String, dynamic>.from(row as Map);
-    final ord = (await _pacientesLiminarPorConjuntoIds({id}))[id];
-    final lim =
-        liminarFromSupabaseRow(map, pacientesTodosIdsOrdenados: ord ?? const []);
+    final snap = (await _pacientesLiminarPorConjuntoIds({id}))[id];
+    final lim = liminarFromSupabaseRow(
+      map,
+      pacientesTodosIdsOrdenados: snap?.idsOrdenados ?? const [],
+      pacientesClassEtariaPorPacienteId:
+          snap?.classEtariaPorPacienteId ?? const {},
+    );
     final i = _items.indexWhere((e) => e.id == id);
     if (i >= 0) {
       _items[i] = lim;
@@ -853,7 +902,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (id == null || id.isEmpty) {
       throw Exception('Resposta sem id ao cadastrar liminar.');
     }
-    await _persistLinksPacientes(id, ids);
+    await _persistLinksPacientes(id, ids, dto.pacientesClassEtariaPorPacienteId);
     if (!pre && dto.notificarAssessorParaInicioFluxo) {
       final refFluxo = dto.processoJudicial.trim().isNotEmpty
           ? 'CNJ ${dto.processoJudicial.trim()}'
@@ -877,6 +926,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       final setoresAlerta = await listarSetoresLiminar(apenasAtivos: true);
       final refPastas =
           dto.processoJudicial.trim().isNotEmpty ? dto.processoJudicial.trim() : nomeLista;
+      final idsFallback = await _usuarioIdsVisaoAmplaAlertasSisLiminar();
       final alertasPastas = liminarAlertasPastasAssessoramentoSupabaseRows(
         liminarId: id,
         refIdentificacaoLiminar: refPastas,
@@ -884,6 +934,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         pastas: pastas,
         setores: setoresAlerta,
         dtoResumoObjeto: dto,
+        assessorPastaDirecionadoUsuarioId: dto.assessorPastaDirecionadoUsuarioId,
+        pastasDefinirAssessorDepois: dto.pastasDefinirAssessorDepois,
+        usuarioIdsQuandoSemAssessorDirecionado: idsFallback,
       );
       if (alertasPastas.isNotEmpty) {
         await _c.from(_tAlert).insert(alertasPastas);
@@ -971,7 +1024,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     );
 
     await _c.from(_tLim).update(row).eq('id', liminarId);
-    await _persistLinksPacientes(liminarId, dto.pacientesTodosIdsOrdenados);
+    await _persistLinksPacientes(
+      liminarId,
+      dto.pacientesTodosIdsOrdenados,
+      dto.pacientesClassEtariaPorPacienteId,
+    );
     await _reloadFromDb();
     _notify();
   }
@@ -1888,13 +1945,17 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           'Fluxo operacional · Pasta ${dto.pastaNumero} · ${labelAcaoOperacional(dto.acao)}',
     }).eq('id', dto.liminarId);
     if (dto.acao == AcaoOperacionalTrilhaPasta.vagaInformarAssessorDesfecho) {
-      final setoresInf = await listarSetoresLiminar(apenasAtivos: true);
+      final fb = await _usuarioIdsVisaoAmplaAlertasSisLiminar();
+      final destInf = destinatariosAlertaAssessorNaTrilhaOuFallback(
+        trilha: trilha,
+        usuarioIdsQuandoSemAssessorDirecionado: fb,
+      );
       final rowsInf = liminarAlertasInformouAssessorPastaSupabaseRows(
         liminarId: l.id,
         trilha: trilha,
         processoSigadoc: l.processoSigadoc,
         nomePaciente: l.nomePaciente,
-        setores: setoresInf,
+        destinatariosUsuarioIds: destInf,
       );
       if (rowsInf.isNotEmpty) {
         await _c.from(_tAlert).insert(rowsInf);
@@ -2182,6 +2243,37 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'situacao_geral': l.situacaoGeral.dbValue,
       'situacao_atual': 'Trâmite · Pasta ${dto.pastaNumero} · aguardando setor',
     }).eq('id', dto.liminarId);
+    try {
+      final fb = await _usuarioIdsVisaoAmplaAlertasSisLiminar();
+      var destinatarios = destinatariosAlertaEnvioAssessorAoSetor(
+        visivelTodoSetor: destino.visivelTodos,
+        destinatariosExplicitosIds: destino.destinatarioIds,
+        responsaveisSetorIds:
+            setorPasta?.responsaveisSetorUsuarioIds ?? const [],
+        assessoresPastaIds: setorPasta?.assessoresPastaUsuarioIds ?? const [],
+      );
+      if (destinatarios.isEmpty) {
+        destinatarios = fb.toList();
+      }
+      final refLim = l.processoJudicial.trim().isNotEmpty
+          ? l.processoJudicial.trim()
+          : l.nomePaciente.trim();
+      final siglaSetor = setorPasta?.sigla.trim().isNotEmpty == true
+          ? setorPasta!.sigla.trim()
+          : trilha.pasta.setorEncaminhamentoResolvido(setores);
+      final rowsEnvio = liminarAlertasEnvioAssessorAoSetorSupabaseRows(
+        liminarId: dto.liminarId,
+        pasta: trilha.pasta,
+        refIdentificacaoLiminar: refLim,
+        nomePaciente: l.nomePaciente,
+        natureza: NaturezaLiminar.fromDb(l.natureza),
+        setorSigla: siglaSetor,
+        destinatariosUsuarioIds: destinatarios,
+      );
+      if (rowsEnvio.isNotEmpty) {
+        await _c.from(_tAlert).insert(rowsEnvio);
+      }
+    } catch (_) {}
     await _reloadFromDb();
     _notify();
   }
@@ -2373,7 +2465,20 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'situacao_geral': l.situacaoGeral.dbValue,
     }).eq('id', liminarId);
     try {
-      final setoresTx = await listarSetoresLiminar(apenasAtivos: true);
+      final fb = await _usuarioIdsVisaoAmplaAlertasSisLiminar();
+      LiminarTrilhaPasta? trilhaDest;
+      for (final t in l.fluxoPastas) {
+        if (t.pasta.numero == destEnum.numero) {
+          trilhaDest = t;
+          break;
+        }
+      }
+      var definirDepois = false;
+      String? aid;
+      if (trilhaDest != null) {
+        definirDepois = trilhaDest.definirAssessorPastaDepois;
+        aid = trilhaDest.assessorDirecionadoUsuarioId?.trim();
+      }
       final refLim = l.processoJudicial.trim().isNotEmpty
           ? l.processoJudicial.trim()
           : l.nomePaciente.trim();
@@ -2384,7 +2489,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         nomePaciente: l.nomePaciente,
         itemResumo: novoItem.displayLabel,
         usuarioTransferiuNome: usuarioNome.trim(),
-        setores: setoresTx,
+        assessorPastaDestinoUsuarioId:
+            (!definirDepois && aid != null && aid.isNotEmpty) ? aid : null,
+        usuarioIdsQuandoSemAssessorDirecionado: fb,
       );
       if (txRows.isNotEmpty) {
         await _c.from(_tAlert).insert(txRows);

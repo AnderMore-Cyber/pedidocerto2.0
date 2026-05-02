@@ -56,11 +56,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   static final _moeda =
       NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
-  /// Exclusão: apenas administrador global do sistema (alinhado ao RLS em `liminares`).
-  bool get _podeExcluirLiminar => usuarioPodeExcluirLiminarNoSisLiminar(
-        usuario: widget.usuarioLogado,
-      );
-
   @override
   void dispose() {
     _filtroProcessoJudicial.dispose();
@@ -189,7 +184,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   }
 
   Future<void> _confirmarExcluirLiminar(Liminar l) async {
-    if (!_podeExcluirLiminar) return;
+    if (!usuarioPodeExcluirLiminarNoSisLiminar(
+          usuario: widget.usuarioLogado,
+          liminar: l,
+        )) {
+      return;
+    }
     final idProc = _cnjExibicao(l) != '—'
         ? _cnjExibicao(l)
         : l.processoSigadoc;
@@ -334,10 +334,16 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           tooltip: 'Abrir',
           onPressed: () => widget.onAbrirLiminar(l.id),
         ),
-        if (_podeExcluirLiminar)
+        if (usuarioPodeExcluirLiminarNoSisLiminar(
+              usuario: widget.usuarioLogado,
+              liminar: l,
+            ))
           IconButton(
             icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade700),
-            tooltip: 'Excluir (apenas administrador do sistema)',
+            tooltip:
+                NaturezaLiminar.fromDb(l.natureza) == NaturezaLiminar.extrajudicial
+                    ? 'Excluir (cadastrante ou administrador do sistema)'
+                    : 'Excluir (apenas administrador do sistema)',
             onPressed: () => _confirmarExcluirLiminar(l),
           ),
       ],

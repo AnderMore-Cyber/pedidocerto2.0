@@ -5,6 +5,7 @@ import '../data/liminares_repository.dart';
 import '../domain/liminar_cadastro_dto_factory.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import 'sis_liminar_theme.dart';
 import 'widgets/liminar_vara_tjmt_picker_dialog.dart';
 
@@ -326,6 +327,9 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
         notificarAssessorParaInicioFluxo: base.notificarAssessorParaInicioFluxo,
         assessorPastaDirecionadoUsuarioId: base.assessorPastaDirecionadoUsuarioId,
         pastasDefinirAssessorDepois: base.pastasDefinirAssessorDepois,
+        pacientesClassEtariaPorPacienteId:
+            Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+                base.pacientesClassEtariaPorPacienteId),
       );
 
       final agora = DateTime.now();

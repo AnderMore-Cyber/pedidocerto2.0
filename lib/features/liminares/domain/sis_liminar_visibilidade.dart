@@ -28,11 +28,28 @@ bool usuarioPodeManipularNoSisLiminar(UsuarioModel? usuario) {
   return !usuarioEhConvidadoSisLiminar(usuario);
 }
 
-/// Excluir liminar: somente [UsuarioModel.isAdministrador] (RLS em `public.liminares` alinhado).
+/// Excluir liminar: administrador global (`perfil_sistema = administrador`), ou —
+/// para natureza **extrajudicial** — quem realizou o cadastro (`created_by`), alinhado ao RLS.
 bool usuarioPodeExcluirLiminarNoSisLiminar({
   required UsuarioModel? usuario,
+  Liminar? liminar,
 }) {
-  return usuario?.isAdministrador == true;
+  if (usuario == null) return false;
+  if (usuario.isAdministrador) return true;
+  final l = liminar;
+  if (l == null) return false;
+  if (NaturezaLiminar.fromDb(l.natureza) != NaturezaLiminar.extrajudicial) {
+    return false;
+  }
+  final uid = usuario.id?.trim();
+  final criador = l.cadastranteUsuarioId?.trim();
+  if (uid == null ||
+      uid.isEmpty ||
+      criador == null ||
+      criador.isEmpty) {
+    return false;
+  }
+  return uid == criador;
 }
 
 /// União das pastas em que o usuário é assessor da pasta **ou** responsável pelo setor (cadastro de setores).

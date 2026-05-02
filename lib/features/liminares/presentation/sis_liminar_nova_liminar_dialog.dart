@@ -13,6 +13,7 @@ import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_acolhimento_catalog.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
+import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_nome_formatacao.dart';
 import '../domain/liminar_prioridade_inferencia.dart';
 import '../domain/liminar_rules.dart';
@@ -117,10 +118,16 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   bool _prioridadeManual = false;
   PrioridadeInferidaResult _inferenciaPrioridade =
       inferirPrioridadePorItens(const []);
-  LiminarPaciente? _pacienteSelecionado;
-  /// Outros vínculos (além da coluna espelho [paciente_selecionado]).
-  final List<String> _pacientesExtrasIds = [];
-  bool _incluirOutroPacienteModo = false;
+  /// Ordem dos pacientes (primeiro = espelho da liminar).
+  final List<String> _pacientesOrdemIds = [];
+  final Map<String, LiminarPaciente> _pacientesCache = {};
+  final Map<String, PacienteClassificacaoEtariaVinculoLiminar>
+      _pacienteClassEtaria = {};
+
+  LiminarPaciente? get _pacientePrincipalParaFaixa {
+    if (_pacientesOrdemIds.isEmpty) return null;
+    return _pacientesCache[_pacientesOrdemIds.first];
+  }
 
   bool _cadastroPreliminarNovo = false;
   bool _promoverPreliminarEdicao = false;
@@ -129,48 +136,27 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       (widget.liminarParaEdicao == null && _cadastroPreliminarNovo) ||
       (widget.liminarParaEdicao?.isPreliminar == true && !_promoverPreliminarEdicao);
 
-  /// Ordem gravada em [LiminarCadastroDto.pacientesTodosIdsOrdenados].
-  final Map<String, String> _cacheNomePacienteExtra = {};
+  List<String> _idsPacientesParaGravar() =>
+      List<String>.from(_pacientesOrdemIds);
 
-  List<String> _idsPacientesParaGravar() {
-    final p = _pacienteSelecionado?.id.trim() ?? '';
-    if (p.isEmpty) return <String>[];
-    final out = <String>[p];
-    for (final x in _pacientesExtrasIds) {
-      final t = x.trim();
-      if (t.isEmpty || out.contains(t)) continue;
-      out.add(t);
-    }
-    return out;
-  }
-
-  void _removerPacienteExtra(String id) {
+  void _removerPacienteDaLista(String id) {
+    final t = id.trim();
+    if (t.isEmpty) return;
     setState(() {
-      _pacientesExtrasIds.remove(id);
-      _cacheNomePacienteExtra.remove(id);
+      _pacientesOrdemIds.remove(t);
+      _pacientesCache.remove(t);
+      _pacienteClassEtaria.remove(t);
+      _sincronizarFaixaEtaria();
     });
   }
 
-  void _iniciarBuscaOutroPaciente() {
-    if (_pacienteSelecionado == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content:
-              Text('Selecione primeiro o paciente principal na busca abaixo.'),
-        ),
-      );
-      return;
-    }
-    setState(() {
-      _incluirOutroPacienteModo = true;
-      _buscaPac.clear();
-      _resultadosPaciente = [];
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Busque na lista o próximo paciente para vincular.'),
-      ),
-    );
+  void _definirClassEtariaPaciente(
+    String id,
+    PacienteClassificacaoEtariaVinculoLiminar v,
+  ) {
+    final t = id.trim();
+    if (t.isEmpty) return;
+    setState(() => _pacienteClassEtaria[t] = v);
   }
 
   /// Faixa efetiva desta liminar (persistida em `liminares.faixa_etaria`).
@@ -257,11 +243,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     if (dr == null) return null;
     return faixaConsultaTravadaParaPaciente(
       referencia: DateTime(dr.year, dr.month, dr.day),
-      pacienteDataNascimento: _pacienteSelecionado?.dataNascimento,
+      pacienteDataNascimento: _pacientePrincipalParaFaixa?.dataNascimento,
       faixaCadastroOuLiminarSemDn:
-          _pacienteSelecionado?.dataNascimento == null
+          _pacientePrincipalParaFaixa?.dataNascimento == null
               ? (_faixaEtariaLiminar ??
-                  _pacienteSelecionado?.faixaEtariaCadastroSemDn)
+                  _pacientePrincipalParaFaixa?.faixaEtariaCadastroSemDn)
               : null,
     );
   }
@@ -340,19 +326,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
     if (!mounted) return;
 
-    LiminarPaciente? pac;
     final idsTodos = l.pacientesIdsEfetivos;
-    final extras = <String>[];
-    if (idsTodos.isNotEmpty) {
-      pac = await widget.repo.pacienteLiminarPorId(idsTodos.first);
-      extras.addAll(idsTodos.skip(1));
-    }
     if (!mounted) return;
 
     setState(() {
-      _pacientesExtrasIds
+      _pacientesOrdemIds
         ..clear()
-        ..addAll(extras);
+        ..addAll(idsTodos);
+      _pacientesCache.clear();
+      _pacienteClassEtaria.clear();
+      for (final pid in idsTodos) {
+        final c = l.pacientesClassEtariaPorPacienteId[pid];
+        if (c != null) _pacienteClassEtaria[pid] = c;
+      }
       _prioridadeManual = true;
       _procJud.text = l.processoJudicial;
       _numeroOficio.text = l.numeroOficio?.trim() ?? '';
@@ -372,7 +358,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _ligadaSecretarioSaudeMt = l.ligadaSecretarioSaudeMt;
       _dataReceb = l.dataRecebimento;
       _prioridadeDpP0Horas = l.prioridadeDpP0Horas ?? 24;
-      _pacienteSelecionado = pac;
       _atendimentoItens
         ..clear()
         ..addAll(l.atendimentoItens);
@@ -389,17 +374,22 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _atualizarInferenciaPrioridade();
       final fe = FaixaEtariaLiminar.fromDb(l.faixaEtaria);
       if (fe != null) _faixaEtariaLiminar = fe;
-      _faixaPorDataNascimento = pac?.dataNascimento != null;
     });
 
-    for (final id in extras) {
+    for (final id in idsTodos) {
       final px = await widget.repo.pacienteLiminarPorId(id);
       if (!mounted) return;
-      if (px != null) {
-        setState(() {
-          _cacheNomePacienteExtra[px.id] = px.nomeCompleto.trim();
-        });
-      }
+      setState(() {
+        if (px != null) _pacientesCache[id] = px;
+        _pacienteClassEtaria[id] = l.pacientesClassEtariaPorPacienteId[id] ??
+            PacienteClassificacaoEtariaVinculoLiminar.inferir(
+              dataNascimento: px?.dataNascimento,
+              dataReferencia: _dataReceb,
+            );
+        _faixaPorDataNascimento =
+            _pacientePrincipalParaFaixa?.dataNascimento != null;
+        _sincronizarFaixaEtaria();
+      });
     }
 
     final comAlvo = l.comarca.trim().toLowerCase();
@@ -1289,15 +1279,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
-  /// Ao vincular 2º/3º paciente: exclui o principal e quem já foi vinculado.
-  List<LiminarPaciente> _resultadosPacienteExtrasSemDuplicados() {
-    final p = _pacienteSelecionado;
-    if (p == null) return const [];
-    final idP = p.id.trim();
+  /// Busca na lista: exclui pacientes já vinculados.
+  List<LiminarPaciente> _resultadosPacienteSemJaVinculados() {
     return _resultadosPaciente.where((x) {
       final id = x.id.trim();
-      if (id.isEmpty || id == idP) return false;
-      return !_pacientesExtrasIds.contains(id);
+      if (id.isEmpty) return false;
+      return !_pacientesOrdemIds.contains(id);
     }).toList();
   }
 
@@ -1309,7 +1296,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   }
 
   void _sincronizarFaixaEtaria() {
-    final p = _pacienteSelecionado;
+    final p = _pacientePrincipalParaFaixa;
     if (p == null) {
       _faixaEtariaLiminar = null;
       _faixaPorDataNascimento = false;
@@ -1340,41 +1327,33 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
   }
 
-  Future<void> _definirPaciente(LiminarPaciente? resumo) async {
-    if (resumo == null) {
-      setState(() {
-        _pacienteSelecionado = null;
-        _pacientesExtrasIds.clear();
-        _incluirOutroPacienteModo = false;
-        _sincronizarFaixaEtaria();
-      });
-      return;
-    }
+  Future<void> _adicionarPacienteNaLista(LiminarPaciente resumo) async {
     final full = await widget.repo.pacienteLiminarPorId(resumo.id) ?? resumo;
     if (!mounted) return;
+    final id = full.id.trim();
+    if (id.isEmpty) return;
     setState(() {
-      if (_incluirOutroPacienteModo && _pacienteSelecionado != null) {
-        final id = full.id.trim();
-        if (id.isNotEmpty &&
-            id != _pacienteSelecionado!.id &&
-            !_pacientesExtrasIds.contains(id)) {
-          _pacientesExtrasIds.add(id);
-          _cacheNomePacienteExtra[id] = full.nomeCompleto.trim();
-        }
-        _incluirOutroPacienteModo = false;
-      } else {
-        _pacienteSelecionado = full;
-        _pacientesExtrasIds.removeWhere((x) => x == full.id);
-        _cacheNomePacienteExtra.remove(full.id);
-      }
+      if (_pacientesOrdemIds.contains(id)) return;
+      _pacientesOrdemIds.add(id);
+      _pacientesCache[id] = full;
+      _pacienteClassEtaria[id] =
+          PacienteClassificacaoEtariaVinculoLiminar.inferir(
+        dataNascimento: full.dataNascimento,
+        dataReferencia: _dataReceb,
+      );
       _resultadosPaciente = [];
       _buscaPac.clear();
       _sincronizarFaixaEtaria();
     });
   }
 
+  Future<void> _definirPaciente(LiminarPaciente? resumo) async {
+    if (resumo == null) return;
+    await _adicionarPacienteNaLista(resumo);
+  }
+
   Future<void> _informarDataNascimentoPaciente() async {
-    final p0 = _pacienteSelecionado;
+    final p0 = _pacientePrincipalParaFaixa;
     if (p0 == null) return;
     final hoje = DateTime.now();
     final d = await showDatePicker(
@@ -1393,7 +1372,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
       if (!mounted) return;
       setState(() {
-        _pacienteSelecionado = atualizado;
+        _pacientesCache[p0.id] = atualizado;
         _sincronizarFaixaEtaria();
       });
       final lista = await widget.repo.liminaresPorPaciente(atualizado.id);
@@ -1575,19 +1554,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
     if (!mounted) return;
 
-    LiminarPaciente? pac;
     final idsOrig = l.pacientesIdsEfetivos;
-    final extrasEsp = <String>[];
-    if (idsOrig.isNotEmpty) {
-      pac = await widget.repo.pacienteLiminarPorId(idsOrig.first);
-      extrasEsp.addAll(idsOrig.skip(1));
-    }
     if (!mounted) return;
 
     setState(() {
-      _pacientesExtrasIds
+      _pacientesOrdemIds
         ..clear()
-        ..addAll(extrasEsp);
+        ..addAll(idsOrig);
+      _pacientesCache.clear();
+      _pacienteClassEtaria.clear();
+      for (final pid in idsOrig) {
+        final c = l.pacientesClassEtariaPorPacienteId[pid];
+        if (c != null) _pacienteClassEtaria[pid] = c;
+      }
       _procJud.clear();
       _numeroOficio.text = l.numeroOficio?.trim() ?? '';
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
@@ -1607,7 +1586,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _meio = l.meioRecebimento.trim();
       _ligadaSecretarioSaudeMt = true;
       _dataReceb = null;
-      _pacienteSelecionado = pac;
       _prioridadeManual = true;
       _atendimentoItens
         ..clear()
@@ -1625,17 +1603,22 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _atualizarInferenciaPrioridade();
       final fe = FaixaEtariaLiminar.fromDb(l.faixaEtaria);
       if (fe != null) _faixaEtariaLiminar = fe;
-      _faixaPorDataNascimento = pac?.dataNascimento != null;
     });
 
-    for (final id in extrasEsp) {
+    for (final id in idsOrig) {
       final px = await widget.repo.pacienteLiminarPorId(id);
       if (!mounted) return;
-      if (px != null) {
-        setState(() {
-          _cacheNomePacienteExtra[px.id] = px.nomeCompleto.trim();
-        });
-      }
+      setState(() {
+        if (px != null) _pacientesCache[id] = px;
+        _pacienteClassEtaria[id] = l.pacientesClassEtariaPorPacienteId[id] ??
+            PacienteClassificacaoEtariaVinculoLiminar.inferir(
+              dataNascimento: px?.dataNascimento,
+              dataReferencia: _dataReceb,
+            );
+        _faixaPorDataNascimento =
+            _pacientePrincipalParaFaixa?.dataNascimento != null;
+        _sincronizarFaixaEtaria();
+      });
     }
 
     final comAlvo = l.comarca.trim().toLowerCase();
@@ -1757,7 +1740,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       }
     }
 
-    if (_pacienteSelecionado == null) {
+    if (_pacientesOrdemIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -1991,15 +1974,17 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     setState(() => _salvando = true);
     try {
       if (!_faixaPorDataNascimento &&
-          _pacienteSelecionado!.dataNascimento == null) {
-        await widget.repo.atualizarDemografiaPacienteLiminar(
-          pacienteId: _pacienteSelecionado!.id,
-          faixaSemDataNascimento: _faixaEtariaLiminar,
-        );
-        final rec =
-            await widget.repo.pacienteLiminarPorId(_pacienteSelecionado!.id);
-        if (rec != null && mounted) {
-          setState(() => _pacienteSelecionado = rec);
+          _pacientePrincipalParaFaixa?.dataNascimento == null) {
+        final pid = _pacientePrincipalParaFaixa?.id;
+        if (pid != null) {
+          await widget.repo.atualizarDemografiaPacienteLiminar(
+            pacienteId: pid,
+            faixaSemDataNascimento: _faixaEtariaLiminar,
+          );
+          final rec = await widget.repo.pacienteLiminarPorId(pid);
+          if (rec != null && mounted) {
+            setState(() => _pacientesCache[pid] = rec);
+          }
         }
       }
       String? repGravar;
@@ -2107,6 +2092,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             limEd == null && !_gravarComoPreliminar,
         assessorPastaDirecionadoUsuarioId: assMap,
         pastasDefinirAssessorDepois: defDepois,
+        pacientesClassEtariaPorPacienteId:
+            Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+                _pacienteClassEtaria),
       );
       if (limEd != null) {
         await widget.repo.atualizarLiminarCadastro(
@@ -3544,208 +3532,216 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Busque um paciente já cadastrado ou abra o cadastro para incluir um novo. '
-                        'O mesmo CPF/CNS não pode ser cadastrado duas vezes.',
+                        'Inclua uma ou mais pessoas na ordem desejada (o primeiro é o paciente principal na liminar). '
+                        'Indique ao lado de cada nome se é adulto ou criança neste processo. '
+                        'Use a busca ou cadastre um novo paciente — «Cadastrar novo paciente» fica sempre visível.',
                         style: TextStyle(
                             fontSize: 12, color: Colors.grey.shade700),
                       ),
                       const SizedBox(height: 12),
-                      if (_pacienteSelecionado != null) ...[
-                        Card(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            title: Text(
-                              _pacienteSelecionado!.nomeCompleto,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Text(
-                              '${_pacienteSelecionado!.sexo == 'M' ? 'Masculino' : 'Feminino'} · '
-                              '${_pacienteSelecionado!.cpfCns?.isNotEmpty == true ? _pacienteSelecionado!.cpfCns : 'sem documento'}',
-                            ),
-                            trailing: TextButton(
-                              onPressed: _salvando
-                                  ? null
-                                  : () => _definirPaciente(null),
-                              child: const Text('Trocar'),
-                            ),
-                          ),
-                        ),
-                        if (_pacientesExtrasIds.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final id in _pacientesExtrasIds)
-                                Chip(
-                                  avatar: Icon(
-                                    Icons.person_outline,
-                                    size: 18,
-                                    color: Colors.deepPurple.shade800,
-                                  ),
-                                  label: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 220),
-                                    child: Text(
-                                      (_cacheNomePacienteExtra[id]
-                                                      ?.isNotEmpty ==
-                                                  true
-                                              ? _cacheNomePacienteExtra[id]!
-                                              : 'Paciente')
-                                          .trim(),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  deleteIcon: const Icon(Icons.close, size: 18),
-                                  onDeleted: _salvando
-                                      ? null
-                                      : () => _removerPacienteExtra(id),
-                                ),
-                            ],
-                          ),
-                        ],
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed:
-                                _salvando ? null : _iniciarBuscaOutroPaciente,
-                            icon: const Icon(Icons.person_add_alt_1_outlined,
-                                size: 20),
-                            label: const Text(
-                                'Incluir outro paciente vinculado'),
-                          ),
-                        ),
-                        if (_incluirOutroPacienteModo) ...[
-                          const SizedBox(height: 12),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.teal.shade50
-                                  .withValues(alpha: 0.65),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: Colors.teal.shade200
-                                    .withValues(alpha: 0.9),
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(Icons.manage_search_rounded,
-                                          size: 22,
-                                          color: Colors.teal.shade900),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'Vincular outro paciente · buscar cadastro',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13,
-                                            color: Colors.teal.shade900,
+                      for (final id in _pacientesOrdemIds) ...[
+                        Builder(
+                          builder: (context) {
+                            final pac = _pacientesCache[id];
+                            final cls = _pacienteClassEtaria[id] ??
+                                PacienteClassificacaoEtariaVinculoLiminar
+                                    .adulto;
+                            return Card(
+                              margin: EdgeInsets.zero,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    12, 10, 4, 10),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                pac?.nomeCompleto ??
+                                                    'Carregando paciente…',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                pac == null
+                                                    ? '—'
+                                                    : '${pac.sexo == 'M' ? 'Masculino' : 'Feminino'} · '
+                                                        '${pac.cpfCns?.isNotEmpty == true ? pac.cpfCns : 'sem documento'}',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  color: Colors.grey.shade800,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                      TextButton(
-                                        onPressed: _salvando
-                                            ? null
-                                            : () {
-                                                setState(() {
-                                                  _incluirOutroPacienteModo =
-                                                      false;
-                                                  _buscaPac.clear();
-                                                  _resultadosPaciente = [];
-                                                });
-                                              },
-                                        child: const Text('Cancelar'),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _buscaPac,
-                                    decoration: InputDecoration(
-                                      labelText:
-                                          'Nome ou CPF/CNS do outro paciente',
-                                      hintText:
-                                          'Mínimo 2 letras ou 4 dígitos para buscar',
-                                      border: const OutlineInputBorder(),
-                                      isDense: true,
-                                      suffixIcon: IconButton(
-                                        icon: const Icon(Icons.search),
-                                        tooltip: 'Buscar',
-                                        onPressed: _salvando || _buscandoPaciente
-                                            ? null
-                                            : _buscarPacientes,
+                                        IconButton(
+                                          tooltip: 'Remover da lista',
+                                          icon: const Icon(Icons.close),
+                                          onPressed: _salvando
+                                              ? null
+                                              : () =>
+                                                  _removerPacienteDaLista(id),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Classificação nesta liminar',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey.shade700,
                                       ),
                                     ),
-                                    textInputAction: TextInputAction.search,
-                                    onSubmitted: (_) =>
-                                        _buscarPacientes(),
-                                  ),
-                                  if (_buscandoPaciente)
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 8),
-                                      child: LinearProgressIndicator(
-                                          minHeight: 2),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        ChoiceChip(
+                                          label: Text(
+                                            PacienteClassificacaoEtariaVinculoLiminar
+                                                .adulto.labelPt,
+                                          ),
+                                          selected: cls ==
+                                              PacienteClassificacaoEtariaVinculoLiminar
+                                                  .adulto,
+                                          onSelected: _salvando
+                                              ? null
+                                              : (v) {
+                                                  if (v) {
+                                                    _definirClassEtariaPaciente(
+                                                      id,
+                                                      PacienteClassificacaoEtariaVinculoLiminar
+                                                          .adulto,
+                                                    );
+                                                  }
+                                                },
+                                        ),
+                                        ChoiceChip(
+                                          label: Text(
+                                            PacienteClassificacaoEtariaVinculoLiminar
+                                                .crianca.labelPt,
+                                          ),
+                                          selected: cls ==
+                                              PacienteClassificacaoEtariaVinculoLiminar
+                                                  .crianca,
+                                          onSelected: _salvando
+                                              ? null
+                                              : (v) {
+                                                  if (v) {
+                                                    _definirClassEtariaPaciente(
+                                                      id,
+                                                      PacienteClassificacaoEtariaVinculoLiminar
+                                                          .crianca,
+                                                    );
+                                                  }
+                                                },
+                                        ),
+                                      ],
                                     ),
-                                  Builder(
-                                    builder: (context) {
-                                      final lista =
-                                          _resultadosPacienteExtrasSemDuplicados();
-                                      if (lista.isEmpty) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            'Resultados (${lista.length})',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.grey.shade800,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                                maxHeight: 220),
-                                            child: ListView.builder(
-                                              shrinkWrap: true,
-                                              itemCount: lista.length,
-                                              itemBuilder: (context, i) {
-                                                final p = lista[i];
-                                                return ListTile(
-                                                  dense: true,
-                                                  title: Text(p.nomeCompleto),
-                                                  subtitle:
-                                                      Text(p.cpfCns ?? '—'),
-                                                  trailing: const Icon(
-                                                      Icons.touch_app_outlined,
-                                                      size: 20),
-                                                  onTap: _salvando
-                                                      ? null
-                                                      : () => _definirPaciente(
-                                                          p),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed:
+                              _salvando ? null : _abrirCadastroPaciente,
+                          icon: const Icon(Icons.person_add_outlined),
+                          label: const Text('Cadastrar novo paciente'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _buscaPac,
+                        decoration: InputDecoration(
+                          labelText:
+                              'Buscar paciente por nome ou CPF/CNS para vincular à lista',
+                          hintText:
+                              'Mínimo 2 letras ou 4 dígitos para buscar',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.search),
+                            tooltip: 'Buscar',
+                            onPressed: _salvando || _buscandoPaciente
+                                ? null
+                                : _buscarPacientes,
                           ),
-                        ],
+                        ),
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _buscarPacientes(),
+                      ),
+                      if (_buscandoPaciente)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child:
+                              LinearProgressIndicator(minHeight: 2),
+                        ),
+                      Builder(
+                        builder: (context) {
+                          final lista = _resultadosPacienteSemJaVinculados();
+                          if (lista.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 8),
+                              Text(
+                                'Resultados (${lista.length})',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey.shade800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                    maxHeight: 220),
+                                child: ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: lista.length,
+                                  itemBuilder: (context, i) {
+                                    final p = lista[i];
+                                    return ListTile(
+                                      dense: true,
+                                      title: Text(p.nomeCompleto),
+                                      subtitle: Text(p.cpfCns ?? '—'),
+                                      trailing: const Icon(
+                                          Icons.touch_app_outlined,
+                                          size: 20),
+                                      onTap: _salvando
+                                          ? null
+                                          : () => _definirPaciente(p),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      if (_pacientesOrdemIds.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -3755,9 +3751,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                 : _informarDataNascimentoPaciente,
                             icon: const Icon(Icons.cake_outlined, size: 20),
                             label: Text(
-                              _pacienteSelecionado!.dataNascimento != null
-                                  ? 'Alterar data de nascimento no cadastro'
-                                  : 'Informar data de nascimento no cadastro',
+                              _pacientePrincipalParaFaixa
+                                          ?.dataNascimento !=
+                                      null
+                                  ? 'Alterar data de nascimento (paciente principal)'
+                                  : 'Informar data de nascimento (paciente principal)',
                             ),
                           ),
                         ),
@@ -3768,7 +3766,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           decoration: BoxDecoration(
                             color: Colors.purple.shade50,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.purple.shade100),
+                            border:
+                                Border.all(color: Colors.purple.shade100),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3776,10 +3775,11 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               Row(
                                 children: [
                                   Icon(Icons.groups_outlined,
-                                      size: 20, color: Colors.purple.shade800),
+                                      size: 20,
+                                      color: Colors.purple.shade800),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'Faixa etária *',
+                                    'Faixa etária da liminar *',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 13,
@@ -3790,11 +3790,12 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               ),
                               const SizedBox(height: 6),
                               if (_faixaPorDataNascimento &&
-                                  _pacienteSelecionado!.dataNascimento !=
+                                  _pacientePrincipalParaFaixa
+                                          ?.dataNascimento !=
                                       null) ...[
                                 Text(
                                   'Calculada automaticamente pela data de nascimento '
-                                  '(${DateFormat('dd/MM/yyyy', 'pt_BR').format(_pacienteSelecionado!.dataNascimento!)}) '
+                                  '(${DateFormat('dd/MM/yyyy', 'pt_BR').format(_pacientePrincipalParaFaixa!.dataNascimento!)}) '
                                   'e pela data de recebimento desta liminar.',
                                   style: TextStyle(
                                       fontSize: 12,
@@ -3808,12 +3809,13 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w700),
                                   ),
-                                  backgroundColor: Colors.purple.shade100,
+                                  backgroundColor:
+                                      Colors.purple.shade100,
                                 ),
                               ] else ...[
                                 Text(
-                                  _pacienteSelecionado!
-                                              .faixaEtariaCadastroSemDn !=
+                                  _pacientePrincipalParaFaixa
+                                              ?.faixaEtariaCadastroSemDn !=
                                           null
                                       ? 'Sem data de nascimento no cadastro: o valor salvo no paciente será atualizado se você alterar abaixo. '
                                           'Referência: criança até 11 anos, adolescente 12–17, adulto 18–59, idoso 60+ (ECA / uso SES).'
@@ -3828,23 +3830,28 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                   spacing: 8,
                                   runSpacing: 8,
                                   children: [
-                                    for (final fx in FaixaEtariaLiminar.values)
+                                    for (final fx
+                                        in FaixaEtariaLiminar.values)
                                       FilterChip(
                                         label: Text(fx.labelPt),
-                                        selected: _faixaEtariaLiminar == fx,
+                                        selected:
+                                            _faixaEtariaLiminar == fx,
                                         onSelected: _salvando
                                             ? null
                                             : (v) {
                                                 if (v) {
                                                   setState(() {
-                                                    _faixaEtariaLiminar = fx;
+                                                    _faixaEtariaLiminar =
+                                                        fx;
                                                     _faixaPorDataNascimento =
                                                         false;
                                                   });
                                                 }
                                               },
-                                        selectedColor: Colors.purple.shade200,
-                                        checkmarkColor: Colors.purple.shade900,
+                                        selectedColor:
+                                            Colors.purple.shade200,
+                                        checkmarkColor:
+                                            Colors.purple.shade900,
                                       ),
                                   ],
                                 ),
@@ -3852,66 +3859,6 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             ],
                           ),
                         ),
-                      ] else ...[
-                        TextField(
-                          controller: _buscaPac,
-                          decoration: InputDecoration(
-                            labelText: 'Buscar por nome completo ou CPF/CNS',
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              icon: const Icon(Icons.search),
-                              tooltip: 'Buscar',
-                              onPressed: _salvando || _buscandoPaciente
-                                  ? null
-                                  : _buscarPacientes,
-                            ),
-                          ),
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _buscarPacientes(),
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed:
-                                _salvando ? null : _abrirCadastroPaciente,
-                            icon: const Icon(Icons.person_add_outlined),
-                            label: const Text('Cadastrar novo paciente'),
-                          ),
-                        ),
-                        if (_buscandoPaciente)
-                          const LinearProgressIndicator(minHeight: 2),
-                        if (_resultadosPaciente.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Resultados (${_resultadosPaciente.length})',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey.shade800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 220),
-                            child: ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: _resultadosPaciente.length,
-                              itemBuilder: (context, i) {
-                                final p = _resultadosPaciente[i];
-                                return ListTile(
-                                  dense: true,
-                                  title: Text(p.nomeCompleto),
-                                  subtitle: Text(p.cpfCns ?? '—'),
-                                  trailing: const Icon(Icons.touch_app_outlined,
-                                      size: 20),
-                                  onTap: _salvando
-                                      ? null
-                                      : () => _definirPaciente(p),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
                       ],
                       Text(
                         'O que se pede na liminar *',

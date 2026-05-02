@@ -1,5 +1,6 @@
 import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
+import 'paciente_classificacao_etaria_vinculo_liminar.dart';
 
 /// Substitui a descrição de insumo quando coincide exatamente (após trim) com [descricaoAtual].
 List<LiminarAtendimentoItem> aplicarPadronizacaoDescricaoInsumo(
@@ -124,6 +125,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       registradoEm: registradoEm,
       registranteNome: registranteNome,
       registranteMatricula: registranteMatricula,
+      cadastranteUsuarioId: cadastranteUsuarioId,
       dataRecebimentoAssessor: dataRecebimentoAssessor,
       prazoFinal: prazoFinal,
       documentoElaborado: documentoElaborado,
@@ -144,6 +146,9 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       ligadaSecretarioSaudeMt: ligadaSecretarioSaudeMt,
       categoriaRegistro: categoriaRegistro,
       pacientesTodosIdsOrdenados: List<String>.from(pacientesTodosIdsOrdenados),
+      pacientesClassEtariaPorPacienteId:
+          Map<String, PacienteClassificacaoEtariaVinculoLiminar>.from(
+              pacientesClassEtariaPorPacienteId),
       atendimentoItens: novos,
       anexos: anexos,
       historico: historico,
