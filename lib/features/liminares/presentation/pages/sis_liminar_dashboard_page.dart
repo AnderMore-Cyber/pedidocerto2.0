@@ -216,6 +216,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final trendAtraso = _pctVariacao(stockAtrasoCur, stockAtrasoPrev);
 
     final pct = NumberFormat('#0.0', 'pt_BR');
+    final nfMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
     return ColoredBox(
       color: const Color(0xFFF3F4F6),
@@ -314,6 +315,79 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                                     ? (c.maxWidth - gap) / 2
                                     : c.maxWidth,
                             child: cards[i],
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final cross2 = c.maxWidth > 1100
+                        ? 4
+                        : c.maxWidth > 720
+                            ? 2
+                            : 1;
+                    const gap2 = 14.0;
+                    final nCumpPainel = mPainel.porStatus[StatusLiminar.cumprida] ?? 0;
+                    final blocosValorStatus = [
+                      _blocoMetricaIconeTexto(
+                        theme,
+                        icone: Icons.attach_money_rounded,
+                        corIcone: const Color(0xFF475569),
+                        fundoIcone: const Color(0xFFF1F5F9),
+                        valorPrincipal: nfMoeda.format(mPainel.valorEmRisco),
+                        linha2: 'Valor em risco · não cumpridas',
+                        linha3:
+                            '$nCumpPainel ${nCumpPainel == 1 ? 'cumprida' : 'cumpridas'} · ${nfMoeda.format(mPainel.valorCausaCumpridas)} em valor de causa já quitado',
+                        tooltip:
+                            'Soma do valor da causa das liminares ainda não integralmente cumpridas. '
+                            'A linha inferior consolida cumpridas no recorte e o montante já quitado.',
+                      ),
+                      _blocoMetricaIconeTexto(
+                        theme,
+                        icone: Icons.pie_chart_outline_rounded,
+                        corIcone: const Color(0xFFD97706),
+                        fundoIcone: const Color(0xFFFFF7ED),
+                        valorPrincipal:
+                            '${strategic.cumprimentoParcial} (${pct.format(strategic.pctParcial)}%)',
+                        linha2: 'Cumprimento parcial',
+                        tooltip:
+                            'Liminares com cumprimento parcial: ao menos uma pasta cumprida e outras pendentes.',
+                      ),
+                      _blocoMetricaIconeTexto(
+                        theme,
+                        icone: Icons.hourglass_empty_rounded,
+                        corIcone: const Color(0xFF455A64),
+                        fundoIcone: const Color(0xFFE9EDF2),
+                        valorPrincipal: '${mPainel.sobrestadosPreliminar}',
+                        linha2: 'Sobrestado (Pré)',
+                        tooltip:
+                            'Cadastros em fluxo preliminar / sobrestado até existir decisão com prazo.',
+                      ),
+                      _blocoMetricaIconeTexto(
+                        theme,
+                        icone: Icons.workspace_premium_rounded,
+                        corIcone: const Color(0xFFF97316),
+                        fundoIcone: const Color(0xFFFFF4E6),
+                        valorPrincipal: '${mPainel.ativasLigadasSecretarioSaudeMt}',
+                        linha2: 'Prioridade Sec. Saúde (MT)',
+                        tooltip:
+                            'Liminares ativas com marcação de ligação direta ao Secretário de Saúde de MT.',
+                      ),
+                    ];
+                    return Wrap(
+                      spacing: gap2,
+                      runSpacing: gap2,
+                      children: [
+                        for (var i = 0; i < blocosValorStatus.length; i++)
+                          SizedBox(
+                            width: cross2 == 4
+                                ? (c.maxWidth - gap2 * 3) / 4
+                                : cross2 == 2
+                                    ? (c.maxWidth - gap2) / 2
+                                    : c.maxWidth,
+                            child: blocosValorStatus[i],
                           ),
                       ],
                     );
@@ -487,6 +561,89 @@ Widget _cabecalhoVisaoGeral(
 }
 
 // --- KPI ---
+
+/// Cartão compacto com ícone à esquerda e valor + legendas (valor em risco, parcial, pré, Sec. Saúde).
+Widget _blocoMetricaIconeTexto(
+  ThemeData theme, {
+  required IconData icone,
+  required Color corIcone,
+  required Color fundoIcone,
+  required String valorPrincipal,
+  required String linha2,
+  String? linha3,
+  String? tooltip,
+}) {
+  final content = Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: Colors.grey.shade300),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: fundoIcone,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icone, color: corIcone, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  valorPrincipal,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.35,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  linha2,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
+                  ),
+                ),
+                if (linha3 != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    linha3,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  final t = tooltip?.trim();
+  if (t != null && t.isNotEmpty) {
+    return Tooltip(
+      message: t,
+      waitDuration: const Duration(milliseconds: 350),
+      child: content,
+    );
+  }
+  return content;
+}
 
 Widget _kpiCardModerno(
   ThemeData theme, {
