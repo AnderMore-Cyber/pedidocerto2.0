@@ -13,7 +13,8 @@ class SisLiminarPacientesPage extends StatefulWidget {
   final LiminaresRepository repo;
 
   @override
-  State<SisLiminarPacientesPage> createState() => _SisLiminarPacientesPageState();
+  State<SisLiminarPacientesPage> createState() =>
+      _SisLiminarPacientesPageState();
 }
 
 class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
@@ -23,7 +24,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
   String? _erro;
   int _paginaAtual = 0;
   static const int _itensPorPagina = 25;
-  LiminarPacientesListagemOrdem _ordem = LiminarPacientesListagemOrdem.atualizacaoRecente;
+  LiminarPacientesListagemOrdem _ordem =
+      LiminarPacientesListagemOrdem.atualizacaoRecente;
   bool _temMaisPaginas = false;
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
@@ -72,7 +74,9 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
         ordem: _ordem,
       );
       final temMais = bruto.length > _itensPorPagina;
-      final mostrar = bruto.length > _itensPorPagina ? bruto.sublist(0, _itensPorPagina) : bruto;
+      final mostrar = bruto.length > _itensPorPagina
+          ? bruto.sublist(0, _itensPorPagina)
+          : bruto;
       if (!mounted) return;
       setState(() {
         _lista = mostrar;
@@ -116,7 +120,12 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
   }
 
   static String _iniciaisNome(String nome) {
-    final p = nome.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(2).toList();
+    final p = nome
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .toList();
     if (p.isEmpty) return '?';
     return p.map((e) => e[0].toUpperCase()).join();
   }
@@ -145,10 +154,12 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                        color: SisLiminarTheme.sidebarActive
+                            .withValues(alpha: 0.12),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusSm),
                       ),
-                      child: Icon(
+                      child: const Icon(
                         Icons.groups_2_outlined,
                         color: SisLiminarTheme.sidebarActive,
                         size: 28,
@@ -186,8 +197,11 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                   elevation: 0,
                   shadowColor: Colors.transparent,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
-                    side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                    borderRadius:
+                        BorderRadius.circular(SisLiminarTheme.radiusMd),
+                    side: BorderSide(
+                        color: theme.colorScheme.outlineVariant
+                            .withValues(alpha: 0.5)),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -199,7 +213,9 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                 controller: _busca,
                                 decoration: InputDecoration(
                                   filled: true,
-                                  fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                  fillColor: theme
+                                      .colorScheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.35),
                                   hintText: 'Buscar por nome, CPF ou CNS…',
                                   prefixIcon: const Icon(Icons.search_rounded),
                                   border: OutlineInputBorder(
@@ -209,24 +225,33 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                   enabledBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                     borderSide: BorderSide(
-                                      color: theme.colorScheme.outline.withValues(alpha: 0.28),
+                                      color: theme.colorScheme.outline
+                                          .withValues(alpha: 0.28),
                                     ),
                                   ),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 14),
                                 ),
-                                onSubmitted: (_) => _recarregarLista(zerarPagina: true),
+                                onSubmitted: (_) =>
+                                    _recarregarLista(zerarPagina: true),
                               ),
                               const SizedBox(height: 10),
                               Row(
                                 children: [
                                   Expanded(
                                     child: FilledButton.icon(
-                                      onPressed: _carregando ? null : () => _recarregarLista(zerarPagina: true),
+                                      onPressed: _carregando
+                                          ? null
+                                          : () => _recarregarLista(
+                                              zerarPagina: true),
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: SisLiminarTheme.sidebarBg,
-                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        backgroundColor:
+                                            SisLiminarTheme.sidebarBg,
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 14),
                                       ),
-                                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                                      icon: const Icon(Icons.refresh_rounded,
+                                          size: 20),
                                       label: const Text('Buscar'),
                                     ),
                                   ),
@@ -237,10 +262,14 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                           ? null
                                           : () => _abrirCadastroOuEdicao(),
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: SisLiminarTheme.primaryBlue,
-                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        backgroundColor:
+                                            SisLiminarTheme.primaryBlue,
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 14),
                                       ),
-                                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                                      icon: const Icon(
+                                          Icons.person_add_alt_1_rounded,
+                                          size: 20),
                                       label: const Text('Novo paciente'),
                                     ),
                                   ),
@@ -257,9 +286,12 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                   controller: _busca,
                                   decoration: InputDecoration(
                                     filled: true,
-                                    fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                    fillColor: theme
+                                        .colorScheme.surfaceContainerHighest
+                                        .withValues(alpha: 0.35),
                                     hintText: 'Buscar por nome, CPF ou CNS…',
-                                    prefixIcon: const Icon(Icons.search_rounded),
+                                    prefixIcon:
+                                        const Icon(Icons.search_rounded),
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
                                       borderSide: BorderSide.none,
@@ -267,7 +299,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
                                       borderSide: BorderSide(
-                                        color: theme.colorScheme.outline.withValues(alpha: 0.28),
+                                        color: theme.colorScheme.outline
+                                            .withValues(alpha: 0.28),
                                       ),
                                     ),
                                     contentPadding: const EdgeInsets.symmetric(
@@ -275,27 +308,36 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                       vertical: 14,
                                     ),
                                   ),
-                                  onSubmitted: (_) => _recarregarLista(zerarPagina: true),
+                                  onSubmitted: (_) =>
+                                      _recarregarLista(zerarPagina: true),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               FilledButton.icon(
-                                onPressed: _carregando ? null : () => _recarregarLista(zerarPagina: true),
+                                onPressed: _carregando
+                                    ? null
+                                    : () => _recarregarLista(zerarPagina: true),
                                 style: FilledButton.styleFrom(
                                   backgroundColor: SisLiminarTheme.sidebarBg,
-                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 16),
                                 ),
-                                icon: const Icon(Icons.refresh_rounded, size: 20),
+                                icon:
+                                    const Icon(Icons.refresh_rounded, size: 20),
                                 label: const Text('Buscar'),
                               ),
                               const SizedBox(width: 10),
                               FilledButton.icon(
-                                onPressed: _carregando ? null : () => _abrirCadastroOuEdicao(),
+                                onPressed: _carregando
+                                    ? null
+                                    : () => _abrirCadastroOuEdicao(),
                                 style: FilledButton.styleFrom(
                                   backgroundColor: SisLiminarTheme.primaryBlue,
-                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 16),
                                 ),
-                                icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                                icon: const Icon(Icons.person_add_alt_1_rounded,
+                                    size: 20),
                                 label: const Text('Novo paciente'),
                               ),
                             ],
@@ -319,7 +361,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                           isExpanded: true,
                           value: _ordem,
                           items: [
-                            for (final o in LiminarPacientesListagemOrdem.values)
+                            for (final o
+                                in LiminarPacientesListagemOrdem.values)
                               DropdownMenuItem(
                                 value: o,
                                 child: Text(_rotuloOrdem(o)),
@@ -341,14 +384,19 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                 if (_erro != null) ...[
                   Material(
                     color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
+                    borderRadius:
+                        BorderRadius.circular(SisLiminarTheme.radiusSm),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Row(
                         children: [
-                          Icon(Icons.error_outline_rounded, color: Colors.red.shade800),
+                          Icon(Icons.error_outline_rounded,
+                              color: Colors.red.shade800),
                           const SizedBox(width: 10),
-                          Expanded(child: Text(_erro!, style: TextStyle(color: Colors.red.shade900))),
+                          Expanded(
+                              child: Text(_erro!,
+                                  style:
+                                      TextStyle(color: Colors.red.shade900))),
                         ],
                       ),
                     ),
@@ -356,21 +404,24 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                   const SizedBox(height: 12),
                 ],
                 if (_carregando)
-                  const Expanded(child: Center(child: CircularProgressIndicator()))
+                  const Expanded(
+                      child: Center(child: CircularProgressIndicator()))
                 else if (_lista.isEmpty)
                   Expanded(
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.person_search_rounded, size: 56, color: Colors.grey.shade400),
+                          Icon(Icons.person_search_rounded,
+                              size: 56, color: Colors.grey.shade400),
                           const SizedBox(height: 16),
                           Text(
                             _busca.text.trim().isEmpty
                                 ? 'Nenhum paciente cadastrado.'
                                 : 'Nenhum resultado para esta busca.',
                             textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium?.copyWith(color: Colors.grey.shade700),
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(color: Colors.grey.shade700),
                           ),
                         ],
                       ),
@@ -383,22 +434,29 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                       elevation: 0,
                       shadowColor: Colors.transparent,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
-                        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55)),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        side: BorderSide(
+                            color: theme.colorScheme.outlineVariant
+                                .withValues(alpha: 0.55)),
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusMd),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 12),
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                                color: theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.45),
                                 border: Border(
                                   bottom: BorderSide(
-                                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                                    color: theme.colorScheme.outlineVariant
+                                        .withValues(alpha: 0.5),
                                   ),
                                 ),
                               ),
@@ -414,8 +472,10 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                   Expanded(
                                     child: Text(
                                       'Toque na linha ou em editar para alterar dados',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: theme.colorScheme.onSurfaceVariant,
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -425,12 +485,16 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                             ),
                             if (!larguraUso)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                                  color: theme
+                                      .colorScheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.25),
                                   border: Border(
                                     bottom: BorderSide(
-                                      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                                      color: theme.colorScheme.outlineVariant
+                                          .withValues(alpha: 0.4),
                                     ),
                                   ),
                                 ),
@@ -443,8 +507,11 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                   child: const Row(
                                     children: [
                                       SizedBox(width: 44),
-                                      Expanded(flex: 3, child: Text('PACIENTE')),
-                                      Expanded(flex: 4, child: Text('DOCUMENTOS & DADOS')),
+                                      Expanded(
+                                          flex: 3, child: Text('PACIENTE')),
+                                      Expanded(
+                                          flex: 4,
+                                          child: Text('DOCUMENTOS & DADOS')),
                                       SizedBox(width: 48),
                                     ],
                                   ),
@@ -452,7 +519,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                               ),
                             Expanded(
                               child: ListView.separated(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
                                 itemCount: _lista.length,
                                 separatorBuilder: (_, __) => Divider(
                                   height: 1,
@@ -468,7 +536,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                     formatData: _df.format,
                                     formatCpf: _formatarCpfExibicao,
                                     iniciais: _iniciaisNome(p.nomeCompleto),
-                                    onOpen: () => _abrirCadastroOuEdicao(paciente: p),
+                                    onOpen: () =>
+                                        _abrirCadastroOuEdicao(paciente: p),
                                   );
                                 },
                               ),
@@ -476,14 +545,17 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                             Container(
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                                color: theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.35),
                                 border: Border(
                                   top: BorderSide(
-                                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                                    color: theme.colorScheme.outlineVariant
+                                        .withValues(alpha: 0.5),
                                   ),
                                 ),
                               ),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 6),
                               child: Wrap(
                                 alignment: WrapAlignment.spaceBetween,
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -491,7 +563,9 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                 runSpacing: 4,
                                 children: [
                                   Text(
-                                    _temMaisPaginas ? 'Há mais resultados na próxima página' : 'Fim da lista nesta busca',
+                                    _temMaisPaginas
+                                        ? 'Há mais resultados na próxima página'
+                                        : 'Fim da lista nesta busca',
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: theme.colorScheme.onSurfaceVariant,
                                     ),
@@ -500,15 +574,17 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       TextButton(
-                                        onPressed: (_carregando || _paginaAtual <= 0)
-                                            ? null
-                                            : _paginaAnterior,
+                                        onPressed:
+                                            (_carregando || _paginaAtual <= 0)
+                                                ? null
+                                                : _paginaAnterior,
                                         child: const Text('Anterior'),
                                       ),
                                       TextButton(
-                                        onPressed: (_carregando || !_temMaisPaginas)
-                                            ? null
-                                            : _paginaSeguinte,
+                                        onPressed:
+                                            (_carregando || !_temMaisPaginas)
+                                                ? null
+                                                : _paginaSeguinte,
                                         child: const Text('Próxima'),
                                       ),
                                     ],
@@ -559,7 +635,8 @@ class _LinhaPacienteState extends State<_LinhaPaciente> {
     final theme = Theme.of(context);
     final p = widget.paciente;
     final cpfTxt = widget.formatCpf(p.cpfDigitos);
-    final cnsTxt = (p.cnsDigitos?.trim().isNotEmpty == true) ? p.cnsDigitos : null;
+    final cnsTxt =
+        (p.cnsDigitos?.trim().isNotEmpty == true) ? p.cnsDigitos : null;
     final sexoTxt = p.sexo == 'M' ? 'Masculino' : 'Feminino';
     final dnTxt = p.dataNascimento != null
         ? widget.formatData(p.dataNascimento!)
@@ -574,10 +651,12 @@ class _LinhaPacienteState extends State<_LinhaPaciente> {
       else if (p.cpfCns?.trim().isNotEmpty == true)
         _InfoChip(
           icon: Icons.badge_outlined,
-          label: p.cpfCns!.length > 24 ? '${p.cpfCns!.substring(0, 24)}…' : p.cpfCns!,
+          label: p.cpfCns!.length > 24
+              ? '${p.cpfCns!.substring(0, 24)}…'
+              : p.cpfCns!,
         )
       else
-        _InfoChip(
+        const _InfoChip(
           icon: Icons.no_accounts_outlined,
           label: 'Sem CPF/CNS',
           warning: true,
@@ -696,7 +775,7 @@ class _AvatarPaciente extends StatelessWidget {
       backgroundColor: SisLiminarTheme.sidebarActive.withValues(alpha: 0.18),
       child: Text(
         iniciais,
-        style: TextStyle(
+        style: const TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w800,
           color: SisLiminarTheme.sidebarActive,
@@ -720,7 +799,8 @@ class _InfoChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final base = warning ? Colors.orange.shade800 : theme.colorScheme.onSurfaceVariant;
+    final base =
+        warning ? Colors.orange.shade800 : theme.colorScheme.onSurfaceVariant;
     final bg = warning
         ? Colors.orange.shade50
         : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65);
@@ -733,7 +813,8 @@ class _InfoChip extends StatelessWidget {
           color: bg,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: theme.colorScheme.outline.withValues(alpha: warning ? 0.35 : 0.2),
+            color: theme.colorScheme.outline
+                .withValues(alpha: warning ? 0.35 : 0.2),
           ),
         ),
         child: Row(

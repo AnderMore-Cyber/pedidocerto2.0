@@ -1122,3 +1122,20 @@ extension LiminarMutacaoLeve on Liminar {
     );
   }
 }
+
+/// Número e natureza para cartões/listas (judicial × extrajudicial).
+extension LiminarNumeroENaturezaUi on Liminar {
+  NaturezaLiminar get naturezaEnum => NaturezaLiminar.fromDb(natureza);
+
+  /// Referência principal: CNJ quando judicial; SES-PRO / administrativo quando extrajudicial.
+  String get numeroParaCartoesLista {
+    final pj = processoJudicial.trim();
+    final sig = processoSigadoc.trim();
+    if (naturezaEnum == NaturezaLiminar.extrajudicial) {
+      if (sig.isNotEmpty) return sig;
+      return pj.isNotEmpty ? pj : '—';
+    }
+    if (pj.isNotEmpty) return pj;
+    return sig.isNotEmpty ? sig : '—';
+  }
+}

@@ -1035,8 +1035,12 @@ class _MiniProcessoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cnj = l.processoJudicial.trim().isEmpty ? '—' : l.processoJudicial.trim();
-    final adm = l.processoSigadoc.trim().isEmpty ? '—' : l.processoSigadoc.trim();
+    final pj = l.processoJudicial.trim();
+    final sig = l.processoSigadoc.trim();
+    final primary = l.numeroParaCartoesLista;
+    final String? outraRef = pj.isNotEmpty && sig.isNotEmpty && pj != sig
+        ? (primary == pj ? sig : pj)
+        : null;
     final bar = _corBarraPrazo(l, agora);
     final prazoTxt = _textoPrazoLiminar(l, agora);
     final sem = l.isCumprida
@@ -1072,7 +1076,7 @@ class _MiniProcessoRow extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            cnj,
+                            primary,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1084,7 +1088,9 @@ class _MiniProcessoRow extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$adm · ${l.nomePacientesParaListagens}',
+                            outraRef != null
+                                ? '$outraRef · ${l.nomePacientesParaListagens}'
+                                : l.nomePacientesParaListagens,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
@@ -1094,6 +1100,12 @@ class _MiniProcessoRow extends StatelessWidget {
                             spacing: 4,
                             runSpacing: 4,
                             children: [
+                              _chipEtiqueta(
+                                l.naturezaEnum.labelPt,
+                                l.naturezaEnum == NaturezaLiminar.extrajudicial
+                                    ? Colors.deepPurple.shade900
+                                    : Colors.blue.shade900,
+                              ),
                               _chipEtiqueta(l.prioridade.labelPt, _corPrioridadeCadastro(l.prioridade)),
                               _chipEtiqueta('DP ${l.prioridadeDpEstadual.dbValue}', Colors.blueGrey.shade800),
                               if (l.urgencia) _chipEtiqueta('Urgência', Colors.red.shade900),

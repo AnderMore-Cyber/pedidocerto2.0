@@ -118,6 +118,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   bool _prioridadeManual = false;
   PrioridadeInferidaResult _inferenciaPrioridade =
       inferirPrioridadePorItens(const []);
+
   /// Ordem dos pacientes (primeiro = espelho da liminar).
   final List<String> _pacientesOrdemIds = [];
   final Map<String, LiminarPaciente> _pacientesCache = {};
@@ -134,7 +135,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
 
   bool get _gravarComoPreliminar =>
       (widget.liminarParaEdicao == null && _cadastroPreliminarNovo) ||
-      (widget.liminarParaEdicao?.isPreliminar == true && !_promoverPreliminarEdicao);
+      (widget.liminarParaEdicao?.isPreliminar == true &&
+          !_promoverPreliminarEdicao);
 
   List<String> _idsPacientesParaGravar() =>
       List<String>.from(_pacientesOrdemIds);
@@ -167,6 +169,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   List<LiminarPaciente> _resultadosPaciente = [];
   bool _buscandoPaciente = false;
   String _meio = 'SigaDoc';
+
   /// Nova liminar: inicia vazia (obrigatório escolher no calendário). Edição: preenchida em [_inicializarEdicao].
   DateTime? _dataReceb;
   Timer? _relogioRegistro;
@@ -510,9 +513,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     }
     final list = iter.toList();
     final selId = _comarcaTjId;
-    if (selId != null &&
-        selId.isNotEmpty &&
-        !list.any((c) => c.id == selId)) {
+    if (selId != null && selId.isNotEmpty && !list.any((c) => c.id == selId)) {
       for (final c in _comarcasTj) {
         if (c.id == selId) {
           return [c, ...list];
@@ -1806,8 +1807,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     final processoSigadocDto =
         limEdPre == null ? '' : limEdPre.processoSigadoc.trim();
     if (processoSigadocDto.isNotEmpty) {
-      final key = normalizarProcessoSesPro(processoSigadocDto) ??
-          processoSigadocDto;
+      final key =
+          normalizarProcessoSesPro(processoSigadocDto) ?? processoSigadocDto;
       final jaExisteSig = await widget.repo.liminarPorProcessoSigadoc(key);
       if (jaExisteSig != null && jaExisteSig.id != limEdPre?.id) {
         await _oferecerAbrirLiminarExistente(key, jaExisteSig);
@@ -2072,8 +2073,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                 ? '—'
                 : limEd.assessorJuridicoNome.trim()),
         dataRecebimento: _dataReceb!,
-        prioridadeDpP0Horas:
-            _prioridadeDp == PrioridadeDpEstadual.p0 ? _prioridadeDpP0Horas : null,
+        prioridadeDpP0Horas: _prioridadeDp == PrioridadeDpEstadual.p0
+            ? _prioridadeDpP0Horas
+            : null,
         meioRecebimento: _meio,
         situacaoGeral: SituacaoGeralLiminar.naoCumprido,
         registradoEm: registradoEm,
@@ -2117,8 +2119,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       widget.onCadastrado();
     } on PostgrestException catch (e) {
       if (!mounted) return;
-      final dup = e.message.toLowerCase().contains('duplicate') ||
-          e.code == '23505';
+      final dup =
+          e.message.toLowerCase().contains('duplicate') || e.code == '23505';
       if (dup) {
         final jud = digitosNumeroProcessoJudicial(_procJud.text);
         if (jud.length == 20) {
@@ -2234,10 +2236,10 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         TextField(
           controller: _filtroComarcaTj,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             labelText: 'Buscar comarca',
-            prefixIcon: const Icon(Icons.search, size: 22),
-            border: const OutlineInputBorder(),
+            prefixIcon: Icon(Icons.search, size: 22),
+            border: OutlineInputBorder(),
             isDense: true,
             helperText:
                 'Filtra por código, nome ou rótulo TJMT. A seleção atual permanece visível.',
@@ -3137,7 +3139,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                   helperText: _buscandoLiminarOutra
                       ? 'Buscando liminar cadastrada...'
                       : (_liminarOutraLookup == null &&
-                              processoJudicialCnjVinteDigitos(_procJudOutra.text)
+                              processoJudicialCnjVinteDigitos(
+                                  _procJudOutra.text)
                           ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
                           : (_liminarOutraLookup != null
                               ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
@@ -3149,8 +3152,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           child: SizedBox(
                             width: 22,
                             height: 22,
-                            child:
-                                CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                         )
                       : null,
@@ -3212,32 +3214,87 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
           const SizedBox(height: 16),
           Builder(
-          builder: (context) {
-            final diasClin = _prio.diasUteisPadrao;
-            final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
-            final diasEf = diasCorridosPrazoFinalEfetivos(_prio, _prioridadeDp);
-            final dr0 = _dataReceb;
-            if (dr0 == null) {
+            builder: (context) {
+              final diasClin = _prio.diasUteisPadrao;
+              final diasDp = _prioridadeDp.diasUteisPadraoOperacional;
+              final diasEf =
+                  diasCorridosPrazoFinalEfetivos(_prio, _prioridadeDp);
+              final dr0 = _dataReceb;
+              if (dr0 == null) {
+                return Card(
+                  margin: EdgeInsets.zero,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.schedule,
+                            color: Colors.grey.shade700, size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Prazo final (após data e hora de recebimento)',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Informe data e horário de recebimento abaixo (o horário conta no prazo quando a DP for P0). ',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: Colors.grey.shade800),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              final drReceb = dr0;
+              final hp = _prioridadeDp == PrioridadeDpEstadual.p0
+                  ? _prioridadeDpP0Horas
+                  : null;
+              final prazoCalc = calcularPrazoFinalPorClassificacao(
+                drReceb,
+                _prio,
+                _prioridadeDp,
+                prioridadeDpP0Horas: hp,
+              );
               return Card(
                 margin: EdgeInsets.zero,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+                  side: const BorderSide(
+                      color: SisLiminarTheme.sidebarBg, width: 2),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.schedule, color: Colors.grey.shade700, size: 28),
+                      const Icon(Icons.schedule,
+                          color: SisLiminarTheme.sidebarBg, size: 28),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Prazo final (após data e hora de recebimento)',
+                              'Prazo final (obrigatório — calculado automaticamente)',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleSmall
@@ -3245,11 +3302,26 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Informe data e horário de recebimento abaixo (o horário conta no prazo quando a DP for P0). ',
+                              _prioridadeDp == PrioridadeDpEstadual.p0
+                                  ? 'Com P0, a DP estadual usa $_prioridadeDpP0Horas h corridas desde o recebimento; '
+                                      'isso é comparado com a prioridade clínica (${_prio.labelPt}: $diasClin dia(s) corridos). '
+                                      'O sistema mantém o instante mais restritivo.'
+                                  : 'O prazo final considera ${_prio.labelPt} ($diasClin dia(s) corrido(s)) '
+                                      'e DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s)); '
+                                      'aproximação em dias corridos: $diasEf (vide data de referência vs. resultado abaixo).',
                               style: TextStyle(
                                   fontSize: 12,
                                   height: 1.35,
                                   color: Colors.grey.shade800),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Limite (data/hora): ${dfDataHora.format(prazoCalc)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: SisLiminarTheme.sidebarBg,
+                              ),
                             ),
                           ],
                         ),
@@ -3258,75 +3330,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                   ),
                 ),
               );
-            }
-            final drReceb = dr0;
-            final hp =
-                _prioridadeDp == PrioridadeDpEstadual.p0 ? _prioridadeDpP0Horas : null;
-            final prazoCalc = calcularPrazoFinalPorClassificacao(
-              drReceb,
-              _prio,
-              _prioridadeDp,
-              prioridadeDpP0Horas: hp,
-            );
-            return Card(
-              margin: EdgeInsets.zero,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(
-                    color: SisLiminarTheme.sidebarBg, width: 2),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.schedule,
-                        color: SisLiminarTheme.sidebarBg, size: 28),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Prazo final (obrigatório — calculado automaticamente)',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _prioridadeDp == PrioridadeDpEstadual.p0
-                                ? 'Com P0, a DP estadual usa ${_prioridadeDpP0Horas} h corridas desde o recebimento; '
-                                    'isso é comparado com a prioridade clínica (${_prio.labelPt}: $diasClin dia(s) corridos). '
-                                    'O sistema mantém o instante mais restritivo.'
-                                : 'O prazo final considera ${_prio.labelPt} ($diasClin dia(s) corrido(s)) '
-                                    'e DP estadual (${_prioridadeDp.dbValue}: $diasDp dia(s)); '
-                                    'aproximação em dias corridos: $diasEf (vide data de referência vs. resultado abaixo).',
-                            style: TextStyle(
-                                fontSize: 12,
-                                height: 1.35,
-                                color: Colors.grey.shade800),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Limite (data/hora): ${dfDataHora.format(prazoCalc)}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: SisLiminarTheme.sidebarBg,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
+            },
+          ),
         ] else ...[
           Card(
             margin: EdgeInsets.zero,
@@ -3395,8 +3400,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
               IconButton(
                 tooltip: 'Horário',
                 icon: const Icon(Icons.access_time_outlined),
-                onPressed:
-                    (_salvando || _dataReceb == null) ? null : _pickHoraRecebimento,
+                onPressed: (_salvando || _dataReceb == null)
+                    ? null
+                    : _pickHoraRecebimento,
               ),
             ],
           ),
@@ -3459,14 +3465,15 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               : (widget.liminarParaEdicao!.isPreliminar
                                   ? 'Editar Sobrestado (Pré)'
                                   : 'Editar liminar'),
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                         ),
                         if (_promoverPreliminarEdicao &&
                             widget.liminarParaEdicao?.isPreliminar == true)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
                             child: Text(
                               'Complementando como liminar (prioridades obrigatórias).',
                               style: TextStyle(
@@ -3501,7 +3508,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                 }
                               },
                         child: Text(
-                          _promoverPreliminarEdicao ? 'Só pré' : 'Virar liminar',
+                          _promoverPreliminarEdicao
+                              ? 'Só pré'
+                              : 'Virar liminar',
                         ),
                       ),
                     ),
@@ -3549,8 +3558,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             return Card(
                               margin: EdgeInsets.zero,
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                    12, 10, 4, 10),
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 10, 4, 10),
                                 child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
@@ -3662,8 +3671,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          onPressed:
-                              _salvando ? null : _abrirCadastroPaciente,
+                          onPressed: _salvando ? null : _abrirCadastroPaciente,
                           icon: const Icon(Icons.person_add_outlined),
                           label: const Text('Cadastrar novo paciente'),
                         ),
@@ -3674,8 +3682,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         decoration: InputDecoration(
                           labelText:
                               'Buscar paciente por nome ou CPF/CNS para vincular à lista',
-                          hintText:
-                              'Mínimo 2 letras ou 4 dígitos para buscar',
+                          hintText: 'Mínimo 2 letras ou 4 dígitos para buscar',
                           border: const OutlineInputBorder(),
                           isDense: true,
                           suffixIcon: IconButton(
@@ -3692,8 +3699,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                       if (_buscandoPaciente)
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
-                          child:
-                              LinearProgressIndicator(minHeight: 2),
+                          child: LinearProgressIndicator(minHeight: 2),
                         ),
                       Builder(
                         builder: (context) {
@@ -3702,8 +3708,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                             return const SizedBox.shrink();
                           }
                           return Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.stretch,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const SizedBox(height: 8),
                               Text(
@@ -3716,8 +3721,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               ),
                               const SizedBox(height: 4),
                               ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                    maxHeight: 220),
+                                constraints:
+                                    const BoxConstraints(maxHeight: 220),
                                 child: ListView.builder(
                                   shrinkWrap: true,
                                   itemCount: lista.length,
@@ -3751,8 +3756,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                 : _informarDataNascimentoPaciente,
                             icon: const Icon(Icons.cake_outlined, size: 20),
                             label: Text(
-                              _pacientePrincipalParaFaixa
-                                          ?.dataNascimento !=
+                              _pacientePrincipalParaFaixa?.dataNascimento !=
                                       null
                                   ? 'Alterar data de nascimento (paciente principal)'
                                   : 'Informar data de nascimento (paciente principal)',
@@ -3766,8 +3770,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           decoration: BoxDecoration(
                             color: Colors.purple.shade50,
                             borderRadius: BorderRadius.circular(8),
-                            border:
-                                Border.all(color: Colors.purple.shade100),
+                            border: Border.all(color: Colors.purple.shade100),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3775,8 +3778,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               Row(
                                 children: [
                                   Icon(Icons.groups_outlined,
-                                      size: 20,
-                                      color: Colors.purple.shade800),
+                                      size: 20, color: Colors.purple.shade800),
                                   const SizedBox(width: 8),
                                   Text(
                                     'Faixa etária da liminar *',
@@ -3790,8 +3792,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                               ),
                               const SizedBox(height: 6),
                               if (_faixaPorDataNascimento &&
-                                  _pacientePrincipalParaFaixa
-                                          ?.dataNascimento !=
+                                  _pacientePrincipalParaFaixa?.dataNascimento !=
                                       null) ...[
                                 Text(
                                   'Calculada automaticamente pela data de nascimento '
@@ -3809,8 +3810,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w700),
                                   ),
-                                  backgroundColor:
-                                      Colors.purple.shade100,
+                                  backgroundColor: Colors.purple.shade100,
                                 ),
                               ] else ...[
                                 Text(
@@ -3830,28 +3830,23 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                                   spacing: 8,
                                   runSpacing: 8,
                                   children: [
-                                    for (final fx
-                                        in FaixaEtariaLiminar.values)
+                                    for (final fx in FaixaEtariaLiminar.values)
                                       FilterChip(
                                         label: Text(fx.labelPt),
-                                        selected:
-                                            _faixaEtariaLiminar == fx,
+                                        selected: _faixaEtariaLiminar == fx,
                                         onSelected: _salvando
                                             ? null
                                             : (v) {
                                                 if (v) {
                                                   setState(() {
-                                                    _faixaEtariaLiminar =
-                                                        fx;
+                                                    _faixaEtariaLiminar = fx;
                                                     _faixaPorDataNascimento =
                                                         false;
                                                   });
                                                 }
                                               },
-                                        selectedColor:
-                                            Colors.purple.shade200,
-                                        checkmarkColor:
-                                            Colors.purple.shade900,
+                                        selectedColor: Colors.purple.shade200,
+                                        checkmarkColor: Colors.purple.shade900,
                                       ),
                                   ],
                                 ),
@@ -3947,325 +3942,330 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         }),
                       ),
                       if (!_gravarComoPreliminar) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade100),
-                        ),
-                        child: Theme(
-                          data: Theme.of(context).copyWith(
-                            dividerColor: Colors.transparent,
-                            splashColor: Colors.blue.withValues(alpha: 0.2),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.blue.shade100),
                           ),
-                          child: ExpansionTile(
-                            initiallyExpanded: false,
-                            tilePadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
+                          child: Theme(
+                            data: Theme.of(context).copyWith(
+                              dividerColor: Colors.transparent,
+                              splashColor: Colors.blue.withValues(alpha: 0.2),
                             ),
-                            childrenPadding:
-                                const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                            iconColor: Colors.blue.shade800,
-                            collapsedIconColor: Colors.blue.shade800,
-                            leading: Icon(
-                              Icons.auto_awesome,
-                              size: 20,
-                              color: Colors.blue.shade800,
-                            ),
-                            title: Text(
-                              'Sugestão automática: ${_inferenciaPrioridade.prioridade.labelPt}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.blue.shade900,
-                                fontSize: 13,
+                            child: ExpansionTile(
+                              initiallyExpanded: false,
+                              tilePadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
                               ),
-                            ),
-                            children: [
-                              SelectableText(
-                                _inferenciaPrioridade.textoExplicativo,
+                              childrenPadding:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              iconColor: Colors.blue.shade800,
+                              collapsedIconColor: Colors.blue.shade800,
+                              leading: Icon(
+                                Icons.auto_awesome,
+                                size: 20,
+                                color: Colors.blue.shade800,
+                              ),
+                              title: Text(
+                                'Sugestão automática: ${_inferenciaPrioridade.prioridade.labelPt}',
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.4,
-                                  color: Colors.grey.shade900,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.blue.shade900,
+                                  fontSize: 13,
                                 ),
                               ),
-                            ],
+                              children: [
+                                SelectableText(
+                                  _inferenciaPrioridade.textoExplicativo,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.4,
+                                    color: Colors.grey.shade900,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Prioridade no cadastro *',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelLarge
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface,
-                                      ),
-                                ),
-                              ),
-                              if (_prioridadeManual)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.orange.shade100,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
+                        const SizedBox(height: 12),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
                                   child: Text(
-                                    'Manual',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.orange.shade900,
+                                    'Prioridade no cadastro *',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                        ),
+                                  ),
+                                ),
+                                if (_prioridadeManual)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.orange.shade100,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      'Manual',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.orange.shade900,
+                                      ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
-                          if (_prioridadeManual) ...[
-                            const SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton.icon(
-                                onPressed: _salvando
-                                    ? null
-                                    : () => setState(() {
-                                          _prioridadeManual = false;
-                                          _atualizarInferenciaPrioridade();
-                                        }),
-                                icon: const Icon(Icons.refresh,
-                                    size: 18,
-                                    color: SisLiminarTheme.sidebarActive),
-                                label: Text(
-                                  'Voltar à sugestão automática (${_inferenciaPrioridade.prioridade.labelPt})',
-                                  style: const TextStyle(
+                              ],
+                            ),
+                            if (_prioridadeManual) ...[
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                  onPressed: _salvando
+                                      ? null
+                                      : () => setState(() {
+                                            _prioridadeManual = false;
+                                            _atualizarInferenciaPrioridade();
+                                          }),
+                                  icon: const Icon(Icons.refresh,
+                                      size: 18,
                                       color: SisLiminarTheme.sidebarActive),
+                                  label: Text(
+                                    'Voltar à sugestão automática (${_inferenciaPrioridade.prioridade.labelPt})',
+                                    style: const TextStyle(
+                                        color: SisLiminarTheme.sidebarActive),
+                                  ),
                                 ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            SegmentedButton<PrioridadeLiminar>(
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment<PrioridadeLiminar>(
+                                  value: PrioridadeLiminar.emergencia,
+                                  label: Text(
+                                      PrioridadeLiminar.emergencia.labelPt),
+                                  icon: const Icon(Icons.emergency_outlined,
+                                      size: 18),
+                                ),
+                                ButtonSegment<PrioridadeLiminar>(
+                                  value: PrioridadeLiminar.urgencia,
+                                  label:
+                                      Text(PrioridadeLiminar.urgencia.labelPt),
+                                  icon:
+                                      const Icon(Icons.priority_high, size: 18),
+                                ),
+                                ButtonSegment<PrioridadeLiminar>(
+                                  value: PrioridadeLiminar.eletivo,
+                                  label:
+                                      Text(PrioridadeLiminar.eletivo.labelPt),
+                                  icon: const Icon(Icons.event_note_outlined,
+                                      size: 18),
+                                ),
+                              ],
+                              selected: {_prio},
+                              onSelectionChanged: _salvando
+                                  ? null
+                                  : (Set<PrioridadeLiminar> s) {
+                                      if (s.isEmpty) return;
+                                      setState(() {
+                                        _prio = s.first;
+                                        _prioridadeManual = true;
+                                      });
+                                    },
+                              multiSelectionEnabled: false,
+                              emptySelectionAllowed: false,
+                              style: SegmentedButton.styleFrom(
+                                selectedBackgroundColor: SisLiminarTheme
+                                    .sidebarActive
+                                    .withValues(alpha: 0.2),
+                                selectedForegroundColor:
+                                    SisLiminarTheme.sidebarBg,
+                                side: BorderSide(color: Colors.grey.shade400),
                               ),
                             ),
                           ],
-                          const SizedBox(height: 8),
-                          SegmentedButton<PrioridadeLiminar>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment<PrioridadeLiminar>(
-                                value: PrioridadeLiminar.emergencia,
-                                label:
-                                    Text(PrioridadeLiminar.emergencia.labelPt),
-                                icon: const Icon(Icons.emergency_outlined,
-                                    size: 18),
-                              ),
-                              ButtonSegment<PrioridadeLiminar>(
-                                value: PrioridadeLiminar.urgencia,
-                                label: Text(PrioridadeLiminar.urgencia.labelPt),
-                                icon: const Icon(Icons.priority_high, size: 18),
-                              ),
-                              ButtonSegment<PrioridadeLiminar>(
-                                value: PrioridadeLiminar.eletivo,
-                                label: Text(PrioridadeLiminar.eletivo.labelPt),
-                                icon: const Icon(Icons.event_note_outlined,
-                                    size: 18),
-                              ),
-                            ],
-                            selected: {_prio},
-                            onSelectionChanged: _salvando
-                                ? null
-                                : (Set<PrioridadeLiminar> s) {
-                                    if (s.isEmpty) return;
-                                    setState(() {
-                                      _prio = s.first;
-                                      _prioridadeManual = true;
-                                    });
-                                  },
-                            multiSelectionEnabled: false,
-                            emptySelectionAllowed: false,
-                            style: SegmentedButton.styleFrom(
-                              selectedBackgroundColor: SisLiminarTheme
-                                  .sidebarActive
-                                  .withValues(alpha: 0.2),
-                              selectedForegroundColor:
-                                  SisLiminarTheme.sidebarBg,
-                              side: BorderSide(color: Colors.grey.shade400),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.teal.shade50,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.teal.shade200),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(Icons.flag_outlined,
-                                    size: 22, color: Colors.teal.shade800),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Prioridade DP estadual',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 14,
-                                          color: Colors.teal.shade900,
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.teal.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.flag_outlined,
+                                      size: 22, color: Colors.teal.shade800),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Prioridade DP estadual',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: Colors.teal.shade900,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Escala estadual de tramitação e prazo (ex.: DP / protocolo), independente da prioridade clínica SUS acima.',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          height: 1.35,
-                                          color: Colors.grey.shade800,
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Escala estadual de tramitação e prazo (ex.: DP / protocolo), independente da prioridade clínica SUS acima.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.35,
+                                            color: Colors.grey.shade800,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final p in PrioridadeDpEstadual.values)
-                                  FilterChip(
-                                    label: Text(p.dbValue),
-                                    selected: _prioridadeDp == p,
-                                    showCheckmark: true,
-                                    checkmarkColor: Colors.teal.shade900,
-                                    selectedColor: Colors.teal.shade200,
-                                    side: BorderSide(
-                                      color: _prioridadeDp == p
-                                          ? Colors.teal.shade600
-                                          : Colors.teal.shade200,
+                                      ],
                                     ),
-                                    labelStyle: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                      color: _prioridadeDp == p
-                                          ? Colors.teal.shade900
-                                          : Colors.grey.shade800,
-                                    ),
-                                    onSelected: _salvando
-                                        ? null
-                                        : (v) {
-                                            if (v) {
-                                              setState(() {
-                                                _prioridadeDp = p;
-                                                if (p == PrioridadeDpEstadual.p0) {
-                                                  _prioridadeDpP0Horas = 24;
-                                                }
-                                              });
-                                            }
-                                          },
                                   ),
-                              ],
-                            ),
-                            if (_prioridadeDp == PrioridadeDpEstadual.p0) ...[
-                              const SizedBox(height: 10),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Prazo DP P0 (horas corridas desde recebimento)',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12,
-                                    color: Colors.teal.shade900,
-                                  ),
-                                ),
+                                ],
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 12),
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
-                                  for (final nh in const [2, 6, 12, 24])
+                                  for (final p in PrioridadeDpEstadual.values)
                                     FilterChip(
-                                      label: Text('${nh} h'),
-                                      selected: _prioridadeDpP0Horas == nh,
+                                      label: Text(p.dbValue),
+                                      selected: _prioridadeDp == p,
                                       showCheckmark: true,
                                       checkmarkColor: Colors.teal.shade900,
                                       selectedColor: Colors.teal.shade200,
                                       side: BorderSide(
-                                        color: _prioridadeDpP0Horas == nh
+                                        color: _prioridadeDp == p
                                             ? Colors.teal.shade600
                                             : Colors.teal.shade200,
                                       ),
+                                      labelStyle: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        color: _prioridadeDp == p
+                                            ? Colors.teal.shade900
+                                            : Colors.grey.shade800,
+                                      ),
                                       onSelected: _salvando
                                           ? null
-                                          : (sel) {
-                                              if (sel) {
-                                                setState(() =>
-                                                    _prioridadeDpP0Horas = nh);
+                                          : (v) {
+                                              if (v) {
+                                                setState(() {
+                                                  _prioridadeDp = p;
+                                                  if (p ==
+                                                      PrioridadeDpEstadual.p0) {
+                                                    _prioridadeDpP0Horas = 24;
+                                                  }
+                                                });
                                               }
                                             },
                                     ),
                                 ],
                               ),
-                            ],
-                            const SizedBox(height: 10),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                    color: _corDpEstadual(_prioridadeDp)
-                                        .withValues(alpha: 0.45)),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _prioridadeDp.tituloLinha,
+                              if (_prioridadeDp == PrioridadeDpEstadual.p0) ...[
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'Prazo DP P0 (horas corridas desde recebimento)',
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13,
-                                      color: _corDpEstadual(_prioridadeDp),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _prioridadeDp.descricaoDetalhada,
-                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
                                       fontSize: 12,
-                                      height: 1.4,
-                                      color: Colors.grey.shade900,
+                                      color: Colors.teal.shade900,
                                     ),
                                   ),
-                                ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final nh in const [2, 6, 12, 24])
+                                      FilterChip(
+                                        label: Text('$nh h'),
+                                        selected: _prioridadeDpP0Horas == nh,
+                                        showCheckmark: true,
+                                        checkmarkColor: Colors.teal.shade900,
+                                        selectedColor: Colors.teal.shade200,
+                                        side: BorderSide(
+                                          color: _prioridadeDpP0Horas == nh
+                                              ? Colors.teal.shade600
+                                              : Colors.teal.shade200,
+                                        ),
+                                        onSelected: _salvando
+                                            ? null
+                                            : (sel) {
+                                                if (sel) {
+                                                  setState(() =>
+                                                      _prioridadeDpP0Horas =
+                                                          nh);
+                                                }
+                                              },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                      color: _corDpEstadual(_prioridadeDp)
+                                          .withValues(alpha: 0.45)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _prioridadeDp.tituloLinha,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                        color: _corDpEstadual(_prioridadeDp),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _prioridadeDp.descricaoDetalhada,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.4,
+                                        color: Colors.grey.shade900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
                       ],
                       const SizedBox(height: 12),
                       Column(
@@ -4340,7 +4340,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                         decoration: const InputDecoration(
                           labelText: 'Número do ofício',
                           border: OutlineInputBorder(),
-                          hintText: 'Ex.: OFÍCIO Nº 15/2026/DGP/SETOR ou texto livre',
+                          hintText:
+                              'Ex.: OFÍCIO Nº 15/2026/DGP/SETOR ou texto livre',
                           helperText:
                               'Opcional. Sugestão (Manual de Redação): OFÍCIO Nº sequencial/ano/siglas separadas por /.',
                           counterText: '',

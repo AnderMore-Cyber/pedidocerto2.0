@@ -3,9 +3,6 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
@@ -53,15 +50,16 @@ bool _emAtrasoNoFim(Liminar l, DateTime diaRef) {
   return diaRef.isAfter(fimPrazo);
 }
 
-int _contagemEntradasNoMes(List<Liminar> items, int ano, int mes) =>
-    items.where((l) => l.dataRecebimento.year == ano && l.dataRecebimento.month == mes).length;
+int _contagemEntradasNoMes(List<Liminar> items, int ano, int mes) => items
+    .where(
+        (l) => l.dataRecebimento.year == ano && l.dataRecebimento.month == mes)
+    .length;
 
-int _contagemProtocolosNoMes(List<Liminar> items, int ano, int mes) => items
-    .where((l) {
+int _contagemProtocolosNoMes(List<Liminar> items, int ano, int mes) =>
+    items.where((l) {
       final dc = l.dataProtocoloCumprimento;
       return dc != null && dc.year == ano && dc.month == mes;
-    })
-    .length;
+    }).length;
 
 double _pctVariacao(int atual, int anterior) {
   if (anterior <= 0) return atual > 0 ? 100 : 0;
@@ -87,46 +85,14 @@ class SisLiminarDashboardPage extends StatefulWidget {
   final List<LiminarSetor> setoresMenu;
 
   @override
-  State<SisLiminarDashboardPage> createState() => _SisLiminarDashboardPageState();
+  State<SisLiminarDashboardPage> createState() =>
+      _SisLiminarDashboardPageState();
 }
 
 class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
   int? _anoCompetenciaChegada;
-  SerieTemporalGranularidade _granularidadeSerie = SerieTemporalGranularidade.semana;
-
-  Future<void> _exportarRelatorioResumo(
-    BuildContext context,
-    LiminarStrategicSnapshot strategic,
-    DashboardMetrics m,
-    int totalRecorte,
-  ) async {
-    final nf = NumberFormat('#0.0', 'pt_BR');
-    final df = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        build: (ctx) => [
-          pw.Header(level: 0, text: 'SisLiminar — relatório do dashboard'),
-          pw.Text('Gerado em ${df.format(DateTime.now())}', style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-          pw.SizedBox(height: 12),
-          pw.Text('Total no recorte: $totalRecorte'),
-          pw.Text('Cumpridas (status): ${m.porStatus[StatusLiminar.cumprida] ?? 0}'),
-          pw.Text('Em atraso (carteira): ${m.emAtraso}'),
-          pw.Text('Em cumprimento: ${strategic.emCumprimento}'),
-          pw.SizedBox(height: 8),
-          pw.Text('SLA global (no prazo): ${nf.format(strategic.slaNoPrazoPct)}%'),
-          pw.Text('Lead time médio: ${nf.format(strategic.leadTimeMedioDias)} dias'),
-        ],
-      ),
-    );
-    try {
-      await Printing.sharePdf(bytes: await doc.save(), filename: 'sisliminar_dashboard.pdf');
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Exportação: $e')));
-    }
-  }
+  SerieTemporalGranularidade _granularidadeSerie =
+      SerieTemporalGranularidade.semana;
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +101,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final padH = screenW < 600 ? 14.0 : 22.0;
     final agora = DateTime.now();
     final todosRepo = widget.repo.all;
-    final todosAno = filtrarAnoCompetenciaChegada(todosRepo, _anoCompetenciaChegada);
+    final todosAno =
+        filtrarAnoCompetenciaChegada(todosRepo, _anoCompetenciaChegada);
 
     final strategic = computeStrategicSnapshot(todosAno);
     final mPainel = computeDashboardMetrics(todosAno, agora);
@@ -146,8 +113,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
 
     final setoresDash = widget.setoresMenu;
     final veTodasPastas = widget.acesso.veTodasAsPastas;
-    final vinculoPastas =
-        widget.acesso.pastasVinculoUsuario(widget.usuarioLogado?.id, setoresDash);
+    final vinculoPastas = widget.acesso
+        .pastasVinculoUsuario(widget.usuarioLogado?.id, setoresDash);
 
     late final List<Liminar> liminaresEscopoPastas;
     late final Set<String>? liminarIdsEscopoAlertasPastas;
@@ -160,7 +127,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     } else {
       liminaresEscopoPastas = todosAno
           .where(
-            (l) => pastasAssessoramentoParaLiminar(l).any((p) => vinculoPastas.contains(p.numero)),
+            (l) => pastasAssessoramentoParaLiminar(l)
+                .any((p) => vinculoPastas.contains(p.numero)),
           )
           .toList();
       liminarIdsEscopoAlertasPastas = {
@@ -184,7 +152,9 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     );
     final kpisPastasDashboard = veTodasPastas
         ? kpisPastasFull
-        : kpisPastasFull.where((k) => vinculoPastas.contains(k.pasta.numero)).toList();
+        : kpisPastasFull
+            .where((k) => vinculoPastas.contains(k.pasta.numero))
+            .toList();
 
     final anosDisponiveis = <int>{
       for (final l in todosRepo) l.dataRecebimento.year,
@@ -211,8 +181,10 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     );
     final ultCur = _ultimoDiaMes(cy, cm);
     final ultPrev = _ultimoDiaMes(py, pm);
-    final stockAtrasoCur = todosAno.where((l) => _emAtrasoNoFim(l, ultCur)).length;
-    final stockAtrasoPrev = todosAno.where((l) => _emAtrasoNoFim(l, ultPrev)).length;
+    final stockAtrasoCur =
+        todosAno.where((l) => _emAtrasoNoFim(l, ultCur)).length;
+    final stockAtrasoPrev =
+        todosAno.where((l) => _emAtrasoNoFim(l, ultPrev)).length;
     final trendAtraso = _pctVariacao(stockAtrasoCur, stockAtrasoPrev);
 
     final pct = NumberFormat('#0.0', 'pt_BR');
@@ -235,12 +207,10 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                   anosDisponiveis: anosDisponiveis,
                   anoSelecionado: _anoCompetenciaChegada,
                   onAno: (a) => setState(() => _anoCompetenciaChegada = a),
-                  onExportar: widget.acesso.somenteLeitura
-                      ? null
-                      : () => _exportarRelatorioResumo(context, strategic, mPainel, total),
                 ),
                 if (widget.usuarioLogado?.sisLiminarAltaGestaoModulo == true ||
-                    widget.acesso.simulacaoAtiva == SisLiminarSimulacaoPerfil.altaGestao) ...[
+                    widget.acesso.simulacaoAtiva ==
+                        SisLiminarSimulacaoPerfil.altaGestao) ...[
                   const SizedBox(height: 14),
                   _faixaVisaoExecutiva(context),
                 ],
@@ -263,7 +233,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         titulo: 'Total de liminares',
                         valor: '$total',
                         subtitulo: 'No recorte atual',
-                        tendencia: '${trendTotal >= 0 ? '+' : ''}${pct.format(trendTotal)}% vs. mês anterior',
+                        tendencia:
+                            '${trendTotal >= 0 ? '+' : ''}${pct.format(trendTotal)}% vs. mês anterior',
                         tendenciaPositiva: trendTotal >= 0,
                         icone: Icons.description_outlined,
                         corIcone: _dashAccentBlue,
@@ -273,34 +244,42 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         theme,
                         titulo: 'Cumpridas',
                         valor: '$cumpridas',
-                        subtitulo: '${total > 0 ? pct.format(100 * cumpridas / total) : '0,0'}% do total',
-                        tendencia: '${trendCump >= 0 ? '+' : ''}${pct.format(trendCump)}% vs. mês anterior',
+                        subtitulo:
+                            '${total > 0 ? pct.format(100 * cumpridas / total) : '0,0'}% do total',
+                        tendencia:
+                            '${trendCump >= 0 ? '+' : ''}${pct.format(trendCump)}% vs. mês anterior',
                         tendenciaPositiva: trendCump >= 0,
                         icone: Icons.check_circle_outline_rounded,
                         corIcone: const Color(0xFF059669),
-                        fundoIcone: const Color(0xFF059669).withValues(alpha: 0.12),
+                        fundoIcone:
+                            const Color(0xFF059669).withValues(alpha: 0.12),
                       ),
                       _kpiCardModerno(
                         theme,
                         titulo: 'Atrasadas',
                         valor: '$atrasadas',
-                        subtitulo: '${total > 0 ? pct.format(100 * atrasadas / total) : '0,0'}% do total',
-                        tendencia: '${trendAtraso <= 0 ? '' : '+'}${pct.format(trendAtraso)}% vs. mês anterior',
+                        subtitulo:
+                            '${total > 0 ? pct.format(100 * atrasadas / total) : '0,0'}% do total',
+                        tendencia:
+                            '${trendAtraso <= 0 ? '' : '+'}${pct.format(trendAtraso)}% vs. mês anterior',
                         tendenciaPositiva: trendAtraso <= 0,
                         icone: Icons.cancel_outlined,
                         corIcone: const Color(0xFFDC2626),
-                        fundoIcone: const Color(0xFFDC2626).withValues(alpha: 0.12),
+                        fundoIcone:
+                            const Color(0xFFDC2626).withValues(alpha: 0.12),
                       ),
                       _kpiCardModerno(
                         theme,
                         titulo: 'Em cumprimento',
                         valor: '$emCump',
-                        subtitulo: '${total > 0 ? pct.format(100 * emCump / total) : '0,0'}% do total',
+                        subtitulo:
+                            '${total > 0 ? pct.format(100 * emCump / total) : '0,0'}% do total',
                         tendencia: 'Carteira ativa operacional',
                         tendenciaPositiva: null,
                         icone: Icons.schedule_rounded,
                         corIcone: const Color(0xFF0891B2),
-                        fundoIcone: const Color(0xFF0891B2).withValues(alpha: 0.12),
+                        fundoIcone:
+                            const Color(0xFF0891B2).withValues(alpha: 0.12),
                       ),
                     ];
                     return Wrap(
@@ -329,7 +308,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                             ? 2
                             : 1;
                     const gap2 = 14.0;
-                    final nCumpPainel = mPainel.porStatus[StatusLiminar.cumprida] ?? 0;
+                    final nCumpPainel =
+                        mPainel.porStatus[StatusLiminar.cumprida] ?? 0;
                     final blocosValorStatus = [
                       _blocoMetricaIconeTexto(
                         theme,
@@ -370,7 +350,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         icone: Icons.workspace_premium_rounded,
                         corIcone: const Color(0xFFF97316),
                         fundoIcone: const Color(0xFFFFF4E6),
-                        valorPrincipal: '${mPainel.ativasLigadasSecretarioSaudeMt}',
+                        valorPrincipal:
+                            '${mPainel.ativasLigadasSecretarioSaudeMt}',
                         linha2: 'Prioridade Sec. Saúde (MT)',
                         tooltip:
                             'Liminares ativas com marcação de ligação direta ao Secretário de Saúde de MT.',
@@ -398,8 +379,10 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 const SizedBox(height: 18),
                 LayoutBuilder(
                   builder: (context, c) {
-                    final criticidade = _cartaoMatrizCriticidade(theme, strategic);
-                    final sla = _cartaoSlaGlobal(theme, strategic.slaNoPrazoPct, pct);
+                    final criticidade =
+                        _cartaoMatrizCriticidade(theme, strategic);
+                    final sla =
+                        _cartaoSlaGlobal(theme, strategic.slaNoPrazoPct, pct);
                     if (c.maxWidth > 960) {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -423,7 +406,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 const SizedBox(height: 18),
                 _secaoAssessoramentoPorPasta(theme, kpisPastasDashboard),
                 const SizedBox(height: 18),
-                _cartaoLinhaDoTempo(context, seriePts, granularidade: _granularidadeSerie, onGranularidade: (g) {
+                _cartaoLinhaDoTempo(context, seriePts,
+                    granularidade: _granularidadeSerie, onGranularidade: (g) {
                   setState(() => _granularidadeSerie = g);
                 }),
               ],
@@ -443,7 +427,6 @@ Widget _cabecalhoVisaoGeral(
   required List<int> anosDisponiveis,
   required int? anoSelecionado,
   required ValueChanged<int?> onAno,
-  required VoidCallback? onExportar,
 }) {
   final theme = Theme.of(context);
   final dfData = DateFormat("EEEE, d 'de' MMMM 'de' yyyy", 'pt_BR');
@@ -470,21 +453,6 @@ Widget _cabecalhoVisaoGeral(
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: onExportar,
-            icon: const Icon(Icons.insights_outlined, size: 20),
-            label: const Text('Exportar relatório'),
-            style: FilledButton.styleFrom(
-              backgroundColor: _dashAccentBlue,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
         DropdownButtonFormField<int?>(
           key: ValueKey(anoSelecionado),
           initialValue: anoSelecionado,
@@ -495,7 +463,8 @@ Widget _cabecalhoVisaoGeral(
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
           items: [
-            const DropdownMenuItem<int?>(value: null, child: Text('Todos os anos')),
+            const DropdownMenuItem<int?>(
+                value: null, child: Text('Todos os anos')),
             for (final y in anosDisponiveis.reversed)
               DropdownMenuItem<int?>(value: y, child: Text('$y')),
           ],
@@ -535,23 +504,12 @@ Widget _cabecalhoVisaoGeral(
                 value: anoSelecionado,
                 hint: const Text('Ano chegada'),
                 items: [
-                  const DropdownMenuItem<int?>(value: null, child: Text('Todos os anos')),
+                  const DropdownMenuItem<int?>(
+                      value: null, child: Text('Todos os anos')),
                   for (final y in anosDisponiveis.reversed)
                     DropdownMenuItem<int?>(value: y, child: Text('$y')),
                 ],
                 onChanged: onAno,
-              ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton.icon(
-              onPressed: onExportar,
-              icon: const Icon(Icons.show_chart_rounded, size: 20),
-              label: const Text('Exportar relatório'),
-              style: FilledButton.styleFrom(
-                backgroundColor: _dashAccentBlue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           ],
@@ -658,7 +616,8 @@ Widget _kpiCardModerno(
 }) {
   Color? corTrend;
   if (tendenciaPositiva != null) {
-    corTrend = tendenciaPositiva ? const Color(0xFF059669) : const Color(0xFFDC2626);
+    corTrend =
+        tendenciaPositiva ? const Color(0xFF059669) : const Color(0xFFDC2626);
   }
   return Material(
     color: Colors.white,
@@ -762,11 +721,14 @@ Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
         children: [
           Text(
             'Distribuição por situação processual',
-            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 6),
           Text(
-            total > 0 ? '$total liminar(es) no recorte' : 'Sem dados no recorte',
+            total > 0
+                ? '$total liminar(es) no recorte'
+                : 'Sem dados no recorte',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w700,
@@ -806,12 +768,14 @@ Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
                       Container(
                         width: 10,
                         height: 10,
-                        decoration: BoxDecoration(color: cor(s), shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                            color: cor(s), shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         '${s.labelPt}: ${m.porStatus[s] ?? 0} · ${nf.format(100.0 * (m.porStatus[s] ?? 0) / total)}%',
-                        style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.labelMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
@@ -826,7 +790,8 @@ Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
 
 // --- Assessoramento por pasta ---
 
-Widget _secaoAssessoramentoPorPasta(ThemeData theme, List<PastaAssessoramentoKpi> kpis) {
+Widget _secaoAssessoramentoPorPasta(
+    ThemeData theme, List<PastaAssessoramentoKpi> kpis) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1035,7 +1000,8 @@ Widget _linhaMetricaPasta(
             children: [
               TextSpan(
                 text: '$valor ',
-                style: const TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
               ),
               TextSpan(text: descricao),
             ],
@@ -1063,7 +1029,8 @@ Widget _cartaoMatrizCriticidade(ThemeData theme, LiminarStrategicSnapshot s) {
         children: [
           Text(
             'Matriz de criticidade e tempo de resposta',
-            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 8),
           Text(
@@ -1108,7 +1075,8 @@ Widget _linhaTermometroCriticidade(
               _labelNivelCriticidadeUi(t.nivel),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+              style: theme.textTheme.labelLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
           const SizedBox(width: 8),
@@ -1118,7 +1086,8 @@ Widget _linhaTermometroCriticidade(
               textAlign: TextAlign.end,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -1140,7 +1109,8 @@ Widget _linhaTermometroCriticidade(
       const SizedBox(height: 4),
       Text(
         'n=${t.totalNoRecorte} · cumpridas no prazo=${t.cumpridasNoPrazo}',
-        style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        style: theme.textTheme.labelSmall
+            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
       ),
     ],
   );
@@ -1168,7 +1138,8 @@ Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
                   color: Colors.orange.shade50,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(Icons.track_changes_rounded, color: Colors.orange.shade800, size: 26),
+                child: Icon(Icons.track_changes_rounded,
+                    color: Colors.orange.shade800, size: 26),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1177,7 +1148,8 @@ Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
                   children: [
                     Text(
                       'SLA global (resposta no prazo)',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900),
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -1247,7 +1219,8 @@ Widget _cartaoLinhaDoTempo(
         padding: const EdgeInsets.all(24),
         child: Text(
           'Sem períodos suficientes para a linha do tempo. Ajuste o filtro de ano ou aguarde mais dados.',
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          style: theme.textTheme.bodyMedium
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
       ),
     );
@@ -1273,7 +1246,8 @@ Widget _cartaoLinhaDoTempo(
         children: [
           Text(
             'Linha do tempo — progresso × cumprimento',
-            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 6),
           Text(
@@ -1318,7 +1292,8 @@ Widget _cartaoLinhaDoTempo(
                   touchTooltipData: LineTouchTooltipData(
                     tooltipBgColor: Colors.white,
                     tooltipRoundedRadius: 12,
-                    tooltipPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    tooltipPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
                     tooltipMargin: 10,
                     tooltipBorder: BorderSide(color: Colors.grey.shade300),
                     maxContentWidth: 280,
@@ -1327,7 +1302,8 @@ Widget _cartaoLinhaDoTempo(
                     showOnTopOfTheChartBoxArea: false,
                     getTooltipItems: (touchedSpots) {
                       if (touchedSpots.isEmpty) return [];
-                      final i = touchedSpots.first.spotIndex.clamp(0, pts.length - 1);
+                      final i =
+                          touchedSpots.first.spotIndex.clamp(0, pts.length - 1);
                       final p = pts[i];
                       final item = LineTooltipItem(
                         p.rotulo,
@@ -1340,7 +1316,9 @@ Widget _cartaoLinhaDoTempo(
                         textAlign: TextAlign.left,
                         children: [
                           const TextSpan(text: '\n'),
-                          const TextSpan(text: 'Cumpridas: ', style: TextStyle(fontSize: 11)),
+                          const TextSpan(
+                              text: 'Cumpridas: ',
+                              style: TextStyle(fontSize: 11)),
                           TextSpan(
                             text: '${p.cumpridasNoPeriodo}\n',
                             style: const TextStyle(
@@ -1349,7 +1327,9 @@ Widget _cartaoLinhaDoTempo(
                               fontSize: 12,
                             ),
                           ),
-                          const TextSpan(text: 'Atrasadas: ', style: TextStyle(fontSize: 11)),
+                          const TextSpan(
+                              text: 'Atrasadas: ',
+                              style: TextStyle(fontSize: 11)),
                           TextSpan(
                             text: '${p.atrasadasSaldoFim}\n',
                             style: const TextStyle(
@@ -1358,7 +1338,9 @@ Widget _cartaoLinhaDoTempo(
                               fontSize: 12,
                             ),
                           ),
-                          const TextSpan(text: 'Em cumprimento: ', style: TextStyle(fontSize: 11)),
+                          const TextSpan(
+                              text: 'Em cumprimento: ',
+                              style: TextStyle(fontSize: 11)),
                           TextSpan(
                             text: '${p.emCumprimentoSaldoFim}',
                             style: const TextStyle(
@@ -1379,12 +1361,15 @@ Widget _cartaoLinhaDoTempo(
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  getDrawingHorizontalLine: (v) =>
-                      FlLine(color: Colors.grey.withValues(alpha: 0.22), strokeWidth: 1),
+                  getDrawingHorizontalLine: (v) => FlLine(
+                      color: Colors.grey.withValues(alpha: 0.22),
+                      strokeWidth: 1),
                 ),
                 titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
                   leftTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
@@ -1419,7 +1404,8 @@ Widget _cartaoLinhaDoTempo(
                   LineChartBarData(
                     spots: [
                       for (var i = 0; i < pts.length; i++)
-                        FlSpot(i.toDouble(), pts[i].cumpridasNoPeriodo.toDouble()),
+                        FlSpot(
+                            i.toDouble(), pts[i].cumpridasNoPeriodo.toDouble()),
                     ],
                     color: const Color(0xFF059669),
                     barWidth: 3,
@@ -1428,7 +1414,8 @@ Widget _cartaoLinhaDoTempo(
                   LineChartBarData(
                     spots: [
                       for (var i = 0; i < pts.length; i++)
-                        FlSpot(i.toDouble(), pts[i].atrasadasSaldoFim.toDouble()),
+                        FlSpot(
+                            i.toDouble(), pts[i].atrasadasSaldoFim.toDouble()),
                     ],
                     color: const Color(0xFFDC2626),
                     barWidth: 3,
@@ -1437,7 +1424,8 @@ Widget _cartaoLinhaDoTempo(
                   LineChartBarData(
                     spots: [
                       for (var i = 0; i < pts.length; i++)
-                        FlSpot(i.toDouble(), pts[i].emCumprimentoSaldoFim.toDouble()),
+                        FlSpot(i.toDouble(),
+                            pts[i].emCumprimentoSaldoFim.toDouble()),
                     ],
                     color: const Color(0xFF1565C0),
                     barWidth: 3,
@@ -1453,9 +1441,12 @@ Widget _cartaoLinhaDoTempo(
             spacing: 18,
             runSpacing: 8,
             children: [
-              _legendaLinha(const Color(0xFF059669), 'Cumpridas (protocolos no período)'),
-              _legendaLinha(const Color(0xFFDC2626), 'Atrasadas (saldo ao fim do período)'),
-              _legendaLinha(const Color(0xFF1565C0), 'Em cumprimento (saldo ao fim)'),
+              _legendaLinha(
+                  const Color(0xFF059669), 'Cumpridas (protocolos no período)'),
+              _legendaLinha(const Color(0xFFDC2626),
+                  'Atrasadas (saldo ao fim do período)'),
+              _legendaLinha(
+                  const Color(0xFF1565C0), 'Em cumprimento (saldo ao fim)'),
             ],
           ),
         ],
@@ -1474,7 +1465,8 @@ Widget _legendaLinha(Color c, String texto) {
         decoration: BoxDecoration(color: c, shape: BoxShape.circle),
       ),
       const SizedBox(width: 6),
-      Text(texto, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+      Text(texto,
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
     ],
   );
 }
@@ -1506,7 +1498,8 @@ Widget _faixaVisaoExecutiva(BuildContext context) {
     ),
     child: Row(
       children: [
-        Icon(Icons.insights_rounded, color: Colors.white.withValues(alpha: 0.95), size: 30),
+        Icon(Icons.insights_rounded,
+            color: Colors.white.withValues(alpha: 0.95), size: 30),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
