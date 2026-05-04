@@ -482,6 +482,185 @@ List<PontoSerieTemporal> computeSerieTemporalLiminares({
   return out;
 }
 
+/// Ponto para gráfico «cumpridas × atrasadas × em cumprimento» no dashboard.
+class DashboardLinhaTempoPonto {
+  const DashboardLinhaTempoPonto({
+    required this.rotulo,
+    required this.inicio,
+    required this.fim,
+    required this.cumpridasNoPeriodo,
+    required this.atrasadasSaldoFim,
+    required this.emCumprimentoSaldoFim,
+  });
+
+  final String rotulo;
+  final DateTime inicio;
+  final DateTime fim;
+
+  /// Protocolos registrados no intervalo [inicio, fim].
+  final int cumpridasNoPeriodo;
+
+  /// Carteira em atraso (prazo vencido), avaliada ao fim do período.
+  final int atrasadasSaldoFim;
+
+  /// Carteira em cumprimento operacional ao fim do período.
+  final int emCumprimentoSaldoFim;
+}
+
+bool _carteiraAbertaNoFimDoDia(Liminar l, DateTime diaFim) {
+  if (_inicioDia(l.dataRecebimento).isAfter(_inicioDia(diaFim))) return false;
+  final dc = l.dataProtocoloCumprimento;
+  if (dc != null && !_inicioDia(dc).isAfter(_inicioDia(diaFim))) return false;
+  return true;
+}
+
+bool _emAtrasoNoDiaReferencia(Liminar l, DateTime diaRef) {
+  if (!_carteiraAbertaNoFimDoDia(l, diaRef)) return false;
+  final pf = l.prazoFinal;
+  if (pf == null) return false;
+  final fimPrazo = DateTime(pf.year, pf.month, pf.day, 23, 59, 59);
+  return diaRef.isAfter(fimPrazo);
+}
+
+bool _emCumprimentoNoFim(Liminar l, DateTime diaFim) =>
+    _carteiraAbertaNoFimDoDia(l, diaFim) &&
+    l.status == StatusLiminar.emCumprimento;
+
+/// Série alinhada aos mesmos buckets de [computeSerieTemporalLiminares], com três séries para o painel executivo.
+List<DashboardLinhaTempoPonto> computeSerieTemporalDashboardLinhas({
+  required List<Liminar> items,
+  required SerieTemporalGranularidade granularidade,
+}) {
+  if (items.isEmpty) return [];
+
+  var min = _inicioDia(items.first.dataRecebimento);
+  var max = min;
+  for (final l in items) {
+    final dr = _inicioDia(l.dataRecebimento);
+    if (dr.isBefore(min)) min = dr;
+    if (dr.isAfter(max)) max = dr;
+    final dc = l.dataProtocoloCumprimento;
+    if (dc != null) {
+      final dcp = _inicioDia(dc);
+      if (dcp.isBefore(min)) min = dcp;
+      if (dcp.isAfter(max)) max = dcp;
+    }
+  }
+  final hoje = _inicioDia(DateTime.now());
+  if (max.isBefore(hoje)) max = hoje;
+
+  final df = DateFormat('dd/MM', 'pt_BR');
+  final out = <DashboardLinhaTempoPonto>[];
+
+  void pushBucket(DateTime ini, DateTime fim, String rotulo) {
+    var cum = 0;
+    for (final l in items) {
+      final dc = l.dataProtocoloCumprimento;
+      if (dc != null && _dataEmIntervaloInclusivo(dc, ini, fim)) cum++;
+    }
+    var atras = 0;
+    var emAnd = 0;
+    for (final l in items) {
+      if (_emAtrasoNoDiaReferencia(l, fim)) atras++;
+      if (_emCumprimentoNoFim(l, fim)) emAnd++;
+    }
+    out.add(
+      DashboardLinhaTempoPonto(
+        rotulo: rotulo,
+        inicio: ini,
+        fim: fim,
+        cumpridasNoPeriodo: cum,
+        atrasadasSaldoFim: atras,
+        emCumprimentoSaldoFim: emAnd,
+      ),
+    );
+  }
+
+  switch (granularidade) {
+    case SerieTemporalGranularidade.ano:
+      for (var y = min.year; y <= max.year; y++) {
+        final ini = DateTime(y, 1, 1);
+        final fim = DateTime(y, 12, 31);
+        pushBucket(ini, fim, '$y');
+      }
+      break;
+    case SerieTemporalGranularidade.semestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (final s in <int>[1, 2]) {
+          final ini = DateTime(y, s == 1 ? 1 : 7, 1);
+          final fim = DateTime(y, s == 1 ? 6 : 12, s == 1 ? 30 : 31);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(ini, fim, 'S$s/$y');
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.trimestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (var q = 0; q < 4; q++) {
+          final m0 = q * 3 + 1;
+          final ini = DateTime(y, m0, 1);
+          final fim = DateTime(y, m0 + 3, 0);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(ini, fim, 'T${q + 1}/$y');
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.bimestre:
+      for (var y = min.year; y <= max.year; y++) {
+        for (var b = 0; b < 6; b++) {
+          final m0 = b * 2 + 1;
+          final ini = DateTime(y, m0, 1);
+          final fim = DateTime(y, m0 + 2, 0);
+          if (fim.isBefore(min) || ini.isAfter(max)) continue;
+          pushBucket(ini, fim, 'B${b + 1}/$y');
+        }
+      }
+      break;
+    case SerieTemporalGranularidade.mes:
+      var cy = min.year;
+      var cm = min.month;
+      while (true) {
+        final ini = DateTime(cy, cm, 1);
+        final fim = DateTime(cy, cm + 1, 0);
+        if (!fim.isBefore(min) && !ini.isAfter(max)) {
+          pushBucket(ini, fim, df.format(ini));
+        }
+        cm++;
+        if (cm > 12) {
+          cm = 1;
+          cy++;
+        }
+        if (cy > max.year || (cy == max.year && cm > max.month)) break;
+      }
+      break;
+    case SerieTemporalGranularidade.semana:
+      DateTime segunda(DateTime d) {
+        final wd = d.weekday;
+        return _inicioDia(d.subtract(Duration(days: wd - 1)));
+      }
+
+      var cur = segunda(min);
+      final endW = segunda(max);
+      while (!cur.isAfter(endW)) {
+        final f = cur.add(const Duration(days: 6));
+        if (!f.isBefore(min) && !cur.isAfter(max)) {
+          pushBucket(cur, f, df.format(cur));
+        }
+        cur = cur.add(const Duration(days: 7));
+      }
+      break;
+    case SerieTemporalGranularidade.dia:
+      var cur = min;
+      while (!cur.isAfter(max)) {
+        pushBucket(cur, cur, df.format(cur));
+        cur = cur.add(const Duration(days: 1));
+      }
+      break;
+  }
+
+  return out;
+}
+
 String labelGranularidadePt(SerieTemporalGranularidade g) {
   switch (g) {
     case SerieTemporalGranularidade.ano:

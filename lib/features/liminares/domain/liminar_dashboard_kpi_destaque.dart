@@ -1,12 +1,9 @@
-import 'liminar_alertas_visibilidade.dart';
 import 'liminar_models.dart';
-import 'sis_liminar_perfil_operador.dart';
 
 /// Qual KPI do dashboard está em evidência; o recorte interage com os painéis abaixo.
 enum DashboardKpiDestaque {
   nenhum,
   ativas,
-  alertasNaoLidos,
   integralmenteCumpridas,
   cumprimentoParcial,
   emCumprimentoAndamento,
@@ -17,28 +14,26 @@ enum DashboardKpiDestaque {
   sobrestadoPreliminar,
 }
 
-/// Índice do cartão na grade (0..9) ↔ critério de destaque (exceto [nenhum]).
+/// Índice do cartão na grade (0..8) ↔ critério de destaque (exceto [nenhum]).
 DashboardKpiDestaque dashboardKpiDestaquePorIndiceCartao(int i) {
   switch (i) {
     case 0:
       return DashboardKpiDestaque.ativas;
     case 1:
-      return DashboardKpiDestaque.alertasNaoLidos;
-    case 2:
       return DashboardKpiDestaque.integralmenteCumpridas;
-    case 3:
+    case 2:
       return DashboardKpiDestaque.cumprimentoParcial;
-    case 4:
+    case 3:
       return DashboardKpiDestaque.emCumprimentoAndamento;
-    case 5:
+    case 4:
       return DashboardKpiDestaque.emAtrasoPrazo;
-    case 6:
+    case 5:
       return DashboardKpiDestaque.aguardandoManifestacao;
-    case 7:
+    case 6:
       return DashboardKpiDestaque.valorEmCarteira;
-    case 8:
+    case 7:
       return DashboardKpiDestaque.ligadasSecretarioSaudeMt;
-    case 9:
+    case 8:
       return DashboardKpiDestaque.sobrestadoPreliminar;
     default:
       return DashboardKpiDestaque.nenhum;
@@ -57,32 +52,8 @@ List<Liminar> liminaresPorCriterioDestaqueKpi(
   List<Liminar> todos,
   DashboardKpiDestaque criterio,
   DateTime agora,
-  List<AlertaLiminar> alertas, {
-  String? usuarioIdAlertas,
-  bool administradorVeTodasPastasAlertas = false,
-  List<LiminarSetor> setoresAlertas = const [],
-  SisLiminarPerfilOperador? perfilAlertas,
-  Set<int>? pastasPermitidasOverrideAlertas,
-}) {
+) {
   if (criterio == DashboardKpiDestaque.nenhum) return todos;
-
-  final mapLim = {for (final l in todos) l.id: l};
-  final idsComAlertaNaoLido = <String>{
-    for (final a in alertas)
-      if (!a.lido &&
-          a.liminarId != null &&
-          a.liminarId!.trim().isNotEmpty &&
-          alertaLiminarVisivelParaUsuario(
-            a,
-            usuarioIdAlertas,
-            verTodosOsAlertas: administradorVeTodasPastasAlertas,
-            setores: setoresAlertas,
-            perfilOperador: perfilAlertas,
-            pastasPermitidasOverride: pastasPermitidasOverrideAlertas,
-            liminarPorId: (id) => mapLim[id],
-          ))
-        a.liminarId!.trim(),
-  };
 
   return todos.where((l) {
     switch (criterio) {
@@ -90,8 +61,6 @@ List<Liminar> liminaresPorCriterioDestaqueKpi(
         return true;
       case DashboardKpiDestaque.ativas:
         return !l.isCumprida;
-      case DashboardKpiDestaque.alertasNaoLidos:
-        return idsComAlertaNaoLido.contains(l.id);
       case DashboardKpiDestaque.integralmenteCumpridas:
         return l.isCumprida && !l.cumprimentoParcial;
       case DashboardKpiDestaque.cumprimentoParcial:
@@ -120,8 +89,6 @@ String legendaDestaqueKpi(DashboardKpiDestaque d) {
       return '';
     case DashboardKpiDestaque.ativas:
       return 'Liminares ativas';
-    case DashboardKpiDestaque.alertasNaoLidos:
-      return 'Com alerta não lido';
     case DashboardKpiDestaque.integralmenteCumpridas:
       return 'Cumpridas integralmente (todas as pastas / protocolo)';
     case DashboardKpiDestaque.cumprimentoParcial:

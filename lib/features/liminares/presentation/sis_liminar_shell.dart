@@ -6,18 +6,15 @@ import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
 import '../data/sis_liminar_suporte_chat_repository.dart';
-import '../domain/liminar_alertas_visibilidade.dart';
-import '../domain/liminar_assessoramento_pastas.dart';
-import '../domain/liminar_models.dart';
-import '../domain/sis_liminar_visibilidade.dart';
 import '../data/sis_liminar_acesso_efetivo.dart';
-import '../data/sis_liminar_alertas_popup_silencio_prefs.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
 import '../data/sis_liminar_simulacao_prefs.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
+import '../domain/liminar_models.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/sis_liminar_simulacao_perfil.dart';
-import 'pages/sis_liminar_alertas_page.dart';
+import '../domain/sis_liminar_visibilidade.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
@@ -27,7 +24,6 @@ import 'pages/sis_liminar_tjmt_comarcas_varas_page.dart';
 import 'pages/sis_liminar_suporte_chat_page.dart';
 import 'sis_liminar_detalhe_screen.dart';
 import 'sis_liminar_theme.dart';
-import 'widgets/alerta_liminar_popup_content.dart';
 
 /// Shell principal: sidebar + conteúdo (drawer no mobile).
 class SisLiminarShell extends StatefulWidget {
@@ -69,48 +65,6 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   bool _acessosAssessorExpandido = false;
   bool _acessosSetorExpandido = false;
   List<LiminarSetor> _setoresMenu = const [];
-  /// Evita repetir o mesmo alerta em popups na sessão atual.
-  final Set<String> _alertasPopupExibidosNaSessao = {};
-  bool _dialogAlertaPopupAberto = false;
-  /// `yyyy-MM-dd` dos prefs quando o utilizador pediu «Parar avisos» (silêncio até o fim do dia civil).
-  String? _diaPrefsSilencioPopupsAlertas;
-
-  /// Não exibe pop-up para alertas não lidos já visíveis ao usuário (até sair do módulo).
-  void _suprimirTodosPopupsAlertasVisiveisNaSessao() {
-    final uid = _user?.id;
-    final acesso = _acesso;
-    if (acesso == null) return;
-    final verTodos = acesso.veTodasAsPastas;
-    for (final al in widget.repo.alertas) {
-      if (al.lido) continue;
-      if (!alertaLiminarVisivelParaUsuario(
-        al,
-        uid,
-        verTodosOsAlertas: verTodos,
-        setores: _setoresMenu,
-        perfilOperador: acesso.perfilOperador,
-        pastasPermitidasOverride: _pastasOvParaAlertas(),
-        liminarPorId: widget.repo.getById,
-      )) {
-        continue;
-      }
-      _alertasPopupExibidosNaSessao.add(al.id);
-    }
-  }
-
-  bool _popupsAlertasSilenciadosParaHoje() {
-    return SisLiminarAlertasPopupSilencioPrefs.diaSalvoEhHoje(
-      _diaPrefsSilencioPopupsAlertas,
-    );
-  }
-
-  Future<void> _carregarSilencioPopupsDosPrefs() async {
-    final d = await SisLiminarAlertasPopupSilencioPrefs.getDiaSilenciado(
-      _user?.id,
-    );
-    if (!mounted) return;
-    setState(() => _diaPrefsSilencioPopupsAlertas = d);
-  }
 
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
   UsuarioModel? _usuarioCache;
@@ -120,8 +74,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     'Liminares',
     'Pacientes',
     'Comarcas e Varas',
-    'Alertas',
-    'Configurações'
+    'Configurações',
   ];
 
   @override
@@ -138,178 +91,15 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     if (widget.usuarioLogado?.id != oldWidget.usuarioLogado?.id) {
       _usuarioCache = widget.usuarioLogado;
       _carregarSetoresMenu();
-      SisLiminarAlertasPopupSilencioPrefs.getDiaSilenciado(
-              widget.usuarioLogado?.id)
-          .then((d) {
-        if (!mounted) return;
-        setState(() => _diaPrefsSilencioPopupsAlertas = d);
-      });
-    }
-    if (identical(oldWidget.repo, widget.repo)) {
-      final o =
-          oldWidget.repo.alertas.map((e) => '${e.id}:${e.lido}').join('|');
-      final n = widget.repo.alertas.map((e) => '${e.id}:${e.lido}').join('|');
-      if (o != n) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _mostrarProximoPopupAlertaSeAplicavel();
-        });
-      }
     }
   }
 
   UsuarioModel? get _user => _usuarioCache ?? widget.usuarioLogado;
 
-  Set<int>? _pastasOvParaAlertas() {
-    final acesso = _acesso;
-    if (acesso == null || acesso.veTodasAsPastas) return null;
-    final pv = acesso.pastasVinculoUsuario(_user?.id, _setoresMenu);
-    return pv.isNotEmpty ? pv : null;
-  }
-
-  Future<void> _marcarTodosAlertasComContexto() async {
-    return widget.repo.marcarTodosAlertasLidos(
-      usuarioId: _user?.id,
-      administradorVeTodasPastas: _acesso!.veTodasAsPastas,
-      setores: _setoresMenu,
-      perfilOperador: _acesso!.perfilOperador,
-      pastasPermitidasOverride: _pastasOvParaAlertas(),
-    );
-  }
-
   Future<void> _carregarAcessoEfetivo() async {
     final a = await SisLiminarAcessoEfetivo.resolver(_user);
     if (!mounted) return;
     setState(() => _acesso = a);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _mostrarProximoPopupAlertaSeAplicavel();
-    });
-  }
-
-  Future<void> _mostrarProximoPopupAlertaSeAplicavel() async {
-    if (!mounted || _acesso == null || _dialogAlertaPopupAberto) return;
-    if (_popupsAlertasSilenciadosParaHoje()) return;
-    final uid = _user?.id;
-    final verTodos = _acesso!.veTodasAsPastas;
-    final candidatos = widget.repo.alertas.where((a) {
-      if (a.lido) return false;
-      if (_alertasPopupExibidosNaSessao.contains(a.id)) return false;
-      return alertaLiminarVisivelParaUsuario(
-        a,
-        uid,
-        verTodosOsAlertas: verTodos,
-        setores: _setoresMenu,
-        perfilOperador: _acesso!.perfilOperador,
-        pastasPermitidasOverride: _pastasOvParaAlertas(),
-        liminarPorId: widget.repo.getById,
-      );
-    }).toList()
-      ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
-    if (candidatos.isEmpty) return;
-    final a = candidatos.first;
-    Liminar? limSnap;
-    final lid = a.liminarId?.trim();
-    if (lid != null && lid.isNotEmpty) {
-      limSnap = widget.repo.getById(lid);
-      if (limSnap == null) {
-        try {
-          await widget.repo.refreshLiminarCache(lid);
-        } catch (_) {
-          /// Mantém fluxo sem bloquear o aviso; detalhes continuam só na mensagem.
-        }
-        if (mounted) {
-          limSnap = widget.repo.getById(lid);
-        }
-      }
-    }
-    _alertasPopupExibidosNaSessao.add(a.id);
-    _dialogAlertaPopupAberto = true;
-    if (!mounted) {
-      _dialogAlertaPopupAberto = false;
-      return;
-    }
-    var setoresPopup = const <LiminarSetor>[];
-    try {
-      setoresPopup = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
-    } catch (_) {}
-    if (!mounted) {
-      _dialogAlertaPopupAberto = false;
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(a.titulo),
-        content: SizedBox(
-          width: 440,
-          child: AlertaLiminarPopupContent(
-            alerta: a,
-            liminar: limSnap,
-            setores: setoresPopup,
-          ),
-        ),
-        actionsAlignment: MainAxisAlignment.end,
-        actions: <Widget>[
-          TextButton(
-            onPressed: () async {
-              await SisLiminarAlertasPopupSilencioPrefs
-                  .silenciarRestanteDoDiaLocal(usuarioId: _user?.id);
-              _suprimirTodosPopupsAlertasVisiveisNaSessao();
-              if (mounted) {
-                setState(() {
-                  _diaPrefsSilencioPopupsAlertas =
-                      SisLiminarAlertasPopupSilencioPrefs.diaLocalHoje();
-                });
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    content: Text(
-                      'Pop-ups de alerta suspensos até amanhã (novo dia civil). '
-                      'Os alertas continuam na lista «Alertas».',
-                    ),
-                  ),
-                );
-              }
-            },
-            child: const Text('Parar avisos'),
-          ),
-          TextButton(
-            onPressed: () async {
-              try {
-                await _marcarTodosAlertasComContexto();
-                if (mounted) _refresh();
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('$e')),
-                  );
-                }
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Marcar todas lidas'),
-          ),
-          if (a.liminarId != null && a.liminarId!.trim().isNotEmpty)
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _abrirDetalhe(a.liminarId!.trim());
-              },
-              child: const Text('Abrir liminar'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Fechar'),
-          ),
-        ],
-      ),
-    );
-    _dialogAlertaPopupAberto = false;
-    if (mounted) {
-      await _mostrarProximoPopupAlertaSeAplicavel();
-    }
   }
 
   Future<void> _bootstrapPrefsEAcesso() async {
@@ -318,11 +108,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     setState(() {
       _meuSetorCompetenteId = id;
       _prefsCarregadas = true;
-      if (!_podeAcessarConfiguracoes && _index == 5) {
+      if (!_podeAcessarConfiguracoes && _index == 4) {
         _index = 0;
       }
     });
-    await _carregarSilencioPopupsDosPrefs();
     await _carregarAcessoEfetivo();
   }
 
@@ -599,13 +388,6 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
 
     final narrow = MediaQuery.sizeOf(context).width < 760;
-    final naoLidos = widget.repo.alertasNaoLidosParaUsuario(
-      usuarioId: _user?.id,
-      administradorVeTodasPastas: _acesso!.veTodasAsPastas,
-      setores: _setoresMenu,
-      perfilOperador: _acesso!.perfilOperador,
-      pastasPermitidasOverride: _pastasOvParaAlertas(),
-    );
 
     Widget pageAtual() {
       switch (_index) {
@@ -631,16 +413,6 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 3:
           return SisLiminarTjmtComarcasVarasPage(repo: widget.repo);
         case 4:
-          return SisLiminarAlertasPage(
-            repo: widget.repo,
-            onChanged: _refresh,
-            usuarioLogado: _user,
-            administradorVeTodasPastas: _acesso!.veTodasAsPastas,
-            setoresMenu: _setoresMenu,
-            perfilOperador: _acesso!.perfilOperador,
-            pastasPermitidasOverride: _pastasOvParaAlertas(),
-          );
-        case 5:
           if (!_podeAcessarConfiguracoes) {
             return Center(
               child: Padding(
@@ -717,7 +489,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 );
                 return;
               }
-              if (i == 5 && !_podeAcessarConfiguracoes) {
+              if (i == 4 && !_podeAcessarConfiguracoes) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
@@ -810,10 +582,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         navItem(Icons.people_outline, 2, 'Pacientes'),
                         navItem(Icons.account_balance_outlined, 3,
                             'Comarcas e Varas'),
-                        navItem(Icons.notifications_outlined, 4, 'Alertas',
-                            badge: naoLidos),
                         if (_podeAcessarConfiguracoes)
-                          navItem(Icons.settings_outlined, 5, 'Configurações'),
+                          navItem(Icons.settings_outlined, 4, 'Configurações'),
                         _blocoAcessosSideMenu(fecharDrawerAoEscolher: true),
                       ],
                     ],
@@ -918,47 +688,6 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 ),
               ],
             ),
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.notifications_outlined),
-                onPressed: _acesso?.menuApenasDashboard == true
-                    ? () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Alertas não disponíveis no perfil convidado.',
-                            ),
-                          ),
-                        );
-                      }
-                    : () => setState(() {
-                          _atalhoPasta = null;
-                          _atalhoPastaContexto =
-                              SisLiminarPastaEquipeContexto.equipeCompleta;
-                          _index = 4;
-                        }),
-              ),
-              if (naoLidos > 0)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                        color: Colors.red, shape: BoxShape.circle),
-                    child: Text(
-                      '$naoLidos',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-            ],
-          ),
           const SizedBox(width: 8),
         ],
       ),
@@ -1027,11 +756,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                               navItem(Icons.people_outline, 2, 'Pacientes'),
                               navItem(Icons.account_balance_outlined, 3,
                                   'Comarcas e Varas'),
-                              navItem(
-                                  Icons.notifications_outlined, 4, 'Alertas',
-                                  badge: naoLidos),
                               if (_podeAcessarConfiguracoes)
-                                navItem(Icons.settings_outlined, 5,
+                                navItem(Icons.settings_outlined, 4,
                                     'Configurações'),
                               _blocoAcessosSideMenu(
                                   fecharDrawerAoEscolher: false),
@@ -1256,7 +982,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     if (_atalhoPasta != null) {
       return '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloAmigavel}';
     }
-    if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
+    if (_index == 4 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];
   }
 

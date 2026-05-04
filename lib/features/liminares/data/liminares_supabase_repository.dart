@@ -419,7 +419,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         .toList();
     if (alvos.isEmpty) return;
     try {
-      await _c.from(_tAlert).update({'lido': true}).inFilter('id', alvos);
+      // PostgREST envia filtros na query string; centenas de UUIDs estouram limites de URL.
+      const chunkSize = 80;
+      for (var i = 0; i < alvos.length; i += chunkSize) {
+        final end = i + chunkSize > alvos.length ? alvos.length : i + chunkSize;
+        await _c.from(_tAlert).update({'lido': true}).inFilter('id', alvos.sublist(i, end));
+      }
       await _reloadAlertasOnly();
     } catch (e) {
       if (!_deveTentarModoOffline(e)) rethrow;
