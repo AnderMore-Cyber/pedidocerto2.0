@@ -21,6 +21,7 @@ import '../projeto_cadastro_screen.dart';
 import '../projetos_form_dialogs.dart';
 import '../tap_pdf_preview_screen.dart';
 import 'projeto_gantt_tab.dart';
+import 'projeto_kanban_tarefa_comentarios_dialog.dart';
 import 'ses_projetos_theme.dart';
 import 'ses_projetos_suprime_snackbar_messenger.dart';
 
@@ -781,6 +782,30 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     }
     final o = ctrl.text.trim();
     return (confirmou: true, observacao: o.isEmpty ? null : o);
+  }
+
+  Future<void> _abrirKanbanComentariosTarefaDialog(
+    _TaskFlat tf, {
+    required bool podeEditar,
+  }) async {
+    final t = tf.task;
+    final uid = widget.usuarioLogado?.id;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => ProjetoKanbanTarefaComentariosDialog(
+        tituloTarefa: t.titulo,
+        projectId: widget.projetoId,
+        taskId: t.id,
+        statusAtual: t.status,
+        podeInserir: podeEditar &&
+            !tf.foraDoFluxoAtivoKanban &&
+            uid != null &&
+            uid.isNotEmpty,
+        usuarioId: uid ?? '',
+      ),
+    );
+    if (!mounted) return;
+    await _load(blockUi: false);
   }
 
   Future<void> _atualizarTarefaStatus(
@@ -2810,7 +2835,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     bool compacto = false,
     ScrollController? scrollColunasMobil,
   }) {
-    const labelW = 176.0;
+    const labelW = 208.0;
     final titulos = <Widget>[
       for (final s in _kStatusColunas)
         wide
@@ -3073,6 +3098,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final maxNome = dense ? 86.0 : 120.0;
     final fs = dense ? 9.5 : 11.0;
     final r = dense ? 9.0 : 11.0;
+    final ladoReservado = 3.0 + 7.0 + 5.0 + (2 * r);
     final (Color bg, Color accent, String tip) = switch (papel) {
       _KanbanRespPapel.etapa => (
           const Color(0xFFE8EAF6),
@@ -3097,45 +3123,58 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     };
     return Tooltip(
       message: tip,
-      child: Container(
-        padding: const EdgeInsets.only(left: 3, right: 7, top: 2, bottom: 2),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: accent.withValues(alpha: 0.45)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: r,
-              backgroundColor: accent.withValues(alpha: 0.28),
-              child: Text(
-                ini,
-                style: TextStyle(
-                  fontSize: r * 0.82,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.blueGrey.shade900,
-                ),
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          var textoMaxWidth = maxNome;
+          if (constraints.hasBoundedWidth &&
+              constraints.maxWidth.isFinite &&
+              constraints.maxWidth > ladoReservado) {
+            textoMaxWidth =
+                math.min(maxNome, constraints.maxWidth - ladoReservado);
+          }
+          textoMaxWidth = math.max(24.0, textoMaxWidth);
+          return Container(
+            padding:
+                const EdgeInsets.only(left: 3, right: 7, top: 2, bottom: 2),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: accent.withValues(alpha: 0.45)),
             ),
-            const SizedBox(width: 5),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxNome),
-              child: Text(
-                n,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: fs,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.blueGrey.shade900,
-                  height: 1.15,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: r,
+                  backgroundColor: accent.withValues(alpha: 0.28),
+                  child: Text(
+                    ini,
+                    style: TextStyle(
+                      fontSize: r * 0.82,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.blueGrey.shade900,
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 5),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: textoMaxWidth),
+                  child: Text(
+                    n,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fs,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.blueGrey.shade900,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -3206,7 +3245,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     double? alturaColunasKanban,
     ScrollController? scrollColunasMobil,
   }) {
-    const labelW = 176.0;
+    const labelW = 208.0;
     final demandId = dt.demand.id;
     final semTarefas = dt.tasks.isEmpty;
     final demandaArq = dt.demand.arquivadoAt != null;
@@ -4881,6 +4920,11 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
     final limiteDia = DateTime(limite.year, limite.month, limite.day);
     final hojeDia = DateTime(hoje.year, hoje.month, hoje.day);
     final atrasada = !feito && limiteDia.isBefore(hojeDia);
+    final nObsKanban = _movKanbanServidor
+        .where((m) =>
+            m.taskId == t.id &&
+            (m.observacao?.trim().isNotEmpty ?? false))
+        .length;
 
     return Material(
       color: tf.foraDoFluxoAtivoKanban
@@ -5565,6 +5609,31 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
                             ),
                       ],
                     ],
+                  ),
+                ),
+              ),
+            ),
+            Tooltip(
+              message: nObsKanban > 0
+                  ? 'Comentários do Kanban ($nObsKanban com texto)'
+                  : 'Comentários do Kanban',
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                onPressed: () => unawaited(_abrirKanbanComentariosTarefaDialog(
+                  tf,
+                  podeEditar: podeEditar,
+                )),
+                icon: Badge(
+                  isLabelVisible: nObsKanban > 0,
+                  label: Text(
+                    '$nObsKanban',
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800),
+                  ),
+                  child: Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    size: 19,
+                    color: Colors.teal.shade700,
                   ),
                 ),
               ),
@@ -7266,7 +7335,7 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
 
   Widget _tabHistorico() {
     final df = DateFormat('dd/MM/yyyy', 'pt_BR');
-    final dfHora = DateFormat('HH:mm', 'pt_BR');
+    final dfHora = DateFormat('HH:mm:ss', 'pt_BR');
     String tituloTarefaNoPlano(String taskId) {
       final tree = _tree;
       if (tree == null) return taskId;
@@ -7376,10 +7445,13 @@ class _ProjetoWorkspaceScreenState extends State<ProjetoWorkspaceScreen>
           ? '\nObs.: $obs'
           : '';
       final nome = tituloTarefaNoPlano(k.taskId);
+      final nucleo = k.statusDe == k.statusPara
+          ? '“$nome”: comentário / observação (sem mudança de coluna).'
+          : '“$nome”: ${_statusLabel(k.statusDe)} → ${_statusLabel(k.statusPara)}.';
       return _HistEntry(
         tipo: _HistTipo.kanban,
         titulo: 'Kanban · movimentação de tarefa',
-        texto: '“$nome”: ${_statusLabel(k.statusDe)} → ${_statusLabel(k.statusPara)}.$obsLinha',
+        texto: '$nucleo$obsLinha',
         autor: k.usuarioNome,
         quando: k.createdAt,
       );

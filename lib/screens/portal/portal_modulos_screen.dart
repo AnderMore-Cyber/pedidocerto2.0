@@ -748,12 +748,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
                     primeiroNome: portalPrimeiroNome(nome),
                     mensagemPerfil: mensHero,
                     totalSolicitacoes: pendentesBanner,
-                    exibirPainelControle: u?.isAdministrador ?? false,
                     onVerSolicitacoes: onVerSolicitacoes,
-                    onPainelControle: () {
-                      fecharDrawer();
-                      _abrirAreaAdministradores(context);
-                    },
                   ),
                   Padding(
                     padding:

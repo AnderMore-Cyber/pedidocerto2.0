@@ -1437,6 +1437,7 @@ class TaskKanbanMovimentacaoModel {
     required this.taskId,
     required this.usuarioId,
     required this.usuarioNome,
+    this.usuarioMatricula,
     required this.statusDe,
     required this.statusPara,
     this.observacao,
@@ -1448,6 +1449,8 @@ class TaskKanbanMovimentacaoModel {
   final String taskId;
   final String usuarioId;
   final String usuarioNome;
+  /// Matrícula institucional do autor (quando disponível em `usuarios`).
+  final String? usuarioMatricula;
   final TaskStatusProjeto statusDe;
   final TaskStatusProjeto statusPara;
   final String? observacao;

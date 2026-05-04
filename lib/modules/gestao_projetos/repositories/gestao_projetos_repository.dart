@@ -955,6 +955,62 @@ class GestaoProjetosRepository {
     }
   }
 
+  Future<Map<String, ({String nome, String? matricula})>>
+      _usuariosNomeMatriculaPorIds(Iterable<String> ids) async {
+    final u = ids.where((e) => e.isNotEmpty).toSet().toList();
+    if (u.isEmpty) return {};
+    try {
+      final res = await _c
+          .from('usuarios')
+          .select('id, nome, matricula')
+          .inFilter('id', u);
+      final out = <String, ({String nome, String? matricula})>{};
+      for (final e in res as List<dynamic>) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        final id = m['id'] as String?;
+        if (id == null) continue;
+        final mat = (m['matricula'] as String?)?.trim();
+        out[id] = (
+          nome: m['nome'] as String? ?? 'Usuário',
+          matricula: (mat != null && mat.isNotEmpty) ? mat : null,
+        );
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<List<TaskKanbanMovimentacaoModel>> _mapearRowsMovimentacaoKanban(
+      List<dynamic> rows) async {
+    if (rows.isEmpty) return [];
+    final ids = <String>{};
+    for (final e in rows) {
+      if (e is! Map) continue;
+      final uid = e['usuario_id']?.toString();
+      if (uid != null && uid.isNotEmpty) ids.add(uid);
+    }
+    final users = await _usuariosNomeMatriculaPorIds(ids);
+    return rows.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      final uid = m['usuario_id'] as String? ?? '';
+      final u = users[uid];
+      return TaskKanbanMovimentacaoModel(
+        id: m['id'] as String,
+        projectId: m['project_id'] as String,
+        taskId: m['task_id'] as String,
+        usuarioId: uid,
+        usuarioNome: u?.nome ?? 'Usuário',
+        usuarioMatricula: u?.matricula,
+        statusDe: TaskStatusProjetoX.fromDb(m['status_de'] as String?),
+        statusPara: TaskStatusProjetoX.fromDb(m['status_para'] as String?),
+        observacao: m['observacao'] as String?,
+        createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+      );
+    }).toList();
+  }
+
   Future<List<TaskKanbanMovimentacaoModel>> listarMovimentacoesKanbanProjeto(
       String projectId) async {
     try {
@@ -963,33 +1019,47 @@ class GestaoProjetosRepository {
           .select()
           .eq('project_id', projectId)
           .order('created_at', ascending: false);
-      final rows = res as List<dynamic>;
-      if (rows.isEmpty) return [];
-      final ids = <String>{};
-      for (final e in rows) {
-        if (e is! Map) continue;
-        final uid = e['usuario_id']?.toString();
-        if (uid != null && uid.isNotEmpty) ids.add(uid);
-      }
-      final nomes = await _nomesUsuariosPorIds(ids);
-      return rows.map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        final uid = m['usuario_id'] as String? ?? '';
-        return TaskKanbanMovimentacaoModel(
-          id: m['id'] as String,
-          projectId: m['project_id'] as String,
-          taskId: m['task_id'] as String,
-          usuarioId: uid,
-          usuarioNome: nomes[uid] ?? 'Usuário',
-          statusDe: TaskStatusProjetoX.fromDb(m['status_de'] as String?),
-          statusPara: TaskStatusProjetoX.fromDb(m['status_para'] as String?),
-          observacao: m['observacao'] as String?,
-          createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
-        );
-      }).toList();
+      return _mapearRowsMovimentacaoKanban(res as List<dynamic>);
     } catch (_) {
       return [];
     }
+  }
+
+  /// Histórico de movimentações / comentários de uma tarefa (Kanban).
+  Future<List<TaskKanbanMovimentacaoModel>> listarMovimentacoesKanbanTarefa({
+    required String projectId,
+    required String taskId,
+  }) async {
+    try {
+      final res = await _c
+          .from('task_kanban_movimentacoes')
+          .select()
+          .eq('project_id', projectId)
+          .eq('task_id', taskId)
+          .order('created_at', ascending: false);
+      return _mapearRowsMovimentacaoKanban(res as List<dynamic>);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> registrarComentarioKanbanTarefa({
+    required String projectId,
+    required String taskId,
+    required String usuarioId,
+    required TaskStatusProjeto statusAtual,
+    required String observacao,
+  }) async {
+    final obs = observacao.trim();
+    if (obs.isEmpty) return;
+    await _c.from('task_kanban_movimentacoes').insert({
+      'project_id': projectId,
+      'task_id': taskId,
+      'usuario_id': usuarioId,
+      'status_de': statusAtual.dbValue,
+      'status_para': statusAtual.dbValue,
+      'observacao': obs,
+    });
   }
 
   Future<List<ProjectPlanoAuditEntryModel>> listarAuditoriaPlanoProjeto(

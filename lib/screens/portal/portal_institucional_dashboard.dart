@@ -125,7 +125,7 @@ class PortalSidebarContent extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
+                      const Text(
                         'SES - MATO GROSSO',
                         style: TextStyle(
                           fontSize: 11,
@@ -148,7 +148,8 @@ class PortalSidebarContent extends StatelessWidget {
                 fontSize: 10,
                 letterSpacing: 1.35,
                 fontWeight: FontWeight.w700,
-                color: PortalInstitucionalTheme.sidebarMuted.withValues(alpha: 0.85),
+                color: PortalInstitucionalTheme.sidebarMuted
+                    .withValues(alpha: 0.85),
               ),
             ),
           ),
@@ -205,8 +206,8 @@ class PortalSidebarContent extends StatelessWidget {
                         subtituloPerfil,
                         style: TextStyle(
                           fontSize: 11,
-                          color:
-                              PortalInstitucionalTheme.sidebarMuted.withValues(alpha: 0.95),
+                          color: PortalInstitucionalTheme.sidebarMuted
+                              .withValues(alpha: 0.95),
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -217,8 +218,8 @@ class PortalSidebarContent extends StatelessWidget {
                 IconButton(
                   tooltip: 'Sair',
                   onPressed: onSair,
-                  icon:
-                      Icon(Icons.logout_rounded, color: Colors.white.withValues(alpha: 0.75)),
+                  icon: Icon(Icons.logout_rounded,
+                      color: Colors.white.withValues(alpha: 0.75)),
                 ),
               ],
             ),
@@ -244,8 +245,9 @@ class _SidebarNavPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg =
-        selected ? PortalInstitucionalTheme.sidebarActiveBg : Colors.transparent;
+    final bg = selected
+        ? PortalInstitucionalTheme.sidebarActiveBg
+        : Colors.transparent;
     final fg = selected ? Colors.white : PortalInstitucionalTheme.sidebarMuted;
     return Material(
       color: Colors.transparent,
@@ -293,6 +295,7 @@ class PortalInstitucionalTopBar extends StatelessWidget {
   });
 
   final String dataTitulo;
+
   /// True em viewport mobile / sem sidebar fixa — exibe hamburger.
   final bool layoutEstreito;
   final VoidCallback? onQr;
@@ -388,26 +391,22 @@ class PortalHeroBanner extends StatelessWidget {
     required this.primeiroNome,
     required this.mensagemPerfil,
     required this.totalSolicitacoes,
-    required this.exibirPainelControle,
     required this.onVerSolicitacoes,
-    required this.onPainelControle,
     this.dense = false,
   });
 
   final String primeiroNome;
   final String mensagemPerfil;
   final int totalSolicitacoes;
-  final bool exibirPainelControle;
   final VoidCallback onVerSolicitacoes;
-  final VoidCallback onPainelControle;
   final bool dense;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: EdgeInsets.fromLTRB(dense ? 12 : 24, dense ? 2 : 4, dense ? 12 : 24, 16),
-      padding:
-          EdgeInsets.all(dense ? 22 : 28),
+      margin: EdgeInsets.fromLTRB(
+          dense ? 12 : 24, dense ? 2 : 4, dense ? 12 : 24, 16),
+      padding: EdgeInsets.all(dense ? 22 : 28),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         gradient: const LinearGradient(
@@ -451,52 +450,25 @@ class PortalHeroBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 22),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              FilledButton.icon(
-                onPressed: onVerSolicitacoes,
-                style: FilledButton.styleFrom(
-                  foregroundColor: PortalInstitucionalTheme.accentBlue,
-                  backgroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                ),
-                icon: Icon(Icons.shield_outlined,
-                    size: 18, color: Colors.orange.shade800),
-                label: Text(
-                  totalSolicitacoes > 0
-                      ? 'Ver solicitações ($totalSolicitacoes)'
-                      : 'Ver solicitações',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
+          FilledButton.icon(
+            onPressed: onVerSolicitacoes,
+            style: FilledButton.styleFrom(
+              foregroundColor: PortalInstitucionalTheme.accentBlue,
+              backgroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
               ),
-              if (exibirPainelControle)
-                OutlinedButton(
-                  onPressed: onPainelControle,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side:
-                        BorderSide(color: Colors.white.withValues(alpha: 0.75), width: 1.35),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                  ),
-                  child: Text(
-                    'Painel de Controle',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white.withValues(alpha: 0.95),
-                    ),
-                  ),
-                ),
-            ],
+            ),
+            icon: Icon(Icons.shield_outlined,
+                size: 18, color: Colors.orange.shade800),
+            label: Text(
+              totalSolicitacoes > 0
+                  ? 'Ver solicitações ($totalSolicitacoes)'
+                  : 'Ver solicitações',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -588,10 +560,9 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
   @override
   Widget build(BuildContext context) {
     final h = _hover;
-    final bordaDestaque =
-        widget.corAcento.withValues(alpha: h ? 1 : (widget.ribbonLabel != null ? 0.55 : 0.12));
-    final double borWidth =
-        h ? 2.2 : (widget.ribbonLabel != null ? 1.85 : 1.0);
+    final bordaDestaque = widget.corAcento
+        .withValues(alpha: h ? 1 : (widget.ribbonLabel != null ? 0.55 : 0.12));
+    final double borWidth = h ? 2.2 : (widget.ribbonLabel != null ? 1.85 : 1.0);
     final iconSolidBg = h;
     final titleColor =
         h ? widget.corAcento : PortalInstitucionalTheme.textPrimary;
@@ -640,8 +611,7 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
                               decoration: BoxDecoration(
                                 color: iconSolidBg
                                     ? widget.corAcento
-                                    : widget.corAcento
-                                        .withValues(alpha: 0.12),
+                                    : widget.corAcento.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               alignment: Alignment.center,
@@ -691,7 +661,8 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
                           style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 13,
-                            color: widget.corAcento.withValues(alpha: h ? 1 : 0.92),
+                            color: widget.corAcento
+                                .withValues(alpha: h ? 1 : 0.92),
                           ),
                         ),
                       ],
@@ -714,8 +685,9 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
                                     .withValues(alpha: 0.88),
                               ],
                             ),
-                            borderRadius:
-                                const BorderRadius.only(topLeft: Radius.circular(6), bottomLeft: Radius.circular(6)),
+                            borderRadius: const BorderRadius.only(
+                                topLeft: Radius.circular(6),
+                                bottomLeft: Radius.circular(6)),
                             boxShadow: [
                               BoxShadow(
                                 color: PortalInstitucionalTheme.accentBlue
@@ -779,8 +751,7 @@ class _PortalAdministracaoTileState extends State<PortalAdministracaoTile> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color:
-                    acento.withValues(alpha: h ? 0.95 : 0.28),
+                color: acento.withValues(alpha: h ? 0.95 : 0.28),
                 width: h ? 2.2 : 1,
               ),
               boxShadow: [
@@ -824,7 +795,9 @@ class _PortalAdministracaoTileState extends State<PortalAdministracaoTile> {
                                 fontWeight: FontWeight.w900,
                                 fontSize: 16,
                                 letterSpacing: -0.25,
-                                color: h ? acento : PortalInstitucionalTheme.textPrimary,
+                                color: h
+                                    ? acento
+                                    : PortalInstitucionalTheme.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 8),
