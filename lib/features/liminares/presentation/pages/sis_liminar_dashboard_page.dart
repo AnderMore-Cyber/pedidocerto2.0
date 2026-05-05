@@ -308,22 +308,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                             ? 2
                             : 1;
                     const gap2 = 14.0;
-                    final nCumpPainel =
-                        mPainel.porStatus[StatusLiminar.cumprida] ?? 0;
                     final blocosValorStatus = [
-                      _blocoMetricaIconeTexto(
-                        theme,
-                        icone: Icons.attach_money_rounded,
-                        corIcone: const Color(0xFF475569),
-                        fundoIcone: const Color(0xFFF1F5F9),
-                        valorPrincipal: nfMoeda.format(mPainel.valorEmRisco),
-                        linha2: 'Valor em risco · não cumpridas',
-                        linha3:
-                            '$nCumpPainel ${nCumpPainel == 1 ? 'cumprida' : 'cumpridas'} · ${nfMoeda.format(mPainel.valorCausaCumpridas)} em valor de causa já quitado',
-                        tooltip:
-                            'Soma do valor da causa das liminares ainda não integralmente cumpridas. '
-                            'A linha inferior consolida cumpridas no recorte e o montante já quitado.',
-                      ),
                       _blocoMetricaIconeTexto(
                         theme,
                         icone: Icons.pie_chart_outline_rounded,
@@ -357,6 +342,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                             'Liminares ativas com marcação de ligação direta ao Secretário de Saúde de MT.',
                       ),
                     ];
+                    final nBlocos = blocosValorStatus.length;
                     return Wrap(
                       spacing: gap2,
                       runSpacing: gap2,
@@ -364,7 +350,8 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         for (var i = 0; i < blocosValorStatus.length; i++)
                           SizedBox(
                             width: cross2 == 4
-                                ? (c.maxWidth - gap2 * 3) / 4
+                                ? (c.maxWidth - gap2 * (nBlocos - 1)) /
+                                    nBlocos
                                 : cross2 == 2
                                     ? (c.maxWidth - gap2) / 2
                                     : c.maxWidth,
