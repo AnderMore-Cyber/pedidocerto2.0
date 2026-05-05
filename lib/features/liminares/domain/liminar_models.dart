@@ -925,6 +925,9 @@ class DashboardMetrics {
     required this.aguardandoManifestacao,
     required this.valorEmRisco,
     required this.valorCausaCumpridas,
+    required this.valorCausaCumpridasNoPrazo,
+    required this.valorCausaCumpridasForaPrazo,
+    required this.valorCausaPorStatusAberto,
     required this.ativasLigadasSecretarioSaudeMt,
     required this.porStatus,
     required this.porComarca,
@@ -944,6 +947,12 @@ class DashboardMetrics {
   final double valorEmRisco;
   /// Soma do valor da causa das liminares já cumpridas (`isCumprida`).
   final double valorCausaCumpridas;
+  /// Parcela cumprida **no prazo** (protocolo até o fim do prazo).
+  final double valorCausaCumpridasNoPrazo;
+  /// Parcela cumprida **fora do prazo**.
+  final double valorCausaCumpridasForaPrazo;
+  /// Valor da causa em carteira, por situação operacional (só não cumpridas integralmente).
+  final Map<StatusLiminar, double> valorCausaPorStatusAberto;
   /// Liminares não cumpridas marcadas como ligação direta ao Secretário de Saúde de MT.
   final int ativasLigadasSecretarioSaudeMt;
 
@@ -960,6 +969,9 @@ class DashboardMetrics {
   /// Quantidade de liminares cumpridas no mesmo recorte de [porStatus].
   int get quantidadeLiminaresCumpridas =>
       porStatus[StatusLiminar.cumprida] ?? 0;
+
+  /// Soma do valor da causa de todas as liminares do recorte (quitado + carteira).
+  double get valorCausaTotalRecorte => valorEmRisco + valorCausaCumpridas;
 }
 
 class PaginatedResult<T> {

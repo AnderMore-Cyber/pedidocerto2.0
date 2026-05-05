@@ -1,3 +1,4 @@
+import 'liminar_dashboard_strategic.dart';
 import 'liminar_models.dart';
 
 bool _sameDay(DateTime a, DateTime b) =>
@@ -18,6 +19,11 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   var preliminar = 0;
   double valorRisco = 0;
   double valorCausaCumpridas = 0;
+  var valorCausaCumpridasNoPrazo = 0.0;
+  var valorCausaCumpridasForaPrazo = 0.0;
+  final valorCausaPorStatusAberto = <StatusLiminar, double>{
+    for (final s in StatusLiminar.values) s: 0,
+  };
 
   final porStatus = <StatusLiminar, int>{for (final s in StatusLiminar.values) s: 0};
   final porComarca = <String, int>{};
@@ -30,7 +36,13 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   for (final l in items) {
     if (l.isCumprida) {
       porStatus[StatusLiminar.cumprida] = (porStatus[StatusLiminar.cumprida] ?? 0) + 1;
-      valorCausaCumpridas += l.valorCausa ?? 0;
+      final v = l.valorCausa ?? 0;
+      valorCausaCumpridas += v;
+      if (liminarCumpridaNoPrazo(l)) {
+        valorCausaCumpridasNoPrazo += v;
+      } else {
+        valorCausaCumpridasForaPrazo += v;
+      }
       final dp = l.dataProtocoloCumprimento;
       if (dp != null && !dp.isBefore(inicioSemana) && dp.isBefore(fimSemana)) {
         cumprSem++;
@@ -56,7 +68,10 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
     if (l.ligadaSecretarioSaudeMt) secMt++;
     if (l.categoriaRegistro == CategoriaRegistroLiminar.preliminar) preliminar++;
     // Soma dos valores da causa de todas as liminares ainda não cumpridas (carteira em litígio).
-    valorRisco += l.valorCausa ?? 0;
+    final v = l.valorCausa ?? 0;
+    valorRisco += v;
+    valorCausaPorStatusAberto[l.status] =
+        valorCausaPorStatusAberto[l.status]! + v;
   }
 
   final entradas = <String, int>{};
@@ -81,6 +96,9 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
     aguardandoManifestacao: aguard,
     valorEmRisco: valorRisco,
     valorCausaCumpridas: valorCausaCumpridas,
+    valorCausaCumpridasNoPrazo: valorCausaCumpridasNoPrazo,
+    valorCausaCumpridasForaPrazo: valorCausaCumpridasForaPrazo,
+    valorCausaPorStatusAberto: Map<StatusLiminar, double>.from(valorCausaPorStatusAberto),
     ativasLigadasSecretarioSaudeMt: secMt,
     porStatus: porStatus,
     porComarca: porComarca,

@@ -377,31 +377,12 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 const SizedBox(height: 18),
                 _cartaoDistribuicaoProcessual(theme, mPainel),
                 const SizedBox(height: 18),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final criticidade =
-                        _cartaoMatrizCriticidade(theme, strategic);
-                    final sla =
-                        _cartaoSlaGlobal(theme, strategic.slaNoPrazoPct, pct);
-                    if (c.maxWidth > 960) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 3, child: criticidade),
-                          const SizedBox(width: 16),
-                          Expanded(flex: 2, child: sla),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        criticidade,
-                        const SizedBox(height: 14),
-                        sla,
-                      ],
-                    );
-                  },
+                _cartaoSlaEValoresCausa(
+                  theme,
+                  mPainel,
+                  strategic.slaNoPrazoPct,
+                  pct,
+                  nfMoeda,
                 ),
                 const SizedBox(height: 18),
                 _secaoAssessoramentoPorPasta(theme, kpisPastasDashboard),
@@ -1012,112 +993,56 @@ Widget _linhaMetricaPasta(
   );
 }
 
-// --- Matriz + SLA ---
+// --- SLA global + valores da causa ---
 
-Widget _cartaoMatrizCriticidade(ThemeData theme, LiminarStrategicSnapshot s) {
-  final nf = NumberFormat('#0.0', 'pt_BR');
-  return Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: Colors.grey.shade200),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Matriz de criticidade e tempo de resposta',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Faixas: altíssima (100% meta), alta (98%), média (95%). '
-            'Barra = realização no prazo ÷ meta da faixa.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 18),
-          for (final t in s.termosCriticidade) ...[
-            _linhaTermometroCriticidade(theme, t, nf),
-            const SizedBox(height: 14),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
-String _labelNivelCriticidadeUi(NivelCriticidadeLiminar n) => switch (n) {
-      NivelCriticidadeLiminar.altissima => 'Altíssima (vida / PD / Sec. Saúde)',
-      NivelCriticidadeLiminar.alta => 'Alta (urgência / P1 / bloqueios)',
-      NivelCriticidadeLiminar.media => 'Média (demais obrigações)',
-    };
-
-Widget _linhaTermometroCriticidade(
-    ThemeData theme, TermometroCriticidade t, NumberFormat nf) {
-  final metaPct = t.meta * 100;
-  final realPct = t.realizacao * 100;
-  final fill = t.razaoVsMeta.clamp(0.0, 1.0);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              _labelNivelCriticidadeUi(t.nivel),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'Meta ${nf.format(metaPct)}% · Real ${t.totalNoRecorte > 0 ? nf.format(realPct) : '—'}%',
-              textAlign: TextAlign.end,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 6),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: LinearProgressIndicator(
-          value: fill,
-          minHeight: 10,
-          backgroundColor: Colors.grey.shade200,
-          color: fill >= 0.95
-              ? const Color(0xFF059669)
-              : fill >= 0.85
-                  ? Colors.orange.shade700
-                  : const Color(0xFFDC2626),
-        ),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'n=${t.totalNoRecorte} · cumpridas no prazo=${t.cumpridasNoPrazo}',
-        style: theme.textTheme.labelSmall
-            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-      ),
-    ],
-  );
-}
-
-Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
+Widget _cartaoSlaEValoresCausa(
+  ThemeData theme,
+  DashboardMetrics m,
+  double slaPct,
+  NumberFormat nfPct,
+  NumberFormat nfMoeda,
+) {
   final fill = (slaPct / 100).clamp(0.0, 1.0);
+  final totalValor = m.valorCausaTotalRecorte;
+  final nRecorte = m.totalAtivas + m.quantidadeLiminaresCumpridas;
+
+  const ordemAberto = [
+    StatusLiminar.atrasada,
+    StatusLiminar.emCumprimento,
+    StatusLiminar.aCumprir,
+    StatusLiminar.aguardandoManifestacao,
+  ];
+
+  Color corStatus(StatusLiminar s) => switch (s) {
+        StatusLiminar.atrasada => const Color(0xFFC62828),
+        StatusLiminar.emCumprimento => const Color(0xFF1565C0),
+        StatusLiminar.aCumprir => _dashAccentBlue,
+        StatusLiminar.aguardandoManifestacao => SisLiminarTheme.purple,
+        StatusLiminar.cumprida => const Color(0xFF059669),
+      };
+
+  const corForaPrazo = Color(0xFFEA580C);
+  const corNoPrazo = Color(0xFF059669);
+
+  final segmentos = <({String label, double valor, Color color})>[
+    for (final s in ordemAberto)
+      (
+        label: s.labelPt,
+        valor: m.valorCausaPorStatusAberto[s] ?? 0,
+        color: corStatus(s),
+      ),
+    (
+      label: 'Cumprida fora do prazo',
+      valor: m.valorCausaCumpridasForaPrazo,
+      color: corForaPrazo,
+    ),
+    (
+      label: 'Cumprida no prazo',
+      valor: m.valorCausaCumpridasNoPrazo,
+      color: corNoPrazo,
+    ),
+  ];
+
   return Material(
     color: Colors.white,
     shape: RoundedRectangleBorder(
@@ -1127,21 +1052,24 @@ Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
     child: Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(Icons.track_changes_rounded,
-                    color: Colors.orange.shade800, size: 26),
+                child: Icon(
+                  Icons.track_changes_rounded,
+                  color: Colors.orange.shade800,
+                  size: 22,
+                ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1151,17 +1079,9 @@ Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
                       style: theme.textTheme.titleSmall
                           ?.copyWith(fontWeight: FontWeight.w900),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 2),
                     Text(
-                      '${nf.format(slaPct)}%',
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        height: 1.05,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'em relação ao total exibido — referência 100%',
+                      'Em relação a $nRecorte liminar(es) no recorte — referência 100%',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
@@ -1170,18 +1090,122 @@ Widget _cartaoSlaGlobal(ThemeData theme, double slaPct, NumberFormat nf) {
                   ],
                 ),
               ),
+              Text(
+                '${nfPct.format(slaPct)}%',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFF2563EB),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             child: LinearProgressIndicator(
               value: fill,
-              minHeight: 12,
+              minHeight: 10,
               backgroundColor: Colors.grey.shade200,
               color: Colors.orange.shade700,
             ),
           ),
+          Divider(height: 36, thickness: 1, color: Colors.grey.shade200),
+          Text(
+            'Valores da causa no recorte',
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            totalValor > 0
+                ? '$nRecorte liminar(es) · ${nfMoeda.format(totalValor)} somados no valor da causa'
+                : 'Sem valores de causa informados neste recorte',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            nfMoeda.format(totalValor),
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: const Color(0xFF0F172A),
+              letterSpacing: -0.5,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Valor total (carteira em litígio + quitado)',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${nfMoeda.format(m.valorEmRisco)} em carteira (não cumpridas) · '
+            '${nfMoeda.format(m.valorCausaCumpridas)} já quitado (cumpridas) · '
+            '${m.quantidadeLiminaresCumpridas} cumprida(s)',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
+          ),
+          if (totalValor > 0) ...[
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                height: 26,
+                child: Row(
+                  children: [
+                    for (final seg in segmentos)
+                      if (seg.valor > 0)
+                        Expanded(
+                          flex: math.max(
+                            1,
+                            (seg.valor / totalValor * 100000).round(),
+                          ),
+                          child: Tooltip(
+                            message:
+                                '${seg.label}: ${nfMoeda.format(seg.valor)} · ${nfPct.format(100 * seg.valor / totalValor)}%',
+                            child: Container(color: seg.color),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 14,
+              runSpacing: 12,
+              children: [
+                for (final seg in segmentos)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: seg.color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${seg.label}: ${nfMoeda.format(seg.valor)} · ${nfPct.format(100 * seg.valor / totalValor)}%',
+                        style: theme.textTheme.labelMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     ),

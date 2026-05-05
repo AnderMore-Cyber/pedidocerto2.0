@@ -71,16 +71,32 @@ List<Liminar> filtrarAnoCompetenciaChegada(List<Liminar> items, int? ano) {
   return items.where((l) => l.dataRecebimento.year == ano).toList();
 }
 
+class _AccCritCriticidade {
+  int tot = 0;
+  int okPrazo = 0;
+  int okFora = 0;
+  final Map<StatusLiminar, int> aberto = {
+    for (final s in StatusLiminar.values) s: 0,
+  };
+}
+
 class TermometroCriticidade {
   const TermometroCriticidade({
     required this.nivel,
     required this.totalNoRecorte,
     required this.cumpridasNoPrazo,
+    required this.cumpridasForaPrazo,
+    required this.porStatusNaoCumprida,
   });
 
   final NivelCriticidadeLiminar nivel;
   final int totalNoRecorte;
+  /// Liminares integralmente cumpridas com protocolo até o fim do prazo.
   final int cumpridasNoPrazo;
+  /// Cumpridas (integralmente), mas com protocolo após o prazo.
+  final int cumpridasForaPrazo;
+  /// Situação operacional das liminares ainda não cumpridas integralmente.
+  final Map<StatusLiminar, int> porStatusNaoCumprida;
 
   double get realizacao =>
       totalNoRecorte <= 0 ? 0 : cumpridasNoPrazo / totalNoRecorte;
@@ -182,8 +198,8 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
   var somaLead = 0;
   var nLead = 0;
 
-  final porNivel = <NivelCriticidadeLiminar, ({int tot, int ok})>{
-    for (final n in NivelCriticidadeLiminar.values) n: (tot: 0, ok: 0),
+  final porNivel = <NivelCriticidadeLiminar, _AccCritCriticidade>{
+    for (final n in NivelCriticidadeLiminar.values) n: _AccCritCriticidade(),
   };
 
   for (final l in items) {
@@ -193,8 +209,15 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
     if (liminarCumpridaNoPrazo(l)) noPrazo++;
 
     final niv = nivelCriticidadeDeLiminar(l);
-    final rec = porNivel[niv]!;
-    porNivel[niv] = (tot: rec.tot + 1, ok: rec.ok + (liminarCumpridaNoPrazo(l) ? 1 : 0));
+    final acc = porNivel[niv]!;
+    acc.tot++;
+    if (liminarCumpridaNoPrazo(l)) {
+      acc.okPrazo++;
+    } else if (l.isCumprida) {
+      acc.okFora++;
+    } else {
+      acc.aberto[l.status] = (acc.aberto[l.status] ?? 0) + 1;
+    }
 
     final lt = diasLeadTimeCumprimento(l);
     if (lt >= 0) {
@@ -211,7 +234,9 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
       TermometroCriticidade(
         nivel: n,
         totalNoRecorte: porNivel[n]!.tot,
-        cumpridasNoPrazo: porNivel[n]!.ok,
+        cumpridasNoPrazo: porNivel[n]!.okPrazo,
+        cumpridasForaPrazo: porNivel[n]!.okFora,
+        porStatusNaoCumprida: Map<StatusLiminar, int>.from(porNivel[n]!.aberto),
       ),
   ];
 
