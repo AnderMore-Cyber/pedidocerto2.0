@@ -17,8 +17,8 @@ bool _itemConsultaComEspecialidade(LiminarAtendimentoItem item, String filtroEsp
   return item.especialidadeNome == filtroEspecialidade;
 }
 
-/// Filtra, ordena e pagina em memória (lista já carregada).
-PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLiminaresDto filtro) {
+/// Aplica os mesmos critérios de [aplicarFiltroLiminares], sem paginar (útil para totais e exportação).
+List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto filtro) {
   var list = List<Liminar>.from(source);
 
   if (filtro.status.isNotEmpty) {
@@ -87,16 +87,20 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
       return true;
     }).toList();
   }
-  final q = filtro.buscaTexto?.trim().toLowerCase();
-  if (q != null && q.isNotEmpty) {
+  final qBusca = filtro.buscaTexto?.trim().toLowerCase();
+  if (qBusca != null && qBusca.isNotEmpty) {
     list = list.where((l) {
-      return l.processoSigadoc.toLowerCase().contains(q) ||
-          l.nomePaciente.toLowerCase().contains(q) ||
-          l.processoJudicial.toLowerCase().contains(q) ||
-          (l.protocoloRegistro ?? '').toLowerCase().contains(q) ||
-          l.especialidade.toLowerCase().contains(q) ||
-          l.procedimento.toLowerCase().contains(q) ||
-          l.atendimentoItens.any((i) => i.displayLabel.toLowerCase().contains(q));
+      final nomesList = l.nomePacientesParaListagens.toLowerCase();
+      return l.processoSigadoc.toLowerCase().contains(qBusca) ||
+          l.nomePaciente.toLowerCase().contains(qBusca) ||
+          nomesList.contains(qBusca) ||
+          l.processoJudicial.toLowerCase().contains(qBusca) ||
+          (l.protocoloRegistro ?? '').toLowerCase().contains(qBusca) ||
+          l.especialidade.toLowerCase().contains(qBusca) ||
+          l.procedimento.toLowerCase().contains(qBusca) ||
+          l.comarca.toLowerCase().contains(qBusca) ||
+          l.vara.toLowerCase().contains(qBusca) ||
+          l.atendimentoItens.any((i) => i.displayLabel.toLowerCase().contains(qBusca));
     }).toList();
   }
 
@@ -121,6 +125,12 @@ PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLimi
     });
   }
 
+  return list;
+}
+
+/// Filtra, ordena e pagina em memória (lista já carregada).
+PaginatedResult<Liminar> aplicarFiltroLiminares(List<Liminar> source, FiltroLiminaresDto filtro) {
+  final list = filtrarEOrdenarLiminares(source, filtro);
   final total = list.length;
   final start = filtro.page * filtro.pageSize;
   final end = (start + filtro.pageSize).clamp(0, total);

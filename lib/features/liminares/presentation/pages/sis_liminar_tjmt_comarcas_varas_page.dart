@@ -24,6 +24,46 @@ class _SisLiminarTjmtComarcasVarasPageState
   List<LiminarVaraTjmt> _varas = [];
   bool _varasCarregando = false;
   List<LiminarContagemPorComarcaVara> _contagemJv = [];
+  final _buscaComarca = TextEditingController();
+  final _buscaVara = TextEditingController();
+  final _buscaPainelJv = TextEditingController();
+
+  @override
+  void dispose() {
+    _buscaComarca.dispose();
+    _buscaVara.dispose();
+    _buscaPainelJv.dispose();
+    super.dispose();
+  }
+
+  List<LiminarComarcaTjmt> get _comarcasFiltradas {
+    final q = _buscaComarca.text.trim().toLowerCase();
+    if (q.isEmpty) return _comarcas;
+    return _comarcas
+        .where(
+          (c) =>
+              c.rotulo.toLowerCase().contains(q) ||
+              c.nome.toLowerCase().contains(q) ||
+              c.categoria.toLowerCase().contains(q) ||
+              '${c.codigo}'.contains(q),
+        )
+        .toList();
+  }
+
+  List<LiminarVaraTjmt> get _varasFiltradas {
+    final q = _buscaVara.text.trim().toLowerCase();
+    if (q.isEmpty) return _varas;
+    return _varas
+        .where(
+          (v) =>
+              v.nome.toLowerCase().contains(q) ||
+              '${v.sortOrder}'.contains(q) ||
+              (v.email ?? '').toLowerCase().contains(q) ||
+              (v.endereco ?? '').toLowerCase().contains(q) ||
+              (v.telefones ?? '').toLowerCase().contains(q),
+        )
+        .toList();
+  }
 
   @override
   void initState() {
@@ -99,6 +139,7 @@ class _SisLiminarTjmtComarcasVarasPageState
       if (!mounted) return;
       setState(() {
         _varas = v;
+        _buscaVara.clear();
         _varasCarregando = false;
       });
     } catch (_) {
@@ -394,7 +435,7 @@ class _SisLiminarTjmtComarcasVarasPageState
                           return Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              SizedBox(width: 360, child: comarcasPainel),
+                              SizedBox(width: 440, child: comarcasPainel),
                               const VerticalDivider(width: 1),
                               Expanded(child: varasPainel),
                             ],
@@ -421,7 +462,7 @@ class _SisLiminarTjmtComarcasVarasPageState
               children: [
                 Expanded(
                   child: Text(
-                    'Comarcas (${_comarcas.length})',
+                    'Comarcas (${_comarcasFiltradas.length}${_comarcas.length != _comarcasFiltradas.length ? '/${_comarcas.length}' : ''})',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
@@ -442,18 +483,44 @@ class _SisLiminarTjmtComarcasVarasPageState
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             const SizedBox(height: 12),
+            TextField(
+              controller: _buscaComarca,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Buscar comarca (nome, código, categoria…)',
+                prefixIcon: const Icon(Icons.search, size: 22),
+                border: OutlineInputBorder(
+                  borderRadius:
+                      BorderRadius.circular(SisLiminarTheme.radiusMd),
+                ),
+                suffixIcon: _buscaComarca.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Limpar',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _buscaComarca.clear();
+                          setState(() {});
+                        },
+                      ),
+              ),
+            ),
+            const SizedBox(height: 12),
             narrow
                 ? SizedBox(
                     height: 320,
                     child: ListView.builder(
-                      itemCount: _comarcas.length,
-                      itemBuilder: (ctx, i) => _tileComarca(_comarcas[i]),
+                      itemCount: _comarcasFiltradas.length,
+                      itemBuilder: (ctx, i) =>
+                          _tileComarca(_comarcasFiltradas[i]),
                     ),
                   )
                 : Expanded(
                     child: ListView.builder(
-                      itemCount: _comarcas.length,
-                      itemBuilder: (ctx, i) => _tileComarca(_comarcas[i]),
+                      itemCount: _comarcasFiltradas.length,
+                      itemBuilder: (ctx, i) =>
+                          _tileComarca(_comarcasFiltradas[i]),
                     ),
                   ),
           ],
@@ -471,10 +538,16 @@ class _SisLiminarTjmtComarcasVarasPageState
           ? SisLiminarTheme.primaryBlue.withValues(alpha: 0.08)
           : SisLiminarTheme.surface,
       child: ListTile(
-        title: Text(c.rotulo, maxLines: 2, overflow: TextOverflow.ellipsis),
+        title: Text(
+          c.rotulo,
+          softWrap: true,
+          maxLines: 8,
+        ),
         subtitle: Text(
           '${c.categoria == 'comarca_nao_instalada' ? 'Comarca não instalada' : 'Entrância única'}'
           ' · ${nCom > 0 ? '$nCom liminar(es)' : 'sem liminares'}',
+          softWrap: true,
+          maxLines: 4,
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         selected: sel,
@@ -494,6 +567,16 @@ class _SisLiminarTjmtComarcasVarasPageState
         if (c != 0) return c;
         return a.vara.compareTo(b.vara);
       });
+    final qJv = _buscaPainelJv.text.trim().toLowerCase();
+    final sortedFiltrado = qJv.isEmpty
+        ? sorted
+        : sorted
+            .where(
+              (e) =>
+                  e.comarca.toLowerCase().contains(qJv) ||
+                  e.vara.toLowerCase().contains(qJv),
+            )
+            .toList();
     return Material(
       color: SisLiminarTheme.surface,
       elevation: 0,
@@ -525,6 +608,32 @@ class _SisLiminarTjmtComarcasVarasPageState
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: TextField(
+              controller: _buscaPainelJv,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText:
+                    'Filtrar quantitativo (texto em comarca ou vara)…',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                border: OutlineInputBorder(
+                  borderRadius:
+                      BorderRadius.circular(SisLiminarTheme.radiusMd),
+                ),
+                suffixIcon: _buscaPainelJv.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, size: 20),
+                        onPressed: () {
+                          _buscaPainelJv.clear();
+                          setState(() {});
+                        },
+                      ),
+              ),
+            ),
+          ),
           if (sorted.isEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
@@ -534,27 +643,35 @@ class _SisLiminarTjmtComarcasVarasPageState
                 style: TextStyle(color: Colors.grey.shade700),
               ),
             )
+          else if (sortedFiltrado.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Nenhuma combinação comarca/vara corresponde à busca.',
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
+            )
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 280),
               child: Scrollbar(
                 child: ListView.builder(
                   shrinkWrap: true,
-                  itemCount: sorted.length,
+                  itemCount: sortedFiltrado.length,
                   itemBuilder: (ctx, i) {
-                    final e = sorted[i];
+                    final e = sortedFiltrado[i];
                     return ListTile(
                       dense: true,
                       visualDensity: VisualDensity.compact,
                       title: Text(
                         e.comarca,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: 3,
+                        softWrap: true,
                       ),
                       subtitle: Text(
                         e.vara,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: 6,
+                        softWrap: true,
                       ),
                       trailing: Chip(
                         label: Text('${e.total}'),
@@ -573,19 +690,22 @@ class _SisLiminarTjmtComarcasVarasPageState
 
   Widget _listaVarasCorpo(bool narrow) {
     final comSel = _selecionada;
-    final conteudo = _varas.isEmpty
+    final varasLista = _varasFiltradas;
+    final conteudo = varasLista.isEmpty
         ? Center(
             child: Text(
-              'Nenhuma vara no banco para esta comarca. '
-              'Inclua uma ou verifique o Supabase.',
+              _varas.isEmpty
+                  ? 'Nenhuma vara no banco para esta comarca. '
+                      'Inclua uma ou verifique o Supabase.'
+                  : 'Nenhuma vara corresponde à busca.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade700),
             ),
           )
         : ListView.builder(
-            itemCount: _varas.length,
+            itemCount: varasLista.length,
             itemBuilder: (ctx, i) {
-              final v = _varas[i];
+              final v = varasLista[i];
               final nVar = comSel != null
                   ? _liminaresNaVara(comSel, v)
                   : 0;
@@ -598,15 +718,16 @@ class _SisLiminarTjmtComarcasVarasPageState
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
+                  isThreeLine: true,
                   title: Text(
                     '${v.sortOrder}. ${v.nome}',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
+                    maxLines: 12,
                   ),
                   subtitle: Text(
-                    linhas.join(' · '),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    linhas.join('\n'),
+                    maxLines: 10,
+                    softWrap: true,
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   trailing: Row(
@@ -674,6 +795,31 @@ class _SisLiminarTjmtComarcasVarasPageState
                     'Tabela liminar_varas_tjmt. Ordem única por comarca. '
                     'Exclusão só aparece quando não há liminar com esta vara nesta comarca.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _buscaVara,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText:
+                          'Buscar vara (nome, ordem, contato, endereço…)',
+                      prefixIcon: const Icon(Icons.search, size: 22),
+                      border: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusMd),
+                      ),
+                      suffixIcon: _buscaVara.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpar',
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _buscaVara.clear();
+                                setState(() {});
+                              },
+                            ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   if (_varasCarregando)

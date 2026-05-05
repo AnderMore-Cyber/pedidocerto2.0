@@ -8,6 +8,7 @@ import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_filtro_lista.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
@@ -45,6 +46,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   final _filtroProcessoJudicial = TextEditingController();
   final _filtroPaciente = TextEditingController();
   final _filtroProtocoloRegistro = TextEditingController();
+  final _filtroBuscaAvancada = TextEditingController();
   final Set<StatusLiminar> _statusSel = {};
   String? _comarca;
   String? _vara;
@@ -62,10 +64,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     _filtroProcessoJudicial.dispose();
     _filtroPaciente.dispose();
     _filtroProtocoloRegistro.dispose();
+    _filtroBuscaAvancada.dispose();
     super.dispose();
   }
 
-  FiltroLiminaresDto _filtro() {
+  FiltroLiminaresDto _filtroDto({required int page, required int pageSize}) {
+    final q = _filtroBuscaAvancada.text.trim();
     return FiltroLiminaresDto(
       status: _statusSel.isEmpty ? [] : _statusSel.toList(),
       comarcas: _comarca != null && _comarca!.isNotEmpty ? [_comarca!] : [],
@@ -83,11 +87,31 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       protocoloRegistroTexto: _filtroProtocoloRegistro.text,
       varaTexto: _vara,
       pastaAssessoramentoNumero: _pastaCitadaNumero,
-      page: _page,
-      pageSize: _pageSize,
+      buscaTexto: q.isEmpty ? null : q,
+      page: page,
+      pageSize: pageSize,
       sortColumn: 'prazo',
       sortAsc: true,
     );
+  }
+
+  FiltroLiminaresDto _filtro() => _filtroDto(page: _page, pageSize: _pageSize);
+
+  /// Varas distintas já presentes no recorte; se [comarcaRotulo] não for nulo, só liminares dessa comarca.
+  List<String> _varasFiltradasPorComarca(String? comarcaRotulo) {
+    final src = widget.repo.all;
+    final Iterable<Liminar> base =
+        comarcaRotulo == null || comarcaRotulo.isEmpty
+            ? src
+            : src.where((l) => l.comarca == comarcaRotulo);
+    final set = <String>{};
+    for (final l in base) {
+      final v = l.vara.trim();
+      if (v.isNotEmpty) set.add(v);
+    }
+    final out = set.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return out;
   }
 
   String _cnjExibicao(Liminar l) {
@@ -120,6 +144,227 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       suffixIcon: SisLiminarAjudaCampo(
           titulo: tituloAjuda, texto: textoAjuda, size: 18),
     );
+  }
+
+  static const Color _dropdownZebraClaro = Colors.white;
+  static const Color _dropdownZebraEscuro = Color(0xFFF1F5F9);
+
+  InputDecoration _decFiltroComAjudaELupa({
+    required String label,
+    required String tituloAjuda,
+    required String textoAjuda,
+    required VoidCallback onBuscaAvancada,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      border: const OutlineInputBorder(),
+      isDense: true,
+      suffixIcon: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Busca avançada',
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(8),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: Icon(Icons.search, size: 20, color: Colors.grey.shade800),
+            onPressed: onBuscaAvancada,
+          ),
+          SisLiminarAjudaCampo(
+            titulo: tituloAjuda,
+            texto: textoAjuda,
+            size: 18,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dropdownItemZebrado(int indice, Widget child) {
+    return ColoredBox(
+      color: indice.isEven ? _dropdownZebraClaro : _dropdownZebraEscuro,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: child,
+      ),
+    );
+  }
+
+  List<DropdownMenuItem<String?>> _itensDropdownComarca(List<String> comarcas) {
+    return [
+      DropdownMenuItem<String?>(
+        value: null,
+        child: _dropdownItemZebrado(
+          0,
+          Row(
+            children: [
+              const Expanded(child: Text('Todas')),
+              Icon(Icons.search, size: 18, color: Colors.grey.shade700),
+            ],
+          ),
+        ),
+      ),
+      ...comarcas.asMap().entries.map((e) {
+        final i = e.key + 1;
+        final texto = e.value;
+        return DropdownMenuItem<String?>(
+          value: texto,
+          child: _dropdownItemZebrado(
+            i,
+            Text(
+              texto,
+              maxLines: 4,
+              softWrap: true,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        );
+      }),
+    ];
+  }
+
+  List<DropdownMenuItem<String?>> _itensDropdownVara(List<String> varas) {
+    return [
+      DropdownMenuItem<String?>(
+        value: null,
+        child: _dropdownItemZebrado(
+          0,
+          Row(
+            children: [
+              const Expanded(child: Text('Todas')),
+              Icon(Icons.search, size: 18, color: Colors.grey.shade700),
+            ],
+          ),
+        ),
+      ),
+      ...varas.asMap().entries.map((e) {
+        final i = e.key + 1;
+        final texto = e.value;
+        return DropdownMenuItem<String?>(
+          value: texto,
+          child: _dropdownItemZebrado(
+            i,
+            Text(
+              texto,
+              maxLines: 6,
+              softWrap: true,
+              overflow: TextOverflow.fade,
+            ),
+          ),
+        );
+      }),
+    ];
+  }
+
+  Future<void> _abrirBuscaListaString({
+    required String titulo,
+    required List<String> opcoes,
+    required void Function(String? valor) onEscolhido,
+  }) async {
+    final busca = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final q = busca.text.trim().toLowerCase();
+            final filtradas = q.isEmpty
+                ? opcoes
+                : opcoes.where((e) => e.toLowerCase().contains(q)).toList();
+            final altura = math.min(
+              460.0,
+              MediaQuery.sizeOf(ctx).height * 0.62,
+            );
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  bottom: 16 + MediaQuery.viewInsetsOf(ctx).bottom,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      titulo,
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: busca,
+                      decoration: InputDecoration(
+                        hintText: 'Digite para filtrar na lista…',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(SisLiminarTheme.radiusMd),
+                        ),
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setLocal(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: altura,
+                      child: Scrollbar(
+                        child: ListView.builder(
+                          itemCount: filtradas.length + 1,
+                          itemBuilder: (_, i) {
+                            final strip = i.isEven
+                                ? _dropdownZebraClaro
+                                : _dropdownZebraEscuro;
+                            if (i == 0) {
+                              return Material(
+                                color: strip,
+                                child: ListTile(
+                                  title: Row(
+                                    children: [
+                                      const Expanded(child: Text('Todas')),
+                                      Icon(Icons.search,
+                                          size: 18,
+                                          color: Colors.grey.shade700),
+                                    ],
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    onEscolhido(null);
+                                  },
+                                ),
+                              );
+                            }
+                            final item = filtradas[i - 1];
+                            return Material(
+                              color: strip,
+                              child: ListTile(
+                                title: Text(
+                                  item,
+                                  maxLines: 8,
+                                  softWrap: true,
+                                ),
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  onEscolhido(item);
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    busca.dispose();
   }
 
   DataColumn _dataColAjuda(
@@ -356,12 +601,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     final theme = Theme.of(context);
     final agora = DateTime.now();
     final comarcas = widget.repo.comarcasDistintas;
-    final varas = widget.repo.all
-        .map((l) => l.vara.trim())
-        .where((v) => v.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
+    final varasFiltro = _varasFiltradasPorComarca(_comarca);
 
     return FutureBuilder<List<LiminarSetor>>(
       future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
@@ -388,6 +628,25 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 )
                 .toList()
             : res.items;
+        final filtroSemPagina = _filtroDto(page: 0, pageSize: 2000000000);
+        final todosFiltrados =
+            filtrarEOrdenarLiminares(widget.repo.all, filtroSemPagina);
+        final visiveisRecorte = restringe && snapSetores.hasData
+            ? todosFiltrados
+                .where(
+                  (l) => liminarVisivelParaPerfilOperador(
+                    perfil: widget.perfilSisLiminar,
+                    usuarioId: widget.usuarioLogado?.id,
+                    liminar: l,
+                    setores: snapSetores.data!,
+                    pastasPermitidasOverride: pastasOv,
+                    usuario: widget.usuarioLogado,
+                  ),
+                )
+                .toList()
+            : todosFiltrados;
+        final somaValorCausaRecorte =
+            visiveisRecorte.fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
         if (widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
             snapSetores.connectionState != ConnectionState.done) {
@@ -440,8 +699,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                               titulo: 'Filtros avançados',
                               texto:
                                   'Restringem a tabela de limin por status, identificação do processo, paciente, '
-                                  'comarca, vara, prioridades e pasta de assessoramento. Use em conjunto para '
-                                  'afunilar resultados; limpe um filtro alterando de volta para «Todas» / vazio.',
+                                  'comarca, vara, prioridades e pasta de assessoramento. A pesquisa ampla atua em '
+                                  'conjunto e varre também CNJ, SES-PRO, especialidade, itens e textos de comarca/vara. '
+                                  'Use em conjunto para afunilar resultados; limpe um filtro alterando de volta para '
+                                  '«Todas» / vazio.',
                             ),
                           ],
                         ),
@@ -553,76 +814,97 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                         ),
                                         SizedBox(
                                           width: c.maxWidth > 500
+                                              ? double.infinity
+                                              : double.infinity,
+                                          child: TextFormField(
+                                            controller: _filtroBuscaAvancada,
+                                            decoration: _decFiltroComAjuda(
+                                              label: 'Pesquisa ampla (recorte)',
+                                              tituloAjuda: 'Pesquisa ampla',
+                                              textoAjuda:
+                                                  'Localiza trechos em CNJ, SES-PRO, paciente, protocolo de registro, '
+                                                  'especialidade, procedimento, comarca, vara e itens de atendimento — '
+                                                  'em conjunto com os demais filtros.',
+                                            ),
+                                            onChanged: (_) =>
+                                                setState(() => _page = 0),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: c.maxWidth > 500
                                               ? 200
                                               : double.infinity,
                                           child:
                                               DropdownButtonFormField<String?>(
+                                            key: ValueKey<String?>(
+                                                'filtro_comarca_$_comarca'),
                                             initialValue: _comarca,
                                             isExpanded: true,
-                                            decoration: _decFiltroComAjuda(
+                                            menuMaxHeight: 420,
+                                            decoration:
+                                                _decFiltroComAjudaELupa(
                                               label: 'Comarca',
                                               tituloAjuda: 'Comarca',
                                               textoAjuda:
                                                   'Circunscrição judiciária onde o processo tramita. Restringe a lista '
-                                                  'à comarca escolhida.',
+                                                  'à comarca escolhida. Ao alterar a comarca, a lista de varas é limitada '
+                                                  'às varas já registradas nessa comarca no sistema. A lupa abre busca '
+                                                  'com filtro textual sobre todas as comarcas.',
+                                              onBuscaAvancada: () =>
+                                                  _abrirBuscaListaString(
+                                                titulo: 'Busca avançada — Comarca',
+                                                opcoes: comarcas,
+                                                onEscolhido: (v) {
+                                                  setState(() {
+                                                    _comarca = v;
+                                                    _vara = null;
+                                                    _page = 0;
+                                                  });
+                                                },
+                                              ),
                                             ),
-                                            items: [
-                                              const DropdownMenuItem<String?>(
-                                                value: null,
-                                                child: Text('Todas'),
-                                              ),
-                                              ...comarcas.map(
-                                                (e) =>
-                                                    DropdownMenuItem<String?>(
-                                                  value: e,
-                                                  child: Text(
-                                                    e,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                            items: _itensDropdownComarca(
+                                                comarcas),
                                             onChanged: (v) => setState(() {
                                               _comarca = v;
+                                              _vara = null;
                                               _page = 0;
                                             }),
                                           ),
                                         ),
                                         SizedBox(
                                           width: c.maxWidth > 500
-                                              ? 220
+                                              ? 280
                                               : double.infinity,
                                           child:
                                               DropdownButtonFormField<String?>(
+                                            key: ValueKey<String?>(
+                                                'filtro_vara_$_comarca|$_vara'),
                                             initialValue: _vara,
                                             isExpanded: true,
-                                            decoration: _decFiltroComAjuda(
+                                            menuMaxHeight: 480,
+                                            decoration:
+                                                _decFiltroComAjudaELupa(
                                               label: 'Vara',
                                               tituloAjuda: 'Vara',
                                               textoAjuda:
                                                   'Unidade judicial específica dentro da comarca (ex.: 1ª Vara Cível). '
-                                                  'Filtra process distribuídos na vara selecionada.',
+                                                  'Com uma comarca selecionada, só aparecem varas já usadas nessa comarca. '
+                                                  'Filtra processos distribuídos na vara escolhida. A lupa abre busca com filtro.',
+                                              onBuscaAvancada: () =>
+                                                  _abrirBuscaListaString(
+                                                titulo: 'Busca avançada — Vara',
+                                                opcoes: varasFiltro,
+                                                onEscolhido: (v) {
+                                                  setState(() {
+                                                    _vara = v;
+                                                    _page = 0;
+                                                  });
+                                                },
+                                              ),
                                             ),
-                                            items: [
-                                              const DropdownMenuItem<String?>(
-                                                value: null,
-                                                child: Text('Todas'),
-                                              ),
-                                              ...varas.map(
-                                                (e) =>
-                                                    DropdownMenuItem<String?>(
-                                                  value: e,
-                                                  child: Text(
-                                                    e,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                            items: _itensDropdownVara(
+                                                varasFiltro),
                                             onChanged: (v) => setState(() {
                                               _vara = v;
                                               _page = 0;
@@ -635,6 +917,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               : double.infinity,
                                           child:
                                               DropdownButtonFormField<String?>(
+                                            key: ValueKey<String?>(
+                                                'filtro_pri_$_prioridade'),
                                             initialValue: _prioridade,
                                             isExpanded: true,
                                             decoration: _decFiltroComAjuda(
@@ -667,6 +951,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               ? 210
                                               : double.infinity,
                                           child: DropdownButtonFormField<bool?>(
+                                            key: ValueKey(
+                                                'filtro_secs_$_prioridadeSecretarioSaude'),
                                             initialValue:
                                                 _prioridadeSecretarioSaude,
                                             isExpanded: true,
@@ -705,6 +991,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               ? 220
                                               : double.infinity,
                                           child: DropdownButtonFormField<int?>(
+                                            key: ValueKey(
+                                                'filtro_pasta_$_pastaCitadaNumero'),
                                             initialValue: _pastaCitadaNumero,
                                             isExpanded: true,
                                             decoration: _decFiltroComAjuda(
@@ -788,179 +1076,256 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                         : LayoutBuilder(
                             builder: (context, c) {
                               if (c.maxWidth < 720) {
-                                return ListView.separated(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                                  itemCount: itemsMostrados.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(height: 10),
-                                  itemBuilder: (context, i) {
-                                    final l = itemsMostrados[i];
-                                    return Material(
-                                      color: Colors.white,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                            SisLiminarTheme.radiusMd),
-                                        side: BorderSide(
-                                          color: theme
-                                              .colorScheme.outlineVariant
-                                              .withValues(alpha: 0.45),
-                                        ),
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(
+                                      child: ListView.separated(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16, 0, 16, 8),
+                                        itemCount: itemsMostrados.length,
+                                        separatorBuilder: (_, __) =>
+                                            const SizedBox(height: 10),
+                                        itemBuilder: (context, i) {
+                                          final l = itemsMostrados[i];
+                                          return Material(
+                                            color: Colors.white,
+                                            elevation: 0,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      SisLiminarTheme.radiusMd),
+                                              side: BorderSide(
+                                                color: theme
+                                                    .colorScheme.outlineVariant
+                                                    .withValues(alpha: 0.45),
+                                              ),
+                                            ),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      SisLiminarTheme.radiusMd),
+                                              onTap: () =>
+                                                  widget.onAbrirLiminar(l.id),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.all(14),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Text(
+                                                                'Processo judicial (CNJ)',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: Colors
+                                                                      .grey
+                                                                      .shade600,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 2),
+                                                              SelectableText(
+                                                                _cnjExibicao(l),
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                  fontSize: 15,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 6),
+                                                              Text(
+                                                                'SES-PRO',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: Colors
+                                                                      .grey
+                                                                      .shade600,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 2),
+                                                              LiminarProcessoSigadocLabel(
+                                                                l.processoSigadoc,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 6),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .end,
+                                                          children: [
+                                                            if (l.isPreliminar)
+                                                              Padding(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .only(
+                                                                        bottom:
+                                                                            6),
+                                                                child: Chip(
+                                                                  label: Text(
+                                                                    CategoriaRegistroLiminar
+                                                                        .preliminar
+                                                                        .labelPtUi,
+                                                                    style: const TextStyle(
+                                                                        fontSize:
+                                                                            11),
+                                                                  ),
+                                                                  visualDensity:
+                                                                      VisualDensity
+                                                                          .compact,
+                                                                  padding:
+                                                                      EdgeInsets
+                                                                          .zero,
+                                                                  backgroundColor: Colors
+                                                                      .blueGrey
+                                                                      .shade100,
+                                                                ),
+                                                              ),
+                                                            _chipStatus(
+                                                                statusParaExibicao(
+                                                                    l, agora)),
+                                                          ],
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    const Divider(height: 20),
+                                                    Text(
+                                                      l.nomePacientesParaListagens,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                    if (l.sexoPaciente == 'M' ||
+                                                        l.sexoPaciente == 'F')
+                                                      Text(
+                                                        l.sexoPaciente == 'M'
+                                                            ? 'Masculino'
+                                                            : 'Feminino',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          color: Colors
+                                                              .grey.shade700,
+                                                        ),
+                                                      ),
+                                                    const SizedBox(height: 8),
+                                                    Wrap(
+                                                      spacing: 12,
+                                                      runSpacing: 6,
+                                                      children: [
+                                                        _kvMini('Comarca',
+                                                            l.comarca),
+                                                        _kvMini('Vara', l.vara),
+                                                        _kvMini(
+                                                          'Pastas citadas',
+                                                          _pastasCitadasTexto(
+                                                              l),
+                                                        ),
+                                                        _kvMini(
+                                                            'Prazo',
+                                                            _fmtPrazo(
+                                                                l.prazoFinal)),
+                                                        _kvMini('Valor',
+                                                            _fmtValor(l)),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 8),
+                                                    _celulaPrioridade(l),
+                                                    const SizedBox(height: 10),
+                                                    Row(
+                                                      children: [
+                                                        const Spacer(),
+                                                        _acoesLinha(l),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       ),
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(
-                                            SisLiminarTheme.radiusMd),
-                                        onTap: () =>
-                                            widget.onAbrirLiminar(l.id),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 0, 16, 88),
+                                      child: Material(
+                                        color: theme
+                                            .colorScheme.surfaceContainerHighest
+                                            .withValues(alpha: 0.9),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                              SisLiminarTheme.radiusMd),
+                                          side: BorderSide(
+                                            color: theme
+                                                .colorScheme.outlineVariant
+                                                .withValues(alpha: 0.45),
+                                          ),
+                                        ),
                                         child: Padding(
                                           padding: const EdgeInsets.all(14),
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        Text(
-                                                          'Processo judicial (CNJ)',
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color: Colors
-                                                                .grey.shade600,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            height: 2),
-                                                        SelectableText(
-                                                          _cnjExibicao(l),
-                                                          style:
-                                                              const TextStyle(
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            fontSize: 15,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            height: 6),
-                                                        Text(
-                                                          'SES-PRO',
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color: Colors
-                                                                .grey.shade600,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            height: 2),
-                                                        LiminarProcessoSigadocLabel(
-                                                          l.processoSigadoc,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                        ),
-                                                        const SizedBox(
-                                                            height: 6),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment.end,
-                                                    children: [
-                                                      if (l.isPreliminar)
-                                                        Padding(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .only(
-                                                                  bottom: 6),
-                                                          child: Chip(
-                                                            label: Text(
-                                                              CategoriaRegistroLiminar
-                                                                  .preliminar
-                                                                  .labelPtUi,
-                                                              style:
-                                                                  const TextStyle(
-                                                                      fontSize:
-                                                                          11),
-                                                            ),
-                                                            visualDensity:
-                                                                VisualDensity
-                                                                    .compact,
-                                                            padding:
-                                                                EdgeInsets.zero,
-                                                            backgroundColor:
-                                                                Colors.blueGrey
-                                                                    .shade100,
-                                                          ),
-                                                        ),
-                                                      _chipStatus(
-                                                          statusParaExibicao(
-                                                              l, agora)),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                              const Divider(height: 20),
                                               Text(
-                                                l.nomePacientesParaListagens,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w600,
+                                                'Resumo do recorte filtrado',
+                                                style: theme
+                                                    .textTheme.titleSmall
+                                                    ?.copyWith(
+                                                  fontWeight: FontWeight.w900,
+                                                  color:
+                                                      theme.colorScheme.primary,
                                                 ),
                                               ),
-                                              if (l.sexoPaciente == 'M' ||
-                                                  l.sexoPaciente == 'F')
-                                                Text(
-                                                  l.sexoPaciente == 'M'
-                                                      ? 'Masculino'
-                                                      : 'Feminino',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey.shade700,
-                                                  ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                visiveisRecorte.isEmpty
+                                                    ? 'Nenhum registro no recorte.'
+                                                    : '${visiveisRecorte.length} liminar(es) · Total valor da causa: ${_moeda.format(somaValorCausaRecorte)}',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  height: 1.35,
+                                                  color: theme
+                                                      .colorScheme.onSurface,
                                                 ),
-                                              const SizedBox(height: 8),
-                                              Wrap(
-                                                spacing: 12,
-                                                runSpacing: 6,
-                                                children: [
-                                                  _kvMini('Comarca', l.comarca),
-                                                  _kvMini('Vara', l.vara),
-                                                  _kvMini(
-                                                    'Pastas citadas',
-                                                    _pastasCitadasTexto(l),
-                                                  ),
-                                                  _kvMini('Prazo',
-                                                      _fmtPrazo(l.prazoFinal)),
-                                                  _kvMini(
-                                                      'Valor', _fmtValor(l)),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 8),
-                                              _celulaPrioridade(l),
-                                              const SizedBox(height: 10),
-                                              Row(
-                                                children: [
-                                                  const Spacer(),
-                                                  _acoesLinha(l),
-                                                ],
                                               ),
                                             ],
                                           ),
                                         ),
                                       ),
-                                    );
-                                  },
+                                    ),
+                                  ],
                                 );
                               }
                               final tableMinW =
@@ -1207,9 +1572,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                     ConstrainedBox(
                                                       constraints:
                                                           const BoxConstraints(
-                                                              maxWidth: 220),
+                                                              maxWidth: 420),
                                                       child: Text(
                                                         l.vara,
+                                                        maxLines: 4,
+                                                        softWrap: true,
                                                         overflow: TextOverflow
                                                             .ellipsis,
                                                       ),
@@ -1235,6 +1602,54 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   DataCell(_acoesLinha(l)),
                                                 ],
                                               ),
+                                            DataRow(
+                                              color: WidgetStateProperty.all(
+                                                theme.colorScheme
+                                                    .surfaceContainerHighest
+                                                    .withValues(alpha: 0.85),
+                                              ),
+                                              cells: [
+                                                DataCell(
+                                                  Text(
+                                                    'Resumo (filtrado)',
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: theme
+                                                          .colorScheme.primary,
+                                                    ),
+                                                  ),
+                                                ),
+                                                DataCell(
+                                                  Text(
+                                                    visiveisRecorte.isEmpty
+                                                        ? '—'
+                                                        : '${visiveisRecorte.length} liminar(es)',
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const DataCell(Text('—')),
+                                                DataCell(
+                                                  Text(
+                                                    _moeda.format(
+                                                        somaValorCausaRecorte),
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const DataCell(Text('—')),
+                                                const DataCell(Text('—')),
+                                                const DataCell(Text('—')),
+                                                const DataCell(Text('—')),
+                                                const DataCell(Text('—')),
+                                                const DataCell(Text('—')),
+                                              ],
+                                            ),
                                           ],
                                         ),
                                       ),
