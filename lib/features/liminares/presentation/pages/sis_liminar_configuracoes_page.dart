@@ -733,7 +733,10 @@ class _SisLiminarConfiguracoesPageState
           Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
               builder: (ctx) =>
-                  SisLiminarTjmtComarcasVarasPage(repo: widget.repo!),
+                  SisLiminarTjmtComarcasVarasPage(
+                    repo: widget.repo!,
+                    usuarioLogado: widget.usuarioLogado,
+                  ),
             ),
           );
         },

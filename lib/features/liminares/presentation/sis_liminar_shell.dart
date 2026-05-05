@@ -411,7 +411,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
         case 2:
           return SisLiminarPacientesPage(repo: widget.repo);
         case 3:
-          return SisLiminarTjmtComarcasVarasPage(repo: widget.repo);
+          return SisLiminarTjmtComarcasVarasPage(
+            repo: widget.repo,
+            usuarioLogado: _user,
+          );
         case 4:
           if (!_podeAcessarConfiguracoes) {
             return Center(

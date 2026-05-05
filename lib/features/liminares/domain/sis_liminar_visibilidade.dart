@@ -4,6 +4,15 @@ import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
 import 'sis_liminar_perfil_operador.dart';
 
+/// Incluir, editar ou excluir registros em `liminar_varas_tjmt`.
+/// Apenas administrador global ou gerente do módulo SisLiminar.
+bool usuarioPodeGerenciarVarasTjmtSisLiminar(UsuarioModel? usuario) {
+  if (usuario == null) return false;
+  if (usuario.isAdministrador) return true;
+  if (usuario.sisLiminarGerenteModulo) return true;
+  return false;
+}
+
 /// Administrador global, alta gestão ou gerente do módulo SisLiminar: todas as pastas.
 bool usuarioVeTodasPastasSisLiminar(UsuarioModel? usuario) {
   if (usuario == null) return false;

@@ -33,41 +33,6 @@ double _pctCumprimentoIntegralPasta(PastaAssessoramentoKpi k) {
   return 100 * k.cumpridas / n;
 }
 
-DateTime _diaSomente(DateTime d) => DateTime(d.year, d.month, d.day);
-
-bool _carteiraAbertaNoFim(Liminar l, DateTime diaFim) {
-  if (_diaSomente(l.dataRecebimento).isAfter(_diaSomente(diaFim))) return false;
-  final dc = l.dataProtocoloCumprimento;
-  if (dc != null && !_diaSomente(dc).isAfter(_diaSomente(diaFim))) return false;
-  return true;
-}
-
-bool _emAtrasoNoFim(Liminar l, DateTime diaRef) {
-  if (!_carteiraAbertaNoFim(l, diaRef)) return false;
-  final pf = l.prazoFinal;
-  if (pf == null) return false;
-  final fimPrazo = DateTime(pf.year, pf.month, pf.day, 23, 59, 59);
-  return diaRef.isAfter(fimPrazo);
-}
-
-int _contagemEntradasNoMes(List<Liminar> items, int ano, int mes) => items
-    .where(
-        (l) => l.dataRecebimento.year == ano && l.dataRecebimento.month == mes)
-    .length;
-
-int _contagemProtocolosNoMes(List<Liminar> items, int ano, int mes) =>
-    items.where((l) {
-      final dc = l.dataProtocoloCumprimento;
-      return dc != null && dc.year == ano && dc.month == mes;
-    }).length;
-
-double _pctVariacao(int atual, int anterior) {
-  if (anterior <= 0) return atual > 0 ? 100 : 0;
-  return 100 * (atual - anterior) / anterior;
-}
-
-DateTime _ultimoDiaMes(int ano, int mes) => DateTime(ano, mes + 1, 0);
-
 class SisLiminarDashboardPage extends StatefulWidget {
   const SisLiminarDashboardPage({
     super.key,
@@ -166,27 +131,6 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final atrasadas = mPainel.emAtraso;
     final emCump = strategic.emCumprimento;
 
-    final cy = agora.year;
-    final cm = agora.month;
-    final py = cm == 1 ? cy - 1 : cy;
-    final pm = cm == 1 ? 12 : cm - 1;
-
-    final trendTotal = _pctVariacao(
-      _contagemEntradasNoMes(todosAno, cy, cm),
-      _contagemEntradasNoMes(todosAno, py, pm),
-    );
-    final trendCump = _pctVariacao(
-      _contagemProtocolosNoMes(todosAno, cy, cm),
-      _contagemProtocolosNoMes(todosAno, py, pm),
-    );
-    final ultCur = _ultimoDiaMes(cy, cm);
-    final ultPrev = _ultimoDiaMes(py, pm);
-    final stockAtrasoCur =
-        todosAno.where((l) => _emAtrasoNoFim(l, ultCur)).length;
-    final stockAtrasoPrev =
-        todosAno.where((l) => _emAtrasoNoFim(l, ultPrev)).length;
-    final trendAtraso = _pctVariacao(stockAtrasoCur, stockAtrasoPrev);
-
     final pct = NumberFormat('#0.0', 'pt_BR');
     final nfMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
 
@@ -233,9 +177,6 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         titulo: 'Total de liminares',
                         valor: '$total',
                         subtitulo: 'No recorte atual',
-                        tendencia:
-                            '${trendTotal >= 0 ? '+' : ''}${pct.format(trendTotal)}% vs. mês anterior',
-                        tendenciaPositiva: trendTotal >= 0,
                         icone: Icons.description_outlined,
                         corIcone: _dashAccentBlue,
                         fundoIcone: _dashAccentBlue.withValues(alpha: 0.12),
@@ -244,11 +185,6 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         theme,
                         titulo: 'Cumpridas',
                         valor: '$cumpridas',
-                        subtitulo:
-                            '${total > 0 ? pct.format(100 * cumpridas / total) : '0,0'}% do total',
-                        tendencia:
-                            '${trendCump >= 0 ? '+' : ''}${pct.format(trendCump)}% vs. mês anterior',
-                        tendenciaPositiva: trendCump >= 0,
                         icone: Icons.check_circle_outline_rounded,
                         corIcone: const Color(0xFF059669),
                         fundoIcone:
@@ -258,11 +194,6 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         theme,
                         titulo: 'Atrasadas',
                         valor: '$atrasadas',
-                        subtitulo:
-                            '${total > 0 ? pct.format(100 * atrasadas / total) : '0,0'}% do total',
-                        tendencia:
-                            '${trendAtraso <= 0 ? '' : '+'}${pct.format(trendAtraso)}% vs. mês anterior',
-                        tendenciaPositiva: trendAtraso <= 0,
                         icone: Icons.cancel_outlined,
                         corIcone: const Color(0xFFDC2626),
                         fundoIcone:
@@ -272,10 +203,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                         theme,
                         titulo: 'Em cumprimento',
                         valor: '$emCump',
-                        subtitulo:
-                            '${total > 0 ? pct.format(100 * emCump / total) : '0,0'}% do total',
                         tendencia: 'Carteira ativa operacional',
-                        tendenciaPositiva: null,
                         icone: Icons.schedule_rounded,
                         corIcone: const Color(0xFF0891B2),
                         fundoIcone:
@@ -575,15 +503,15 @@ Widget _kpiCardModerno(
   ThemeData theme, {
   required String titulo,
   required String valor,
-  required String subtitulo,
-  required String tendencia,
-  required bool? tendenciaPositiva,
+  String? subtitulo,
+  String? tendencia,
+  bool? tendenciaPositiva,
   required IconData icone,
   required Color corIcone,
   required Color fundoIcone,
 }) {
   Color? corTrend;
-  if (tendenciaPositiva != null) {
+  if (tendencia != null && tendenciaPositiva != null) {
     corTrend =
         tendenciaPositiva ? const Color(0xFF059669) : const Color(0xFFDC2626);
   }
@@ -631,22 +559,26 @@ Widget _kpiCardModerno(
               letterSpacing: -1,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitulo,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+          if (subtitulo != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitulo,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            tendencia,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: corTrend ?? theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w800,
+          ],
+          if (tendencia != null) ...[
+            SizedBox(height: subtitulo != null ? 10 : 4),
+            Text(
+              tendencia,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: corTrend ?? theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     ),

@@ -83,6 +83,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   static const _tRep = 'liminar_representantes';
   static const _tSetor = 'liminar_setores';
 
+  /// Limite padrão do PostgREST (Supabase): cada `.select()` sem `range` retorna no máximo isto.
+  /// Vários pedidos em páginas trazem o conjunto completo sem depender de aumentar `max_rows` no projeto.
+  static const int _kPostgrestPageSize = 1000;
+
   List<Liminar> _items = [];
   final List<AlertaLiminar> _alertas = [];
   List<Map<String, dynamic>> _rawLiminares = [];
@@ -151,22 +155,28 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   Future<Map<String, PacientesLiminarLinksSnapshot>> _pacientesLiminarPorConjuntoIds(
       Set<String> liminarIds,) async {
     if (liminarIds.isEmpty) return {};
-    final res = await _c
-        .from(_tPacLnk)
-        .select('liminar_id,paciente_id,ordem,classificacao_etaria')
-        .inFilter('liminar_id', liminarIds.toList());
-    final list = res as List<dynamic>;
     final tmp = <String, List<(int, String, PacienteClassificacaoEtariaVinculoLiminar)>>{};
-    for (final e in list) {
-      final r = Map<String, dynamic>.from(e as Map);
-      final lid = r['liminar_id']?.toString() ?? '';
-      final pid = r['paciente_id']?.toString() ?? '';
-      if (lid.isEmpty || pid.isEmpty) continue;
-      final o = int.tryParse(r['ordem']?.toString() ?? '0') ?? 0;
-      final cls = PacienteClassificacaoEtariaVinculoLiminar.fromDb(
-        r['classificacao_etaria']?.toString(),
-      );
-      tmp.putIfAbsent(lid, () => []).add((o, pid, cls));
+    final idsList = liminarIds.toList();
+    const chunk = 100;
+    for (var i = 0; i < idsList.length; i += chunk) {
+      final end = i + chunk > idsList.length ? idsList.length : i + chunk;
+      final slice = idsList.sublist(i, end);
+      final res = await _c
+          .from(_tPacLnk)
+          .select('liminar_id,paciente_id,ordem,classificacao_etaria')
+          .inFilter('liminar_id', slice);
+      final list = res as List<dynamic>;
+      for (final e in list) {
+        final r = Map<String, dynamic>.from(e as Map);
+        final lid = r['liminar_id']?.toString() ?? '';
+        final pid = r['paciente_id']?.toString() ?? '';
+        if (lid.isEmpty || pid.isEmpty) continue;
+        final o = int.tryParse(r['ordem']?.toString() ?? '0') ?? 0;
+        final cls = PacienteClassificacaoEtariaVinculoLiminar.fromDb(
+          r['classificacao_etaria']?.toString(),
+        );
+        tmp.putIfAbsent(lid, () => []).add((o, pid, cls));
+      }
     }
     final out = <String, PacientesLiminarLinksSnapshot>{};
     for (final e in tmp.entries) {
@@ -244,10 +254,33 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     return partes.join(' · ');
   }
 
+  Future<List<Map<String, dynamic>>> _selectAllRowsPaged(
+    Future<List<dynamic>> Function(int start, int endInclusive) fetchPage,
+  ) async {
+    final out = <Map<String, dynamic>>[];
+    var start = 0;
+    while (true) {
+      final end = start + _kPostgrestPageSize - 1;
+      final page = await fetchPage(start, end);
+      if (page.isEmpty) break;
+      for (final e in page) {
+        out.add(Map<String, dynamic>.from(e as Map));
+      }
+      if (page.length < _kPostgrestPageSize) break;
+      start += _kPostgrestPageSize;
+    }
+    return out;
+  }
+
   Future<void> _reloadFromDb() async {
-    final res = await _c.from(_tLim).select().order('data_recebimento', ascending: false);
-    final list = res as List<dynamic>;
-    _rawLiminares = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    _rawLiminares = await _selectAllRowsPaged((start, end) async {
+      final res = await _c
+          .from(_tLim)
+          .select()
+          .order('data_recebimento', ascending: false)
+          .range(start, end);
+      return res as List<dynamic>;
+    });
     final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
 
     Map<String, PacientesLiminarLinksSnapshot> lnkPor = {};
@@ -274,14 +307,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     _syncStatuses();
 
     try {
-      final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
-      final alist = ar as List<dynamic>;
-      _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      _alertas
-        ..clear()
-        ..addAll(
-          _rawAlertas.map(alertaFromSupabaseRow),
-        );
+      await _reloadAlertasOnly();
     } catch (e, st) {
       debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
       debugPrint('$st');
@@ -383,9 +409,14 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   Future<void> _reloadAlertasOnly() async {
-    final ar = await _c.from(_tAlert).select().order('created_at', ascending: false);
-    final alist = ar as List<dynamic>;
-    _rawAlertas = alist.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    _rawAlertas = await _selectAllRowsPaged((start, end) async {
+      final ar = await _c
+          .from(_tAlert)
+          .select()
+          .order('created_at', ascending: false)
+          .range(start, end);
+      return ar as List<dynamic>;
+    });
     _alertas
       ..clear()
       ..addAll(
@@ -850,10 +881,17 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<List<Liminar>> liminaresPorPaciente(String pacienteId) async {
-    final r = await _c.from(_tLim).select().eq('paciente_id', pacienteId);
-    final list = r as List<dynamic>;
-    return list
-        .map((e) => liminarFromSupabaseRow(Map<String, dynamic>.from(e as Map)))
+    final rows = await _selectAllRowsPaged((start, end) async {
+      final r = await _c
+          .from(_tLim)
+          .select()
+          .eq('paciente_id', pacienteId)
+          .order('data_recebimento', ascending: false)
+          .range(start, end);
+      return r as List<dynamic>;
+    });
+    return rows
+        .map((e) => liminarFromSupabaseRow(e))
         .toList();
   }
 

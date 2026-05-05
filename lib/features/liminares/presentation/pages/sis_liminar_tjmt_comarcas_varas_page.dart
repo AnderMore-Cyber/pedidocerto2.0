@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_comarca_vara_tjmt.dart';
+import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 
 /// Cadastro e manutenção das tabelas `liminar_comarcas_tjmt` e `liminar_varas_tjmt` (Supabase).
 class SisLiminarTjmtComarcasVarasPage extends StatefulWidget {
-  const SisLiminarTjmtComarcasVarasPage({super.key, required this.repo});
+  const SisLiminarTjmtComarcasVarasPage({
+    super.key,
+    required this.repo,
+    this.usuarioLogado,
+  });
 
   final LiminaresRepository repo;
+
+  /// Usuário autenticado (permissão de varas: admin global ou gerente do módulo).
+  final UsuarioModel? usuarioLogado;
 
   @override
   State<SisLiminarTjmtComarcasVarasPage> createState() =>
@@ -17,6 +26,9 @@ class SisLiminarTjmtComarcasVarasPage extends StatefulWidget {
 
 class _SisLiminarTjmtComarcasVarasPageState
     extends State<SisLiminarTjmtComarcasVarasPage> {
+  bool get _podeGerenciarVaras =>
+      usuarioPodeGerenciarVarasTjmtSisLiminar(widget.usuarioLogado);
+
   bool _carregando = true;
   String? _erro;
   List<LiminarComarcaTjmt> _comarcas = [];
@@ -168,6 +180,14 @@ class _SisLiminarTjmtComarcasVarasPageState
   Future<void> _dialogVara({LiminarVaraTjmt? existente}) async {
     final c = _selecionada;
     if (c == null) return;
+    if (!_podeGerenciarVaras) {
+      _snack(
+        'Inclusão, edição e exclusão de varas são permitidas apenas para '
+        'administradores do sistema ou gerentes do módulo SisLiminar.',
+        erro: true,
+      );
+      return;
+    }
 
     final nomeCtrl = TextEditingController(text: existente?.nome ?? '');
     final ordemCtrl = TextEditingController(
@@ -343,6 +363,13 @@ class _SisLiminarTjmtComarcasVarasPageState
   Future<void> _confirmarExcluirVara(LiminarVaraTjmt v) async {
     final c = _selecionada;
     if (c == null) return;
+    if (!_podeGerenciarVaras) {
+      _snack(
+        'Exclusão de varas: apenas administrador do sistema ou gerente do módulo.',
+        erro: true,
+      );
+      return;
+    }
     final nLim = widget.repo.contarLiminaresComComarcaVaraTexto(
       comarcaRotulo: c.rotulo,
       varaNome: v.nome,
@@ -479,7 +506,7 @@ class _SisLiminarTjmtComarcasVarasPageState
             Text(
               'Catálogo TJMT em liminar_comarcas_tjmt — apenas consulta e seleção '
               '(nova comarca, edição e exclusão não estão disponíveis nesta tela). '
-              'As varas à direita podem ser mantidas normalmente.',
+              'Varas: manutenção somente para administrador do sistema ou gerente do módulo.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             const SizedBox(height: 12),
@@ -734,16 +761,24 @@ class _SisLiminarTjmtComarcasVarasPageState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'Editar vara',
+                        tooltip: _podeGerenciarVaras
+                            ? 'Editar vara'
+                            : 'Edição restrita a administrador ou gerente do módulo',
                         icon: const Icon(Icons.edit_outlined, size: 20),
-                        onPressed: () => _dialogVara(existente: v),
+                        onPressed: _podeGerenciarVaras
+                            ? () => _dialogVara(existente: v)
+                            : null,
                       ),
                       if (nVar == 0)
                         IconButton(
-                          tooltip: 'Excluir vara',
+                          tooltip: _podeGerenciarVaras
+                              ? 'Excluir vara'
+                              : 'Exclusão restrita a administrador ou gerente do módulo',
                           icon: const Icon(Icons.delete_outline,
                               size: 20, color: SisLiminarTheme.danger),
-                          onPressed: () => _confirmarExcluirVara(v),
+                          onPressed: _podeGerenciarVaras
+                              ? () => _confirmarExcluirVara(v)
+                              : null,
                         ),
                     ],
                   ),
@@ -783,17 +818,26 @@ class _SisLiminarTjmtComarcasVarasPageState
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ),
-                      FilledButton.icon(
-                        onPressed: _varasCarregando ? null : () => _dialogVara(),
-                        icon: const Icon(Icons.add, size: 20),
-                        label: const Text('Nova vara'),
+                      Tooltip(
+                        message: _podeGerenciarVaras
+                            ? 'Incluir nova vara nesta comarca'
+                            : 'Apenas administrador do sistema ou gerente do módulo SisLiminar '
+                                'podem incluir varas.',
+                        child: FilledButton.icon(
+                          onPressed: _varasCarregando || !_podeGerenciarVaras
+                              ? null
+                              : () => _dialogVara(),
+                          icon: const Icon(Icons.add, size: 20),
+                          label: const Text('Nova vara'),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'Tabela liminar_varas_tjmt. Ordem única por comarca. '
-                    'Exclusão só aparece quando não há liminar com esta vara nesta comarca.',
+                    'Exclusão só aparece quando não há liminar com esta vara nesta comarca. '
+                    '${_podeGerenciarVaras ? '' : 'Nesta sessão a manutenção de varas está só leitura (perfil sem permissão).'}',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),
