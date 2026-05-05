@@ -101,6 +101,11 @@ abstract class LiminaresRepository {
     LiminarPacientesListagemOrdem ordem = LiminarPacientesListagemOrdem.atualizacaoRecente,
   });
 
+  /// Recorte completo para a tela de pacientes: sem [filtroTexto], todas as linhas
+  /// (paginado internamente no Supabase); com texto, busca ampla até limite elevado.
+  /// Usado para KPI e filtros por chip sem perder registros fora da página.
+  Future<List<LiminarPaciente>> carregarUniversoPacientesLiminar(String? filtroTexto);
+
   Future<LiminarPaciente?> pacienteLiminarPorId(String id);
 
   /// Insere paciente; lança [LiminarPacienteDuplicadoException] se CPF ou CNS já existir.
@@ -227,6 +232,16 @@ abstract class LiminaresRepository {
     required String liminarId,
     required String novoAssessorId,
     required String novoAssessorNome,
+    required String operadorNome,
+    String? operadorMatricula,
+    String? observacao,
+  });
+
+  /// Designação ou troca do técnico responsável pelo setor competente; registra em [Liminar.historico].
+  Future<void> atualizarTecnicoResponsavelSetorLiminar({
+    required String liminarId,
+    required String novoTecnicoId,
+    required String novoTecnicoNome,
     required String operadorNome,
     String? operadorMatricula,
     String? observacao,

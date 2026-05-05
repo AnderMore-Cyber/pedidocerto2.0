@@ -18,6 +18,10 @@ import '../sis_liminar_theme.dart';
 import '../widgets/liminar_processo_sigadoc_label.dart';
 import '../widgets/sis_liminar_ajuda_campo.dart';
 
+/// Fundo da linha/card de totais «Resumo (filtrado)» — visível à parte das linhas de dados.
+const Color _kResumoFiltradoFundo = Color(0xFFDBE7FB);
+const Color _kResumoFiltradoBordaTop = Color(0xFF6B9BD6);
+
 class SisLiminarListaPage extends StatefulWidget {
   const SisLiminarListaPage({
     super.key,
@@ -596,6 +600,48 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     );
   }
 
+  /// Segunda linha sob o CNJ: assessor designado, ID sem nome ou ausência explícita.
+  Widget _linhaAssessorSobCnj(
+    BuildContext context,
+    Liminar l, {
+    required double fontSize,
+  }) {
+    final theme = Theme.of(context);
+    final nome = l.assessorJuridicoNome.trim();
+    final temNomeUtil = nome.isNotEmpty && nome != '—';
+    final id = l.assessorJuridicoId.trim();
+    final baseStyle = TextStyle(
+      fontSize: fontSize,
+      height: 1.25,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    if (temNomeUtil) {
+      return Text(
+        nome,
+        style: baseStyle.copyWith(
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.88),
+        ),
+      );
+    }
+    if (id.isNotEmpty) {
+      return Text(
+        'Assessor (ID: $id)',
+        style: baseStyle.copyWith(
+          fontWeight: FontWeight.w600,
+          fontStyle: FontStyle.italic,
+        ),
+      );
+    }
+    return Text(
+      'Sem assessor responsável',
+      style: baseStyle.copyWith(
+        color: theme.colorScheme.error.withValues(alpha: 0.92),
+        fontWeight: FontWeight.w800,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1152,28 +1198,39 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                                 ),
                                                               ),
                                                               const SizedBox(
-                                                                  height: 6),
-                                                              Text(
-                                                                'SES-PRO',
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize: 11,
+                                                                  height: 4),
+                                                              _linhaAssessorSobCnj(
+                                                                context,
+                                                                l,
+                                                                fontSize: 12.5,
+                                                              ),
+                                                              if (l.processoSigadoc
+                                                                  .trim()
+                                                                  .isNotEmpty) ...[
+                                                                const SizedBox(
+                                                                    height: 6),
+                                                                Text(
+                                                                  'SES-PRO',
+                                                                  style:
+                                                                      TextStyle(
+                                                                    fontSize: 11,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: Colors
+                                                                        .grey
+                                                                        .shade600,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                    height: 2),
+                                                                LiminarProcessoSigadocLabel(
+                                                                  l.processoSigadoc,
                                                                   fontWeight:
                                                                       FontWeight
-                                                                          .w600,
-                                                                  color: Colors
-                                                                      .grey
-                                                                      .shade600,
+                                                                          .w700,
                                                                 ),
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: 2),
-                                                              LiminarProcessoSigadocLabel(
-                                                                l.processoSigadoc,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                              ),
+                                                              ],
                                                               const SizedBox(
                                                                   height: 6),
                                                             ],
@@ -1280,18 +1337,18 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                       padding: const EdgeInsets.fromLTRB(
                                           16, 0, 16, 88),
                                       child: Material(
-                                        color: theme
-                                            .colorScheme.surfaceContainerHighest
-                                            .withValues(alpha: 0.9),
+                                        color: _kResumoFiltradoFundo,
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(
                                               SisLiminarTheme.radiusMd),
                                           side: BorderSide(
-                                            color: theme
-                                                .colorScheme.outlineVariant
-                                                .withValues(alpha: 0.45),
+                                            color: _kResumoFiltradoBordaTop
+                                                .withValues(alpha: 0.55),
+                                            width: 1.5,
                                           ),
                                         ),
+                                        elevation: 0,
+                                        shadowColor: Colors.transparent,
                                         child: Padding(
                                           padding: const EdgeInsets.all(14),
                                           child: Column(
@@ -1304,8 +1361,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                     .textTheme.titleSmall
                                                     ?.copyWith(
                                                   fontWeight: FontWeight.w900,
-                                                  color:
-                                                      theme.colorScheme.primary,
+                                                  color: SisLiminarTheme.sidebarBg,
                                                 ),
                                               ),
                                               const SizedBox(height: 6),
@@ -1354,9 +1410,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                         ),
                                         child: DataTable(
                                           showCheckboxColumn: false,
-                                          // Duas linhas (CNJ + SES-PRO); min e max devem ser compatíveis (o padrão de max é ~48).
-                                          dataRowMinHeight: 72,
-                                          dataRowMaxHeight: 96,
+                                          // CNJ + assessor + SES-PRO (opcional).
+                                          dataRowMinHeight: 80,
+                                          dataRowMaxHeight: 112,
                                           headingRowColor:
                                               WidgetStateProperty.all(
                                             SisLiminarTheme.sidebarBg
@@ -1372,7 +1428,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             _dataColAjuda(
                                               'Processo judicial (CNJ)',
                                               'Processo judicial (CNJ)',
-                                              'Identificador oficial na Justiça. A linha também exibe o SES-PRO, quando houver.',
+                                              'Identificador oficial na Justiça, o assessor jurídico designado (ou «Sem assessor responsável») '
+                                                  'e o SES-PRO, quando houver.',
                                             ),
                                             _dataColAjuda(
                                               'Paciente',
@@ -1471,16 +1528,27 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                             ),
                                                             const SizedBox(
                                                                 height: 4),
-                                                            LiminarProcessoSigadocLabel(
-                                                              l.processoSigadoc,
-                                                              style: TextStyle(
-                                                                fontSize: 11.5,
-                                                                height: 1.2,
-                                                                color: theme
-                                                                    .colorScheme
-                                                                    .onSurfaceVariant,
-                                                              ),
+                                                            _linhaAssessorSobCnj(
+                                                              context,
+                                                              l,
+                                                              fontSize: 11.5,
                                                             ),
+                                                            if (l.processoSigadoc
+                                                                .trim()
+                                                                .isNotEmpty) ...[
+                                                              const SizedBox(
+                                                                  height: 4),
+                                                              LiminarProcessoSigadocLabel(
+                                                                l.processoSigadoc,
+                                                                style: TextStyle(
+                                                                  fontSize: 11.5,
+                                                                  height: 1.2,
+                                                                  color: theme
+                                                                      .colorScheme
+                                                                      .onSurfaceVariant,
+                                                                ),
+                                                              ),
+                                                            ],
                                                           ],
                                                         ),
                                                       ),
@@ -1603,20 +1671,17 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                 ],
                                               ),
                                             DataRow(
-                                              color: WidgetStateProperty.all(
-                                                theme.colorScheme
-                                                    .surfaceContainerHighest
-                                                    .withValues(alpha: 0.85),
-                                              ),
+                                              color: const WidgetStatePropertyAll(
+                                                  _kResumoFiltradoFundo),
                                               cells: [
-                                                DataCell(
+                                                const DataCell(
                                                   Text(
                                                     'Resumo (filtrado)',
                                                     style: TextStyle(
                                                       fontWeight:
                                                           FontWeight.w900,
-                                                      color: theme
-                                                          .colorScheme.primary,
+                                                      color: SisLiminarTheme
+                                                          .sidebarBg,
                                                     ),
                                                   ),
                                                 ),

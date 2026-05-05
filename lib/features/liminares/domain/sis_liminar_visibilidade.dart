@@ -94,6 +94,21 @@ bool perfilVeLiminarIntegral(SisLiminarPerfilOperador? perfil) {
       perfil == SisLiminarPerfilOperador.administrativo;
 }
 
+/// Designar assessor ou técnico do setor competente, além de redistribuir: administrador do sistema,
+/// admin do módulo jurídico, alta gestão / gerência SisLiminar, ou perfil integral (gestor + administrativo).
+bool usuarioPodeDesignarOuTransferirAssessorTecnicoLiminar({
+  required UsuarioModel? usuario,
+  required SisLiminarPerfilOperador? perfil,
+}) {
+  if (usuario != null) {
+    if (usuario.isAdministrador) return true;
+    if (usuario.adminModuloJuridica) return true;
+    if (usuario.sisLiminarGerenteModulo) return true;
+    if (usuario.sisLiminarAltaGestaoModulo) return true;
+  }
+  return perfilVeLiminarIntegral(perfil);
+}
+
 /// Transferência de competência do item: assessores e responsáveis da pasta do item, ou visão integral.
 bool usuarioPodeTransferirCompetenciaDoItem({
   required SisLiminarPerfilOperador? perfil,

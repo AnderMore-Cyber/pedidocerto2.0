@@ -280,6 +280,16 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<List<LiminarPaciente>> carregarUniversoPacientesLiminar(String? filtroTexto) async {
+    final q = filtroTexto?.trim() ?? '';
+    if (q.isNotEmpty) {
+      return buscarPacientesLiminar(q, limit: 20000);
+    }
+    final full = List<LiminarPaciente>.from(_pacientes);
+    return full;
+  }
+
+  @override
   Future<LiminarPaciente?> pacienteLiminarPorId(String id) async {
     for (final p in _pacientes) {
       if (p.id == id) return p;
@@ -1334,6 +1344,61 @@ class LiminaresMockRepository implements LiminaresRepository {
     _items[i] = l.comAssessorJuridicoEHistorico(
       assessorJuridicoId: nid,
       assessorJuridicoNome: nnome,
+      historico: novos,
+    );
+    onChanged?.call();
+  }
+
+  @override
+  Future<void> atualizarTecnicoResponsavelSetorLiminar({
+    required String liminarId,
+    required String novoTecnicoId,
+    required String novoTecnicoNome,
+    required String operadorNome,
+    String? operadorMatricula,
+    String? observacao,
+  }) async {
+    final nid = novoTecnicoId.trim();
+    final nnome = novoTecnicoNome.trim();
+    if (nid.isEmpty || nnome.isEmpty) {
+      throw StateError('Técnico responsável de destino obrigatório.');
+    }
+    final i = _items.indexWhere((e) => e.id == liminarId);
+    if (i < 0) throw StateError('Liminar não encontrada.');
+    final l = _items[i];
+    final anteriorId = (l.tecnicoResponsavelId ?? '').trim();
+    if (nid == anteriorId) {
+      throw StateError('O técnico selecionado já está vinculado a esta liminar.');
+    }
+    final anteriorNome = (l.tecnicoResponsavelNome ?? '').trim();
+    final agora = DateTime.now();
+    final obs = observacao?.trim();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    novos.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-tecr',
+        quando: agora,
+        usuario: operadorNome.trim(),
+        usuarioMatricula: () {
+          final m = operadorMatricula?.trim();
+          if (m == null || m.isEmpty) return null;
+          return m;
+        }(),
+        campo: 'tecnico_responsavel.setor.designacao',
+        valorAnterior: anteriorNome.isEmpty
+            ? '—'
+            : (anteriorId.isEmpty
+                ? anteriorNome
+                : '$anteriorNome (id $anteriorId)'),
+        valorNovo: '$nnome (id $nid)',
+        detalhes: (obs != null && obs.isNotEmpty)
+            ? [HistoricoDetalheItem(rotulo: 'Observação', valor: obs)]
+            : const [],
+      ),
+    );
+    _items[i] = l.comTecnicoResponsavelSetorEHistorico(
+      tecnicoResponsavelId: nid,
+      tecnicoResponsavelNome: nnome,
       historico: novos,
     );
     onChanged?.call();

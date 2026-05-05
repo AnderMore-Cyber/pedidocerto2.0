@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
+import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_busca_normalizar.dart';
 import '../domain/liminar_models.dart';
 import 'sis_liminar_theme.dart';
@@ -50,6 +51,9 @@ class _RedistribuirBodyState extends State<_RedistribuirBody> {
   bool _carregando = true;
   String? _erro;
   List<UsuarioModel> _assessores = [];
+  /// Vazio = liminar sem pastas (fluxo legado): lista ampla. Preenchido = restrito a essas pastas.
+  String _rotuloCompetencias = '';
+  String? _avisoRecortePastas;
   final _filtro = TextEditingController();
   final _obs = TextEditingController();
   String? _escolhidoId;
@@ -70,15 +74,52 @@ class _RedistribuirBodyState extends State<_RedistribuirBody> {
 
   Future<void> _bootstrap() async {
     try {
+      final setores = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
       final todos = await UsuarioRepository().getUsuarios();
       if (!mounted) return;
-      final filtrados = todos
+      final base = todos
           .where((u) => u.podeSerAssessorLiminares)
           .where((u) => (u.id ?? '').trim().isNotEmpty)
-          .toList()
-        ..sort((a, b) => a.nome.compareTo(b.nome));
+          .toList();
+      final numsPastas =
+          numerosPastasCitadasLiminar(widget.liminar);
+      final idsPorPasta = usuarioIdsAssessoresDesignadosNasPastasDaLiminar(
+        liminar: widget.liminar,
+        setores: setores,
+      );
+      final rotulo = rotuloPastasCitadasLiminarParaUi(widget.liminar);
+
+      List<UsuarioModel> filtrados;
+      String? aviso;
+      if (numsPastas.isEmpty) {
+        filtrados = List<UsuarioModel>.from(base)
+          ..sort((a, b) => a.nome.compareTo(b.nome));
+      } else if (idsPorPasta.isEmpty) {
+        filtrados = [];
+        aviso =
+            'Esta liminar cita $rotulo, mas não há assessores designados a essa(s) pasta(s) '
+            'em Configurações · Setores. Inclua os vínculos na pasta correspondente (SAF, ATCRUE, etc.) '
+            'para listar apenas os assessores autorizados nessa competência.';
+      } else {
+        filtrados = base
+            .where((u) => idsPorPasta.contains(u.id!.trim()))
+            .toList()
+          ..sort((a, b) => a.nome.compareTo(b.nome));
+      }
+
+      if (numsPastas.isNotEmpty &&
+          idsPorPasta.isNotEmpty &&
+          filtrados.isEmpty &&
+          aviso == null) {
+        aviso =
+            'Os assessores cadastrados na(s) pasta(s) não correspondem a usuários ativos com permissão '
+            'de assessor no sistema. Revise UUIDs em Setores ou o cadastro em Usuários.';
+      }
+
       setState(() {
         _assessores = filtrados;
+        _rotuloCompetencias = rotulo;
+        _avisoRecortePastas = aviso;
         _carregando = false;
       });
     } catch (e) {
@@ -163,9 +204,13 @@ class _RedistribuirBodyState extends State<_RedistribuirBody> {
             ? '—'
             : 'ID ${l.assessorJuridicoId.trim()}')
         : l.assessorJuridicoNome.trim();
+    final semAssessor = l.assessorJuridicoId.trim().isEmpty &&
+        l.assessorJuridicoNome.trim().isEmpty;
 
     return AlertDialog(
-      title: const Text('Redistribuir assessor jurídico'),
+      title: Text(semAssessor
+          ? 'Designar assessor jurídico'
+          : 'Redistribuir assessor jurídico'),
       content: SizedBox(
         width: 480,
         height: 420,
@@ -185,6 +230,30 @@ class _RedistribuirBodyState extends State<_RedistribuirBody> {
                         'Assessor atual: $atualRotulo',
                         style: theme.textTheme.bodySmall,
                       ),
+                      if (_rotuloCompetencias.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Assessores desta competência: $_rotuloCompetencias '
+                          '(lista restrita aos designados na pasta em Configurações · Setores).',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: Colors.blueGrey.shade800,
+                          ),
+                        ),
+                      ],
+                      if (_avisoRecortePastas != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _avisoRecortePastas!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: theme.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Text(
                         'A alteração fica registrada no histórico da liminar (trâmite interno).',

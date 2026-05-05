@@ -18,6 +18,7 @@ import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/sis_liminar_visibilidade.dart';
 import 'liminar_incluir_item_extra_dialog.dart';
 import 'liminar_redistribuir_assessor_dialog.dart';
+import 'liminar_tecnico_responsavel_setor_dialog.dart';
 import 'liminar_trocar_vara_comarca_dialog.dart';
 import 'registrar_cumprimento_sheet.dart';
 import 'sis_liminar_nova_liminar_dialog.dart';
@@ -226,6 +227,36 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
+  /// Affordance visual na barra cinza: bloco recolhível para liberar área das abas.
+  Widget _leadingRecolherExpander(bool expandido) {
+    final fg = Colors.blueGrey.shade800;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Colors.blueGrey.shade400.withValues(alpha: 0.55),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Icon(
+        expandido ? Icons.unfold_less : Icons.unfold_more,
+        size: 22,
+        color: fg,
+        semanticLabel: expandido
+            ? 'Recolher este bloco para ver melhor o conteúdo abaixo'
+            : 'Expandir este bloco',
+      ),
+    );
+  }
+
   Widget _corpoDetalhe(
       BuildContext context, Liminar l, List<LiminarSetor> setoresCache) {
     final visaoIntegral = perfilVeLiminarIntegral(widget.perfilSisLiminar);
@@ -276,14 +307,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                Icon(
-                                  _cabecalhoAcimaDasAbasExpandido
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  size: 22,
-                                  color: Colors.blueGrey.shade800,
-                                ),
-                                const SizedBox(width: 8),
+                                _leadingRecolherExpander(
+                                    _cabecalhoAcimaDasAbasExpandido),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     _cabecalhoAcimaDasAbasExpandido
@@ -700,14 +726,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                 horizontal: 10, vertical: 7),
                             child: Row(
                               children: [
-                                Icon(
-                                  _faixaPrazoItensTopoExpandida
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  size: 22,
-                                  color: Colors.blueGrey.shade800,
-                                ),
-                                const SizedBox(width: 6),
+                                _leadingRecolherExpander(
+                                    _faixaPrazoItensTopoExpandida),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     _faixaPrazoItensTopoExpandida
@@ -1933,6 +1954,223 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     }
   }
 
+  /// Linha «Assessor jurídico» na grade de dados: nome, ausência explícita e transferência (gestão).
+  Widget _linhaValorAssessorJuridico(BuildContext context, Liminar l) {
+    final podeGerenciar =
+        usuarioPodeDesignarOuTransferirAssessorTecnicoLiminar(
+                usuario: widget.usuarioLogado,
+                perfil: widget.perfilSisLiminar) &&
+            !widget.somenteLeitura;
+    final nomeBruto = l.assessorJuridicoNome.trim();
+    final temNomeUtil =
+        nomeBruto.isNotEmpty && nomeBruto != '—';
+    final id = l.assessorJuridicoId.trim();
+    final temId = id.isNotEmpty;
+
+    void abrirRedistribuicao() {
+      showLiminarRedistribuirAssessorDialog(
+        context: context,
+        repo: widget.repo,
+        liminar: l,
+        usuarioLogado: widget.usuarioLogado,
+        onConcluido: () {
+          widget.onChanged();
+          setState(() {});
+        },
+      );
+    }
+
+    final jaTemAssessor = temNomeUtil || temId;
+    final botAcaoAssessor = TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: SisLiminarTheme.primaryBlue,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.only(top: 4),
+      ),
+      onPressed: abrirRedistribuicao,
+      icon: Icon(
+        jaTemAssessor ? Icons.swap_horiz : Icons.person_add_alt_1,
+        size: 18,
+      ),
+      label: Text(
+        jaTemAssessor
+            ? 'Transferir competência para outro assessor'
+            : 'Designar assessor jurídico',
+      ),
+    );
+
+    if (temNomeUtil) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            nomeBruto,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          if (podeGerenciar) botAcaoAssessor,
+        ],
+      );
+    }
+
+    if (temId) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            'Há vínculo de usuário (ID), mas o nome não está preenchido nesta liminar: $id',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          if (podeGerenciar) botAcaoAssessor,
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.deepOrange.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.deepOrange.shade200),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.person_off_outlined,
+                  size: 22, color: Colors.deepOrange.shade900),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Nenhum assessor jurídico designado para esta liminar.',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: Colors.deepOrange.shade900,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (podeGerenciar) botAcaoAssessor,
+      ],
+    );
+  }
+
+  /// Linha «Técnico responsável pelo setor» — designar ou trocar (mesmo perfil que o assessor).
+  Widget _linhaValorTecnicoResponsavelSetor(BuildContext context, Liminar l) {
+    final podeGerenciar =
+        usuarioPodeDesignarOuTransferirAssessorTecnicoLiminar(
+                usuario: widget.usuarioLogado,
+                perfil: widget.perfilSisLiminar) &&
+            !widget.somenteLeitura;
+    final nomeBruto = (l.tecnicoResponsavelNome ?? '').trim();
+    final temNomeUtil = nomeBruto.isNotEmpty && nomeBruto != '—';
+    final id = (l.tecnicoResponsavelId ?? '').trim();
+    final temId = id.isNotEmpty;
+    final jaTem = temNomeUtil || temId;
+
+    void abrirDialogo() {
+      showLiminarTecnicoResponsavelSetorDialog(
+        context: context,
+        repo: widget.repo,
+        liminar: l,
+        usuarioLogado: widget.usuarioLogado,
+        onConcluido: () {
+          widget.onChanged();
+          setState(() {});
+        },
+      );
+    }
+
+    final botAcao = TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: SisLiminarTheme.primaryBlue,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.only(top: 4),
+      ),
+      onPressed: abrirDialogo,
+      icon: Icon(
+        jaTem ? Icons.swap_horiz : Icons.engineering_outlined,
+        size: 18,
+      ),
+      label: Text(
+        jaTem
+            ? 'Transferir para outro técnico responsável (setor)'
+            : 'Designar técnico responsável (setor)',
+      ),
+    );
+
+    if (temNomeUtil) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            nomeBruto,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          if (podeGerenciar) botAcao,
+        ],
+      );
+    }
+
+    if (temId) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            'Há vínculo de usuário (ID), mas o nome não está preenchido nesta liminar: $id',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          if (podeGerenciar) botAcao,
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.deepOrange.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.deepOrange.shade200),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.engineering_outlined,
+                  size: 22, color: Colors.deepOrange.shade900),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Nenhum técnico responsável pelo setor competente foi designado para esta liminar.',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: Colors.deepOrange.shade900,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (podeGerenciar) botAcao,
+      ],
+    );
+  }
+
   Widget _tabDados(Liminar l, DateFormat df, DateTime agora) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -1944,7 +2182,26 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             String v, {
             bool expansivelSeLongo = false,
             int limiteChars = 200,
+            Widget? valorOverride,
           }) {
+            if (valorOverride != null) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      k,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    valorOverride,
+                  ],
+                ),
+              );
+            }
             final t = v.trim();
             if (t.isEmpty) {
               return Padding(
@@ -2058,8 +2315,16 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 expansivelSeLongo: true,
               ),
             cell('Processo apenso', l.processoApenso ?? '—'),
-            cell('Assessor jurídico', l.assessorJuridicoNome),
-            cell('Técnico responsável', l.tecnicoResponsavelNome ?? '—'),
+            cell(
+              'Assessor jurídico',
+              '',
+              valorOverride: _linhaValorAssessorJuridico(context, l),
+            ),
+            cell(
+              'Técnico responsável pelo setor',
+              '',
+              valorOverride: _linhaValorTecnicoResponsavelSetor(context, l),
+            ),
             cell('Setor competente', l.setorCompetente ?? '—'),
             if (l.enviadaAssessorEm != null)
               cell('Envio ao assessor (fluxo)',

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'dart:math' as math;
 
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_pacientes_kpi.dart';
 import '../cadastro_paciente_liminar_dialog.dart';
 import '../sis_liminar_theme.dart';
 
@@ -19,6 +21,11 @@ class SisLiminarPacientesPage extends StatefulWidget {
 
 class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
   final _busca = TextEditingController();
+  List<LiminarPaciente> _universo = [];
+  LiminarPacientesKpiResumo? _kpi;
+  PacienteFiltroKpiSexo _filtroSexoKpi = PacienteFiltroKpiSexo.todos;
+  PacienteFiltroKpiFaixa _filtroFaixaKpi = PacienteFiltroKpiFaixa.todos;
+  int _totalFiltrado = 0;
   List<LiminarPaciente> _lista = [];
   bool _carregando = true;
   String? _erro;
@@ -57,6 +64,8 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
     if (zerarPagina) {
       setState(() {
         _paginaAtual = 0;
+        _filtroSexoKpi = PacienteFiltroKpiSexo.todos;
+        _filtroFaixaKpi = PacienteFiltroKpiFaixa.todos;
         _carregando = true;
         _erro = null;
       });
@@ -67,29 +76,247 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
       });
     }
     try {
-      final bruto = await widget.repo.listarPacientesLiminar(
-        filtro: _busca.text,
-        limit: _itensPorPagina + 1,
-        offset: _paginaAtual * _itensPorPagina,
-        ordem: _ordem,
+      final u = await widget.repo.carregarUniversoPacientesLiminar(
+        _busca.text.trim().isEmpty ? null : _busca.text.trim(),
       );
-      final temMais = bruto.length > _itensPorPagina;
-      final mostrar = bruto.length > _itensPorPagina
-          ? bruto.sublist(0, _itensPorPagina)
-          : bruto;
       if (!mounted) return;
       setState(() {
-        _lista = mostrar;
-        _temMaisPaginas = temMais;
+        _universo = u;
+        _kpi = LiminarPacientesKpiResumo.calcular(u);
         _carregando = false;
+        _aplicarRecorteInterno();
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _erro = '$e';
         _carregando = false;
+        _universo = [];
+        _kpi = null;
+        _lista = [];
+        _totalFiltrado = 0;
+        _temMaisPaginas = false;
       });
     }
+  }
+
+  void _aplicarRecorteInterno() {
+    if (_universo.isEmpty) {
+      _lista = [];
+      _totalFiltrado = 0;
+      _temMaisPaginas = false;
+      return;
+    }
+    final filtrados = _universo
+        .where((p) => liminarPacientePassaFiltrosKpi(
+              p,
+              sexo: _filtroSexoKpi,
+              faixa: _filtroFaixaKpi,
+            ))
+        .toList();
+    ordenarLiminarPacientesInPlace(filtrados, _ordem);
+    _totalFiltrado = filtrados.length;
+    if (_totalFiltrado == 0) {
+      _lista = [];
+      _temMaisPaginas = false;
+      return;
+    }
+    final maxPage = (_totalFiltrado - 1) ~/ _itensPorPagina;
+    if (_paginaAtual > maxPage) _paginaAtual = maxPage;
+    final start = _paginaAtual * _itensPorPagina;
+    final end = math.min(start + _itensPorPagina, filtrados.length);
+    _lista = filtrados.sublist(start, end);
+    _temMaisPaginas = end < filtrados.length;
+  }
+
+  Widget _painelKpi(ThemeData theme) {
+    final k = _kpi;
+    if (k == null) return const SizedBox.shrink();
+    final filtroBusca = _busca.text.trim().isNotEmpty;
+    Widget linhaSexo() => Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: Text('Todos (${k.total})'),
+              selected: _filtroSexoKpi == PacienteFiltroKpiSexo.todos,
+              onSelected: (_) => setState(() {
+                _filtroSexoKpi = PacienteFiltroKpiSexo.todos;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Masculino (${k.masculino})'),
+              selected: _filtroSexoKpi == PacienteFiltroKpiSexo.masculino,
+              onSelected: (_) => setState(() {
+                _filtroSexoKpi = PacienteFiltroKpiSexo.masculino;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Feminino (${k.feminino})'),
+              selected: _filtroSexoKpi == PacienteFiltroKpiSexo.feminino,
+              onSelected: (_) => setState(() {
+                _filtroSexoKpi = PacienteFiltroKpiSexo.feminino;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Sexo não informado (${k.sexoNaoInformado})'),
+              selected: _filtroSexoKpi == PacienteFiltroKpiSexo.naoInformado,
+              onSelected: (_) => setState(() {
+                _filtroSexoKpi = PacienteFiltroKpiSexo.naoInformado;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+          ],
+        );
+    Widget linhaFaixa() => Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: Text('Todas (${k.total})'),
+              selected: _filtroFaixaKpi == PacienteFiltroKpiFaixa.todos,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.todos;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Criança (${k.crianca})'),
+              selected: _filtroFaixaKpi == PacienteFiltroKpiFaixa.crianca,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.crianca;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Adolescente (${k.adolescente})'),
+              selected: _filtroFaixaKpi == PacienteFiltroKpiFaixa.adolescente,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.adolescente;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Adulto (${k.adulto})'),
+              selected: _filtroFaixaKpi == PacienteFiltroKpiFaixa.adulto,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.adulto;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Idoso (${k.idoso})'),
+              selected: _filtroFaixaKpi == PacienteFiltroKpiFaixa.idoso,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.idoso;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Sem DN/faixa (${k.cadastroIncompleto})'),
+              selected:
+                  _filtroFaixaKpi == PacienteFiltroKpiFaixa.cadastroIncompleto,
+              onSelected: (_) => setState(() {
+                _filtroFaixaKpi = PacienteFiltroKpiFaixa.cadastroIncompleto;
+                _paginaAtual = 0;
+                _aplicarRecorteInterno();
+              }),
+            ),
+          ],
+        );
+    return Material(
+      color: SisLiminarTheme.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.insights_outlined,
+                    size: 22, color: SisLiminarTheme.primaryBlue),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Indicadores do recorte',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  '${k.total}',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ],
+            ),
+            if (filtroBusca)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Contagens limitadas aos resultados da busca atual. Limpe o campo e busque de novo para ver o total geral.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                'Sexo — combine com a faixa abaixo',
+                style: theme.textTheme.labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 8),
+            linhaSexo(),
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(
+                'Faixa etária — pela data de nascimento ou faixa cadastrada sem DN',
+                style: theme.textTheme.labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '«Sem DN/faixa» = sem data de nascimento e sem faixa informada no cadastro.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontSize: 11.5,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 8),
+            linhaFaixa(),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _abrirCadastroOuEdicao({LiminarPaciente? paciente}) async {
@@ -98,19 +325,23 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
       repo: widget.repo,
       pacienteParaEditar: paciente,
     );
-    if (r != null && mounted) await _recarregarLista(zerarPagina: false);
+    if (r != null && mounted) await _recarregarLista(zerarPagina: true);
   }
 
   Future<void> _paginaAnterior() async {
     if (_paginaAtual <= 0 || _carregando) return;
-    setState(() => _paginaAtual--);
-    await _recarregarLista(zerarPagina: false);
+    setState(() {
+      _paginaAtual--;
+      _aplicarRecorteInterno();
+    });
   }
 
   Future<void> _paginaSeguinte() async {
     if (!_temMaisPaginas || _carregando) return;
-    setState(() => _paginaAtual++);
-    await _recarregarLista(zerarPagina: false);
+    setState(() {
+      _paginaAtual++;
+      _aplicarRecorteInterno();
+    });
   }
 
   static String? _formatarCpfExibicao(String? digitos) {
@@ -372,8 +603,11 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                               ? null
                               : (v) {
                                   if (v == null || v == _ordem) return;
-                                  setState(() => _ordem = v);
-                                  _recarregarLista(zerarPagina: true);
+                                  setState(() {
+                                    _ordem = v;
+                                    _paginaAtual = 0;
+                                    _aplicarRecorteInterno();
+                                  });
                                 },
                         ),
                       ),
@@ -381,6 +615,10 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (!_carregando && _erro == null) ...[
+                  _painelKpi(theme),
+                  const SizedBox(height: 14),
+                ],
                 if (_erro != null) ...[
                   Material(
                     color: Colors.red.shade50,
@@ -406,7 +644,7 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                 if (_carregando)
                   const Expanded(
                       child: Center(child: CircularProgressIndicator()))
-                else if (_lista.isEmpty)
+                else if (_universo.isEmpty)
                   Expanded(
                     child: Center(
                       child: Column(
@@ -422,6 +660,32 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium
                                 ?.copyWith(color: Colors.grey.shade700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (_totalFiltrado == 0)
+                  Expanded(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.filter_alt_off_outlined,
+                              size: 56, color: Colors.grey.shade400),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Nenhum paciente corresponde aos indicadores selecionados.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(color: Colors.grey.shade700),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Toque em «Todos» / «Todas» nos chips de sexo e faixa etária.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: Colors.grey.shade600),
                           ),
                         ],
                       ),
@@ -463,7 +727,14 @@ class _SisLiminarPacientesPageState extends State<SisLiminarPacientesPage> {
                               child: Row(
                                 children: [
                                   Text(
-                                    'Página ${_paginaAtual + 1} · ${_lista.length} paciente(s)',
+                                    () {
+                                      final tp = _totalFiltrado <= 0
+                                          ? 1
+                                          : ((_totalFiltrado + _itensPorPagina - 1) ~/
+                                              _itensPorPagina);
+                                      return 'Página ${_paginaAtual + 1} de $tp · '
+                                          '$_totalFiltrado no filtro · exibindo ${_lista.length}';
+                                    }(),
                                     style: theme.textTheme.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -637,7 +908,12 @@ class _LinhaPacienteState extends State<_LinhaPaciente> {
     final cpfTxt = widget.formatCpf(p.cpfDigitos);
     final cnsTxt =
         (p.cnsDigitos?.trim().isNotEmpty == true) ? p.cnsDigitos : null;
-    final sexoTxt = p.sexo == 'M' ? 'Masculino' : 'Feminino';
+    final sexoUpper = p.sexo.trim().toUpperCase();
+    final sexoTxt = sexoUpper == 'M'
+        ? 'Masculino'
+        : sexoUpper == 'F'
+            ? 'Feminino'
+            : 'Sexo não informado';
     final dnTxt = p.dataNascimento != null
         ? widget.formatData(p.dataNascimento!)
         : 'DN não informada';

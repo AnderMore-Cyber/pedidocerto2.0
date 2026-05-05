@@ -637,6 +637,23 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<List<LiminarPaciente>> carregarUniversoPacientesLiminar(String? filtroTexto) async {
+    final q = filtroTexto?.trim() ?? '';
+    if (q.isNotEmpty) {
+      return buscarPacientesLiminar(q, limit: 20000);
+    }
+    final rows = await _selectAllRowsPaged((start, end) async {
+      final r = await _c
+          .from(_tPac)
+          .select()
+          .order('updated_at', ascending: false)
+          .range(start, end);
+      return r as List<dynamic>;
+    });
+    return rows.map(liminarPacienteFromSupabaseRow).toList();
+  }
+
+  @override
   Future<LiminarPaciente?> pacienteLiminarPorId(String id) async {
     final ex = await _c.from(_tPac).select().eq('id', id).maybeSingle();
     if (ex == null) return null;
@@ -1550,6 +1567,62 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await _c.from(_tLim).update({
       'assessor_juridico_id': nid,
       'assessor_juridico_nome': nnome,
+      'historico_json': historicoToJsonList(novos),
+    }).eq('id', liminarId);
+    await _reloadFromDb();
+    _notify();
+  }
+
+  @override
+  Future<void> atualizarTecnicoResponsavelSetorLiminar({
+    required String liminarId,
+    required String novoTecnicoId,
+    required String novoTecnicoNome,
+    required String operadorNome,
+    String? operadorMatricula,
+    String? observacao,
+  }) async {
+    final nid = novoTecnicoId.trim();
+    final nnome = novoTecnicoNome.trim();
+    if (nid.isEmpty || nnome.isEmpty) {
+      throw StateError('Técnico responsável de destino obrigatório.');
+    }
+    await _reloadLiminarRowIntoCache(liminarId);
+    final l = getById(liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final anteriorId = (l.tecnicoResponsavelId ?? '').trim();
+    final anteriorNome = (l.tecnicoResponsavelNome ?? '').trim();
+    if (nid == anteriorId) {
+      throw StateError('O técnico selecionado já está vinculado a esta liminar.');
+    }
+    final agora = DateTime.now();
+    final novos = List<HistoricoAlteracaoLiminar>.from(l.historico);
+    final obs = observacao?.trim();
+    novos.add(
+      HistoricoAlteracaoLiminar(
+        id: 'h-${agora.millisecondsSinceEpoch}-tecr',
+        quando: agora,
+        usuario: operadorNome.trim(),
+        usuarioMatricula: () {
+          final m = operadorMatricula?.trim();
+          if (m == null || m.isEmpty) return null;
+          return m;
+        }(),
+        campo: 'tecnico_responsavel.setor.designacao',
+        valorAnterior: anteriorNome.isEmpty
+            ? '—'
+            : (anteriorId.isEmpty
+                ? anteriorNome
+                : '$anteriorNome (id $anteriorId)'),
+        valorNovo: '$nnome (id $nid)',
+        detalhes: (obs != null && obs.isNotEmpty)
+            ? [HistoricoDetalheItem(rotulo: 'Observação', valor: obs)]
+            : const [],
+      ),
+    );
+    await _c.from(_tLim).update({
+      'tecnico_responsavel_id': nid,
+      'tecnico_responsavel_nome': nnome,
       'historico_json': historicoToJsonList(novos),
     }).eq('id', liminarId);
     await _reloadFromDb();

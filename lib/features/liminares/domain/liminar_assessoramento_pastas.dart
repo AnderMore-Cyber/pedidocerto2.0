@@ -103,6 +103,123 @@ enum PastaAssessoramento {
   }
 }
 
+/// Pastas citadas na liminar (`fluxoPastas`), sem repetir número.
+Set<int> numerosPastasCitadasLiminar(Liminar liminar) => {
+      for (final t in liminar.fluxoPastas) t.pasta.numero,
+    };
+
+/// Setor competente da liminar no cadastro de [LiminarSetor] (id gravado ou casamento por sigla).
+LiminarSetor? liminarSetorCompetenteResolvido({
+  required Liminar liminar,
+  required List<LiminarSetor> setores,
+}) {
+  final sid = liminar.setorCompetenteId?.trim();
+  if (sid != null && sid.isNotEmpty) {
+    for (final s in setores) {
+      if (s.id.trim() == sid) return s;
+    }
+  }
+  final rotulo = (liminar.setorCompetente ?? '').trim();
+  if (rotulo.isEmpty) return null;
+  final rl = rotulo.toLowerCase();
+  for (final s in setores) {
+    if (!s.ativo) continue;
+    final sig = s.sigla.trim().toLowerCase();
+    if (sig.isEmpty) continue;
+    if (rl == sig ||
+        rl.contains('($sig)') ||
+        rl.startsWith('$sig ') ||
+        rl.endsWith(' $sig')) {
+      return s;
+    }
+  }
+  return null;
+}
+
+/// Responsáveis operacionais do setor competente ([LiminarSetor.responsaveisSetorUsuarioIds]).
+Set<String> usuarioIdsResponsaveisSetorCompetenteLiminar({
+  required Liminar liminar,
+  required List<LiminarSetor> setores,
+}) {
+  final s = liminarSetorCompetenteResolvido(liminar: liminar, setores: setores);
+  if (s == null) return {};
+  return {
+    for (final id in s.responsaveisSetorUsuarioIds)
+      if (id.trim().isNotEmpty) id.trim(),
+  };
+}
+
+/// UUIDs (`usuarios.id`) em [LiminarSetor.assessoresPastaUsuarioIds] para cada pasta citada,
+/// usando apenas setores **ativos** com [LiminarSetor.assessoramentoPasta] correspondente.
+///
+/// Útil para listas restritas aos assessores **designados** na pasta (ex.: redistribuição).
+/// Retorno vazio se não houver trilhas ou se o cadastro não tiver vínculos para aquelas pastas.
+Set<String> usuarioIdsAssessoresDesignadosNasPastasDaLiminar({
+  required Liminar liminar,
+  required List<LiminarSetor> setores,
+}) {
+  final nums = numerosPastasCitadasLiminar(liminar);
+  if (nums.isEmpty) return {};
+  final out = <String>{};
+  for (final n in nums) {
+    for (final s in setores) {
+      if (!s.ativo) continue;
+      if (s.assessoramentoPasta != n) continue;
+      for (final id in s.assessoresPastaUsuarioIds) {
+        final t = id.trim();
+        if (t.isNotEmpty) out.add(t);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/// UUIDs em [LiminarSetor.responsaveisSetorUsuarioIds] para cada **pasta citada** na liminar (`fluxoPastas`),
+/// via setor ativo com [LiminarSetor.assessoramentoPasta] igual ao número da pasta (ex.: Pasta 1 → SAF).
+///
+/// É a fonte preferida para «técnico responsável pelo setor» ligado à competência citada no caso.
+Set<String> usuarioIdsResponsaveisSetorNasPastasCitadasDaLiminar({
+  required Liminar liminar,
+  required List<LiminarSetor> setores,
+}) {
+  final nums = numerosPastasCitadasLiminar(liminar);
+  if (nums.isEmpty) return {};
+  final out = <String>{};
+  for (final n in nums) {
+    for (final s in setores) {
+      if (!s.ativo) continue;
+      if (s.assessoramentoPasta != n) continue;
+      for (final id in s.responsaveisSetorUsuarioIds) {
+        final t = id.trim();
+        if (t.isNotEmpty) out.add(t);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/// Texto curto para UI: «Pasta 1 (SAF), Pasta 2 (ATCRUE)».
+String rotuloPastasCitadasLiminarParaUi(Liminar liminar) {
+  final nums = numerosPastasCitadasLiminar(liminar).toList()..sort();
+  if (nums.isEmpty) return '';
+  final parts = <String>[];
+  for (final n in nums) {
+    PastaAssessoramento? p;
+    for (final e in PastaAssessoramento.values) {
+      if (e.numero == n) {
+        p = e;
+        break;
+      }
+    }
+    parts.add(p != null
+        ? 'Pasta ${p.numero} (${p.setorResponsavelEncaminhamento})'
+        : 'Pasta $n');
+  }
+  return parts.join(', ');
+}
+
 /// Destinatários do alerta «nova liminar nesta pasta»: só o assessor **direcionado** no cadastro.
 /// Quando a pasta está em «definir depois» ou sem UUID, usa [usuarioIdsQuandoSemAssessorDirecionado]
 /// (gerentes/alta gestão/admin jurídico — consultados no repositório).
