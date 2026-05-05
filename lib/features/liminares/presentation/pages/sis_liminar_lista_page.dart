@@ -5,10 +5,13 @@ import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
+import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_filtro_lista.dart';
+import '../../domain/liminar_atendimento_item.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
@@ -47,10 +50,16 @@ class SisLiminarListaPage extends StatefulWidget {
 }
 
 class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
+  late final Future<(List<LiminarSetor>, List<UsuarioModel>)> _cargaSetoresEUsuarios;
+
   final _filtroProcessoJudicial = TextEditingController();
   final _filtroPaciente = TextEditingController();
   final _filtroProtocoloRegistro = TextEditingController();
   final _filtroBuscaAvancada = TextEditingController();
+  final _filtroItensPedido = TextEditingController();
+  final _filtroPastaTexto = TextEditingController();
+  final _filtroAssessorNome = TextEditingController();
+  final _filtroResponsavelNome = TextEditingController();
   final Set<StatusLiminar> _statusSel = {};
   String? _comarca;
   String? _vara;
@@ -59,6 +68,32 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   int? _pastaCitadaNumero;
   int _page = 0;
   static const int _pageSize = 20;
+  /// Último mapa id→nome da lista de usuários (para filtros de assessor/responsável sem async no `getLiminares` após excluir).
+  Map<String, String> _nomesUsuariosFiltroSnapshot = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _cargaSetoresEUsuarios = _fetchSetoresEUsuariosLista();
+  }
+
+  Future<(List<LiminarSetor>, List<UsuarioModel>)> _fetchSetoresEUsuariosLista() async {
+    final setores = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+    final usuarios = await UsuarioRepository().getUsuarios();
+    return (setores, usuarios);
+  }
+
+  String? _nomeUsuarioLista(List<UsuarioModel> usuarios, String id) {
+    final q = id.trim();
+    if (q.isEmpty) return null;
+    for (final u in usuarios) {
+      if ((u.id ?? '').trim() == q) {
+        final n = u.nome.trim();
+        return n.isEmpty ? null : n;
+      }
+    }
+    return null;
+  }
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
   static final _moeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
@@ -69,11 +104,19 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     _filtroPaciente.dispose();
     _filtroProtocoloRegistro.dispose();
     _filtroBuscaAvancada.dispose();
+    _filtroItensPedido.dispose();
+    _filtroPastaTexto.dispose();
+    _filtroAssessorNome.dispose();
+    _filtroResponsavelNome.dispose();
     super.dispose();
   }
 
   FiltroLiminaresDto _filtroDto({required int page, required int pageSize}) {
     final q = _filtroBuscaAvancada.text.trim();
+    final qIt = _filtroItensPedido.text.trim();
+    final qPast = _filtroPastaTexto.text.trim();
+    final qAss = _filtroAssessorNome.text.trim();
+    final qResp = _filtroResponsavelNome.text.trim();
     return FiltroLiminaresDto(
       status: _statusSel.isEmpty ? [] : _statusSel.toList(),
       comarcas: _comarca != null && _comarca!.isNotEmpty ? [_comarca!] : [],
@@ -91,11 +134,14 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       protocoloRegistroTexto: _filtroProtocoloRegistro.text,
       varaTexto: _vara,
       pastaAssessoramentoNumero: _pastaCitadaNumero,
+      pastaBuscaTexto: qPast.isEmpty ? null : qPast,
+      itensContemTexto: qIt.isEmpty ? null : qIt,
+      assessorNomeContemTexto: qAss.isEmpty ? null : qAss,
+      responsavelNomeContemTexto: qResp.isEmpty ? null : qResp,
+      nomesUsuariosPorId: _nomesUsuariosFiltroSnapshot,
       buscaTexto: q.isEmpty ? null : q,
       page: page,
       pageSize: pageSize,
-      sortColumn: 'prazo',
-      sortAsc: true,
     );
   }
 
@@ -124,17 +170,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   }
 
   String _fmtPrazo(DateTime? d) => d == null ? '—' : _df.format(d);
-
-  String _fmtValor(Liminar l) => _moeda.format(l.valorCausa ?? 0);
-
-  String _pastasCitadasTexto(Liminar l) {
-    final pastas = pastasAssessoramentoParaLiminar(l).toList()
-      ..sort((a, b) => a.numero.compareTo(b.numero));
-    if (pastas.isEmpty) return '—';
-    return pastas
-        .map((p) => 'P${p.numero} · ${p.marcaDaguaAssessoramento}')
-        .join(' · ');
-  }
 
   InputDecoration _decFiltroComAjuda({
     required String label,
@@ -600,44 +635,285 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     );
   }
 
-  /// Segunda linha sob o CNJ: assessor designado, ID sem nome ou ausência explícita.
-  Widget _linhaAssessorSobCnj(
+  /// Sob o CNJ: assessor (global ou direcionado por pasta) e responsável do setor (campo, trâmite ou cadastro).
+  Widget _linhaAssessorEResponsavelSetorSobCnj(
     BuildContext context,
-    Liminar l, {
+    Liminar l,
+    List<LiminarSetor> setores,
+    List<UsuarioModel> usuarios, {
     required double fontSize,
   }) {
     final theme = Theme.of(context);
-    final nome = l.assessorJuridicoNome.trim();
-    final temNomeUtil = nome.isNotEmpty && nome != '—';
-    final id = l.assessorJuridicoId.trim();
     final baseStyle = TextStyle(
       fontSize: fontSize,
       height: 1.25,
       color: theme.colorScheme.onSurfaceVariant,
     );
-    if (temNomeUtil) {
-      return Text(
-        nome,
-        style: baseStyle.copyWith(
-          fontWeight: FontWeight.w700,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.88),
+
+    final nomeG = l.assessorJuridicoNome.trim();
+    final temNomeG = nomeG.isNotEmpty && nomeG != '—';
+    final idG = l.assessorJuridicoId.trim();
+
+    late final Widget linhaAssessor;
+    if (temNomeG) {
+      linhaAssessor = Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: 'Assessor: ',
+              style: baseStyle.copyWith(fontWeight: FontWeight.w600),
+            ),
+            TextSpan(
+              text: nomeG,
+              style: baseStyle.copyWith(
+                fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.88),
+              ),
+            ),
+          ],
         ),
       );
-    }
-    if (id.isNotEmpty) {
-      return Text(
-        'Assessor (ID: $id)',
+    } else if (idG.isNotEmpty) {
+      linhaAssessor = Text(
+        'Assessor: ID $idG',
         style: baseStyle.copyWith(
           fontWeight: FontWeight.w600,
           fontStyle: FontStyle.italic,
         ),
       );
+    } else {
+      final partes = <String>[];
+      for (final t in l.fluxoPastas) {
+        final aid = t.assessorDirecionadoUsuarioId?.trim();
+        if (aid == null || aid.isEmpty) continue;
+        final n = _nomeUsuarioLista(usuarios, aid);
+        partes.add('P${t.pasta.numero}: ${n ?? aid}');
+      }
+      if (partes.isNotEmpty) {
+        linhaAssessor = Text(
+          'Assessor (pasta): ${partes.join(' · ')}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: baseStyle.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.88),
+          ),
+        );
+      } else {
+        linhaAssessor = Text(
+          'Sem assessor responsável',
+          style: baseStyle.copyWith(
+            color: theme.colorScheme.error.withValues(alpha: 0.92),
+            fontWeight: FontWeight.w800,
+          ),
+        );
+      }
     }
-    return Text(
-      'Sem assessor responsável',
-      style: baseStyle.copyWith(
-        color: theme.colorScheme.error.withValues(alpha: 0.92),
-        fontWeight: FontWeight.w800,
+
+    final nt = (l.tecnicoResponsavelNome ?? '').trim();
+    final temNt = nt.isNotEmpty && nt != '—';
+    final idT = (l.tecnicoResponsavelId ?? '').trim();
+
+    late final Widget linhaResp;
+    if (temNt) {
+      linhaResp = Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: 'Resp. setor: ',
+              style: baseStyle.copyWith(fontWeight: FontWeight.w600),
+            ),
+            TextSpan(
+              text: nt,
+              style: baseStyle.copyWith(
+                fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.85),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (idT.isNotEmpty) {
+      linhaResp = Text(
+        'Resp. setor: ID $idT',
+        style: baseStyle.copyWith(
+          fontWeight: FontWeight.w600,
+          fontStyle: FontStyle.italic,
+        ),
+      );
+    } else {
+      final tram = responsaveisCitadosUltimoEnvioTrilhasLiminar(l);
+      if (tram.isNotEmpty) {
+        final nomes = tram
+            .map((id) => _nomeUsuarioLista(usuarios, id) ?? id)
+            .join(', ');
+        linhaResp = Text(
+          'Resp. setor (trâmite): $nomes',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        );
+      } else {
+        final idsCfg = usuarioIdsResponsaveisSetorNasPastasCitadasDaLiminar(
+          liminar: l,
+          setores: setores,
+        );
+        if (idsCfg.isNotEmpty) {
+          final nomesCfg = idsCfg
+              .take(4)
+              .map((id) => _nomeUsuarioLista(usuarios, id) ?? id)
+              .join(', ');
+          final suf = idsCfg.length > 4 ? '…' : '';
+          linhaResp = Text(
+            'Resp. setor (cadastro): $nomesCfg$suf',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: baseStyle.copyWith(fontWeight: FontWeight.w600),
+          );
+        } else {
+          linhaResp = Text(
+            'Sem responsável do setor',
+            style: baseStyle.copyWith(
+              color: Colors.deepOrange.shade800,
+              fontWeight: FontWeight.w800,
+            ),
+          );
+        }
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        linhaAssessor,
+        SizedBox(height: fontSize > 12 ? 3 : 2),
+        linhaResp,
+      ],
+    );
+  }
+
+  bool _listaLiminarEmAtraso(Liminar l, DateTime agora) =>
+      !l.isCumprida &&
+      statusParaExibicao(l, agora) == StatusLiminar.atrasada;
+
+  /// Fundo da linha na lista conforme [statusParaExibicao] (atrasada / cumprida).
+  Color? _corFundoLinhaListaPorStatus(Liminar l, DateTime agora) {
+    final st = statusParaExibicao(l, agora);
+    if (st == StatusLiminar.atrasada) {
+      return Colors.red.shade200.withValues(alpha: 0.58);
+    }
+    if (st == StatusLiminar.cumprida) {
+      return Colors.green.shade100.withValues(alpha: 0.88);
+    }
+    return null;
+  }
+
+  /// Texto para lista (uma linha): primeiro item ou resumo + contagem.
+  String _resumoItensLiminarUmaLinha(Liminar l, {required int maxChars}) {
+    final ativos = liminarItensCompetenciaAtivos(l.atendimentoItens);
+    if (ativos.isEmpty) {
+      if (l.especialidade.trim().isNotEmpty &&
+          l.procedimento.trim().isNotEmpty) {
+        return '${l.especialidade.trim()} · ${l.procedimento.trim()}';
+      }
+      if (l.especialidade.trim().isNotEmpty) return l.especialidade.trim();
+      if (l.procedimento.trim().isNotEmpty) return l.procedimento.trim();
+      return '—';
+    }
+    ativos.sort((a, b) {
+      final oa = ordemCategoriaLiminarItem(a);
+      final ob = ordemCategoriaLiminarItem(b);
+      if (oa != ob) return oa.compareTo(ob);
+      return a.id.compareTo(b.id);
+    });
+    if (ativos.length == 1) {
+      var t = ativos.single.displayLabel;
+      if (t.length > maxChars) t = '${t.substring(0, maxChars - 1)}…';
+      return t;
+    }
+    var a = ativos.first.displayLabel;
+    if (a.length > maxChars - 18) {
+      a = '${a.substring(0, maxChars - 19)}…';
+    }
+    return '$a · +${ativos.length - 1} outro(s)';
+  }
+
+  /// Duas linhas curtas + tooltip com a lista completa (tabela).
+  String _resumoItensLiminarCelula(Liminar l) {
+    final ativos = liminarItensCompetenciaAtivos(l.atendimentoItens);
+    if (ativos.isEmpty) {
+      if (l.especialidade.trim().isNotEmpty ||
+          l.procedimento.trim().isNotEmpty) {
+        final p = <String>[];
+        if (l.especialidade.trim().isNotEmpty) {
+          p.add('Especialidade: ${l.especialidade.trim()}');
+        }
+        if (l.procedimento.trim().isNotEmpty) {
+          p.add('Procedimento: ${l.procedimento.trim()}');
+        }
+        return p.join('\n');
+      }
+      return '—';
+    }
+    ativos.sort((a, b) {
+      final oa = ordemCategoriaLiminarItem(a);
+      final ob = ordemCategoriaLiminarItem(b);
+      if (oa != ob) return oa.compareTo(ob);
+      return a.id.compareTo(b.id);
+    });
+    const maxLinhas = 2;
+    const maxChars = 86;
+    final buf = StringBuffer();
+    for (var i = 0; i < ativos.length && i < maxLinhas; i++) {
+      if (i > 0) buf.writeln();
+      var t = '• ${ativos[i].displayLabel}';
+      if (t.length > maxChars) t = '${t.substring(0, maxChars - 1)}…';
+      buf.write(t);
+    }
+    if (ativos.length > maxLinhas) {
+      buf.writeln();
+      buf.write('+ ${ativos.length - maxLinhas} outro(s)');
+    }
+    return buf.toString();
+  }
+
+  String _tooltipCompletoItensLiminar(Liminar l) {
+    final ativos = liminarItensCompetenciaAtivos(l.atendimentoItens);
+    if (ativos.isEmpty) {
+      if (l.especialidade.trim().isNotEmpty ||
+          l.procedimento.trim().isNotEmpty) {
+        return _resumoItensLiminarCelula(l);
+      }
+      return 'Nenhum item detalhado no cadastro.';
+    }
+    ativos.sort((a, b) {
+      final oa = ordemCategoriaLiminarItem(a);
+      final ob = ordemCategoriaLiminarItem(b);
+      if (oa != ob) return oa.compareTo(ob);
+      return a.id.compareTo(b.id);
+    });
+    return ativos.map((e) => '• ${e.displayLabel}').join('\n');
+  }
+
+  Widget _celulaItensSolicitadosLista(
+    Liminar l,
+    DateTime agora,
+    ThemeData theme,
+  ) {
+    final atraso = _listaLiminarEmAtraso(l, agora);
+    final texto = _resumoItensLiminarCelula(l);
+    return Tooltip(
+      message: _tooltipCompletoItensLiminar(l),
+      child: Text(
+        texto,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11.5,
+          height: 1.25,
+          color: atraso ? Colors.red.shade900 : theme.colorScheme.onSurface,
+          fontWeight: atraso ? FontWeight.w800 : FontWeight.w500,
+        ),
       ),
     );
   }
@@ -649,13 +925,20 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     final comarcas = widget.repo.comarcasDistintas;
     final varasFiltro = _varasFiltradasPorComarca(_comarca);
 
-    return FutureBuilder<List<LiminarSetor>>(
-      future: widget.repo.listarSetoresLiminar(apenasAtivos: true),
-      builder: (context, snapSetores) {
+    return FutureBuilder<(List<LiminarSetor>, List<UsuarioModel>)>(
+      future: _cargaSetoresEUsuarios,
+      builder: (context, snapAux) {
+        final temAux = snapAux.hasData;
+        final setoresList = snapAux.data?.$1 ?? const <LiminarSetor>[];
+        final usuariosList = snapAux.data?.$2 ?? const <UsuarioModel>[];
+        _nomesUsuariosFiltroSnapshot = {
+          for (final u in usuariosList)
+            if ((u.id ?? '').trim().isNotEmpty) (u.id!).trim(): u.nome.trim(),
+        };
         final res = widget.repo.getLiminares(_filtro());
         final restringe = widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
-            snapSetores.hasData;
+            temAux;
         final pastasOv = widget.acessoPastas != null &&
                 widget.acessoPastas!.pastasVinculoForcado.isNotEmpty
             ? widget.acessoPastas!.pastasVinculoForcado
@@ -667,7 +950,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                     perfil: widget.perfilSisLiminar,
                     usuarioId: widget.usuarioLogado?.id,
                     liminar: l,
-                    setores: snapSetores.data!,
+                    setores: setoresList,
                     pastasPermitidasOverride: pastasOv,
                     usuario: widget.usuarioLogado,
                   ),
@@ -677,14 +960,14 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         final filtroSemPagina = _filtroDto(page: 0, pageSize: 2000000000);
         final todosFiltrados =
             filtrarEOrdenarLiminares(widget.repo.all, filtroSemPagina);
-        final visiveisRecorte = restringe && snapSetores.hasData
+        final visiveisRecorte = restringe && temAux
             ? todosFiltrados
                 .where(
                   (l) => liminarVisivelParaPerfilOperador(
                     perfil: widget.perfilSisLiminar,
                     usuarioId: widget.usuarioLogado?.id,
                     liminar: l,
-                    setores: snapSetores.data!,
+                    setores: setoresList,
                     pastasPermitidasOverride: pastasOv,
                     usuario: widget.usuarioLogado,
                   ),
@@ -695,7 +978,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
             visiveisRecorte.fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
         if (widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
-            snapSetores.connectionState != ConnectionState.done) {
+            snapAux.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
@@ -744,11 +1027,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             const SisLiminarAjudaCampo(
                               titulo: 'Filtros avançados',
                               texto:
-                                  'Restringem a tabela de limin por status, identificação do processo, paciente, '
-                                  'comarca, vara, prioridades e pasta de assessoramento. A pesquisa ampla atua em '
-                                  'conjunto e varre também CNJ, SES-PRO, especialidade, itens e textos de comarca/vara. '
-                                  'Use em conjunto para afunilar resultados; limpe um filtro alterando de volta para '
-                                  '«Todas» / vazio.',
+                                  'Restringem a tabela por status (calculado na data atual), processo, paciente, '
+                                  'itens, pasta (menu e texto), assessor e responsável, comarca, vara e prioridades. '
+                                  'Todos os critérios se aculumam (E lógico). A pesquisa ampla varre ainda CNJ, SES-PRO, '
+                                  'especialidade e textos gerais.',
                             ),
                           ],
                         ),
@@ -771,9 +1053,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                     const SisLiminarAjudaCampo(
                                       titulo: 'Filtro por status',
                                       texto:
-                                          'Cada chip corresponde a um estágio do fluxo da liminar (em cumprimento, '
-                                          'atrasada, cumprida, etc.). Selecione um ou vários; a lista mostra apenas '
-                                          'processos que estão em algum dos status marcados.',
+                                          'Cada chip corresponde à situação exibida na lista (considerando prazos e '
+                                          'tramitação por pasta). Vários chips = processos em qualquer um dos status marcados.',
                                       size: 17,
                                     ),
                                   ],
@@ -1072,6 +1353,74 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             }),
                                           ),
                                         ),
+                                        SizedBox(
+                                          width: c.maxWidth > 500
+                                              ? 240
+                                              : double.infinity,
+                                          child: TextFormField(
+                                            controller: _filtroPastaTexto,
+                                            decoration: _decFiltroComAjuda(
+                                              label: 'Pasta (texto livre)',
+                                              tituloAjuda: 'Pasta — texto livre',
+                                              textoAjuda:
+                                                  'Trecho em sigla (ex.: SAF), nome da pasta ou número (P1). '
+                                                  'Cumulativo com «Pasta citada» e demais filtros.',
+                                            ),
+                                            onChanged: (_) =>
+                                                setState(() => _page = 0),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: c.maxWidth > 500
+                                              ? 300
+                                              : double.infinity,
+                                          child: TextFormField(
+                                            controller: _filtroItensPedido,
+                                            decoration: _decFiltroComAjuda(
+                                              label: 'Itens do pedido',
+                                              tituloAjuda: 'Itens do pedido',
+                                              textoAjuda:
+                                                  'Itens com competência ativa, especialidade ou procedimento que '
+                                                  'contenham o texto. Cumulativo com os demais filtros.',
+                                            ),
+                                            onChanged: (_) =>
+                                                setState(() => _page = 0),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: c.maxWidth > 500
+                                              ? 240
+                                              : double.infinity,
+                                          child: TextFormField(
+                                            controller: _filtroAssessorNome,
+                                            decoration: _decFiltroComAjuda(
+                                              label: 'Assessor (nome)',
+                                              tituloAjuda: 'Assessor',
+                                              textoAjuda:
+                                                  'Trecho no assessor principal ou nos assessores por pasta '
+                                                  '(UUIDs resolvidos pela lista de usuários). Cumulativo.',
+                                            ),
+                                            onChanged: (_) =>
+                                                setState(() => _page = 0),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: c.maxWidth > 500
+                                              ? 260
+                                              : double.infinity,
+                                          child: TextFormField(
+                                            controller: _filtroResponsavelNome,
+                                            decoration: _decFiltroComAjuda(
+                                              label: 'Responsável (nome)',
+                                              tituloAjuda: 'Responsável',
+                                              textoAjuda:
+                                                  'Trecho no técnico responsável ou nos destinatários responsáveis '
+                                                  'na trilha. Cumulativo.',
+                                            ),
+                                            onChanged: (_) =>
+                                                setState(() => _page = 0),
+                                          ),
+                                        ),
                                       ],
                                     );
                                   },
@@ -1135,17 +1484,35 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             const SizedBox(height: 10),
                                         itemBuilder: (context, i) {
                                           final l = itemsMostrados[i];
+                                          final st =
+                                              statusParaExibicao(l, agora);
+                                          final fundoLinha =
+                                              _corFundoLinhaListaPorStatus(
+                                                  l, agora);
+                                          final emAtraso =
+                                              st == StatusLiminar.atrasada;
+                                          final cumprida =
+                                              st == StatusLiminar.cumprida;
                                           return Material(
-                                            color: Colors.white,
+                                            color: fundoLinha ?? Colors.white,
                                             elevation: 0,
                                             shape: RoundedRectangleBorder(
                                               borderRadius:
                                                   BorderRadius.circular(
                                                       SisLiminarTheme.radiusMd),
                                               side: BorderSide(
-                                                color: theme
-                                                    .colorScheme.outlineVariant
-                                                    .withValues(alpha: 0.45),
+                                                color: emAtraso
+                                                    ? Colors.red.shade400
+                                                        .withValues(alpha: 0.9)
+                                                    : cumprida
+                                                        ? Colors.green.shade600
+                                                            .withValues(
+                                                                alpha: 0.48)
+                                                        : theme.colorScheme
+                                                            .outlineVariant
+                                                            .withValues(
+                                                                alpha: 0.45),
+                                                width: emAtraso ? 1.5 : 1,
                                               ),
                                             ),
                                             child: InkWell(
@@ -1166,6 +1533,42 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                           CrossAxisAlignment
                                                               .start,
                                                       children: [
+                                                        Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            if (l.isPreliminar)
+                                                              Padding(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .only(
+                                                                        bottom:
+                                                                            6),
+                                                                child: Chip(
+                                                                  label: Text(
+                                                                    CategoriaRegistroLiminar
+                                                                        .preliminar
+                                                                        .labelPtUi,
+                                                                    style: const TextStyle(
+                                                                        fontSize:
+                                                                            11),
+                                                                  ),
+                                                                  visualDensity:
+                                                                      VisualDensity
+                                                                          .compact,
+                                                                  padding:
+                                                                      EdgeInsets
+                                                                          .zero,
+                                                                  backgroundColor: Colors
+                                                                      .blueGrey
+                                                                      .shade100,
+                                                                ),
+                                                              ),
+                                                            _chipStatus(st),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(width: 10),
                                                         Expanded(
                                                           child: Column(
                                                             crossAxisAlignment:
@@ -1199,9 +1602,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                               ),
                                                               const SizedBox(
                                                                   height: 4),
-                                                              _linhaAssessorSobCnj(
+                                                              _linhaAssessorEResponsavelSetorSobCnj(
                                                                 context,
                                                                 l,
+                                                                setoresList,
+                                                                usuariosList,
                                                                 fontSize: 12.5,
                                                               ),
                                                               if (l.processoSigadoc
@@ -1231,50 +1636,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                                           .w700,
                                                                 ),
                                                               ],
-                                                              const SizedBox(
-                                                                  height: 6),
                                                             ],
                                                           ),
                                                         ),
-                                                        Column(
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .end,
-                                                          children: [
-                                                            if (l.isPreliminar)
-                                                              Padding(
-                                                                padding:
-                                                                    const EdgeInsets
-                                                                        .only(
-                                                                        bottom:
-                                                                            6),
-                                                                child: Chip(
-                                                                  label: Text(
-                                                                    CategoriaRegistroLiminar
-                                                                        .preliminar
-                                                                        .labelPtUi,
-                                                                    style: const TextStyle(
-                                                                        fontSize:
-                                                                            11),
-                                                                  ),
-                                                                  visualDensity:
-                                                                      VisualDensity
-                                                                          .compact,
-                                                                  padding:
-                                                                      EdgeInsets
-                                                                          .zero,
-                                                                  backgroundColor: Colors
-                                                                      .blueGrey
-                                                                      .shade100,
-                                                                ),
-                                                              ),
-                                                            _chipStatus(
-                                                                statusParaExibicao(
-                                                                    l, agora)),
-                                                          ],
-                                                        ),
                                                       ],
                                                     ),
+
                                                     const Divider(height: 20),
                                                     Text(
                                                       l.nomePacientesParaListagens,
@@ -1300,24 +1667,33 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                       spacing: 12,
                                                       runSpacing: 6,
                                                       children: [
-                                                        _kvMini('Comarca',
-                                                            l.comarca),
-                                                        _kvMini('Vara', l.vara),
                                                         _kvMini(
-                                                          'Pastas citadas',
-                                                          _pastasCitadasTexto(
-                                                              l),
+                                                          'Item do pedido',
+                                                          _resumoItensLiminarUmaLinha(
+                                                            l,
+                                                            maxChars: 92,
+                                                          ),
+                                                          destaqueAtraso:
+                                                              emAtraso,
+                                                          tooltipValor:
+                                                              _tooltipCompletoItensLiminar(
+                                                                  l),
                                                         ),
                                                         _kvMini(
                                                             'Prazo',
                                                             _fmtPrazo(
                                                                 l.prazoFinal)),
-                                                        _kvMini('Valor',
-                                                            _fmtValor(l)),
+                                                        _kvMini(
+                                                          'Prioridade',
+                                                          l.prioridade.labelPt,
+                                                        ),
+                                                        _kvMini('Vara', l.vara),
+                                                        _kvMini(
+                                                          'Comarca',
+                                                          l.comarca,
+                                                        ),
                                                       ],
                                                     ),
-                                                    const SizedBox(height: 8),
-                                                    _celulaPrioridade(l),
                                                     const SizedBox(height: 10),
                                                     Row(
                                                       children: [
@@ -1385,7 +1761,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                 );
                               }
                               final tableMinW =
-                                  math.max(c.maxWidth - 32, 1420).toDouble();
+                                  math.max(c.maxWidth - 32, 1180).toDouble();
                               return ScrollConfiguration(
                                 behavior:
                                     const MaterialScrollBehavior().copyWith(
@@ -1411,8 +1787,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                         child: DataTable(
                                           showCheckboxColumn: false,
                                           // CNJ + assessor + SES-PRO (opcional).
-                                          dataRowMinHeight: 80,
-                                          dataRowMaxHeight: 112,
+                                          dataRowMinHeight: 84,
+                                          dataRowMaxHeight: 128,
                                           headingRowColor:
                                               WidgetStateProperty.all(
                                             SisLiminarTheme.sidebarBg
@@ -1426,65 +1802,100 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                           ),
                                           columns: [
                                             _dataColAjuda(
+                                              'Status',
+                                              'Status',
+                                              'Situação atual (prazo, cumprimentos e trâmites). A tabela prioriza atrasadas e deixa cumpridas por último.',
+                                            ),
+                                            _dataColAjuda(
                                               'Processo judicial (CNJ)',
                                               'Processo judicial (CNJ)',
-                                              'Identificador oficial na Justiça, o assessor jurídico designado (ou «Sem assessor responsável») '
-                                                  'e o SES-PRO, quando houver.',
+                                              'Número CNJ, assessor e responsável pelo setor quando aplicável, e SES-PRO.',
                                             ),
                                             _dataColAjuda(
-                                              'Paciente',
-                                              'Paciente',
-                                              'Pessoa atendida vinculada ao pedido de liminar.',
-                                            ),
-                                            _dataColAjuda(
-                                              'Prioridade',
-                                              'Prioridade',
-                                              'Nível de urgência cadastrado (impacta alertas e ordenação).',
-                                            ),
-                                            _dataColAjuda(
-                                              'Valor da causa',
-                                              'Valor da causa',
-                                              'Valor econômico informado no processo, exibido em reais.',
-                                              numeric: true,
-                                            ),
-                                            _dataColAjuda(
-                                              'Comarca',
-                                              'Comarca',
-                                              'Unidade geográfica do foro onde o processo tramita.',
-                                            ),
-                                            _dataColAjuda(
-                                              'Vara',
-                                              'Vara',
-                                              'Órgão julgador específico dentro da comarca.',
-                                            ),
-                                            _dataColAjuda(
-                                              'Pastas citadas',
-                                              'Pastas citadas',
-                                              'Competências de assessoramento (pastas) em que há itens ou movimentação '
-                                                  'para esta liminar.',
+                                              'Item do pedido',
+                                              'Item do pedido',
+                                              'Resumo dos itens com competência ativa. Passe o cursor para a lista completa.',
                                             ),
                                             _dataColAjuda(
                                               'Prazo',
                                               'Prazo',
-                                              'Data limite relevante ao cumprimento ou manifestação, conforme regras do sistema.',
+                                              'Data limite de referência ao cumprimento.',
                                             ),
                                             _dataColAjuda(
-                                              'Status',
-                                              'Status',
-                                              'Situação atual calculada a partir de prazos, cumprimentos e trâmites.',
+                                              'Prioridade',
+                                              'Prioridade',
+                                              'Urgência cadastrada.',
+                                            ),
+                                            _dataColAjuda(
+                                              'Vara',
+                                              'Vara',
+                                              'Órgão julgador.',
                                             ),
                                             _dataColAjuda(
                                               'Ações',
                                               'Ações',
-                                              'Atalhos para abrir o detalhe do processo ou outras operações permitidas ao seu perfil.',
+                                              'Abrir ficha ou operações do perfil.',
                                             ),
                                           ],
                                           rows: [
                                             for (final l in itemsMostrados)
                                               DataRow(
+                                                color: () {
+                                                  final c =
+                                                      _corFundoLinhaListaPorStatus(
+                                                          l, agora);
+                                                  return c != null
+                                                      ? WidgetStatePropertyAll(
+                                                          c)
+                                                      : null;
+                                                }(),
                                                 onSelectChanged: (_) =>
                                                     widget.onAbrirLiminar(l.id),
                                                 cells: [
+                                                  DataCell(
+                                                    Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        if (l.isPreliminar)
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .only(
+                                                                    bottom: 6),
+                                                            child: Chip(
+                                                              label: Text(
+                                                                CategoriaRegistroLiminar
+                                                                    .preliminar
+                                                                    .labelPtUi,
+                                                                style:
+                                                                    const TextStyle(
+                                                                        fontSize:
+                                                                            10),
+                                                              ),
+                                                              visualDensity:
+                                                                  VisualDensity
+                                                                      .compact,
+                                                              padding:
+                                                                  EdgeInsets
+                                                                      .zero,
+                                                              materialTapTargetSize:
+                                                                  MaterialTapTargetSize
+                                                                      .shrinkWrap,
+                                                              backgroundColor:
+                                                                  Colors.blueGrey
+                                                                      .shade100,
+                                                            ),
+                                                          ),
+                                                        _chipStatus(
+                                                            statusParaExibicao(
+                                                                l, agora)),
+                                                      ],
+                                                    ),
+                                                  ),
                                                   DataCell(
                                                     InkWell(
                                                       onTap: () => widget
@@ -1528,9 +1939,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                             ),
                                                             const SizedBox(
                                                                 height: 4),
-                                                            _linhaAssessorSobCnj(
+                                                            _linhaAssessorEResponsavelSetorSobCnj(
                                                               context,
                                                               l,
+                                                              setoresList,
+                                                              usuariosList,
                                                               fontSize: 11.5,
                                                             ),
                                                             if (l.processoSigadoc
@@ -1555,87 +1968,30 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                     ),
                                                   ),
                                                   DataCell(
-                                                    Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Text(
-                                                          l.nomePacientesParaListagens,
-                                                          style:
-                                                              const TextStyle(
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                        ),
-                                                        if (l.sexoPaciente ==
-                                                                'M' ||
-                                                            l.sexoPaciente ==
-                                                                'F')
-                                                          Text(
-                                                            l.sexoPaciente ==
-                                                                    'M'
-                                                                ? 'Masculino'
-                                                                : 'Feminino',
-                                                            style: TextStyle(
-                                                              fontSize: 11,
-                                                              color: Colors.grey
-                                                                  .shade700,
-                                                            ),
-                                                          ),
-                                                        if (l.isPreliminar)
-                                                          Padding(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .only(
-                                                                    top: 6),
-                                                            child: Align(
-                                                              alignment: Alignment
-                                                                  .centerLeft,
-                                                              child: Chip(
-                                                                label: Text(
-                                                                  CategoriaRegistroLiminar
-                                                                      .preliminar
-                                                                      .labelPtUi,
-                                                                  style: const TextStyle(
-                                                                      fontSize:
-                                                                          11),
-                                                                ),
-                                                                visualDensity:
-                                                                    VisualDensity
-                                                                        .compact,
-                                                                backgroundColor:
-                                                                    Colors
-                                                                        .blueGrey
-                                                                        .shade100,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                      ],
+                                                    ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                              maxWidth: 300),
+                                                      child:
+                                                          _celulaItensSolicitadosLista(
+                                                        l,
+                                                        agora,
+                                                        theme,
+                                                      ),
                                                     ),
                                                   ),
+                                                  DataCell(Text(_fmtPrazo(
+                                                      l.prazoFinal))),
                                                   DataCell(
                                                     ConstrainedBox(
                                                       constraints:
                                                           const BoxConstraints(
-                                                              maxWidth: 180),
+                                                              maxWidth: 200),
                                                       child: _celulaPrioridade(
                                                           l,
                                                           compacta: true),
                                                     ),
                                                   ),
-                                                  DataCell(
-                                                    Text(
-                                                      _fmtValor(l),
-                                                      style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  DataCell(Text(l.comarca)),
                                                   DataCell(
                                                     ConstrainedBox(
                                                       constraints:
@@ -1643,30 +1999,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                               maxWidth: 420),
                                                       child: Text(
                                                         l.vara,
-                                                        maxLines: 4,
+                                                        maxLines: 5,
                                                         softWrap: true,
                                                         overflow: TextOverflow
                                                             .ellipsis,
                                                       ),
                                                     ),
                                                   ),
-                                                  DataCell(
-                                                    ConstrainedBox(
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                              maxWidth: 220),
-                                                      child: Text(
-                                                        _pastasCitadasTexto(l),
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  DataCell(Text(
-                                                      _fmtPrazo(l.prazoFinal))),
-                                                  DataCell(_chipStatus(
-                                                      statusParaExibicao(
-                                                          l, agora))),
                                                   DataCell(_acoesLinha(l)),
                                                 ],
                                               ),
@@ -1689,25 +2028,15 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   Text(
                                                     visiveisRecorte.isEmpty
                                                         ? '—'
-                                                        : '${visiveisRecorte.length} liminar(es)',
+                                                        : '${visiveisRecorte.length} liminar(es)\n'
+                                                            'Valor causa: ${_moeda.format(somaValorCausaRecorte)}',
                                                     style: const TextStyle(
                                                       fontWeight:
                                                           FontWeight.w800,
+                                                      height: 1.25,
                                                     ),
                                                   ),
                                                 ),
-                                                const DataCell(Text('—')),
-                                                DataCell(
-                                                  Text(
-                                                    _moeda.format(
-                                                        somaValorCausaRecorte),
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const DataCell(Text('—')),
                                                 const DataCell(Text('—')),
                                                 const DataCell(Text('—')),
                                                 const DataCell(Text('—')),
@@ -1793,7 +2122,21 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     );
   }
 
-  Widget _kvMini(String k, String v) {
+  Widget _kvMini(
+    String k,
+    String v, {
+    bool destaqueAtraso = false,
+    String? tooltipValor,
+  }) {
+    final estiloValor = TextStyle(
+      fontSize: 12,
+      fontWeight: destaqueAtraso ? FontWeight.w800 : FontWeight.w600,
+      color: destaqueAtraso ? Colors.red.shade900 : null,
+    );
+    final valorCh = Text(
+      v,
+      style: estiloValor,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1805,13 +2148,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
             color: Colors.grey.shade600,
           ),
         ),
-        Text(
-          v,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        if (tooltipValor != null && tooltipValor.trim().isNotEmpty)
+          Tooltip(
+            message: tooltipValor,
+            child: valorCh,
+          )
+        else
+          valorCh,
       ],
     );
   }

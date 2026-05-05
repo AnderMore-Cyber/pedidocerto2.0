@@ -808,3 +808,25 @@ bool liminarEmDestaqueAtencaoAssessorNaPasta(Liminar l, PastaAssessoramento past
   }
   return false;
 }
+
+/// Assessores direcionados por pasta (`fluxo_pastas` / `assessor_direcionado_usuario_id`), UUIDs distintos.
+Set<String> assessorDirecionadoUsuarioIdsTrilhasLiminar(Liminar liminar) {
+  final out = <String>{};
+  for (final t in liminar.fluxoPastas) {
+    final id = t.assessorDirecionadoUsuarioId?.trim();
+    if (id != null && id.isNotEmpty) out.add(id);
+  }
+  return out;
+}
+
+/// Responsáveis do setor citados no último envio ao setor (`tramite_ultimo_envio_destinatarios`), por pasta.
+Set<String> responsaveisCitadosUltimoEnvioTrilhasLiminar(Liminar liminar) {
+  final out = <String>{};
+  for (final t in liminar.fluxoPastas) {
+    for (final raw in t.tramiteUltimoEnvioDestinatariosResponsavelIds) {
+      final x = raw.trim();
+      if (x.isNotEmpty) out.add(x);
+    }
+  }
+  return out;
+}

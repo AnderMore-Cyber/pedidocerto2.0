@@ -881,6 +881,11 @@ class FiltroLiminaresDto {
     this.protocoloRegistroTexto,
     this.varaTexto,
     this.pastaAssessoramentoNumero,
+    this.pastaBuscaTexto,
+    this.itensContemTexto,
+    this.assessorNomeContemTexto,
+    this.responsavelNomeContemTexto,
+    this.nomesUsuariosPorId = const {},
     this.setorCompetente,
     this.buscaTexto,
     this.page = 0,
@@ -906,6 +911,16 @@ class FiltroLiminaresDto {
   final String? varaTexto;
   /// Pasta citada na liminar (1–5).
   final int? pastaAssessoramentoNumero;
+  /// Trecho em sigla, título ou «P1»… das pastas citadas (filtragem cumulativa com [pastaAssessoramentoNumero]).
+  final String? pastaBuscaTexto;
+  /// Busca só em itens de atendimento ativos, especialidade e procedimento do cadastro.
+  final String? itensContemTexto;
+  /// Trecho no nome do assessor principal ou dos assessores por pasta (exige [nomesUsuariosPorId] para UUIDs nas trilhas).
+  final String? assessorNomeContemTexto;
+  /// Trecho no técnico responsável (global) ou nos responsáveis citados nas trilhas.
+  final String? responsavelNomeContemTexto;
+  /// Nomes por `usuarios.id` (trim) para resolver assessores/responsáveis em [Liminar.fluxoPastas].
+  final Map<String, String> nomesUsuariosPorId;
   final String? setorCompetente;
   final String? buscaTexto;
   final int page;

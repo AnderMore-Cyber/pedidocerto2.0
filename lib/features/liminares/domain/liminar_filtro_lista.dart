@@ -1,6 +1,7 @@
 import 'liminar_atendimento_item.dart';
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
+import 'liminar_rules.dart';
 
 bool _liminarTemEspecialidadeFiltro(Liminar l, String esp) {
   if (l.especialidade == esp) return true;
@@ -17,12 +18,99 @@ bool _itemConsultaComEspecialidade(LiminarAtendimentoItem item, String filtroEsp
   return item.especialidadeNome == filtroEspecialidade;
 }
 
+Map<String, String> _mapNomesUsuariosLower(Map<String, String> m) {
+  final out = <String, String>{};
+  for (final e in m.entries) {
+    final k = e.key.trim();
+    if (k.isEmpty) continue;
+    out[k] = e.value.trim().toLowerCase();
+  }
+  return out;
+}
+
+void _ordenarListaLiminarPrioridadeOperacional(List<Liminar> list, DateTime agora) {
+  int grupo(StatusLiminar s) {
+    if (s == StatusLiminar.atrasada) return 0;
+    if (s == StatusLiminar.cumprida) return 2;
+    return 1;
+  }
+
+  list.sort((a, b) {
+    final sa = statusParaExibicao(a, agora);
+    final sb = statusParaExibicao(b, agora);
+    final ga = grupo(sa);
+    final gb = grupo(sb);
+    if (ga != gb) return ga.compareTo(gb);
+    final pa = a.prazoFinal;
+    final pb = b.prazoFinal;
+    if (pa == null && pb == null) {
+      return a.processoJudicial.toLowerCase().compareTo(b.processoJudicial.toLowerCase());
+    }
+    if (pa == null) return 1;
+    if (pb == null) return -1;
+    final c = pa.compareTo(pb);
+    if (c != 0) return c;
+    return a.processoJudicial.toLowerCase().compareTo(b.processoJudicial.toLowerCase());
+  });
+}
+
+bool _liminarItensContemTrecho(Liminar l, String q) {
+  if (l.especialidade.toLowerCase().contains(q)) return true;
+  if (l.procedimento.toLowerCase().contains(q)) return true;
+  for (final i in l.atendimentoItens) {
+    if (!i.competenciaAtiva) continue;
+    if (i.displayLabel.toLowerCase().contains(q)) return true;
+    if (categoriaExibicaoLiminarItem(i).toLowerCase().contains(q)) return true;
+  }
+  return false;
+}
+
+bool _liminarPastasCitadasContemTrecho(Liminar l, String q) {
+  for (final p in pastasAssessoramentoParaLiminar(l)) {
+    if ('p${p.numero}'.toLowerCase().contains(q)) return true;
+    if (p.marcaDaguaAssessoramento.toLowerCase().contains(q)) return true;
+    if (p.tituloAmigavel.toLowerCase().contains(q)) return true;
+  }
+  return false;
+}
+
+bool _liminarAssessorNomeContem(Liminar l, String q, Map<String, String> idParaNomeLower) {
+  if (l.assessorJuridicoNome.toLowerCase().contains(q)) return true;
+  for (final t in l.fluxoPastas) {
+    final id = t.assessorDirecionadoUsuarioId?.trim() ?? '';
+    if (id.isEmpty) continue;
+    final n = idParaNomeLower[id] ?? '';
+    if (n.contains(q)) return true;
+  }
+  return false;
+}
+
+bool _liminarResponsavelNomeContem(Liminar l, String q, Map<String, String> idParaNomeLower) {
+  final tn = l.tecnicoResponsavelNome?.trim().toLowerCase() ?? '';
+  if (tn.contains(q)) return true;
+  for (final t in l.fluxoPastas) {
+    for (final idRaw in t.tramiteUltimoEnvioDestinatariosResponsavelIds) {
+      final id = idRaw.trim();
+      if (id.isEmpty) continue;
+      final n = idParaNomeLower[id] ?? '';
+      if (n.contains(q)) return true;
+    }
+  }
+  return false;
+}
+
 /// Aplica os mesmos critérios de [aplicarFiltroLiminares], sem paginar (útil para totais e exportação).
+///
+/// Ordenação final: **atrasadas** primeiro (por [Liminar.prazoFinal] crescente), depois as demais não cumpridas,
+/// **cumpridas** por último — sempre pelo [statusParaExibicao] atual.
 List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto filtro) {
   var list = List<Liminar>.from(source);
+  final agoraFiltro = DateTime.now();
 
   if (filtro.status.isNotEmpty) {
-    list = list.where((l) => filtro.status.contains(l.status)).toList();
+    list = list
+        .where((l) => filtro.status.contains(statusParaExibicao(l, agoraFiltro)))
+        .toList();
   }
   if (filtro.comarcas.isNotEmpty) {
     list = list.where((l) => filtro.comarcas.contains(l.comarca)).toList();
@@ -68,6 +156,25 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
       return pastasAssessoramentoParaLiminar(l).any((p) => p.numero == pastaNumero);
     }).toList();
   }
+  if (filtro.pastaBuscaTexto != null && filtro.pastaBuscaTexto!.trim().isNotEmpty) {
+    final q = filtro.pastaBuscaTexto!.trim().toLowerCase();
+    list = list.where((l) => _liminarPastasCitadasContemTrecho(l, q)).toList();
+  }
+  if (filtro.itensContemTexto != null && filtro.itensContemTexto!.trim().isNotEmpty) {
+    final q = filtro.itensContemTexto!.trim().toLowerCase();
+    list = list.where((l) => _liminarItensContemTrecho(l, q)).toList();
+  }
+  final idNomeLower = _mapNomesUsuariosLower(filtro.nomesUsuariosPorId);
+  if (filtro.assessorNomeContemTexto != null &&
+      filtro.assessorNomeContemTexto!.trim().isNotEmpty) {
+    final q = filtro.assessorNomeContemTexto!.trim().toLowerCase();
+    list = list.where((l) => _liminarAssessorNomeContem(l, q, idNomeLower)).toList();
+  }
+  if (filtro.responsavelNomeContemTexto != null &&
+      filtro.responsavelNomeContemTexto!.trim().isNotEmpty) {
+    final q = filtro.responsavelNomeContemTexto!.trim().toLowerCase();
+    list = list.where((l) => _liminarResponsavelNomeContem(l, q, idNomeLower)).toList();
+  }
   if (filtro.setorCompetente != null && filtro.setorCompetente!.isNotEmpty) {
     list = list.where((l) => l.setorCompetente == filtro.setorCompetente).toList();
   }
@@ -104,8 +211,9 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
     }).toList();
   }
 
-  final col = filtro.sortColumn;
-  if (col != null) {
+  final agoraOrd = DateTime.now();
+  if (filtro.sortColumn != null && filtro.sortColumn!.trim().isNotEmpty) {
+    final col = filtro.sortColumn;
     list.sort((a, b) {
       int c = 0;
       switch (col) {
@@ -123,6 +231,8 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
       }
       return filtro.sortAsc ? c : -c;
     });
+  } else {
+    _ordenarListaLiminarPrioridadeOperacional(list, agoraOrd);
   }
 
   return list;

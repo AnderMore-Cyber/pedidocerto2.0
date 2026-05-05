@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../modules/usuarios/models/usuario_model.dart';
+import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
 import '../data/sis_liminar_perfil_operador_efetivo.dart';
 import '../domain/liminar_faixa_etaria.dart';
@@ -80,10 +81,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     return out;
   }
 
-  /// Uma única instância por tela — evita reiniciar o [FutureBuilder] a cada
-  /// [setState] (ex.: após [refreshLiminarCache]), que causava loading eterno
-  /// ou “travada” na primeira abertura.
-  late Future<List<LiminarSetor>> _cargaSetores;
+  /// Setores + cadastro de usuários (para exibir nomes do direcionamento por pasta / destinatários do trâmite).
+  late Future<(List<LiminarSetor>, List<UsuarioModel>)> _cargaSetoresEUsuarios;
 
   /// Só o bloco prazo final + itens do topo: pode recolher para as abas ganharem altura.
   bool _faixaPrazoItensTopoExpandida = true;
@@ -99,11 +98,17 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     return pj;
   }
 
+  Future<(List<LiminarSetor>, List<UsuarioModel>)> _fetchSetoresEUsuarios() async {
+    final setores = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+    final usuarios = await UsuarioRepository().getUsuarios();
+    return (setores, usuarios);
+  }
+
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 5, vsync: this);
-    _cargaSetores = widget.repo.listarSetoresLiminar(apenasAtivos: true);
+    _cargaSetoresEUsuarios = _fetchSetoresEUsuarios();
     final l0 = widget.repo.getById(widget.liminarId);
     _cargaPacientes = _carregarPacientesDaLiminar(l0);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -161,8 +166,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       );
     }
 
-    return FutureBuilder<List<LiminarSetor>>(
-      future: _cargaSetores,
+    return FutureBuilder<(List<LiminarSetor>, List<UsuarioModel>)>(
+      future: _cargaSetoresEUsuarios,
       builder: (context, snapSetores) {
         if (snapSetores.connectionState != ConnectionState.done) {
           return const Scaffold(
@@ -179,15 +184,14 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      'Não foi possível carregar os setores.\n${snapSetores.error}',
+                      'Não foi possível carregar setores e usuários.\n${snapSetores.error}',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: () {
                         setState(() {
-                          _cargaSetores = widget.repo
-                              .listarSetoresLiminar(apenasAtivos: true);
+                          _cargaSetoresEUsuarios = _fetchSetoresEUsuarios();
                         });
                       },
                       child: const Text('Tentar novamente'),
@@ -198,7 +202,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ),
           );
         }
-        final setores = snapSetores.data ?? const <LiminarSetor>[];
+        final data = snapSetores.data!;
+        final setores = data.$1;
+        final usuarios = data.$2;
         if (!liminarVisivelParaPerfilOperador(
           perfil: widget.perfilSisLiminar,
           usuarioId: widget.usuarioLogado?.id,
@@ -222,7 +228,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ),
           );
         }
-        return _corpoDetalhe(context, l, setores);
+        return _corpoDetalhe(context, l, setores, usuarios);
       },
     );
   }
@@ -258,7 +264,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   Widget _corpoDetalhe(
-      BuildContext context, Liminar l, List<LiminarSetor> setoresCache) {
+    BuildContext context,
+    Liminar l,
+    List<LiminarSetor> setoresCache,
+    List<UsuarioModel> usuariosCadastro,
+  ) {
     final visaoIntegral = perfilVeLiminarIntegral(widget.perfilSisLiminar);
     final pastasVis = pastasVisiveisNaLiminar(
       perfil: widget.perfilSisLiminar,
@@ -789,7 +799,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 // TabBarView (PageView) costuma falhar no web: aba em branco / jank.
                 // Só monta o painel da aba ativa e força expandir na área disponível.
                 final Widget painel = switch (_tab.index) {
-                  0 => _tabDados(l, df, agora),
+                  0 => _tabDados(l, df, agora, usuariosCadastro),
                   1 => _tabClass(l, pastasVis, setoresCache, visaoIntegral),
                   2 => _tabFluxo(l, pastasVis, visaoIntegral),
                   3 => _tabChat(l),
@@ -1295,6 +1305,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           theme: theme,
           compacto: ladoALado,
           visaoIntegral: visaoIntegral,
+          agora: agora,
         ),
       );
     } else if (l.especialidade.trim().isNotEmpty ||
@@ -1592,6 +1603,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     required ThemeData theme,
     bool compacto = false,
     required bool visaoIntegral,
+    required DateTime agora,
   }) {
     final p = EdgeInsets.fromLTRB(compacto ? 10 : 14, compacto ? 8 : 12,
         compacto ? 10 : 14, compacto ? 8 : 12);
@@ -1631,7 +1643,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           SizedBox(height: compacto ? 6 : 10),
           Text(
             'A competência ativa de cada item aparece na pasta indicada. '
-            'Assessores e responsáveis pelo setor podem transferir o item para outra pasta pelo ícone ao lado da sigla.',
+            'Assessores e responsáveis pelo setor podem transferir o item para outra pasta pelo ícone ao lado da sigla. '
+            'Quando o processo está em atraso, o fundo da linha do item fica em destaque.',
             style: TextStyle(
               fontSize: compacto ? 10.5 : 11.5,
               height: 1.25,
@@ -1639,18 +1652,24 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ),
           ),
           SizedBox(height: compacto ? 6 : 8),
-          if (itens.length > 1)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: compacto ? 200 : 260,
-              ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                physics: const ClampingScrollPhysics(),
-                itemCount: itens.length,
-                separatorBuilder: (_, __) => SizedBox(height: compacto ? 4 : 6),
-                itemBuilder: (context, i) {
-                  return _linhaItemComPasta(
+          Builder(
+            builder: (context) {
+              final sepH = compacto ? 4.0 : 6.0;
+              final rowEst = compacto ? 58.0 : 76.0;
+              final cap = compacto ? 200.0 : 260.0;
+              final natural =
+                  rowEst * itens.length + sepH * (itens.length - 1) + 2;
+              final maxH = math.min(cap, natural < 48.0 ? 48.0 : natural);
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxH),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: natural > cap
+                      ? const ClampingScrollPhysics()
+                      : const NeverScrollableScrollPhysics(),
+                  itemCount: itens.length,
+                  separatorBuilder: (_, __) => SizedBox(height: sepH),
+                  itemBuilder: (context, i) => _linhaItemComPasta(
                     context,
                     liminar: liminar,
                     item: itens[i],
@@ -1658,20 +1677,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                     theme: theme,
                     compacto: compacto,
                     visaoIntegral: visaoIntegral,
-                  );
-                },
-              ),
-            )
-          else
-            _linhaItemComPasta(
-              context,
-              liminar: liminar,
-              item: itens.single,
-              setoresCache: setoresCache,
-              theme: theme,
-              compacto: compacto,
-              visaoIntegral: visaoIntegral,
-            ),
+                    agora: agora,
+                  ),
+                ),
+              );
+            },
+          ),
           if (visaoIntegral) ...[
             Builder(
               builder: (context) {
@@ -1729,6 +1740,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     required ThemeData theme,
     bool compacto = false,
     required bool visaoIntegral,
+    required DateTime agora,
   }) {
     final podeTransferir = !widget.somenteLeitura &&
         !liminar.isCumprida &&
@@ -1741,9 +1753,28 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         );
     final p = pastaAssessoramentoDoItem(item);
     final setorRef = p.setorEncaminhamentoResolvido(setoresCache);
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-      borderRadius: BorderRadius.circular(compacto ? 8 : 10),
+    final itemEmAtraso = !liminar.isCumprida &&
+        statusParaExibicao(liminar, agora) == StatusLiminar.atrasada;
+    final fundoLinha = itemEmAtraso
+        ? Colors.red.shade50.withValues(alpha: 0.92)
+        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3);
+    final bordaEsquerda = itemEmAtraso
+        ? BorderSide(color: Colors.red.shade400, width: compacto ? 3 : 4)
+        : BorderSide.none;
+    final corBadgeNumero = itemEmAtraso
+        ? Colors.red.shade800
+        : SisLiminarTheme.sidebarBg;
+    final fundoBadge = itemEmAtraso
+        ? Colors.red.shade100.withValues(alpha: 0.85)
+        : SisLiminarTheme.sidebarActive.withValues(alpha: 0.15);
+    return Container(
+      decoration: BoxDecoration(
+        color: fundoLinha,
+        borderRadius: BorderRadius.circular(compacto ? 8 : 10),
+        border: Border(
+          left: bordaEsquerda,
+        ),
+      ),
       child: Padding(
         padding: EdgeInsets.symmetric(
             horizontal: compacto ? 8 : 10, vertical: compacto ? 5 : 8),
@@ -1752,15 +1783,13 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
           children: [
             CircleAvatar(
               radius: compacto ? 12 : 14,
-              backgroundColor: SisLiminarTheme.sidebarActive.withValues(
-                alpha: 0.15,
-              ),
+              backgroundColor: fundoBadge,
               child: Text(
                 '${p.numero}',
                 style: TextStyle(
                   fontSize: compacto ? 10 : 11,
                   fontWeight: FontWeight.w800,
-                  color: SisLiminarTheme.sidebarBg,
+                  color: corBadgeNumero,
                 ),
               ),
             ),
@@ -1792,6 +1821,18 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                       height: 1.2,
                     ),
                   ),
+                  if (itemEmAtraso) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Em atraso — prazo da liminar vencido',
+                      style: TextStyle(
+                        fontSize: compacto ? 10 : 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.red.shade800,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1954,8 +1995,24 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     }
   }
 
+  String? _nomeUsuarioLista(List<UsuarioModel> usuarios, String id) {
+    final q = id.trim();
+    if (q.isEmpty) return null;
+    for (final u in usuarios) {
+      if ((u.id ?? '').trim() == q) {
+        final n = u.nome.trim();
+        return n.isEmpty ? null : n;
+      }
+    }
+    return null;
+  }
+
   /// Linha «Assessor jurídico» na grade de dados: nome, ausência explícita e transferência (gestão).
-  Widget _linhaValorAssessorJuridico(BuildContext context, Liminar l) {
+  Widget _linhaValorAssessorJuridico(
+    BuildContext context,
+    Liminar l,
+    List<UsuarioModel> usuarios,
+  ) {
     final podeGerenciar =
         usuarioPodeDesignarOuTransferirAssessorTecnicoLiminar(
                 usuario: widget.usuarioLogado,
@@ -1966,6 +2023,22 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
         nomeBruto.isNotEmpty && nomeBruto != '—';
     final id = l.assessorJuridicoId.trim();
     final temId = id.isNotEmpty;
+
+    final pastasAssessor = <Widget>[];
+    for (final t in l.fluxoPastas) {
+      final aid = t.assessorDirecionadoUsuarioId?.trim();
+      if (aid == null || aid.isEmpty) continue;
+      final rotulo =
+          'Pasta ${t.pasta.numero} (${t.pasta.marcaDaguaAssessoramento})';
+      final nome = _nomeUsuarioLista(usuarios, aid);
+      pastasAssessor.add(
+        SelectableText(
+          '$rotulo: ${nome ?? 'ID $aid'}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+    final temAssessorPorPasta = pastasAssessor.isNotEmpty;
 
     void abrirRedistribuicao() {
       showLiminarRedistribuirAssessorDialog(
@@ -1980,7 +2053,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       );
     }
 
-    final jaTemAssessor = temNomeUtil || temId;
+    final jaTemAssessor = temNomeUtil || temId || temAssessorPorPasta;
     final botAcaoAssessor = TextButton.icon(
       style: TextButton.styleFrom(
         foregroundColor: SisLiminarTheme.primaryBlue,
@@ -2028,6 +2101,27 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       );
     }
 
+    if (temAssessorPorPasta) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ...pastasAssessor,
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'O registro global «Assessor jurídico» desta liminar está vazio; acima, o assessor direcionado por pasta (cadastro / trâmite).',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: Colors.grey.shade700,
+              ),
+            ),
+          ),
+          if (podeGerenciar) botAcaoAssessor,
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2064,7 +2158,11 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   }
 
   /// Linha «Técnico responsável pelo setor» — designar ou trocar (mesmo perfil que o assessor).
-  Widget _linhaValorTecnicoResponsavelSetor(BuildContext context, Liminar l) {
+  Widget _linhaValorTecnicoResponsavelSetor(
+    BuildContext context,
+    Liminar l,
+    List<UsuarioModel> usuarios,
+  ) {
     final podeGerenciar =
         usuarioPodeDesignarOuTransferirAssessorTecnicoLiminar(
                 usuario: widget.usuarioLogado,
@@ -2074,7 +2172,20 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     final temNomeUtil = nomeBruto.isNotEmpty && nomeBruto != '—';
     final id = (l.tecnicoResponsavelId ?? '').trim();
     final temId = id.isNotEmpty;
-    final jaTem = temNomeUtil || temId;
+
+    final idsTramite = responsaveisCitadosUltimoEnvioTrilhasLiminar(l);
+    final linhasTramite = <Widget>[];
+    for (final rid in idsTramite) {
+      final nome = _nomeUsuarioLista(usuarios, rid);
+      linhasTramite.add(
+        SelectableText(
+          nome ?? 'ID $rid',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+    final temDoTramite = linhasTramite.isNotEmpty;
+    final jaTem = temNomeUtil || temId || temDoTramite;
 
     void abrirDialogo() {
       showLiminarTecnicoResponsavelSetorDialog(
@@ -2136,6 +2247,36 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       );
     }
 
+    if (temDoTramite) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Citados no último envio ao setor (trâmite)',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey.shade700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          ...linhasTramite,
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'O campo «Técnico responsável pelo setor» desta liminar ainda não foi preenchido; acima, destinatários explícitos no trâmite.',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: Colors.grey.shade700,
+              ),
+            ),
+          ),
+          if (podeGerenciar) botAcao,
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2171,7 +2312,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabDados(Liminar l, DateFormat df, DateTime agora) {
+  Widget _tabDados(
+    Liminar l,
+    DateFormat df,
+    DateTime agora,
+    List<UsuarioModel> usuarios,
+  ) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
@@ -2318,12 +2464,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             cell(
               'Assessor jurídico',
               '',
-              valorOverride: _linhaValorAssessorJuridico(context, l),
+              valorOverride: _linhaValorAssessorJuridico(context, l, usuarios),
             ),
             cell(
               'Técnico responsável pelo setor',
               '',
-              valorOverride: _linhaValorTecnicoResponsavelSetor(context, l),
+              valorOverride: _linhaValorTecnicoResponsavelSetor(context, l, usuarios),
             ),
             cell('Setor competente', l.setorCompetente ?? '—'),
             if (l.enviadaAssessorEm != null)
