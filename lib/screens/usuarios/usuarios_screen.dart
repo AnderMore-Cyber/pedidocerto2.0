@@ -1149,7 +1149,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       case 'modulos-manutencao':
         return AdminModulosManutencaoScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'mensagem-global':
-        return AdminMensagemGlobalScreen(onBack: _onBackDepoisDaAreaAdmin);
+        return AdminMensagemGlobalScreen(
+          onBack: _onBackDepoisDaAreaAdmin,
+          usuarioLogado: widget.usuarioLogado,
+        );
       case 'aprova-modulos-ses':
         return AprovacaoModulosHubScreen(
           onBack: _onBackDepoisDaAreaAdmin,
@@ -1235,7 +1238,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       case 'modulos-manutencao':
         return AdminModulosManutencaoScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'mensagem-global':
-        return AdminMensagemGlobalScreen(onBack: _onBackDepoisDaAreaAdmin);
+        return AdminMensagemGlobalScreen(
+          onBack: _onBackDepoisDaAreaAdmin,
+          usuarioLogado: widget.usuarioLogado,
+        );
       case 'aprova-modulos-ses':
         return AprovacaoModulosHubScreen(
           onBack: _onBackDepoisDaAreaAdmin,

@@ -60,11 +60,21 @@ class _SistemaAvisoGlobalLayerState extends State<SistemaAvisoGlobalLayer>
   static String _tokenRevisao(SistemaMensagemGlobalModel m) =>
       m.updatedAt.toUtc().millisecondsSinceEpoch.toString();
 
+  bool _deveMostrarParaSessaoAtual(SistemaMensagemGlobalModel row) {
+    if (!row.deveExibirAviso) return false;
+    if (row.escopoTodos) return true;
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null || uid.isEmpty) return false;
+    final u = uid.toLowerCase();
+    return row.destinatariosIds
+        .any((id) => id.toLowerCase() == u);
+  }
+
   Future<void> _verificar() async {
     if (!mounted || _dialogAberto) return;
     try {
       final row = await _repo.buscarAtual();
-      if (row == null || !row.deveExibirAviso) return;
+      if (row == null || !_deveMostrarParaSessaoAtual(row)) return;
       final token = _tokenRevisao(row);
       if (_dispensada == token) return;
       await _abrirDialog(row, token);

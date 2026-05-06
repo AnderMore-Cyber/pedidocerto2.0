@@ -258,12 +258,32 @@ class AnexoLiminar {
   final String uploadPor;
 }
 
+/// Correção de um campo do detalhe do histórico (texto original permanece em [HistoricoDetalheItem.valor]).
+class HistoricoDetalheRetificacao {
+  const HistoricoDetalheRetificacao({
+    required this.quando,
+    required this.usuario,
+    this.usuarioMatricula,
+    required this.valor,
+  });
+
+  final DateTime quando;
+  final String usuario;
+  final String? usuarioMatricula;
+  final String valor;
+}
+
 /// Linha estruturada exibida no histórico (rótulo + valor preenchido).
 class HistoricoDetalheItem {
-  const HistoricoDetalheItem({required this.rotulo, required this.valor});
+  const HistoricoDetalheItem({
+    required this.rotulo,
+    required this.valor,
+    this.retificacoes = const [],
+  });
 
   final String rotulo;
   final String valor;
+  final List<HistoricoDetalheRetificacao> retificacoes;
 }
 
 class HistoricoAlteracaoLiminar {
@@ -272,6 +292,7 @@ class HistoricoAlteracaoLiminar {
     required this.quando,
     required this.usuario,
     this.usuarioMatricula,
+    this.usuarioId,
     required this.campo,
     required this.valorAnterior,
     required this.valorNovo,
@@ -283,6 +304,8 @@ class HistoricoAlteracaoLiminar {
   final String usuario;
   /// Matrícula do operador no evento (persistida em JSON quando informada).
   final String? usuarioMatricula;
+  /// UUID em `usuarios.id` (retificação e auditoria; entradas antigas podem vir nulas).
+  final String? usuarioId;
   final String campo;
   final String valorAnterior;
   final String valorNovo;

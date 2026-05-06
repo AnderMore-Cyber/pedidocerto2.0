@@ -228,6 +228,7 @@ class TramiteAssessorEnviarSetorDto {
     required this.pastaNumero,
     required this.usuarioNome,
     this.usuarioMatricula,
+    this.usuarioId,
     required this.processoRef,
     required this.situacaoProcesso,
     required this.observacao,
@@ -240,6 +241,7 @@ class TramiteAssessorEnviarSetorDto {
   final int pastaNumero;
   final String usuarioNome;
   final String? usuarioMatricula;
+  final String? usuarioId;
   final String processoRef;
   final String situacaoProcesso;
   final String observacao;
@@ -293,6 +295,7 @@ class TramiteSetorEnviarAssessorDto {
     required this.pastaNumero,
     required this.usuarioNome,
     this.usuarioMatricula,
+    this.usuarioId,
     required this.observacao,
   });
 
@@ -300,6 +303,7 @@ class TramiteSetorEnviarAssessorDto {
   final int pastaNumero;
   final String usuarioNome;
   final String? usuarioMatricula;
+  final String? usuarioId;
   final String observacao;
 }
 
@@ -316,4 +320,27 @@ class TramiteSetorInicioSemEnvioAssessorDto {
   final int pastaNumero;
   final String usuarioNome;
   final String? usuarioMatricula;
+}
+
+/// Retificação de texto em um item de [HistoricoAlteracaoLiminar.detalhes] (trâmite por pasta).
+class RetificarHistoricoTramiteDetalheDto {
+  const RetificarHistoricoTramiteDetalheDto({
+    required this.liminarId,
+    required this.historicoEventoId,
+    required this.detalheRotulo,
+    required this.textoCorrigido,
+    required this.operadorNome,
+    this.operadorMatricula,
+    this.operadorUsuarioId,
+    this.operadorEhGerenteModuloSisLiminar = false,
+  });
+
+  final String liminarId;
+  final String historicoEventoId;
+  final String detalheRotulo;
+  final String textoCorrigido;
+  final String operadorNome;
+  final String? operadorMatricula;
+  final String? operadorUsuarioId;
+  final bool operadorEhGerenteModuloSisLiminar;
 }

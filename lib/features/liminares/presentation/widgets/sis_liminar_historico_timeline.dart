@@ -1,11 +1,251 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_historico_visual.dart';
+import '../../data/liminares_repository.dart';
+import '../../domain/liminar_fluxo_dtos.dart';
+import '../../domain/liminar_historico_retificacao.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
+
+Future<void> _acaoRetificarDetalheTramite(
+  BuildContext context, {
+  required Liminar liminar,
+  required LiminaresRepository repo,
+  required UsuarioModel? usuarioLogado,
+  required HistoricoAlteracaoLiminar h,
+  required HistoricoDetalheItem d,
+  required Future<void> Function()? onDepoisAlteracaoHistorico,
+}) async {
+  final ctrl = TextEditingController(
+    text: d.valor.trim() == '—' ? '' : d.valor,
+  );
+  try {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Retificar informação'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'O registro original permanece acima. A retificação aparece em nova linha, '
+                'com data, hora e quem corrigiu. Apenas quem fez o trâmite ou um gerente do módulo pode retificar.',
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                minLines: 3,
+                maxLines: 10,
+                decoration: InputDecoration(
+                  labelText: d.rotulo,
+                  alignLabelWithHint: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Registrar retificação'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final t = ctrl.text.trim();
+    if (t.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Preencha o texto retificado.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    await repo.retificarHistoricoTramiteDetalhe(
+      RetificarHistoricoTramiteDetalheDto(
+        liminarId: liminar.id,
+        historicoEventoId: h.id,
+        detalheRotulo: d.rotulo,
+        textoCorrigido: t,
+        operadorNome: usuarioLogado?.nome.trim().isNotEmpty == true
+            ? usuarioLogado!.nome.trim()
+            : 'Usuário',
+        operadorMatricula:
+            usuarioLogado?.matricula?.trim().isNotEmpty == true
+                ? usuarioLogado!.matricula!.trim()
+                : null,
+        operadorUsuarioId: usuarioLogado?.id,
+        operadorEhGerenteModuloSisLiminar:
+            usuarioLogado?.sisLiminarGerenteModulo == true,
+      ),
+    );
+    await repo.refreshLiminarCache(liminar.id);
+    await onDepoisAlteracaoHistorico?.call();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Retificação registrada.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+      );
+    }
+  } finally {
+    ctrl.dispose();
+  }
+}
+
+Widget _detalheHistoricoLinha({
+  required BuildContext context,
+  required ThemeData theme,
+  required DateFormat df,
+  required bool narrow,
+  required HistoricoAlteracaoLiminar h,
+  required HistoricoDetalheItem d,
+  required Liminar? liminar,
+  required LiminaresRepository? repo,
+  required UsuarioModel? usuarioLogado,
+  required bool somenteLeitura,
+  required Future<void> Function()? onDepoisAlteracaoHistorico,
+}) {
+  final podeRet = !somenteLeitura &&
+      liminar != null &&
+      repo != null &&
+      usuarioPodeRetificarHistoricoTramite(
+          evento: h, usuario: usuarioLogado) &&
+      detalheTramitePodeSerRetificado(h.campo, d.rotulo);
+
+  final filhosValor = <Widget>[
+    SelectableText(
+      d.valor,
+      style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+    ),
+    for (final r in d.retificacoes) ...[
+      const SizedBox(height: 6),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFF6FF),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFF93C5FD)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: SelectableText(
+            'Retificado em ${df.format(r.quando.toLocal())} por ${r.usuario.trim().isEmpty ? '—' : r.usuario.trim()}'
+            '${(r.usuarioMatricula ?? '').trim().isNotEmpty ? ' · Mat. ${r.usuarioMatricula!.trim()}' : ''}:\n'
+            '${r.valor}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              height: 1.42,
+              color: const Color(0xFF1E3A5F),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    ],
+  ];
+
+  if (narrow) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                d.rotulo,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ),
+            if (podeRet)
+              TextButton(
+                onPressed: () => _acaoRetificarDetalheTramite(
+                  context,
+                  liminar: liminar,
+                  repo: repo,
+                  usuarioLogado: usuarioLogado,
+                  h: h,
+                  d: d,
+                  onDepoisAlteracaoHistorico: onDepoisAlteracaoHistorico,
+                ),
+                child: const Text('Retificar'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        ...filhosValor,
+      ],
+    );
+  }
+
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 160,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              d.rotulo,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+            if (podeRet)
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => _acaoRetificarDetalheTramite(
+                  context,
+                  liminar: liminar,
+                  repo: repo,
+                  usuarioLogado: usuarioLogado,
+                  h: h,
+                  d: d,
+                  onDepoisAlteracaoHistorico: onDepoisAlteracaoHistorico,
+                ),
+                child: const Text('Retificar'),
+              ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: filhosValor,
+        ),
+      ),
+    ],
+  );
+}
 
 PastaAssessoramento? _pastaAssessoramentoDeNumero(int? n) {
   if (n == null || n < 1 || n > 5) return null;
@@ -291,9 +531,22 @@ class _IndicadorMovimento {
 
 /// Linha do tempo do histórico da liminar (mais recente primeiro).
 class SisLiminarHistoricoTimeline extends StatelessWidget {
-  const SisLiminarHistoricoTimeline({super.key, required this.eventos});
+  const SisLiminarHistoricoTimeline({
+    super.key,
+    required this.eventos,
+    this.liminar,
+    this.repo,
+    this.usuarioLogado,
+    this.somenteLeitura = false,
+    this.onDepoisAlteracaoHistorico,
+  });
 
   final List<HistoricoAlteracaoLiminar> eventos;
+  final Liminar? liminar;
+  final LiminaresRepository? repo;
+  final UsuarioModel? usuarioLogado;
+  final bool somenteLeitura;
+  final Future<void> Function()? onDepoisAlteracaoHistorico;
 
   static const _bgPagina = Color(0xFFE8EEF7);
 
@@ -321,6 +574,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                 children: [
                   for (var i = 0; i < eventos.length; i++) ...[
                     _itemTimeline(
+                      context: context,
                       theme: theme,
                       df: df,
                       narrow: narrow,
@@ -455,6 +709,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
   }
 
   Widget _itemTimeline({
+    required BuildContext context,
     required ThemeData theme,
     required DateFormat df,
     required bool narrow,
@@ -515,7 +770,8 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
-              child: _cartaoEvento(theme, df, narrow, h, mov, cor),
+              child: _cartaoEvento(
+                  context, theme, df, narrow, h, mov, cor),
             ),
           ),
         ],
@@ -608,6 +864,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
   }
 
   Widget _cartaoEvento(
+    BuildContext context,
     ThemeData theme,
     DateFormat df,
     bool narrow,
@@ -859,45 +1116,20 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       for (final d in linhasDet) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: narrow
-                              ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      d.rotulo,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF64748B),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    SelectableText(
-                                      d.valor,
-                                      style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-                                    ),
-                                  ],
-                                )
-                              : Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    SizedBox(
-                                      width: 160,
-                                      child: Text(
-                                        d.rotulo,
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF64748B),
-                                        ),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: SelectableText(
-                                        d.valor,
-                                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                          child: _detalheHistoricoLinha(
+                            context: context,
+                            theme: theme,
+                            df: df,
+                            narrow: narrow,
+                            h: h,
+                            d: d,
+                            liminar: liminar,
+                            repo: repo,
+                            usuarioLogado: usuarioLogado,
+                            somenteLeitura: somenteLeitura,
+                            onDepoisAlteracaoHistorico:
+                                onDepoisAlteracaoHistorico,
+                          ),
                         ),
                       ],
                     ],

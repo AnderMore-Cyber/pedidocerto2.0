@@ -304,6 +304,9 @@ abstract class LiminaresRepository {
   /// Setor devolve ao assessor da pasta.
   Future<void> tramitarSetorEnviarAoAssessor(TramiteSetorEnviarAssessorDto dto);
 
+  /// Retifica texto de um item de detalhe em evento de trâmite (histórico); atualiza fluxo se for o último do tipo.
+  Future<void> retificarHistoricoTramiteDetalhe(RetificarHistoricoTramiteDetalheDto dto);
+
   /// Setor inicia o trâmite sem aguardar envio do assessor (registro explícito no histórico).
   Future<void> tramitarSetorInicioSemEnvioAssessor(TramiteSetorInicioSemEnvioAssessorDto dto);
 

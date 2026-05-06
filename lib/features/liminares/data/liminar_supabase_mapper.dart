@@ -393,17 +393,41 @@ List<HistoricoAlteracaoLiminar> _parseHistorico(dynamic v) {
         final r = dm['rotulo']?.toString() ?? '';
         final v = dm['valor']?.toString() ?? '';
         if (r.isEmpty && v.isEmpty) continue;
-        detalhes.add(HistoricoDetalheItem(rotulo: r, valor: v));
+        final retr = <HistoricoDetalheRetificacao>[];
+        final retRaw = dm['retificacoes'];
+        if (retRaw is List) {
+          for (final x in retRaw) {
+            if (x is! Map) continue;
+            final xm = Map<String, dynamic>.from(x);
+            final rq = _parseTs(xm['quando']);
+            if (rq == null) continue;
+            final ru = xm['usuario']?.toString() ?? '';
+            final rmat = xm['usuario_matricula']?.toString().trim();
+            final rv = xm['valor']?.toString() ?? '';
+            if (rv.trim().isEmpty) continue;
+            retr.add(HistoricoDetalheRetificacao(
+              quando: rq,
+              usuario: ru,
+              usuarioMatricula:
+                  (rmat != null && rmat.isNotEmpty) ? rmat : null,
+              valor: rv.trim(),
+            ));
+          }
+        }
+        detalhes.add(HistoricoDetalheItem(rotulo: r, valor: v, retificacoes: retr));
       }
     }
     final matRaw = m['usuario_matricula'] ?? m['usuarioMatricula'];
     final matStr = matRaw?.toString().trim();
+    final uidRaw = m['usuario_id'] ?? m['usuarioId'];
+    final uidStr = uidRaw?.toString().trim();
     out.add(
       HistoricoAlteracaoLiminar(
         id: id,
         quando: q,
         usuario: m['usuario']?.toString() ?? '',
         usuarioMatricula: (matStr != null && matStr.isNotEmpty) ? matStr : null,
+        usuarioId: (uidStr != null && uidStr.isNotEmpty) ? uidStr : null,
         campo: m['campo']?.toString() ?? '',
         valorAnterior: m['valor_anterior']?.toString() ?? m['valorAnterior']?.toString() ?? '',
         valorNovo: m['valor_novo']?.toString() ?? m['valorNovo']?.toString() ?? '',
@@ -564,6 +588,8 @@ List<Map<String, dynamic>> historicoToJsonList(List<HistoricoAlteracaoLiminar> l
           'usuario': h.usuario,
           if (h.usuarioMatricula != null && h.usuarioMatricula!.trim().isNotEmpty)
             'usuario_matricula': h.usuarioMatricula!.trim(),
+          if (h.usuarioId != null && h.usuarioId!.trim().isNotEmpty)
+            'usuario_id': h.usuarioId!.trim(),
           'campo': h.campo,
           'valor_anterior': h.valorAnterior,
           'valor_novo': h.valorNovo,
@@ -573,6 +599,18 @@ List<Map<String, dynamic>> historicoToJsonList(List<HistoricoAlteracaoLiminar> l
                 <String, dynamic>{
                   'rotulo': d.rotulo,
                   'valor': d.valor,
+                  if (d.retificacoes.isNotEmpty)
+                    'retificacoes': [
+                      for (final r in d.retificacoes)
+                        <String, dynamic>{
+                          'quando': r.quando.toIso8601String(),
+                          'usuario': r.usuario,
+                          if (r.usuarioMatricula != null &&
+                              r.usuarioMatricula!.trim().isNotEmpty)
+                            'usuario_matricula': r.usuarioMatricula!.trim(),
+                          'valor': r.valor,
+                        },
+                    ],
                 },
             ],
         },

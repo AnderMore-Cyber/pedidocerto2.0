@@ -3076,6 +3076,15 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     return SisLiminarHistoricoTimeline(
       key: ValueKey<Object>(Object.hash(l.id, ordenado.length)),
       eventos: ordenado,
+      liminar: l,
+      repo: widget.repo,
+      usuarioLogado: widget.usuarioLogado,
+      somenteLeitura: widget.somenteLeitura,
+      onDepoisAlteracaoHistorico: () async {
+        await widget.repo.refreshLiminarCache(l.id);
+        if (mounted) setState(() {});
+        widget.onChanged();
+      },
     );
   }
 }

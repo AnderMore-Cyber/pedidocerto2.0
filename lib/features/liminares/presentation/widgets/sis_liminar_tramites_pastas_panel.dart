@@ -795,6 +795,7 @@ class _SisLiminarTramitesPastasPanelState
                                 usuarioNome: _nomeUsuario(),
                                 usuarioMatricula:
                                     widget.usuarioLogado?.matricula?.trim(),
+                                usuarioId: widget.usuarioLogado?.id,
                                 processoRef: _proc[n]!.text,
                                 situacaoProcesso: _sit[n]!.text,
                                 observacao: _obsA[n]!.text,
@@ -858,6 +859,7 @@ class _SisLiminarTramitesPastasPanelState
                                 usuarioNome: _nomeUsuario(),
                                 usuarioMatricula:
                                     widget.usuarioLogado?.matricula?.trim(),
+                                usuarioId: widget.usuarioLogado?.id,
                                 observacao: _obsS[n]!.text,
                               ),
                             );

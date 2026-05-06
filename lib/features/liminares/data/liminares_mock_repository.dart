@@ -14,6 +14,7 @@ import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
+import '../domain/liminar_historico_retificacao.dart';
 import 'sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
@@ -2001,6 +2002,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
             ? dto.usuarioMatricula!.trim()
             : null,
+        usuarioId: dto.usuarioId?.trim().isNotEmpty == true
+            ? dto.usuarioId!.trim()
+            : null,
         campo: 'tramite.pasta.${dto.pastaNumero}.assessor_para_setor',
         valorAnterior: '—',
         valorNovo: destino.visivelTodos
@@ -2086,6 +2090,9 @@ class LiminaresMockRepository implements LiminaresRepository {
         usuarioMatricula: dto.usuarioMatricula?.trim().isNotEmpty == true
             ? dto.usuarioMatricula!.trim()
             : null,
+        usuarioId: dto.usuarioId?.trim().isNotEmpty == true
+            ? dto.usuarioId!.trim()
+            : null,
         campo: 'tramite.pasta.${dto.pastaNumero}.setor_para_assessor',
         valorAnterior: '—',
         valorNovo: 'Setor devolveu ao assessor da pasta com observação.',
@@ -2097,6 +2104,109 @@ class LiminaresMockRepository implements LiminaresRepository {
       ),
     );
     l.situacaoAtual = 'Trâmite · Pasta ${dto.pastaNumero} · aguardando assessor';
+    _syncStatuses();
+    _notify();
+  }
+
+  @override
+  Future<void> retificarHistoricoTramiteDetalhe(
+      RetificarHistoricoTramiteDetalheDto dto) async {
+    final l = getById(dto.liminarId);
+    if (l == null) throw StateError('Liminar não encontrada.');
+    final texto = dto.textoCorrigido.trim();
+    if (texto.isEmpty) {
+      throw StateError('Informe o texto retificado.');
+    }
+    final idxEvento = l.historico.indexWhere((e) => e.id == dto.historicoEventoId);
+    if (idxEvento < 0) throw StateError('Evento de histórico não encontrado.');
+    final ev = l.historico[idxEvento];
+    final rotulo = dto.detalheRotulo.trim();
+    if (!detalheTramitePodeSerRetificado(ev.campo, rotulo)) {
+      throw StateError('Este campo não admite retificação.');
+    }
+    final uidOp = dto.operadorUsuarioId?.trim();
+    final gerente = dto.operadorEhGerenteModuloSisLiminar;
+    final aut = ev.usuarioId?.trim();
+    var ok = gerente;
+    if (!ok &&
+        uidOp != null &&
+        uidOp.isNotEmpty &&
+        aut != null &&
+        aut.isNotEmpty &&
+        uidOp == aut) {
+      ok = true;
+    }
+    if (!ok && (aut == null || aut.isEmpty)) {
+      final a = ev.usuario.trim().toLowerCase();
+      final b = dto.operadorNome.trim().toLowerCase();
+      if (a.isNotEmpty && a == b) ok = true;
+    }
+    if (!ok) {
+      throw StateError(
+        'Somente quem registrou o trâmite ou um gerente do módulo SisLiminar pode retificar.',
+      );
+    }
+    final agora = DateTime.now().toUtc();
+    final nx = <HistoricoDetalheItem>[];
+    var achou = false;
+    for (final d in ev.detalhes) {
+      if (d.rotulo.trim() == rotulo) {
+        achou = true;
+        nx.add(HistoricoDetalheItem(
+          rotulo: d.rotulo,
+          valor: d.valor,
+          retificacoes: [
+            ...d.retificacoes,
+            HistoricoDetalheRetificacao(
+              quando: agora,
+              usuario: dto.operadorNome.trim(),
+              usuarioMatricula:
+                  dto.operadorMatricula?.trim().isNotEmpty == true
+                      ? dto.operadorMatricula!.trim()
+                      : null,
+              valor: texto,
+            ),
+          ],
+        ));
+      } else {
+        nx.add(d);
+      }
+    }
+    if (!achou) throw StateError('Detalhe não encontrado no evento.');
+    final novoEv = HistoricoAlteracaoLiminar(
+      id: ev.id,
+      quando: ev.quando,
+      usuario: ev.usuario,
+      usuarioMatricula: ev.usuarioMatricula,
+      usuarioId: ev.usuarioId,
+      campo: ev.campo,
+      valorAnterior: ev.valorAnterior,
+      valorNovo: ev.valorNovo,
+      detalhes: nx,
+    );
+    final syncFluxo = eventoTramiteEhUltimoDoTipoNaPasta(l, ev);
+    l.historico[idxEvento] = novoEv;
+
+    final m = RegExp(
+      r'^tramite\.pasta\.(\d+)\.(assessor_para_setor|setor_para_assessor)$',
+    ).firstMatch(ev.campo);
+    if (m != null && syncFluxo) {
+      final n = int.parse(m.group(1)!);
+      final tipo = m.group(2)!;
+      final trilha = _mockTrilhaPorNumero(l, n);
+      if (trilha != null) {
+        if (tipo == 'assessor_para_setor') {
+          if (rotulo == 'Situação do processo') {
+            trilha.tramiteSituacaoProcesso = texto;
+          } else if (rotulo == 'Observação (assessor)') {
+            trilha.tramiteObservacaoAssessor = texto;
+          }
+        } else if (tipo == 'setor_para_assessor' &&
+            rotulo == 'Observação (setor)') {
+          trilha.tramiteObservacaoSetor = texto;
+        }
+      }
+    }
     _syncStatuses();
     _notify();
   }
