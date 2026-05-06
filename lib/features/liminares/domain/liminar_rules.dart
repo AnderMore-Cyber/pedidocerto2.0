@@ -95,28 +95,56 @@ bool _todasPastasComCumprimentoInformado(Liminar l) {
   return true;
 }
 
+int _quantidadePastasSituacaoEmCumprimento(Liminar l) {
+  var n = 0;
+  for (final t in l.fluxoPastas) {
+    if (t.situacaoCumprimento == SituacaoGeralLiminar.emCumprimento) n++;
+  }
+  return n;
+}
+
 /// Status para lista e ficha: **Cumprida** só quando todas as pastas citadas tiverem
 /// [LiminarTrilhaPasta.situacaoCumprimento] == [SituacaoGeralLiminar.cumprido].
 /// Com protocolo global ou [StatusLiminar.cumprida] nos dados, mas pastas pendentes,
 /// exibe **Em cumprimento** (ou **Atrasada** se o prazo judicial tiver vencido).
+///
+/// Quando há **uma única pasta** citada em [SituacaoGeralLiminar.emCumprimento], o status
+/// não deve ser **Atrasada** só pelo prazo vencido — permanece **Em cumprimento**.
+/// Com **várias pastas** citadas e **exatamente uma** em [SituacaoGeralLiminar.emCumprimento],
+/// exibe **Em cumprimento parcial**.
 StatusLiminar statusParaExibicao(Liminar l, DateTime agora) {
-  if (l.fluxoPastas.isNotEmpty) {
-    if (!_todasPastasComCumprimentoInformado(l)) {
-      final base = calcularStatusAutomatico(l, agora);
-      if (base == StatusLiminar.cumprida) {
-        final pf = l.prazoFinal;
-        if (pf != null) {
-          final fimDia = DateTime(pf.year, pf.month, pf.day);
-          final hoje = DateTime(agora.year, agora.month, agora.day);
-          if (hoje.isAfter(fimDia)) return StatusLiminar.atrasada;
-        }
-        return StatusLiminar.emCumprimento;
-      }
-      return base;
-    }
+  if (l.fluxoPastas.isEmpty) {
+    return calcularStatusAutomatico(l, agora);
+  }
+  if (_todasPastasComCumprimentoInformado(l)) {
     return StatusLiminar.cumprida;
   }
-  return calcularStatusAutomatico(l, agora);
+
+  final nCited = l.fluxoPastas.length;
+  final nEm = _quantidadePastasSituacaoEmCumprimento(l);
+
+  if (nCited > 1 && nEm == 1) {
+    return StatusLiminar.emCumprimentoParcial;
+  }
+
+  if (nCited == 1 && nEm == 1) {
+    final base = calcularStatusAutomatico(l, agora);
+    if (base == StatusLiminar.cumprida) return StatusLiminar.cumprida;
+    if (base == StatusLiminar.atrasada) return StatusLiminar.emCumprimento;
+    return base;
+  }
+
+  final base = calcularStatusAutomatico(l, agora);
+  if (base == StatusLiminar.cumprida) {
+    final pf = l.prazoFinal;
+    if (pf != null) {
+      final fimDia = DateTime(pf.year, pf.month, pf.day);
+      final hoje = DateTime(agora.year, agora.month, agora.day);
+      if (hoje.isAfter(fimDia)) return StatusLiminar.atrasada;
+    }
+    return StatusLiminar.emCumprimento;
+  }
+  return base;
 }
 
 /// Semáforo visual pelo tempo até o **fim do dia** do prazo final (alinhado ao dashboard).

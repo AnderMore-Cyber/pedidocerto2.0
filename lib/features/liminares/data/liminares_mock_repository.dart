@@ -2529,7 +2529,8 @@ List<Liminar> _seedLiminares() {
 
   SituacaoGeralLiminar situacaoGeralDeStatus(StatusLiminar st) {
     if (st == StatusLiminar.cumprida) return SituacaoGeralLiminar.cumprido;
-    if (st == StatusLiminar.emCumprimento) {
+    if (st == StatusLiminar.emCumprimento ||
+        st == StatusLiminar.emCumprimentoParcial) {
       return SituacaoGeralLiminar.emCumprimento;
     }
     return SituacaoGeralLiminar.naoCumprido;

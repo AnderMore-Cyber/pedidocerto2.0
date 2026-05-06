@@ -98,6 +98,7 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
           aCumprir++;
           break;
         case StatusLiminar.emCumprimento:
+        case StatusLiminar.emCumprimentoParcial:
           emCumprimento++;
           break;
         case StatusLiminar.cumprida:

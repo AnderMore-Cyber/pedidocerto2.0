@@ -469,7 +469,10 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                   statusExLocal.labelPt,
                                   statusExLocal == StatusLiminar.atrasada
                                       ? Colors.red
-                                      : Colors.blue,
+                                      : statusExLocal ==
+                                              StatusLiminar.emCumprimentoParcial
+                                          ? Colors.deepOrange
+                                          : Colors.blue,
                                 ),
                                 if (l.cumprimentoParcial)
                                   _badge('Cumprida parcialmente',

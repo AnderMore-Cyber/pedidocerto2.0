@@ -590,6 +590,7 @@ Widget _kpiCardModerno(
 Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
   final ordem = [
     StatusLiminar.atrasada,
+    StatusLiminar.emCumprimentoParcial,
     StatusLiminar.emCumprimento,
     StatusLiminar.aCumprir,
     StatusLiminar.aguardandoManifestacao,
@@ -602,6 +603,7 @@ Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
   final nf = NumberFormat('#0.0', 'pt_BR');
   Color cor(StatusLiminar s) => switch (s) {
         StatusLiminar.atrasada => const Color(0xFFC62828),
+        StatusLiminar.emCumprimentoParcial => const Color(0xFFEF6C00),
         StatusLiminar.emCumprimento => const Color(0xFF1565C0),
         StatusLiminar.aCumprir => _dashAccentBlue,
         StatusLiminar.aguardandoManifestacao => SisLiminarTheme.purple,
@@ -927,6 +929,7 @@ Widget _cartaoSlaEValoresCausa(
 
   const ordemAberto = [
     StatusLiminar.atrasada,
+    StatusLiminar.emCumprimentoParcial,
     StatusLiminar.emCumprimento,
     StatusLiminar.aCumprir,
     StatusLiminar.aguardandoManifestacao,
@@ -934,6 +937,7 @@ Widget _cartaoSlaEValoresCausa(
 
   Color corStatus(StatusLiminar s) => switch (s) {
         StatusLiminar.atrasada => const Color(0xFFC62828),
+        StatusLiminar.emCumprimentoParcial => const Color(0xFFEF6C00),
         StatusLiminar.emCumprimento => const Color(0xFF1565C0),
         StatusLiminar.aCumprir => _dashAccentBlue,
         StatusLiminar.aguardandoManifestacao => SisLiminarTheme.purple,

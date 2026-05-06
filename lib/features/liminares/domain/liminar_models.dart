@@ -10,6 +10,7 @@ import 'liminar_fluxo_pasta.dart';
 enum StatusLiminar {
   aCumprir('A_CUMPRIR', 'A cumprir'),
   emCumprimento('EM_CUMPRIMENTO', 'Em cumprimento'),
+  emCumprimentoParcial('EM_CUMPRIMENTO_PARCIAL', 'Em cumprimento parcial'),
   cumprida('CUMPRIDA', 'Cumprida'),
   atrasada('ATRASADA', 'Atrasada'),
   aguardandoManifestacao('AGUARDANDO_MANIFESTACAO', 'Aguard. manifestação');

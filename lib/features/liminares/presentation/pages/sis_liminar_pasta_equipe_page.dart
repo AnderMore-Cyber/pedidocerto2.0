@@ -136,6 +136,16 @@ String _resumoObjetoLiminar(Liminar l) {
       bordaCartao: Colors.deepPurple.shade200,
     );
   }
+  if (st == StatusLiminar.emCumprimentoParcial) {
+    return (
+      tituloStatus: 'Em cumprimento parcial',
+      iconeStatus: Icons.sync_disabled_rounded,
+      faixaBg: Colors.orange.shade100,
+      faixaFg: Colors.orange.shade900,
+      corpoBg: Colors.orange.shade50.withValues(alpha: 0.72),
+      bordaCartao: Colors.orange.shade200,
+    );
+  }
   if (st == StatusLiminar.atrasada) {
     return (
       tituloStatus: 'Atrasada',
@@ -1146,6 +1156,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               nCump++;
               break;
             case StatusLiminar.emCumprimento:
+            case StatusLiminar.emCumprimentoParcial:
               nEm++;
               break;
             case StatusLiminar.aguardandoManifestacao:

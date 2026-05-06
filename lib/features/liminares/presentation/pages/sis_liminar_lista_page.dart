@@ -442,6 +442,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         return const Color(0xFFDC2626);
       case StatusLiminar.emCumprimento:
         return const Color(0xFF2563EB);
+      case StatusLiminar.emCumprimentoParcial:
+        return const Color(0xFFE65100);
       case StatusLiminar.aguardandoManifestacao:
         return const Color(0xFF7C3AED);
       case StatusLiminar.aCumprir:
