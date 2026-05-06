@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../modules/sistema/modulo_sistema.dart';
+import '../../modules/sistema/models/portal_modulo_manutencao_model.dart';
+import '../../modules/sistema/repositories/portal_modulo_manutencao_repository.dart';
+import '../../modules/sistema/portal_modulo_manutencao_texto.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
 import '../modulos_ses/gestao_pessoas_ses_screen.dart';
 import '../gestao_projetos/gestao_projetos_ses_screen.dart';
@@ -44,6 +47,8 @@ class PortalModulosScreen extends StatefulWidget {
 
 class _PortalModulosScreenState extends State<PortalModulosScreen> {
   final _repo = UsuarioRepository();
+  final _manutencaoRepo = PortalModuloManutencaoRepository();
+  Map<String, PortalModuloManutencaoModel> _manutencaoPorModulo = {};
   ({int sigmaH, int projetos, int juridica, int pessoas, int fluxos})?
       _resumoSolicitacoes;
   final GlobalKey<AniversariantesMesCalendarCardState> _anivCalKey =
@@ -62,6 +67,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _carregarResumoNotificacoesAdmin();
+      _carregarManutencaoPortal();
     });
   }
 
@@ -108,6 +114,44 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     if (u.adminModuloJuridica) n += r.juridica;
     if (u.adminModuloPessoas) n += r.pessoas;
     return n;
+  }
+
+  Future<void> _carregarManutencaoPortal() async {
+    try {
+      final m = await _manutencaoRepo.mapa();
+      if (mounted) setState(() => _manutencaoPorModulo = m);
+    } catch (_) {
+      if (mounted) setState(() => _manutencaoPorModulo = {});
+    }
+  }
+
+  PortalModuloManutencaoModel? _manutencaoRow(String id) =>
+      _manutencaoPorModulo[id];
+
+  bool get _ehAdminGlobal => widget.usuarioLogado?.isAdministrador == true;
+
+  bool _moduloIndisponivel(String id) =>
+      _manutencaoRow(id)?.indisponivel == true;
+
+  void _mostrarDialogManutencao(
+    BuildContext context,
+    PortalModuloManutencaoModel m,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ModuloSistema.titulo(m.moduloId)),
+        content: SingleChildScrollView(
+          child: Text(PortalModuloManutencaoTexto.detalheCompleto(m)),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _carregarResumoNotificacoesAdmin() async {
@@ -370,6 +414,14 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
 
     if (!ModuloSistema.modulosSolicitaveisCadastro.contains(id)) return;
 
+    if (!_ehAdminGlobal && _moduloIndisponivel(id)) {
+      final m = _manutencaoRow(id);
+      if (m != null && context.mounted) {
+        _mostrarDialogManutencao(context, m);
+      }
+      return;
+    }
+
     if (u.temAcessoModulo(id)) {
       if (id == ModuloSistema.sigmaH) {
         _abrirSigma(context);
@@ -499,6 +551,7 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
     final cal = _anivCalKey.currentState;
     await Future.wait<void>([
       _carregarResumoNotificacoesAdmin(),
+      _carregarManutencaoPortal(),
       if (cal != null) cal.recarregar(),
     ]);
   }
@@ -611,8 +664,20 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
         final ribbon =
             liberado && id == ModuloSistema.juridicaSes ? 'ACESSO FREQUENTE' : null;
 
-        final tituloExibir =
-            id == ModuloSistema.fluxoIsometrico ? 'Fluxo Isométrico' : portalTituloModuloPainel(id);
+        final tituloExibir = id == ModuloSistema.fluxoIsometrico
+            ? 'Fluxo Isométrico'
+            : portalTituloModuloPainel(id);
+
+        final man = _manutencaoRow(id);
+        final indisp = man?.indisponivel == true;
+        final modo = !_ehAdminGlobal && indisp
+            ? PortalModuloCardManutencao.bloqueadoUsuario
+            : (_ehAdminGlobal && indisp
+                ? PortalModuloCardManutencao.adminComAviso
+                : PortalModuloCardManutencao.nenhum);
+        final textoManut = indisp && man != null
+            ? PortalModuloManutencaoTexto.linhaResumoCard(man)
+            : null;
 
         blocos.add(
           SizedBox(
@@ -623,8 +688,14 @@ class _PortalModulosScreenState extends State<PortalModulosScreen> {
               icon: ModuloSistema.icone(id),
               corAcento: portalCorAcentoModulo(id),
               ribbonLabel: ribbon,
+              modoManutencaoPortal: modo,
+              textoManutencao: textoManut,
               onTap: () {
                 fecharDrawer();
+                if (!_ehAdminGlobal && indisp && man != null) {
+                  _mostrarDialogManutencao(context, man);
+                  return;
+                }
                 _onTapModulo(context, id);
               },
             ),

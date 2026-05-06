@@ -526,6 +526,13 @@ Color portalCorAcentoModulo(String moduloId) {
   }
 }
 
+/// Estado de manutenção exibido no cartão do portal.
+enum PortalModuloCardManutencao {
+  nenhum,
+  bloqueadoUsuario,
+  adminComAviso,
+}
+
 /// Cartão com destaque hover (desktop) igual ao mock.
 class PortalDashboardModuloCard extends StatefulWidget {
   const PortalDashboardModuloCard({
@@ -536,6 +543,8 @@ class PortalDashboardModuloCard extends StatefulWidget {
     required this.corAcento,
     required this.ribbonLabel,
     required this.onTap,
+    this.modoManutencaoPortal = PortalModuloCardManutencao.nenhum,
+    this.textoManutencao,
   });
 
   final String titulo;
@@ -544,6 +553,8 @@ class PortalDashboardModuloCard extends StatefulWidget {
   final Color corAcento;
   final String? ribbonLabel;
   final VoidCallback onTap;
+  final PortalModuloCardManutencao modoManutencaoPortal;
+  final String? textoManutencao;
 
   @override
   State<PortalDashboardModuloCard> createState() =>
@@ -559,115 +570,185 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
 
   @override
   Widget build(BuildContext context) {
-    final h = _hover;
-    final bordaDestaque = widget.corAcento
+    final bloqueado = widget.modoManutencaoPortal ==
+        PortalModuloCardManutencao.bloqueadoUsuario;
+    final avisoAdmin = widget.modoManutencaoPortal ==
+        PortalModuloCardManutencao.adminComAviso;
+    final h = _hover && !bloqueado;
+    final corBase = bloqueado ? Colors.grey.shade600 : widget.corAcento;
+    final bordaDestaque = corBase
         .withValues(alpha: h ? 1 : (widget.ribbonLabel != null ? 0.55 : 0.12));
     final double borWidth = h ? 2.2 : (widget.ribbonLabel != null ? 1.85 : 1.0);
     final iconSolidBg = h;
-    final titleColor =
-        h ? widget.corAcento : PortalInstitucionalTheme.textPrimary;
+    final titleColor = bloqueado
+        ? Colors.grey.shade700
+        : (h ? widget.corAcento : PortalInstitucionalTheme.textPrimary);
 
     return MouseRegion(
       onEnter: (_) => _hoverIn(true),
       onExit: (_) => _hoverIn(false),
-      cursor: SystemMouseCursors.click,
-      child: Material(
-        color: Colors.white,
-        elevation: h ? 4 : 0,
-        shadowColor: Colors.black26,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: widget.onTap,
+      cursor: bloqueado
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
+      child: Opacity(
+        opacity: bloqueado ? 0.92 : 1,
+        child: Material(
+          color: Colors.white,
+          elevation: h ? 4 : 0,
+          shadowColor: Colors.black26,
           borderRadius: BorderRadius.circular(16),
-          child: Ink(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: bordaDestaque, width: borWidth),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: h ? 0.12 : 0.045),
-                  blurRadius: h ? 22 : 14,
-                  offset: Offset(0, h ? 12 : 6),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 20, 16, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              width: 48,
-                              height: 48,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(16),
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: bordaDestaque, width: borWidth),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: h ? 0.12 : 0.045),
+                    blurRadius: h ? 22 : 14,
+                    offset: Offset(0, h ? 12 : 6),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(15),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 20, 16, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (avisoAdmin) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
-                                color: iconSolidBg
-                                    ? widget.corAcento
-                                    : widget.corAcento.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(12),
+                                color: const Color(0xFFFFF7ED),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.5),
+                                ),
                               ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                widget.icon,
-                                size: 26,
-                                color: iconSolidBg
-                                    ? Colors.white
-                                    : widget.corAcento,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: Row(
                                 children: [
-                                  Text(
-                                    widget.titulo,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 16,
-                                      letterSpacing: -0.25,
-                                      color: titleColor,
-                                      height: 1.25,
+                                  Icon(Icons.engineering_outlined,
+                                      size: 18,
+                                      color: Colors.orange.shade800),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Em manutenção para demais usuários — você (admin global) mantém acesso.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        height: 1.3,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.orange.shade900,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    widget.descricao,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      height: 1.45,
-                                      color: Colors.grey.shade600,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
                             ),
+                            const SizedBox(height: 14),
                           ],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Acessar sistema →',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 13,
-                            color: widget.corAcento
-                                .withValues(alpha: h ? 1 : 0.92),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: iconSolidBg
+                                      ? corBase
+                                      : corBase.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  bloqueado
+                                      ? Icons.construction_outlined
+                                      : widget.icon,
+                                  size: 26,
+                                  color: iconSolidBg ? Colors.white : corBase,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget.titulo,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 16,
+                                        letterSpacing: -0.25,
+                                        color: titleColor,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      widget.descricao,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.45,
+                                        color: Colors.grey.shade600,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          if (bloqueado &&
+                              (widget.textoManutencao ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF2F2),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFEF4444)
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                widget.textoManutencao!.trim(),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.red.shade900,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          Text(
+                            bloqueado
+                                ? 'Indisponível — toque para detalhes'
+                                : 'Acessar sistema →',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                              color: corBase.withValues(alpha: h ? 1 : 0.92),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                   if ((widget.ribbonLabel ?? '').isNotEmpty)
                     Positioned(
                       top: 12,
@@ -713,6 +794,7 @@ class _PortalDashboardModuloCardState extends State<PortalDashboardModuloCard> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

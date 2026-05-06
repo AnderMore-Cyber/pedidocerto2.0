@@ -16,6 +16,13 @@ class AreaAdministradoresScreen extends StatelessWidget {
 
   static const _gestao = <_AdminTileData>[
     _AdminTileData(
+      id: 'modulos-manutencao',
+      titulo: 'Módulos em manutenção',
+      subtitulo:
+          'Indisponibilizar acesso no portal (exceto administrador global)',
+      icon: Icons.toggle_off_outlined,
+    ),
+    _AdminTileData(
       id: 'mensagem-global',
       titulo: 'Mensagem global',
       subtitulo:

@@ -40,6 +40,7 @@ import '../renem/renem_screen.dart';
 import '../unidades/unidades_hospitalares_screen.dart';
 import '../blocos_hospitalares/blocos_hospitalares_screen.dart';
 import '../admin/api_usuarios_screen.dart';
+import '../admin/admin_modulos_manutencao_screen.dart';
 import '../admin/admin_mensagem_global_screen.dart';
 import '../admin/aprovacao_modulos_hub_screen.dart';
 import '../admin/area_administradores_screen.dart';
@@ -164,6 +165,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   static const _rotasAreaAdmin = <String>{
     'usuarios',
     'mensagem-global',
+    'modulos-manutencao',
     'aprova-modulos-ses',
     'duplicados',
     'gabinete-unidades',
@@ -1144,6 +1146,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onBack: _voltarDoHubAdministradores,
           onAbrirFuncao: _navigateToFromAdminHub,
         );
+      case 'modulos-manutencao':
+        return AdminModulosManutencaoScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'mensagem-global':
         return AdminMensagemGlobalScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'aprova-modulos-ses':
@@ -1228,6 +1232,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           onBack: _voltarDoHubAdministradores,
           onAbrirFuncao: _navigateToFromAdminHub,
         );
+      case 'modulos-manutencao':
+        return AdminModulosManutencaoScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'mensagem-global':
         return AdminMensagemGlobalScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'aprova-modulos-ses':
