@@ -31,6 +31,7 @@ import 'theme/pedido_certo_theme.dart';
 import 'widgets/constrained_content.dart';
 import 'widgets/aprovar_usuario_cadastro_dialog.dart';
 import 'widgets/app_update_floating_prompt.dart';
+import 'widgets/sistema_aviso_global_layer.dart';
 import 'app_navigator.dart';
 
 /// True quando o usuário entrou pelo link "Redefinir senha" do e-mail (web).
@@ -148,6 +149,7 @@ class PedidoCertoApp extends StatelessWidget {
                 children: [
                   child ?? const SizedBox.shrink(),
                   const AppUpdateFloatingPrompt(),
+                  const SistemaAvisoGlobalLayer(),
                 ],
               ),
             ),

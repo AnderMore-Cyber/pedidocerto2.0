@@ -16,6 +16,13 @@ class AreaAdministradoresScreen extends StatelessWidget {
 
   static const _gestao = <_AdminTileData>[
     _AdminTileData(
+      id: 'mensagem-global',
+      titulo: 'Mensagem global',
+      subtitulo:
+          'Aviso central (deploy, Ctrl+F5): aparece para todos ao abrir ou em uso',
+      icon: Icons.campaign_outlined,
+    ),
+    _AdminTileData(
       id: 'usuarios',
       titulo: 'Usuários do sistema',
       subtitulo: 'Listagem, filtros, aprovação de cadastro e perfis',
