@@ -99,7 +99,7 @@ void main() {
       final l = mk(
         fluxoPastas: [
           LiminarTrilhaPasta(
-            pasta: PastaAssessoramento.pasta1,
+            pasta: PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1),
             situacaoCumprimento: SituacaoGeralLiminar.emCumprimento,
           ),
         ],
@@ -114,11 +114,11 @@ void main() {
       final l = mk(
         fluxoPastas: [
           LiminarTrilhaPasta(
-            pasta: PastaAssessoramento.pasta1,
+            pasta: PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1),
             situacaoCumprimento: SituacaoGeralLiminar.emCumprimento,
           ),
           LiminarTrilhaPasta(
-            pasta: PastaAssessoramento.pasta2,
+            pasta: PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta2),
             situacaoCumprimento: SituacaoGeralLiminar.naoCumprido,
           ),
         ],

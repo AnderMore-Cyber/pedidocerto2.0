@@ -235,6 +235,16 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   bool get _ehAdmin => widget.usuarioLogado?.isAdministrador ?? false;
 
+  /// Admin global ou admin de módulo SES: menu ⋮ em outro usuário (sync Auth, editar cadastro, módulos).
+  bool get _podeMenuGestaoUsuarioAlheio {
+    final u = widget.usuarioLogado;
+    if (u == null) return false;
+    if (u.isAdministrador) return true;
+    return u.adminModuloProjetos ||
+        u.adminModuloJuridica ||
+        u.adminModuloPessoas;
+  }
+
   String? _backgroundPath;
   Timer? _timerAcessosDashboard;
   Timer? _timerTotaisDashboard;
@@ -769,6 +779,88 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     } finally {
       if (mounted) {
         setState(() => _usuariosLiberandoModulos.remove(id));
+      }
+    }
+  }
+
+  Future<void> _abrirEdicaoCadastroOutroUsuario(UsuarioModel u) async {
+    final id = u.id?.trim();
+    if (id == null || id.isEmpty) return;
+    final nav = _contentNavigator ?? Navigator.of(context);
+    await nav.push<void>(
+      MaterialPageRoute<void>(
+        builder: (ctx) => AtualizarDadosScreen(
+          podeAcessarPainel: true,
+          editingUserId: id,
+          onIrParaPainel: () => Navigator.of(ctx).pop(),
+          onSair: widget.onSair,
+          onPerfilAtualizado: () {
+            widget.onPerfilAtualizado?.call();
+            Navigator.of(ctx).pop();
+          },
+        ),
+      ),
+    );
+    if (mounted) await _carregar();
+  }
+
+  Future<void> _sincronizarEmailAuthComCadastro(UsuarioModel u) async {
+    final id = u.id?.trim();
+    final email = (u.email ?? '').trim();
+    if (id == null || id.isEmpty) return;
+    if (email.isEmpty || !email.contains('@')) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'O cadastro não tem e-mail válido. Edite o usuário e informe o e-mail antes.',
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sincronizar e-mail no login'),
+        content: Text(
+          'Atualizar Authentication para usar o mesmo e-mail do cadastro?\n\n'
+          '$email\n\nO ID da conta (UUID) não será alterado.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sincronizar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repository.adminSincronizarEmailLoginAuth(id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('E-mail de login atualizado para $email.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Falha ao sincronizar Auth: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 12),
+          ),
+        );
       }
     }
   }
@@ -1869,7 +1961,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         textStyle: const TextStyle(fontSize: 12.5),
                       ),
                     ),
-            ] else if (_ehAdmin &&
+            ] else if (_podeMenuGestaoUsuarioAlheio &&
                 u.id != null &&
                 u.id!.isNotEmpty &&
                 u.id != widget.usuarioLogado?.id) ...[
@@ -1899,9 +1991,21 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       unawaited(_confirmarReativarAcesso(u));
                     } else if (v == 'liberar-modulo') {
                       unawaited(_liberarAcessoModuloDireto(u));
+                    } else if (v == 'editar-cadastro') {
+                      unawaited(_abrirEdicaoCadastroOutroUsuario(u));
+                    } else if (v == 'sync-email-auth') {
+                      unawaited(_sincronizarEmailAuthComCadastro(u));
                     }
                   },
                   itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'editar-cadastro',
+                      child: Text('Editar cadastro completo'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'sync-email-auth',
+                      child: Text('Sincronizar e-mail no login (Auth)'),
+                    ),
                     const PopupMenuItem(
                       value: 'liberar-modulo',
                       child: Text('Liberar acesso a módulo'),

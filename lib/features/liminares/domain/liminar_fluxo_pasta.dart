@@ -106,7 +106,7 @@ class LiminarTrilhaPasta {
     return retorno != null && retorno.isAfter(envio);
   }
 
-  final PastaAssessoramento pasta;
+  final PastaAssessoramentoRef pasta;
 
   /// Alerta «Pasta N» gerado no cadastro / distribuição automática.
   DateTime? alertaGeradoEm;
@@ -289,12 +289,16 @@ enum AcaoOperacionalTrilhaPasta {
   vagaManifestarCumprimentoParcialSetor,
 }
 
-bool pastaComFluxoOperacionalSaf(PastaAssessoramento p) => p == PastaAssessoramento.pasta1;
+bool pastaComFluxoOperacionalSaf(PastaAssessoramentoRef p) =>
+    p.enumValueOrNull == PastaAssessoramento.pasta1;
 
-bool pastaComFluxoOperacionalVagaSus(PastaAssessoramento p) =>
-    p == PastaAssessoramento.pasta2 ||
-    p == PastaAssessoramento.pasta3 ||
-    p == PastaAssessoramento.pasta4;
+bool pastaComFluxoOperacionalVagaSus(PastaAssessoramentoRef p) {
+  final e = p.enumValueOrNull;
+  if (e == null) return false;
+  return e == PastaAssessoramento.pasta2 ||
+      e == PastaAssessoramento.pasta3 ||
+      e == PastaAssessoramento.pasta4;
+}
 
 bool usuarioPodeRegistrarOperacaoNaTrilha({
   required LiminarTrilhaPasta trilha,
@@ -638,11 +642,11 @@ AlertaLiminar liminarAlertaInformouAssessorPastaInMemory({
 
 /// Uma trilha por pasta efetivamente citada no cadastro.
 List<LiminarTrilhaPasta> trilhasIniciaisParaPastas(
-  Set<PastaAssessoramento> pastas,
+  Set<PastaAssessoramentoRef> pastas,
   DateTime referencia,
 ) {
-  final ordenadas = List<PastaAssessoramento>.from(PastaAssessoramento.values)
-    ..removeWhere((p) => !pastas.contains(p));
+  final ordenadas = pastas.toList()
+    ..sort((a, b) => a.numero.compareTo(b.numero));
   return [
     for (final p in ordenadas)
       LiminarTrilhaPasta(
@@ -656,12 +660,12 @@ List<LiminarTrilhaPasta> trilhasIniciaisParaPastas(
 /// Após editar o cadastro, mantém trilhas das pastas ainda citadas e cria trilhas novas para pastas incluídas.
 List<LiminarTrilhaPasta> mergeTrilhasAposEdicaoCadastro({
   required List<LiminarTrilhaPasta> atuais,
-  required Set<PastaAssessoramento> pastasDesejadas,
+  required Set<PastaAssessoramentoRef> pastasDesejadas,
   required DateTime referenciaNovaPasta,
 }) {
   final byNum = {for (final t in atuais) t.pasta.numero: t};
-  final ordenadas = List<PastaAssessoramento>.from(PastaAssessoramento.values)
-    ..removeWhere((p) => !pastasDesejadas.contains(p));
+  final ordenadas = pastasDesejadas.toList()
+    ..sort((a, b) => a.numero.compareTo(b.numero));
   return [
     for (final p in ordenadas)
       if (byNum[p.numero] != null)
@@ -788,7 +792,7 @@ String textoResumoCumprimentoPastas(List<LiminarTrilhaPasta> trilhas) {
 }
 
 /// Destaque na lista da pasta (assessor): distribuição nova ou trâmite aguardando o assessor.
-bool liminarEmDestaqueAtencaoAssessorNaPasta(Liminar l, PastaAssessoramento pasta) {
+bool liminarEmDestaqueAtencaoAssessorNaPasta(Liminar l, PastaAssessoramentoRef pasta) {
   LiminarTrilhaPasta? trilha;
   for (final t in l.fluxoPastas) {
     if (t.pasta == pasta) {

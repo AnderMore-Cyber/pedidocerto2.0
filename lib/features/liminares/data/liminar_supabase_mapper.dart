@@ -93,7 +93,7 @@ LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
     categoria: row['categoria']?.toString(),
     ativo: row['ativo'] == true,
     sortOrder: so is int ? so : int.tryParse(so?.toString() ?? '') ?? 0,
-    assessoramentoPasta: (pasta != null && pasta >= 1 && pasta <= 5) ? pasta : null,
+    assessoramentoPasta: (pasta != null && pasta >= 1 && pasta <= 99) ? pasta : null,
     assessoresPastaUsuarioIds: ass,
     responsaveisSetorUsuarioIds: resp,
     assessorPastaContatoNome: (arn == null || arn.isEmpty) ? null : arn,
@@ -116,12 +116,18 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
     final m = Map<String, dynamic>.from(e);
     final pn = m['pasta'];
     final n = pn is int ? pn : int.tryParse(pn?.toString() ?? '');
-    PastaAssessoramento? pasta;
-    if (n != null) {
-      for (final p in PastaAssessoramento.values) {
-        if (p.numero == n) {
-          pasta = p;
-          break;
+    PastaAssessoramentoRef? pasta;
+    if (n != null && n >= 1) {
+      pasta = LiminarPastasCatalog.refPorNumero(n);
+      if (pasta == null) {
+        final tt = m['pasta_titulo']?.toString().trim() ?? '';
+        final ss = m['pasta_sigla']?.toString().trim() ?? '';
+        if (tt.isNotEmpty) {
+          pasta = PastaAssessoramentoRef.extra(
+            numero: n,
+            titulo: tt,
+            sigla: ss.isEmpty ? '—' : ss,
+          );
         }
       }
     }
@@ -275,6 +281,10 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
     for (final t in list)
       <String, dynamic>{
         'pasta': t.pasta.numero,
+        if (t.pasta.enumValueOrNull == null) ...{
+          'pasta_titulo': t.pasta.tituloAmigavel,
+          'pasta_sigla': t.pasta.marcaDaguaAssessoramento,
+        },
         'alerta_gerado_em': t.alertaGeradoEm?.toUtc().toIso8601String(),
         'assessor_visualizou_em': t.assessorVisualizouEm?.toUtc().toIso8601String(),
         'encaminhou_ao_setor_em': t.encaminhouAoSetorEm?.toUtc().toIso8601String(),

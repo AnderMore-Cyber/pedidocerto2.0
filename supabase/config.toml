@@ -377,6 +377,10 @@ verify_jwt = false
 [functions.password-reset-campos]
 verify_jwt = false
 
+# Sincroniza auth.users.email com public.usuarios.email (admin + JWT).
+[functions.admin-sincronizar-email-auth]
+verify_jwt = true
+
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 

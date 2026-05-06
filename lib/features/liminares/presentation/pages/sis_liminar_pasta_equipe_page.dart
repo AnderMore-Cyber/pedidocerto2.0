@@ -55,7 +55,7 @@ Widget _chipNaturezaCadastroLiminar(Liminar l) {
   );
 }
 
-LiminarTrilhaPasta? _trilhaPara(Liminar l, PastaAssessoramento pasta) {
+LiminarTrilhaPasta? _trilhaPara(Liminar l, PastaAssessoramentoRef pasta) {
   for (final t in l.fluxoPastas) {
     if (t.pasta == pasta) return t;
   }
@@ -63,7 +63,7 @@ LiminarTrilhaPasta? _trilhaPara(Liminar l, PastaAssessoramento pasta) {
 }
 
 /// Chave estável para agrupar: id do assessor ou buckets especiais.
-String _chaveAgrupamento(Liminar l, PastaAssessoramento pasta) {
+String _chaveAgrupamento(Liminar l, PastaAssessoramentoRef pasta) {
   final t = _trilhaPara(l, pasta);
   if (t == null) return '__sem__';
   if (t.definirAssessorPastaDepois) return '__definir__';
@@ -103,7 +103,7 @@ String _resumoObjetoLiminar(Liminar l) {
 }) _temaVisualCartaoLiminarNaPasta(
   Liminar l,
   DateTime agora,
-  PastaAssessoramento pasta,
+  PastaAssessoramentoRef pasta,
 ) {
   final st = statusParaExibicao(l, agora);
   if (st == StatusLiminar.cumprida) {
@@ -232,7 +232,7 @@ Widget _cartaoLiminarListaPasta({
   required ThemeData theme,
   required Liminar l,
   required DateTime agora,
-  required PastaAssessoramento pasta,
+  required PastaAssessoramentoRef pasta,
   required DateFormat dfData,
   required DateFormat dfDataHora,
   required bool destaqueAssessor,
@@ -548,7 +548,7 @@ _KpiCargaCompetencia _kpisLiminarLista(
 
 List<Liminar> _liminaresDirecionadasAoAssessor(
   List<Liminar> liminares,
-  PastaAssessoramento pasta,
+  PastaAssessoramentoRef pasta,
   String usuarioId,
 ) =>
     liminares.where((l) => _chaveAgrupamento(l, pasta) == usuarioId).toList();
@@ -571,7 +571,7 @@ bool _setorJaEngajadoNaTrilha(LiminarTrilhaPasta t) {
 /// um responsável cadastrado, a fila compartilhada conta para ele.
 List<Liminar> _liminaresNaFilaDoResponsavelSetor(
   List<Liminar> recorte,
-  PastaAssessoramento pasta,
+  PastaAssessoramentoRef pasta,
   String usuarioId,
   LiminarSetor? setorPasta,
 ) {
@@ -671,7 +671,7 @@ Widget _kpiNumerosCompetenciaLeitura(
 /// Esta pasta já registrou cumprimento nesta competência; ainda há outra pasta no fluxo sem cumprimento.
 bool _competenciaPastaCumpridaAguardaOutras(
   Liminar l,
-  PastaAssessoramento pasta,
+  PastaAssessoramentoRef pasta,
 ) {
   if (l.fluxoPastas.isEmpty) return false;
   final t = _trilhaPara(l, pasta);
@@ -690,7 +690,7 @@ bool _competenciaPastaCumpridaAguardaOutras(
 ({DateTime quando, String papelPt, String resumoPt, String? operadorNome})?
     _ultimaMovimentacaoNaPasta(
   Liminar l,
-  PastaAssessoramento pasta,
+  PastaAssessoramentoRef pasta,
 ) {
   LiminarTrilhaPasta? trilha;
   for (final t in l.fluxoPastas) {
@@ -807,7 +807,7 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
   });
 
   final LiminaresRepository repo;
-  final PastaAssessoramento pasta;
+  final PastaAssessoramentoRef pasta;
   final void Function(String liminarId) onAbrirLiminar;
 
   /// Quando verdadeiro, não exibe [Scaffold]/AppBar (conteúdo embutido no [SisLiminarShell]).

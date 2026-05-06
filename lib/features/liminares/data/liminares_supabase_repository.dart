@@ -2511,7 +2511,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (j.isEmpty) {
       throw StateError('Informe a justificativa da transferência.');
     }
-    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 5) {
+    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 99) {
       throw StateError('Pasta de destino inválida.');
     }
     await _reloadLiminarRowIntoCache(liminarId);
@@ -2532,8 +2532,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     }
     final item = itemAtivo;
     final origPasta = pastaAssessoramentoDoItem(item);
-    final destEnum = PastaAssessoramento.values
-        .firstWhere((p) => p.numero == pastaDestinoNumero);
+    final destRef = LiminarPastasCatalog.refPorNumero(pastaDestinoNumero);
+    if (destRef == null) {
+      throw StateError(
+        'Pasta $pastaDestinoNumero não está no catálogo. Cadastre a pasta em Configurações.',
+      );
+    }
     if (origPasta.numero == pastaDestinoNumero) {
       throw StateError('O item já está vinculado a esta pasta.');
     }
@@ -2570,8 +2574,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           detalhes: historicoDetalhesTransferenciaItemCompetencia(
             pastaOrigem: origPasta.numero,
             tituloPastaOrigem: origPasta.tituloAmigavel,
-            pastaDestino: destEnum.numero,
-            tituloPastaDestino: destEnum.tituloAmigavel,
+            pastaDestino: destRef.numero,
+            tituloPastaDestino: destRef.tituloAmigavel,
             itemResumo: novoItem.displayLabel,
             justificativa: j,
           ),
@@ -2592,7 +2596,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       final fb = await _usuarioIdsVisaoAmplaAlertasSisLiminar();
       LiminarTrilhaPasta? trilhaDest;
       for (final t in l.fluxoPastas) {
-        if (t.pasta.numero == destEnum.numero) {
+        if (t.pasta.numero == destRef.numero) {
           trilhaDest = t;
           break;
         }
@@ -2608,7 +2612,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
           : l.nomePaciente.trim();
       final txRows = liminarAlertasTransferenciaCompetenciaItemSupabaseRows(
         liminarId: liminarId,
-        pastaDestino: destEnum,
+        pastaDestino: destRef,
         refIdentificacaoLiminar: refLim,
         nomePaciente: l.nomePaciente,
         itemResumo: novoItem.displayLabel,

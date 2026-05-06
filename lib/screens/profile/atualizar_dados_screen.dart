@@ -947,6 +947,7 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
   Future<void> _salvar() async {
     _erro = null;
     if (!_formKey.currentState!.validate()) return;
+    final emailAnteriorNorm = (_usuario?.email ?? '').trim().toLowerCase();
     setState(() => _saving = true);
     // Salvamento parcial: só nome e e-mail são obrigatórios; demais campos podem ficar em branco
     try {
@@ -1011,6 +1012,26 @@ class _AtualizarDadosScreenState extends State<AtualizarDadosScreen> {
                 : usuario.copyWith(id: _usuario!.id));
         final atualizado = await _repository.updateUsuario(paraSalvar);
         _usuario = atualizado;
+        if (_editandoOutroUsuario) {
+          final emailNovoNorm = _email.text.trim().toLowerCase();
+          if (emailNovoNorm.isNotEmpty && emailNovoNorm != emailAnteriorNorm) {
+            try {
+              await _repository.adminSincronizarEmailLoginAuth(atualizado.id!);
+            } catch (e) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Cadastro salvo, mas o e-mail em Authentication não foi atualizado: $e',
+                    ),
+                    backgroundColor: Colors.deepOrange,
+                    duration: const Duration(seconds: 10),
+                  ),
+                );
+              }
+            }
+          }
+        }
       } else {
         final criadoBase = await _repository.createUsuario(
           usuario.copyWith(fotoPerfilPath: null),

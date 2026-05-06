@@ -114,7 +114,7 @@ class TermometroPastaCumprimento {
     required this.cumpridasIntegralmente,
   });
 
-  final PastaAssessoramento pasta;
+  final PastaAssessoramentoRef pasta;
   final int liminaresComPasta;
   final int cumpridasIntegralmente;
 
@@ -241,7 +241,7 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
   ];
 
   final termosPastas = <TermometroPastaCumprimento>[
-    for (final pasta in PastaAssessoramento.values)
+    for (final pasta in LiminarPastasCatalog.todasOrdenadas())
       () {
         var com = 0;
         var ok = 0;

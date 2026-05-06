@@ -73,7 +73,7 @@ Set<int> pastasVinculoDiretoUsuario(String? usuarioId, List<LiminarSetor> setore
 /// Pode abrir a tela / atalho desta pasta.
 bool usuarioPodeAcessarPastaSisLiminar({
   required UsuarioModel? usuario,
-  required PastaAssessoramento pasta,
+  required PastaAssessoramentoRef pasta,
   required List<LiminarSetor> setores,
   bool? veTodasOverride,
   Set<int>? vinculoPastasOverride,

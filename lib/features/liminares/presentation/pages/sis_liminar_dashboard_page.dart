@@ -19,13 +19,19 @@ import '../sis_liminar_theme.dart';
 const Color _dashAccentBlue = Color(0xFF2563EB);
 
 /// Cor do chip «Pasta n» no cartão de assessoramento (referência visual do mock).
-Color _corChipPasta(PastaAssessoramento pasta) => switch (pasta) {
+Color _corChipPasta(PastaAssessoramentoRef pasta) {
+  final e = pasta.enumValueOrNull;
+  if (e != null) {
+    return switch (e) {
       PastaAssessoramento.pasta1 => const Color(0xFFDC2626),
       PastaAssessoramento.pasta2 => const Color(0xFFEC4899),
       PastaAssessoramento.pasta3 => const Color(0xFF9333EA),
       PastaAssessoramento.pasta4 => const Color(0xFFF97316),
       PastaAssessoramento.pasta5 => const Color(0xFF7C3AED),
     };
+  }
+  return Color(corPrimariaHistoricoPorPastaNumero(pasta.numero));
+}
 
 double _pctCumprimentoIntegralPasta(PastaAssessoramentoKpi k) {
   final n = k.liminaresDistintas;

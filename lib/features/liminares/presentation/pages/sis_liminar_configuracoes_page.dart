@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_pastas_extras_prefs.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
@@ -36,6 +38,7 @@ String _siglaSetorNormalizada(String sigla) {
 }
 
 bool _setorEhReferenciaPastaAssessoramento(LiminarSetor s) {
+  if (s.assessoramentoPasta != null) return true;
   return _kSetoresRefPastasAssessoramento
       .contains(_siglaSetorNormalizada(s.sigla));
 }
@@ -116,11 +119,26 @@ class _SisLiminarConfiguracoesPageState
 
   late Future<_AssessoresSnapshot> _futureAssessores;
   late final TextEditingController _ctrlFiltroAssessores = TextEditingController();
+  List<LiminarPastaExtra> _pastasExtras = [];
 
   @override
   void initState() {
     super.initState();
     _futureAssessores = _carregarAssessoresSnapshot();
+    _carregarPastasExtras();
+  }
+
+  Future<void> _carregarPastasExtras() async {
+    final l = await SisLiminarPastasExtrasPrefs.load();
+    if (!mounted) return;
+    setState(() => _pastasExtras = l);
+    LiminarPastasCatalog.setExtras(l);
+  }
+
+  Future<void> _persistirPastasExtras(List<LiminarPastaExtra> list) async {
+    await SisLiminarPastasExtrasPrefs.save(list);
+    if (!mounted) return;
+    setState(() => _pastasExtras = List.from(LiminarPastasCatalog.extras));
   }
 
   @override
@@ -162,8 +180,8 @@ class _SisLiminarConfiguracoesPageState
     if (setoresFiltrados.isEmpty) {
       _snackAviso(
         context,
-        'Nenhum dos setores de referência (SAF, ATCRUE, HOME CARE, CRIDAC, NAJ) '
-        'está cadastrado. Cadastre em «Gerenciar setores e assessores».',
+        'Nenhum setor elegível: cadastre SAF, ATCRUE, HOME CARE, CRIDAC ou NAJ, '
+        'ou defina «pasta de assessoramento» em um setor em «Gerenciar setores e assessores».',
       );
       return;
     }
@@ -537,6 +555,8 @@ class _SisLiminarConfiguracoesPageState
               children: [
                 _hero(context),
                 const SizedBox(height: 24),
+                _cardPastasAdicionais(context),
+                const SizedBox(height: 24),
                 LayoutBuilder(
                   builder: (context, c) {
                     final wide = c.maxWidth > 900;
@@ -667,13 +687,244 @@ class _SisLiminarConfiguracoesPageState
     );
   }
 
+  Future<void> _confirmarRemoverPastaExtra(
+      BuildContext context, LiminarPastaExtra e) async {
+    final sim = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover pasta'),
+        content: Text(
+          'Remover «${e.titulo}» (Pasta ${e.numero})? Itens já gravados podem '
+          'perder o rótulo desta pasta até você reatribuir.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (sim != true || !context.mounted) return;
+    await _persistirPastasExtras(
+      _pastasExtras.where((x) => x.numero != e.numero).toList(),
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Pasta adicional removida.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _abrirDialogPastaExtra(
+    BuildContext context, {
+    LiminarPastaExtra? existente,
+  }) async {
+    final tituloCtrl = TextEditingController(text: existente?.titulo ?? '');
+    final siglaCtrl = TextEditingController(text: existente?.sigla ?? '');
+
+    final salvar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Text(
+            existente == null
+                ? 'Nova pasta adicional'
+                : 'Editar pasta ${existente.numero}',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  existente == null
+                      ? 'Será usado o próximo número livre a partir de 6.'
+                      : 'O número da pasta não pode ser alterado.',
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF64748B),
+                        height: 1.4,
+                      ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: tituloCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Título da pasta',
+                    hintText: 'Ex.: Novo bloco de itens',
+                    border: OutlineInputBorder(),
+                  ),
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: siglaCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Sigla (opcional)',
+                    hintText: 'Ex.: ABREV',
+                    border: OutlineInputBorder(),
+                  ),
+                  textCapitalization: TextCapitalization.characters,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    final tit = tituloCtrl.text.trim();
+    final sig = siglaCtrl.text.trim();
+    tituloCtrl.dispose();
+    siglaCtrl.dispose();
+
+    if (salvar != true || !context.mounted) return;
+
+    if (tit.isEmpty) {
+      _snackAviso(context, 'Informe o título da pasta.');
+      return;
+    }
+
+    late final List<LiminarPastaExtra> next;
+    if (existente != null) {
+      next = [
+        for (final x in _pastasExtras)
+          if (x.numero == existente.numero)
+            LiminarPastaExtra(numero: x.numero, titulo: tit, sigla: sig)
+          else
+            x,
+      ];
+    } else {
+      final n = LiminarPastasCatalog.proximoNumeroDisponivel();
+      next = [..._pastasExtras, LiminarPastaExtra(numero: n, titulo: tit, sigla: sig)];
+    }
+    await _persistirPastasExtras(next);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            existente == null ? 'Pasta adicional criada.' : 'Pasta atualizada.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _cardPastasAdicionais(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.create_new_folder_outlined,
+      title: 'Pastas adicionais',
+      subtitle:
+          'Além das pastas 1–5, cadastre blocos extras (número ≥ 6) para o '
+          'registro de itens na liminar. Preferência salva neste aparelho; '
+          'associe cada pasta a um setor em «Gerenciar setores».',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_pastasExtras.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Nenhuma pasta adicional. Toque em «Adicionar pasta» para criar um novo bloco.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF64748B),
+                      height: 1.45,
+                    ),
+              ),
+            )
+          else
+            Column(
+              children: [
+                for (final idx in _pastasExtras.indexed) ...[
+                  if (idx.$1 > 0)
+                    Divider(
+                      height: 1,
+                      color:
+                          SisLiminarTheme.outline.withValues(alpha: 0.45),
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Pasta ${idx.$2.numero} · ${idx.$2.sigla.trim().isEmpty ? '—' : idx.$2.sigla.trim()}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                    subtitle: Text(
+                      idx.$2.titulo.trim(),
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Editar',
+                          onPressed: () => _abrirDialogPastaExtra(
+                            context,
+                            existente: idx.$2,
+                          ),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                        ),
+                        IconButton(
+                          tooltip: 'Remover',
+                          onPressed: () => _confirmarRemoverPastaExtra(
+                            context,
+                            idx.$2,
+                          ),
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            onPressed: () => _abrirDialogPastaExtra(context),
+            icon: const Icon(Icons.add, size: 20),
+            label: const Text('Adicionar pasta'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cardSetoresPastas(BuildContext context) {
     return _sectionCard(
       context,
       icon: Icons.apartment_outlined,
       title: 'Setores das pastas',
       subtitle:
-          'SAF, ATCRUE, HOME CARE, CRIDAC e NAJ — vínculo com pastas de assessoramento 1–5.',
+          'Pastas 1–5 (padrão) e adicionais (cartão «Pastas adicionais») — vínculo em «Gerenciar setores».',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

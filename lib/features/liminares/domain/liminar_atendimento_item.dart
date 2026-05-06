@@ -307,7 +307,7 @@ class LiminarAtendimentoItem {
       if (!competenciaAtiva) 'competencia_ativa': false,
       if (pastaCompetenciaNumero != null &&
           pastaCompetenciaNumero! >= 1 &&
-          pastaCompetenciaNumero! <= 5)
+          pastaCompetenciaNumero! <= 99)
         'pasta_competencia_numero': pastaCompetenciaNumero,
       if (coProcedimento != null) 'co_procedimento': coProcedimento,
       if (noProcedimento != null) 'no_procedimento': noProcedimento,
@@ -341,7 +341,7 @@ class LiminarAtendimentoItem {
     if (id.isEmpty) id = const Uuid().v4();
     final pcRaw = m['pasta_competencia_numero'];
     final pc = pcRaw is int ? pcRaw : int.tryParse(pcRaw?.toString() ?? '');
-    final pastaOk = pc != null && pc >= 1 && pc <= 5 ? pc : null;
+    final pastaOk = pc != null && pc >= 1 && pc <= 99 ? pc : null;
     final ca = m['competencia_ativa'];
     final ativa = ca == null ? true : ca == true;
     return LiminarAtendimentoItem(
@@ -407,7 +407,7 @@ class LiminarAtendimentoItem {
 
   /// Nova linha ativa na pasta de destino (novo [id]).
   LiminarAtendimentoItem copyNovaCompetenciaNaPasta(int pastaNumero) {
-    assert(pastaNumero >= 1 && pastaNumero <= 5);
+    assert(pastaNumero >= 1 && pastaNumero <= 99);
     return LiminarAtendimentoItem(
       id: const Uuid().v4(),
       tipo: tipo,
@@ -436,7 +436,7 @@ class LiminarAtendimentoItem {
   }
 
   LiminarAtendimentoItem copyWithPastaCompetencia(int pastaNumero) {
-    assert(pastaNumero >= 1 && pastaNumero <= 5);
+    assert(pastaNumero >= 1 && pastaNumero <= 99);
     return LiminarAtendimentoItem(
       id: id,
       tipo: tipo,

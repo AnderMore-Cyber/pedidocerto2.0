@@ -9,6 +9,7 @@ import '../data/sis_liminar_suporte_chat_repository.dart';
 import '../data/sis_liminar_acesso_efetivo.dart';
 import '../data/sis_liminar_operador_setor_prefs.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
+import '../data/sis_liminar_pastas_extras_prefs.dart';
 import '../data/sis_liminar_simulacao_prefs.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
@@ -59,7 +60,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   SisLiminarAcessoEfetivo? _acesso;
 
   /// Visão direta de uma pasta (atalhos na sidebar); sobrepõe a página atual.
-  PastaAssessoramento? _atalhoPasta;
+  PastaAssessoramentoRef? _atalhoPasta;
   SisLiminarPastaEquipeContexto _atalhoPastaContexto =
       SisLiminarPastaEquipeContexto.equipeCompleta;
   bool _acessosAssessorExpandido = false;
@@ -103,6 +104,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   }
 
   Future<void> _bootstrapPrefsEAcesso() async {
+    final extras = await SisLiminarPastasExtrasPrefs.load();
+    LiminarPastasCatalog.setExtras(extras);
     final id = await SisLiminarOperadorSetorPrefs.getSetorId();
     if (!mounted) return;
     setState(() {
@@ -167,7 +170,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     final a = _acesso;
     if (a == null) return const {};
     if (a.veTodasAsPastas) {
-      return {for (final p in PastaAssessoramento.values) p.numero};
+      return {for (final p in LiminarPastasCatalog.todasOrdenadas()) p.numero};
     }
     if (a.pastasVinculoForcado.isNotEmpty) {
       if (a.simulacaoAtiva == SisLiminarSimulacaoPerfil.assessor) {
@@ -182,7 +185,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     final a = _acesso;
     if (a == null) return const {};
     if (a.veTodasAsPastas) {
-      return {for (final p in PastaAssessoramento.values) p.numero};
+      return {for (final p in LiminarPastasCatalog.todasOrdenadas()) p.numero};
     }
     if (a.pastasVinculoForcado.isNotEmpty) {
       if (a.simulacaoAtiva == SisLiminarSimulacaoPerfil.responsavelSetor) {
@@ -193,14 +196,14 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     return pastasOndeUsuarioEhResponsavelSetor(_user?.id ?? '', _setoresMenu);
   }
 
-  List<PastaAssessoramento> _pastasOrdenadas(Set<int> nums) {
+  List<PastaAssessoramentoRef> _pastasOrdenadas(Set<int> nums) {
     return [
-      for (final p in PastaAssessoramento.values)
+      for (final p in LiminarPastasCatalog.todasOrdenadas())
         if (nums.contains(p.numero)) p,
     ];
   }
 
-  bool _podeAbrirPastaNestePainel(PastaAssessoramento p, Set<int> numsPainel) {
+  bool _podeAbrirPastaNestePainel(PastaAssessoramentoRef p, Set<int> numsPainel) {
     final a = _acesso;
     if (a == null) return false;
     if (a.veTodasAsPastas) return true;

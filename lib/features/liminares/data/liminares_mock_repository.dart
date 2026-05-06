@@ -2159,7 +2159,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (j.isEmpty) {
       throw StateError('Informe a justificativa da transferência.');
     }
-    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 5) {
+    if (pastaDestinoNumero < 1 || pastaDestinoNumero > 99) {
       throw StateError('Pasta de destino inválida.');
     }
     final liIdx = _items.indexWhere((e) => e.id == liminarId);
@@ -2180,8 +2180,12 @@ class LiminaresMockRepository implements LiminaresRepository {
     }
     final item = itemAtivo;
     final origPasta = pastaAssessoramentoDoItem(item);
-    final destEnum = PastaAssessoramento.values
-        .firstWhere((p) => p.numero == pastaDestinoNumero);
+    final destRef = LiminarPastasCatalog.refPorNumero(pastaDestinoNumero);
+    if (destRef == null) {
+      throw StateError(
+        'Pasta $pastaDestinoNumero não está no catálogo. Cadastre a pasta em Configurações.',
+      );
+    }
     if (origPasta.numero == pastaDestinoNumero) {
       throw StateError('O item já está vinculado a esta pasta.');
     }
@@ -2216,8 +2220,8 @@ class LiminaresMockRepository implements LiminaresRepository {
         detalhes: historicoDetalhesTransferenciaItemCompetencia(
           pastaOrigem: origPasta.numero,
           tituloPastaOrigem: origPasta.tituloAmigavel,
-          pastaDestino: destEnum.numero,
-          tituloPastaDestino: destEnum.tituloAmigavel,
+          pastaDestino: destRef.numero,
+          tituloPastaDestino: destRef.tituloAmigavel,
           itemResumo: novoItem.displayLabel,
           justificativa: j,
         ),
@@ -2226,7 +2230,7 @@ class LiminaresMockRepository implements LiminaresRepository {
     l2.situacaoGeral = situacaoGeralAgregadaDasPastas(l2.fluxoPastas);
     LiminarTrilhaPasta? trilhaDest;
     for (final t in l2.fluxoPastas) {
-      if (t.pasta.numero == destEnum.numero) {
+      if (t.pasta.numero == destRef.numero) {
         trilhaDest = t;
         break;
       }
@@ -2252,8 +2256,8 @@ class LiminaresMockRepository implements LiminaresRepository {
         AlertaLiminar(
           id:
               'al-tx-${l2.id}-${dest ?? 'all'}-${agora.millisecondsSinceEpoch}',
-          tipoBadge: destEnum.tipoBadge,
-          titulo: 'Competência transferida · ${destEnum.tipoBadge}',
+          tipoBadge: destRef.tipoBadge,
+          titulo: 'Competência transferida · ${destRef.tipoBadge}',
           mensagem:
               '$refLim — ${l2.nomePaciente}: o item «${novoItem.displayLabel}» passou a esta pasta '
               '(transferência registrada por ${usuarioNome.trim()}).',
@@ -2628,7 +2632,7 @@ List<Liminar> _seedLiminares() {
       ],
       fluxoPastas: [
         LiminarTrilhaPasta(
-          pasta: PastaAssessoramento.pasta1,
+          pasta: PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1),
           alertaGeradoEm: receb,
           assessorVisualizouEm: receb.add(const Duration(hours: 1)),
           situacaoCumprimento: situacaoGeralDeStatus(status),

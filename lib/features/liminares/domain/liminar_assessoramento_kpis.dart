@@ -19,7 +19,7 @@ class PastaAssessoramentoKpi {
     required this.prioridadeSecretarioSaudeMt,
   });
 
-  final PastaAssessoramento pasta;
+  final PastaAssessoramentoRef pasta;
   final int liminaresDistintas;
   final int aCumprir;
   final int emCumprimento;
@@ -53,7 +53,7 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
   final limite30 = agora.subtract(const Duration(days: 30));
   final mapLim = {for (final l in liminares) l.id: l};
 
-  int naoLidosPasta(PastaAssessoramento p) {
+  int naoLidosPasta(PastaAssessoramentoRef p) {
     final badge = p.tipoBadge;
     return alertas.where((a) {
       if (a.lido || a.tipoBadge != badge) return false;
@@ -75,7 +75,7 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
     }).length;
   }
 
-  PastaAssessoramentoKpi uma(PastaAssessoramento pasta) {
+  PastaAssessoramentoKpi uma(PastaAssessoramentoRef pasta) {
     final conj = liminares.where((l) => pastasAssessoramentoParaLiminar(l).contains(pasta)).toList();
 
     var aCumprir = 0;
@@ -127,5 +127,5 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
     );
   }
 
-  return [for (final p in PastaAssessoramento.values) uma(p)];
+  return [for (final p in LiminarPastasCatalog.todasOrdenadas()) uma(p)];
 }

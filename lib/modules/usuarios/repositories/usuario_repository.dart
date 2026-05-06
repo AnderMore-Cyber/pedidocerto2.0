@@ -392,6 +392,28 @@ class UsuarioRepository {
     return novo;
   }
 
+  /// Atualiza `auth.users.email` para o e-mail já salvo em [usuarios] (mesmo `id`), sem mudar o UUID.
+  /// Exige perfil **administrador** e a Edge Function `admin-sincronizar-email-auth` publicada.
+  Future<void> adminSincronizarEmailLoginAuth(String usuarioId) async {
+    final id = usuarioId.trim();
+    if (id.isEmpty) {
+      throw Exception('ID do usuário inválido.');
+    }
+    final res = await _supabase.functions.invoke(
+      'admin-sincronizar-email-auth',
+      body: {'usuario_id': id},
+    );
+    final data = res.data;
+    if (res.status != 200) {
+      var msg =
+          'Não foi possível atualizar o e-mail no login (Auth). Código ${res.status}.';
+      if (data is Map && data['error'] != null) {
+        msg = data['error'].toString();
+      }
+      throw Exception(msg);
+    }
+  }
+
   Future<void> deleteUsuario(String id) async {
     await _supabase.from(_tableName).delete().eq('id', id);
   }

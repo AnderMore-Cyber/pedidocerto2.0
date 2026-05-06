@@ -9,17 +9,18 @@ import '../sis_liminar_theme.dart';
 Future<({Map<int, String> assessorPorPasta, Set<int> definirDepois})?>
     showDirecionarAssessoresPastasDialog(
   BuildContext context, {
-  required Set<PastaAssessoramento> pastas,
+  required Set<PastaAssessoramentoRef> pastas,
   required List<LiminarSetor> setores,
   Map<int, String>? assessorInicialPorPasta,
   Set<int>? definirDepoisInicial,
 }) async {
   final usuarios = await UsuarioRepository().getUsuarios();
   if (!context.mounted) return null;
-  final ordenadas = List<PastaAssessoramento>.from(PastaAssessoramento.values)
-    ..removeWhere((p) => !pastas.contains(p));
+  final ordenadas = LiminarPastasCatalog.todasOrdenadas()
+      .where((r) => pastas.contains(r))
+      .toList();
 
-  LiminarSetor? setorDaPasta(PastaAssessoramento p) {
+  LiminarSetor? setorDaPasta(PastaAssessoramentoRef p) {
     for (final s in setores) {
       if (s.ativo && s.assessoramentoPasta == p.numero) return s;
     }
@@ -51,9 +52,9 @@ class _DirecionarAssessoresPastasBody extends StatefulWidget {
     this.definirDepoisInicial,
   });
 
-  final List<PastaAssessoramento> pastasOrdenadas;
+  final List<PastaAssessoramentoRef> pastasOrdenadas;
   final List<UsuarioModel> usuarios;
-  final LiminarSetor? Function(PastaAssessoramento p) setorDaPasta;
+  final LiminarSetor? Function(PastaAssessoramentoRef p) setorDaPasta;
   final Map<int, String>? assessorInicialPorPasta;
   final Set<int>? definirDepoisInicial;
 
@@ -170,7 +171,7 @@ class _DirecionarAssessoresPastasBodyState
     );
   }
 
-  String? _valorDropdownValido(PastaAssessoramento p) {
+  String? _valorDropdownValido(PastaAssessoramentoRef p) {
     final n = p.numero;
     if (_definirDepois[n] == true) return null;
     final setor = widget.setorDaPasta(p);
@@ -180,7 +181,7 @@ class _DirecionarAssessoresPastasBodyState
     return null;
   }
 
-  Widget _blocoPasta(PastaAssessoramento p, ThemeData theme) {
+  Widget _blocoPasta(PastaAssessoramentoRef p, ThemeData theme) {
     final n = p.numero;
     final setor = widget.setorDaPasta(p);
     final ids = setor?.assessoresPastaUsuarioIds ?? const <String>[];

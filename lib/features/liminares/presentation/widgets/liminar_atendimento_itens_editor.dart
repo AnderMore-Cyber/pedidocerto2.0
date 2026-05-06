@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_atendimento_item.dart';
 import '../../domain/liminar_models.dart';
 
-/// Seção do formulário de liminar: itens agrupados por pasta de assessoramento (1–5).
+/// Seção do formulário de liminar: itens agrupados por pasta de assessoramento.
 class LiminarAtendimentoItensEditor extends StatefulWidget {
   const LiminarAtendimentoItensEditor({
     super.key,
@@ -24,8 +25,6 @@ class LiminarAtendimentoItensEditor extends StatefulWidget {
 class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensEditor> {
   late List<LiminarAtendimentoItem> _local;
 
-  /// O pai pode mutar a mesma instância de lista (ex.: chip «Procedimento» + SIGTAP).
-  /// Comparar só a referência falha; alinhamos por ordem e [LiminarAtendimentoItem.id].
   static bool _mesmaSequenciaItens(
     List<LiminarAtendimentoItem> a,
     List<LiminarAtendimentoItem> b,
@@ -53,7 +52,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
 
   void _notify() => widget.onChanged(List.from(_local));
 
-  List<LiminarAtendimentoItem> _itensDaPasta(PastaAssessoramento pasta) {
+  List<LiminarAtendimentoItem> _itensDaPasta(PastaAssessoramentoRef pasta) {
     final list = _local.where((i) => pastaAssessoramentoDoItem(i) == pasta).toList();
     list.sort((a, b) {
       final oa = ordemCategoriaLiminarItem(a);
@@ -64,9 +63,47 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
     return list;
   }
 
+  Future<void> _incluirPedidoLivre(BuildContext context, int pastaNumero) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pedido nesta pasta'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Descrição do pedido',
+            hintText: 'Ex.: insumo institucional, serviço específico…',
+          ),
+          maxLines: 3,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Incluir')),
+        ],
+      ),
+    );
+    final txt = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok != true || txt.isEmpty || !context.mounted) return;
+    setState(() {
+      _local.add(
+        LiminarAtendimentoItem(
+          id: const Uuid().v4(),
+          tipo: LiminarAtendimentoTipo.procedimentoCustom,
+          competenciaAtiva: true,
+          pastaCompetenciaNumero: pastaNumero,
+          customProcedimentoNome: txt,
+        ),
+      );
+    });
+    _notify();
+  }
+
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
+    final pastas = LiminarPastasCatalog.todasOrdenadas();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -77,13 +114,12 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
         ),
         const SizedBox(height: 4),
         Text(
-          'Cada pasta corresponde ao setor de referência no encaminhamento. '
-          'Inclua itens pelos chips da seção «O que se pede na liminar» acima (Medicamento, Procedimento, Busca por leito, '
-          'Transferência hospitalar, Home Care, Especialidade Médica). Acolhimento (Pasta 4): chip «Acolhimento» e «Editar itens de Acolhimento».',
+          'As cinco primeiras pastas seguem os chips de «O que se pede na liminar». '
+          'Pastas adicionais (Configurações) permitem incluir pedidos por texto neste bloco.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 12),
-        for (final pasta in PastaAssessoramento.values) ...[
+        for (final pasta in pastas) ...[
           _PastaAssessoramentoCard(
             pasta: pasta,
             setorResolvido: pasta.setorEncaminhamentoResolvido(widget.setores),
@@ -92,6 +128,9 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
               setState(() => _local.remove(i));
               _notify();
             },
+            onIncluirPedidoLivre: pasta.numero >= 6
+                ? () => _incluirPedidoLivre(context, pasta.numero)
+                : null,
           ),
           const SizedBox(height: 10),
         ],
@@ -106,17 +145,20 @@ class _PastaAssessoramentoCard extends StatelessWidget {
     required this.setorResolvido,
     required this.itens,
     required this.onRemover,
+    this.onIncluirPedidoLivre,
   });
 
-  final PastaAssessoramento pasta;
+  final PastaAssessoramentoRef pasta;
   final String setorResolvido;
   final List<LiminarAtendimentoItem> itens;
   final void Function(LiminarAtendimentoItem) onRemover;
+  final VoidCallback? onIncluirPedidoLivre;
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final borda = Colors.grey.shade400;
+    final isAcolhimento = pasta.numero == 4;
 
     return Material(
       color: Colors.grey.shade50,
@@ -143,13 +185,25 @@ class _PastaAssessoramentoCard extends StatelessWidget {
               'Ref. encaminhamento: $setorResolvido',
               style: TextStyle(fontSize: 11.5, color: Colors.grey.shade800),
             ),
+            if (onIncluirPedidoLivre != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: onIncluirPedidoLivre,
+                  icon: const Icon(Icons.add_circle_outline, size: 20),
+                  label: const Text('Incluir pedido (texto livre) nesta pasta'),
+                ),
+              ),
+            ],
             if (itens.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 4, top: 8, bottom: 2),
                 child: Text(
-                  pasta == PastaAssessoramento.pasta4
+                  isAcolhimento
                       ? 'Nenhum item. Marque o chip «Acolhimento» acima e use «Editar itens de Acolhimento» para incluir subitens.'
-                      : 'Nenhum item nesta pasta. Inclua pelos chips de categoria na seção acima.',
+                      : 'Nenhum item nesta pasta. Inclua pelos chips de categoria na seção acima'
+                          '${onIncluirPedidoLivre != null ? ' ou pelo botão «Incluir pedido».' : '.'}',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
               )

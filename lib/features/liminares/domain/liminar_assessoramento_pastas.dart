@@ -103,6 +103,181 @@ enum PastaAssessoramento {
   }
 }
 
+/// Pasta adicional cadastrada em Configurações (número ≥ 6).
+class LiminarPastaExtra {
+  LiminarPastaExtra({
+    required this.numero,
+    required this.titulo,
+    required this.sigla,
+  });
+
+  final int numero;
+  final String titulo;
+  final String sigla;
+
+  Map<String, dynamic> toJson() => {
+        'numero': numero,
+        'titulo': titulo,
+        'sigla': sigla,
+      };
+
+  factory LiminarPastaExtra.fromJson(Map<String, dynamic> m) {
+    final nRaw = m['numero'];
+    final numOk = nRaw is int ? nRaw : int.tryParse(nRaw?.toString() ?? '') ?? 0;
+    return LiminarPastaExtra(
+      numero: numOk,
+      titulo: m['titulo']?.toString() ?? '',
+      sigla: m['sigla']?.toString() ?? '',
+    );
+  }
+}
+
+/// Catálogo em memória: pastas 1–5 (enum) + extras (Configurações).
+class LiminarPastasCatalog {
+  LiminarPastasCatalog._();
+
+  static List<LiminarPastaExtra> _extras = [];
+
+  static List<LiminarPastaExtra> get extras => List.unmodifiable(_extras);
+
+  static void setExtras(List<LiminarPastaExtra> list) {
+    _extras = [...list]..sort((a, b) => a.numero.compareTo(b.numero));
+  }
+
+  /// Próximo número livre a partir de 6.
+  static int proximoNumeroDisponivel() {
+    final used = <int>{
+      for (final p in PastaAssessoramento.values) p.numero,
+      for (final e in _extras) e.numero,
+    };
+    var n = 6;
+    while (used.contains(n)) {
+      n++;
+      if (n > 99) return 6;
+    }
+    return n;
+  }
+
+  static PastaAssessoramentoRef? refPorNumero(int? n) {
+    if (n == null || n < 1) return null;
+    for (final p in PastaAssessoramento.values) {
+      if (p.numero == n) return PastaAssessoramentoRef.fromEnum(p);
+    }
+    for (final e in _extras) {
+      if (e.numero == n) {
+        return PastaAssessoramentoRef.extra(
+          numero: e.numero,
+          titulo: e.titulo,
+          sigla: e.sigla,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Pastas 1–5 + extras, ordenadas por número.
+  static List<PastaAssessoramentoRef> todasOrdenadas() {
+    final out = <PastaAssessoramentoRef>[
+      for (final p in PastaAssessoramento.values)
+        PastaAssessoramentoRef.fromEnum(p),
+      for (final e in _extras)
+        PastaAssessoramentoRef.extra(
+          numero: e.numero,
+          titulo: e.titulo,
+          sigla: e.sigla,
+        ),
+    ];
+    out.sort((a, b) => a.numero.compareTo(b.numero));
+    return out;
+  }
+}
+
+/// Referência unificada à pasta (fixa 1–5 ou cadastro adicional).
+class PastaAssessoramentoRef {
+  const PastaAssessoramentoRef._({
+    required this.numero,
+    required this.tituloAmigavel,
+    required String setorResponsavelEncaminhamento,
+    PastaAssessoramento? builtin,
+  })  : _siglaPadraoH = setorResponsavelEncaminhamento,
+        _builtin = builtin;
+
+  factory PastaAssessoramentoRef.fromEnum(PastaAssessoramento p) {
+    return PastaAssessoramentoRef._(
+      numero: p.numero,
+      tituloAmigavel: p.tituloAmigavel,
+      setorResponsavelEncaminhamento: p.setorResponsavelEncaminhamento,
+      builtin: p,
+    );
+  }
+
+  factory PastaAssessoramentoRef.extra({
+    required int numero,
+    required String titulo,
+    required String sigla,
+  }) {
+    return PastaAssessoramentoRef._(
+      numero: numero,
+      tituloAmigavel: titulo.trim().isEmpty ? 'Pasta $numero' : titulo.trim(),
+      setorResponsavelEncaminhamento:
+          sigla.trim().isEmpty ? '—' : sigla.trim(),
+      builtin: null,
+    );
+  }
+
+  final int numero;
+  final String tituloAmigavel;
+  final String _siglaPadraoH;
+  final PastaAssessoramento? _builtin;
+
+  PastaAssessoramento? get enumValueOrNull => _builtin;
+
+  /// Alinhado ao enum: marca d'água / sigla padrão.
+  String get marcaDaguaAssessoramento => _siglaPadraoH;
+
+  String get setorResponsavelEncaminhamento => _siglaPadraoH;
+
+  String get tipoBadge => 'Pasta $numero';
+
+  String tituloAlertaNovoCadastro() =>
+      'Nova liminar · Pasta $numero ($tituloAmigavel)';
+
+  String setorEncaminhamentoResolvido(List<LiminarSetor> setores) {
+    if (_builtin != null) {
+      return _builtin!.setorEncaminhamentoResolvido(setores);
+    }
+    for (final s in setores) {
+      if (!s.ativo) continue;
+      if (s.assessoramentoPasta == numero) return s.sigla.trim();
+    }
+    return _siglaPadraoH;
+  }
+
+  String mensagemAlertaNovoCadastro({
+    required String refIdentificacaoLiminar,
+    required String nomePaciente,
+    List<LiminarSetor> setores = const [],
+    String? objetoNestaCompetencia,
+  }) {
+    final ref = refIdentificacaoLiminar.trim();
+    final n = nomePaciente.trim();
+    final setor = setorEncaminhamentoResolvido(setores);
+    final obj = objetoNestaCompetencia?.trim();
+    final trechoObj = (obj != null && obj.isNotEmpty)
+        ? ' Objeto(s) nesta pasta: $obj.'
+        : '';
+    return 'Cadastro cita objetos da competência desta pasta.$trechoObj Referência: $ref · Paciente: $n. '
+        'Setor de referência para encaminhamento: $setor.';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PastaAssessoramentoRef && other.numero == numero;
+
+  @override
+  int get hashCode => numero.hashCode;
+}
+
 /// Pastas citadas na liminar (`fluxoPastas`), sem repetir número.
 Set<int> numerosPastasCitadasLiminar(Liminar liminar) => {
       for (final t in liminar.fluxoPastas) t.pasta.numero,
@@ -206,15 +381,9 @@ String rotuloPastasCitadasLiminarParaUi(Liminar liminar) {
   if (nums.isEmpty) return '';
   final parts = <String>[];
   for (final n in nums) {
-    PastaAssessoramento? p;
-    for (final e in PastaAssessoramento.values) {
-      if (e.numero == n) {
-        p = e;
-        break;
-      }
-    }
-    parts.add(p != null
-        ? 'Pasta ${p.numero} (${p.setorResponsavelEncaminhamento})'
+    final r = LiminarPastasCatalog.refPorNumero(n);
+    parts.add(r != null
+        ? 'Pasta ${r.numero} (${r.marcaDaguaAssessoramento})'
         : 'Pasta $n');
   }
   return parts.join(', ');
@@ -224,7 +393,7 @@ String rotuloPastasCitadasLiminarParaUi(Liminar liminar) {
 /// Quando a pasta está em «definir depois» ou sem UUID, usa [usuarioIdsQuandoSemAssessorDirecionado]
 /// (gerentes/alta gestão/admin jurídico — consultados no repositório).
 Set<String> destinatariosAlertaNovaLiminarNaPasta({
-  required PastaAssessoramento pasta,
+  required PastaAssessoramentoRef pasta,
   required Map<int, String> assessorPastaDirecionadoUsuarioId,
   required Set<int> pastasDefinirAssessorDepois,
   required Set<String> usuarioIdsQuandoSemAssessorDirecionado,
@@ -270,7 +439,7 @@ List<String> destinatariosAlertaEnvioAssessorAoSetor({
 /// Linhas para `insert` em `liminar_alertas` — assessor encaminhou ao setor responsável.
 List<Map<String, dynamic>> liminarAlertasEnvioAssessorAoSetorSupabaseRows({
   required String liminarId,
-  required PastaAssessoramento pasta,
+  required PastaAssessoramentoRef pasta,
   required String refIdentificacaoLiminar,
   required String nomePaciente,
   required NaturezaLiminar natureza,
@@ -309,7 +478,7 @@ List<Map<String, dynamic>> liminarAlertasEnvioAssessorAoSetorSupabaseRows({
 /// Preferir [destinatariosAlertaNovaLiminarNaPasta] com assessor direcionado no cadastro.
 @Deprecated('Use destinatariosAlertaNovaLiminarNaPasta / assessor na trilha.')
 Set<String> usuarioIdsNotificacaoPasta(
-  PastaAssessoramento p,
+  PastaAssessoramentoRef p,
   List<LiminarSetor> setores,
 ) {
   final u = <String>{};
@@ -329,43 +498,41 @@ Set<String> usuarioIdsNotificacaoPasta(
 }
 
 /// Pasta de assessoramento correspondente ao tipo do item (1:1), salvo [LiminarAtendimentoItem.pastaCompetenciaNumero].
-PastaAssessoramento pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
+PastaAssessoramentoRef pastaAssessoramentoDoItem(LiminarAtendimentoItem i) {
   final o = i.pastaCompetenciaNumero;
-  if (o != null && o >= 1 && o <= 5) {
-    for (final p in PastaAssessoramento.values) {
-      if (p.numero == o) return p;
-    }
+  if (o != null && o >= 1) {
+    final r = LiminarPastasCatalog.refPorNumero(o);
+    if (r != null) return r;
   }
   switch (i.tipo) {
     case LiminarAtendimentoTipo.medicamentoCatmed:
     case LiminarAtendimentoTipo.medicamentoSigtap:
     case LiminarAtendimentoTipo.medicamentoManualRevisao:
     case LiminarAtendimentoTipo.insumoCatmat:
-      return PastaAssessoramento.pasta1;
+      return PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1);
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
     case LiminarAtendimentoTipo.cirurgia:
     case LiminarAtendimentoTipo.buscaLeito:
     case LiminarAtendimentoTipo.transferenciaHospitalar:
-      return PastaAssessoramento.pasta2;
+      return PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta2);
     case LiminarAtendimentoTipo.homeCare:
-      return PastaAssessoramento.pasta3;
+      return PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta3);
     case LiminarAtendimentoTipo.acolhimento:
-      return PastaAssessoramento.pasta4;
+      return PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta4);
     case LiminarAtendimentoTipo.consulta:
-      return PastaAssessoramento.pasta5;
+      return PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta5);
   }
 }
 
-void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramento> out) {
+void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramentoRef> out) {
   if (!i.competenciaAtiva) return;
   final o = i.pastaCompetenciaNumero;
-  if (o != null && o >= 1 && o <= 5) {
-    for (final p in PastaAssessoramento.values) {
-      if (p.numero == o) {
-        out.add(p);
-        return;
-      }
+  if (o != null && o >= 1) {
+    final r = LiminarPastasCatalog.refPorNumero(o);
+    if (r != null) {
+      out.add(r);
+      return;
     }
   }
   switch (i.tipo) {
@@ -373,47 +540,47 @@ void _adicionarPorItem(LiminarAtendimentoItem i, Set<PastaAssessoramento> out) {
     case LiminarAtendimentoTipo.medicamentoSigtap:
     case LiminarAtendimentoTipo.medicamentoManualRevisao:
     case LiminarAtendimentoTipo.insumoCatmat:
-      out.add(PastaAssessoramento.pasta1);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1));
       break;
     case LiminarAtendimentoTipo.procedimentoSigtap:
     case LiminarAtendimentoTipo.procedimentoCustom:
     case LiminarAtendimentoTipo.cirurgia:
     case LiminarAtendimentoTipo.buscaLeito:
     case LiminarAtendimentoTipo.transferenciaHospitalar:
-      out.add(PastaAssessoramento.pasta2);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta2));
       break;
     case LiminarAtendimentoTipo.homeCare:
-      out.add(PastaAssessoramento.pasta3);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta3));
       break;
     case LiminarAtendimentoTipo.acolhimento:
-      out.add(PastaAssessoramento.pasta4);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta4));
       break;
     case LiminarAtendimentoTipo.consulta:
-      out.add(PastaAssessoramento.pasta5);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta5));
       break;
   }
 }
 
-void _adicionarPorComponenteGravado(String? componente, Set<PastaAssessoramento> out) {
+void _adicionarPorComponenteGravado(String? componente, Set<PastaAssessoramentoRef> out) {
   if (componente == null || componente.trim().isEmpty) return;
   final partes = componente.split('·').map((e) => e.trim()).where((e) => e.isNotEmpty);
   for (final p in partes) {
     if (p == LiminarComponenteChipLabels.medicamento || p == LiminarComponenteChipLabels.insumos) {
-      out.add(PastaAssessoramento.pasta1);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta1));
     }
     if (p == LiminarComponenteChipLabels.procedimento ||
         p == LiminarComponenteChipLabels.buscaLeito ||
         p == LiminarComponenteChipLabels.transferenciaHospitalar) {
-      out.add(PastaAssessoramento.pasta2);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta2));
     }
     if (p == LiminarComponenteChipLabels.homeCare) {
-      out.add(PastaAssessoramento.pasta3);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta3));
     }
     if (p == LiminarComponenteChipLabels.acolhimento) {
-      out.add(PastaAssessoramento.pasta4);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta4));
     }
     if (p == LiminarComponenteChipLabels.especialidadeMedica) {
-      out.add(PastaAssessoramento.pasta5);
+      out.add(PastaAssessoramentoRef.fromEnum(PastaAssessoramento.pasta5));
     }
   }
 }
@@ -423,8 +590,8 @@ void _adicionarPorComponenteGravado(String? componente, Set<PastaAssessoramento>
 ///
 /// Com itens cadastrados, só entram pastas onde ainda existe pedido — após transferir
 /// competência entre pastas, a pasta de origem deixa de aparecer em fluxos e trâmites.
-Set<PastaAssessoramento> pastasAssessoramentoParaLiminar(Liminar l) {
-  final out = <PastaAssessoramento>{};
+Set<PastaAssessoramentoRef> pastasAssessoramentoParaLiminar(Liminar l) {
+  final out = <PastaAssessoramentoRef>{};
   for (final i in l.atendimentoItens) {
     _adicionarPorItem(i, out);
   }
@@ -433,24 +600,35 @@ Set<PastaAssessoramento> pastasAssessoramentoParaLiminar(Liminar l) {
   return out;
 }
 
-/// Cor ARGB para faixa do histórico/PDF por pasta (1–5), alinhada ao painel de assessoramento.
+/// Cor ARGB para faixa do histórico/PDF por pasta.
 int corPrimariaHistoricoPorPastaNumero(int? pastaNumero) {
-  if (pastaNumero == null || pastaNumero < 1 || pastaNumero > 5) {
+  if (pastaNumero == null || pastaNumero < 1) {
     return 0xFF334155;
   }
-  return switch (pastaNumero) {
-    1 => 0xFF9333EA,
-    2 => 0xFF0F766E,
-    3 => 0xFF4F46E5,
-    4 => 0xFFEA580C,
-    5 => 0xFF64748B,
-    _ => 0xFF334155,
-  };
+  if (pastaNumero <= 5) {
+    return switch (pastaNumero) {
+      1 => 0xFF9333EA,
+      2 => 0xFF0F766E,
+      3 => 0xFF4F46E5,
+      4 => 0xFFEA580C,
+      5 => 0xFF64748B,
+      _ => 0xFF334155,
+    };
+  }
+  const extras = <int>[
+    0xFF0D9488,
+    0xFFB45309,
+    0xFF7E22CE,
+    0xFF0369A1,
+    0xFFBE123C,
+    0xFF4D7C0F,
+  ];
+  return extras[(pastaNumero - 6) % extras.length];
 }
 
 /// Durante o cadastro (antes de existir [Liminar] persistida com `componente`).
-Set<PastaAssessoramento> pastasAssessoramentoParaCadastroDto(LiminarCadastroDto dto) {
-  final out = <PastaAssessoramento>{};
+Set<PastaAssessoramentoRef> pastasAssessoramentoParaCadastroDto(LiminarCadastroDto dto) {
+  final out = <PastaAssessoramentoRef>{};
   for (final i in dto.atendimentoItens) {
     _adicionarPorItem(i, out);
   }
@@ -459,11 +637,11 @@ Set<PastaAssessoramento> pastasAssessoramentoParaCadastroDto(LiminarCadastroDto 
 }
 
 /// Mesma regra que [pastasAssessoramentoParaLiminar], a partir de listas soltas (ex.: mock ao transferir item).
-Set<PastaAssessoramento> pastasAssessoramentoParaItensEComponente(
+Set<PastaAssessoramentoRef> pastasAssessoramentoParaItensEComponente(
   List<LiminarAtendimentoItem> itens,
   String? componente,
 ) {
-  final out = <PastaAssessoramento>{};
+  final out = <PastaAssessoramentoRef>{};
   for (final i in itens) {
     _adicionarPorItem(i, out);
   }
@@ -477,7 +655,7 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
   required String liminarId,
   required String refIdentificacaoLiminar,
   required String nomePaciente,
-  required Set<PastaAssessoramento> pastas,
+  required Set<PastaAssessoramentoRef> pastas,
   List<LiminarSetor> setores = const [],
   LiminarCadastroDto? dtoResumoObjeto,
   required Map<int, String> assessorPastaDirecionadoUsuarioId,
@@ -523,7 +701,7 @@ List<Map<String, dynamic>> liminarAlertasPastasAssessoramentoSupabaseRows({
 /// Alertas ao concluir transferência de competência de um item para [pastaDestino].
 List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRows({
   required String liminarId,
-  required PastaAssessoramento pastaDestino,
+  required PastaAssessoramentoRef pastaDestino,
   required String refIdentificacaoLiminar,
   required String nomePaciente,
   required String itemResumo,
@@ -556,13 +734,13 @@ List<Map<String, dynamic>> liminarAlertasTransferenciaCompetenciaItemSupabaseRow
   ];
 }
 
-/// Número da pasta (1–5) conforme [AlertaLiminar.tipoBadge], ex.: `Pasta 1`.
+/// Número da pasta conforme [AlertaLiminar.tipoBadge], ex.: `Pasta 1`.
 int? numeroPastaPorTipoBadge(String tipoBadge) {
   final t = tipoBadge.trim();
   final m = RegExp(r'Pasta\s+(\d+)', caseSensitive: false).firstMatch(t);
   if (m != null) {
     final n = int.tryParse(m.group(1)!);
-    if (n != null && n >= 1 && n <= 5) return n;
+    if (n != null && n >= 1 && n <= 99) return n;
   }
   for (final p in PastaAssessoramento.values) {
     if (p.tipoBadge == t) return p.numero;
@@ -571,7 +749,7 @@ int? numeroPastaPorTipoBadge(String tipoBadge) {
 }
 
 /// Texto do(s) objeto(s) pedido(s) **nesta** competência (alertas, POP, listagens por pasta).
-String resumoObjetosPedidosNaPasta(Liminar l, PastaAssessoramento pasta) {
+String resumoObjetosPedidosNaPasta(Liminar l, PastaAssessoramentoRef pasta) {
   final itens = l.atendimentoItens.where((i) {
     if (!i.competenciaAtiva) return false;
     return pastaAssessoramentoDoItem(i) == pasta;
@@ -591,7 +769,7 @@ String resumoObjetosPedidosNaPasta(Liminar l, PastaAssessoramento pasta) {
 
 /// Resumo de pedidos para uma pasta usando os mesmos dados do cadastro novo (persistência antes do [Liminar] completo).
 String resumoObjetosPedidosNaCadastroDto(
-    LiminarCadastroDto dto, PastaAssessoramento pasta,) {
+    LiminarCadastroDto dto, PastaAssessoramentoRef pasta,) {
   final itens = dto.atendimentoItens.where((i) {
     if (!i.competenciaAtiva) return false;
     return pastaAssessoramentoDoItem(i) == pasta;
