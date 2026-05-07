@@ -1,10 +1,14 @@
 import 'liminar_dashboard_strategic.dart';
 import 'liminar_models.dart';
+import 'liminar_rules.dart';
 
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
 /// Métricas do dashboard (mesma lógica do mock; reutilizável com qualquer lista em memória).
+///
+/// Contagens por situação e [emAtraso] usam [statusParaExibicao] — igual à lista / ficha SisLiminar,
+/// não o campo persistido [Liminar.status] nem só "prazo vencido".
 DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   final inicioSemana = agora.subtract(Duration(days: agora.weekday - 1));
   final fimSemana = inicioSemana.add(const Duration(days: 7));
@@ -34,8 +38,11 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
   }
 
   for (final l in items) {
-    if (l.isCumprida) {
-      porStatus[StatusLiminar.cumprida] = (porStatus[StatusLiminar.cumprida] ?? 0) + 1;
+    final st = statusParaExibicao(l, agora);
+
+    if (st == StatusLiminar.cumprida) {
+      porStatus[StatusLiminar.cumprida] =
+          (porStatus[StatusLiminar.cumprida] ?? 0) + 1;
       final v = l.valorCausa ?? 0;
       valorCausaCumpridas += v;
       if (liminarCumpridaNoPrazo(l)) {
@@ -49,29 +56,34 @@ DashboardMetrics computeDashboardMetrics(List<Liminar> items, DateTime agora) {
       }
       continue;
     }
+
     ativas++;
-    porStatus[l.status] = (porStatus[l.status] ?? 0) + 1;
+    porStatus[st] = (porStatus[st] ?? 0) + 1;
     porComarca[l.comarca] = (porComarca[l.comarca] ?? 0) + 1;
 
     final pf = l.prazoFinal;
     if (pf != null) {
       final h = horasAteFimDoDiaPrazo(pf);
-      if (h < 0) {
-        atraso++;
-      } else if (h <= 24) {
-        v24++;
-      } else if (h <= 72) {
-        v72++;
+      if (h >= 0) {
+        if (h <= 24) {
+          v24++;
+        } else if (h <= 72) {
+          v72++;
+        }
       }
     }
-    if (l.status == StatusLiminar.aguardandoManifestacao) aguard++;
+
+    if (st == StatusLiminar.atrasada) {
+      atraso++;
+    }
+    if (st == StatusLiminar.aguardandoManifestacao) aguard++;
     if (l.ligadaSecretarioSaudeMt) secMt++;
-    if (l.categoriaRegistro == CategoriaRegistroLiminar.preliminar) preliminar++;
-    // Soma dos valores da causa de todas as liminares ainda não cumpridas (carteira em litígio).
+    if (l.categoriaRegistro == CategoriaRegistroLiminar.preliminar) {
+      preliminar++;
+    }
     final v = l.valorCausa ?? 0;
     valorRisco += v;
-    valorCausaPorStatusAberto[l.status] =
-        valorCausaPorStatusAberto[l.status]! + v;
+    valorCausaPorStatusAberto[st] = valorCausaPorStatusAberto[st]! + v;
   }
 
   final entradas = <String, int>{};

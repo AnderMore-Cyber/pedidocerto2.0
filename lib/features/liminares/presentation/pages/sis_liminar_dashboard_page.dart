@@ -62,8 +62,8 @@ class SisLiminarDashboardPage extends StatefulWidget {
 
 class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
   int? _anoCompetenciaChegada;
-  SerieTemporalGranularidade _granularidadeSerie =
-      SerieTemporalGranularidade.semana;
+  /// Mês exibido na linha do tempo (sempre dia 1); padrão = mês atual.
+  DateTime _mesLinhaTempo = DateTime(DateTime.now().year, DateTime.now().month);
 
   @override
   Widget build(BuildContext context) {
@@ -75,11 +75,12 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final todosAno =
         filtrarAnoCompetenciaChegada(todosRepo, _anoCompetenciaChegada);
 
-    final strategic = computeStrategicSnapshot(todosAno);
+    final strategic = computeStrategicSnapshot(todosAno, agora);
     final mPainel = computeDashboardMetrics(todosAno, agora);
-    final seriePts = computeSerieTemporalDashboardLinhas(
+    final seriePts = computeSerieTemporalDashboardMes(
       items: todosAno,
-      granularidade: _granularidadeSerie,
+      ano: _mesLinhaTempo.year,
+      mes: _mesLinhaTempo.month,
     );
 
     final setoresDash = widget.setoresMenu;
@@ -120,6 +121,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
       setoresAlertas: setoresDash,
       perfilOperadorAlertas: widget.acesso.perfilOperador,
       pastasPermitidasOverrideAlertas: pastasOvAlertasDash,
+      referenciaStatus: agora,
     );
     final kpisPastasDashboard = veTodasPastas
         ? kpisPastasFull
@@ -308,10 +310,39 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                 const SizedBox(height: 18),
                 _secaoAssessoramentoPorPasta(theme, kpisPastasDashboard),
                 const SizedBox(height: 18),
-                _cartaoLinhaDoTempo(context, seriePts,
-                    granularidade: _granularidadeSerie, onGranularidade: (g) {
-                  setState(() => _granularidadeSerie = g);
-                }),
+                _cartaoLinhaDoTempo(
+                  context,
+                  seriePts,
+                  temLiminaresNoRecorte: todosAno.isNotEmpty,
+                  mesVisivel: _mesLinhaTempo,
+                  onMesAnterior: () => setState(() {
+                    _mesLinhaTempo =
+                        DateTime(_mesLinhaTempo.year, _mesLinhaTempo.month - 1);
+                  }),
+                  onMesProximo: () => setState(() {
+                    _mesLinhaTempo =
+                        DateTime(_mesLinhaTempo.year, _mesLinhaTempo.month + 1);
+                  }),
+                  onIrMesAtual: () => setState(() {
+                    final n = DateTime.now();
+                    _mesLinhaTempo = DateTime(n.year, n.month);
+                  }),
+                  onEscolherMes: () async {
+                    final n = DateTime.now();
+                    final d = await showDatePicker(
+                      context: context,
+                      initialDate: _mesLinhaTempo,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(n.year + 2, 12, 31),
+                      locale: const Locale('pt', 'BR'),
+                    );
+                    if (d != null && context.mounted) {
+                      setState(
+                        () => _mesLinhaTempo = DateTime(d.year, d.month),
+                      );
+                    }
+                  },
+                ),
               ],
             ),
           ),
@@ -1141,27 +1172,30 @@ Widget _cartaoSlaEValoresCausa(
   );
 }
 
-// --- Linha do tempo ---
-
-const List<SerieTemporalGranularidade> _granularidadesDashboard = [
-  SerieTemporalGranularidade.semana,
-  SerieTemporalGranularidade.mes,
-  SerieTemporalGranularidade.trimestre,
-];
+// --- Linha do tempo (mensal: um ponto por dia) ---
 
 Widget _cartaoLinhaDoTempo(
   BuildContext context,
   List<DashboardLinhaTempoPonto> pontosBrutos, {
-  required SerieTemporalGranularidade granularidade,
-  required ValueChanged<SerieTemporalGranularidade> onGranularidade,
+  required bool temLiminaresNoRecorte,
+  required DateTime mesVisivel,
+  required VoidCallback onMesAnterior,
+  required VoidCallback onMesProximo,
+  required VoidCallback onIrMesAtual,
+  required Future<void> Function() onEscolherMes,
 }) {
   final theme = Theme.of(context);
-  var pts = pontosBrutos;
-  if (pts.length > 36) {
-    pts = pts.sublist(pts.length - 36);
-  }
+  final pts = pontosBrutos;
+  final tituloMes =
+      toBeginningOfSentenceCase(DateFormat('MMMM yyyy', 'pt_BR').format(mesVisivel));
+  final agora = DateTime.now();
+  final mesCorrente =
+      mesVisivel.year == agora.year && mesVisivel.month == agora.month;
 
   if (pts.isEmpty) {
+    final msg = !temLiminaresNoRecorte
+        ? 'Sem dados para montar a linha do tempo. Ajuste o filtro de ano de chegada ou aguarde cadastros.'
+        : 'Sem dados para montar a linha do tempo.';
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -1171,7 +1205,7 @@ Widget _cartaoLinhaDoTempo(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          'Sem períodos suficientes para a linha do tempo. Ajuste o filtro de ano ou aguarde mais dados.',
+          msg,
           style: theme.textTheme.bodyMedium
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
@@ -1185,6 +1219,314 @@ Widget _cartaoLinhaDoTempo(
             math.max(p.atrasadasSaldoFim, p.emCumprimentoSaldoFim),
           ))
       .fold<int>(1, math.max);
+
+  const cCump = Color(0xFF059669);
+  const cAtras = Color(0xFFDC2626);
+  const cEm = Color(0xFF1565C0);
+
+  List<FlSpot> spotsReaisY(double Function(DashboardLinhaTempoPonto) y) => [
+        for (var i = 0; i < pts.length; i++)
+          if (!pts[i].projecao) FlSpot(i.toDouble(), y(pts[i])),
+      ];
+
+  List<FlSpot> spotsProjY(double Function(DashboardLinhaTempoPonto) y) {
+    var firstP = -1;
+    for (var i = 0; i < pts.length; i++) {
+      if (pts[i].projecao) {
+        firstP = i;
+        break;
+      }
+    }
+    if (firstP < 0) return [];
+    return [
+      if (firstP > 0) FlSpot((firstP - 1).toDouble(), y(pts[firstP - 1])),
+      for (var i = firstP; i < pts.length; i++) FlSpot(i.toDouble(), y(pts[i])),
+    ];
+  }
+
+  FlDotData dotData(Color lineColor, {bool show = true}) => FlDotData(
+        show: show,
+        getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+          radius: 2.4,
+          color: lineColor,
+          strokeWidth: 0,
+        ),
+      );
+
+  LineChartBarData barCumpridas() {
+    return LineChartBarData(
+      spots: [
+        for (var i = 0; i < pts.length; i++)
+          FlSpot(i.toDouble(), pts[i].cumpridasNoPeriodo.toDouble()),
+      ],
+      color: cCump,
+      barWidth: 1.25,
+      isCurved: true,
+      curveSmoothness: 0.12,
+      preventCurveOverShooting: true,
+      dotData: dotData(cCump),
+      belowBarData: BarAreaData(
+        show: true,
+        color: cCump.withValues(alpha: 0.1),
+        applyCutOffY: true,
+        cutOffY: 0,
+      ),
+    );
+  }
+
+  LineChartBarData barSaldo({
+    required List<FlSpot> spots,
+    required Color color,
+    required bool projection,
+  }) {
+    return LineChartBarData(
+      spots: spots,
+      color: projection ? color.withValues(alpha: 0.65) : color,
+      barWidth: projection ? 1.1 : 1.25,
+      dashArray: projection ? const [6, 5] : null,
+      isCurved: true,
+      curveSmoothness: 0.12,
+      preventCurveOverShooting: true,
+      dotData: dotData(color, show: !projection),
+      belowBarData: BarAreaData(
+        show: !projection,
+        color: color.withValues(alpha: projection ? 0.04 : 0.1),
+        applyCutOffY: true,
+        cutOffY: 0,
+      ),
+    );
+  }
+
+  final intervaloEixoX =
+      pts.length > 22 ? 2.0 : (pts.length > 14 ? 2.0 : 1.0);
+
+  final atrR = spotsReaisY((p) => p.atrasadasSaldoFim.toDouble());
+  final atrP = spotsProjY((p) => p.atrasadasSaldoFim.toDouble());
+  final emR = spotsReaisY((p) => p.emCumprimentoSaldoFim.toDouble());
+  final emP = spotsProjY((p) => p.emCumprimentoSaldoFim.toDouble());
+
+  final lineBars = <LineChartBarData>[
+    barCumpridas(),
+    if (atrR.isNotEmpty) barSaldo(spots: atrR, color: cAtras, projection: false),
+    if (atrP.isNotEmpty) barSaldo(spots: atrP, color: cAtras, projection: true),
+    if (emR.isNotEmpty) barSaldo(spots: emR, color: cEm, projection: false),
+    if (emP.isNotEmpty) barSaldo(spots: emP, color: cEm, projection: true),
+  ];
+
+  final chart = LineChart(
+    LineChartData(
+      minX: 0,
+      maxX: (pts.length - 1).toDouble(),
+      minY: 0,
+      maxY: maxY * 1.12,
+      extraLinesData: ExtraLinesData(
+        verticalLines: [
+          if (mesCorrente)
+            VerticalLine(
+              x: (agora.day - 1).toDouble(),
+              color: const Color(0xFF64748B),
+              strokeWidth: 1.4,
+              dashArray: const [4, 4],
+            ),
+        ],
+      ),
+      lineTouchData: LineTouchData(
+        enabled: true,
+        touchSpotThreshold: 48,
+        mouseCursorResolver: (event, response) {
+          final spots = response?.lineBarSpots;
+          if (spots != null && spots.isNotEmpty) {
+            return SystemMouseCursors.click;
+          }
+          return MouseCursor.defer;
+        },
+        touchTooltipData: LineTouchTooltipData(
+          tooltipBgColor: Colors.white,
+          tooltipRoundedRadius: 12,
+          tooltipPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          tooltipMargin: 10,
+          tooltipBorder: BorderSide(color: Colors.grey.shade300),
+          maxContentWidth: 280,
+          fitInsideHorizontally: true,
+          fitInsideVertically: true,
+          showOnTopOfTheChartBoxArea: false,
+          getTooltipItems: (touchedSpots) {
+            if (touchedSpots.isEmpty) return [];
+            // Várias séries têm listas de spots de tamanhos diferentes: [spotIndex]
+            // é posição *dentro da linha*, não o dia no eixo X. Usar sempre [x].
+            final xs = [for (final t in touchedSpots) t.x];
+            final xMed =
+                xs.fold<double>(0, (s, x) => s + x) / xs.length;
+            final i = xMed.round().clamp(0, pts.length - 1);
+            final p = pts[i];
+            final rot = toBeginningOfSentenceCase(
+              DateFormat("EEEE, d 'de' MMMM", 'pt_BR').format(p.inicio),
+            );
+            final item = LineTooltipItem(
+              rot,
+              const TextStyle(
+                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                height: 1.35,
+              ),
+              textAlign: TextAlign.left,
+              children: [
+                const TextSpan(text: '\n'),
+                const TextSpan(
+                    text: 'Cumpridas: ', style: TextStyle(fontSize: 11)),
+                TextSpan(
+                  text: '${p.cumpridasNoPeriodo}\n',
+                  style: const TextStyle(
+                    color: cCump,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+                const TextSpan(
+                    text: 'Atrasadas: ', style: TextStyle(fontSize: 11)),
+                TextSpan(
+                  text: '${p.atrasadasSaldoFim}',
+                  style: TextStyle(
+                    color: cAtras,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    fontStyle:
+                        p.projecao ? FontStyle.italic : FontStyle.normal,
+                  ),
+                ),
+                TextSpan(
+                  text: p.projecao ? ' (projeção)\n' : '\n',
+                  style: TextStyle(
+                    color: Colors.grey.shade700,
+                    fontSize: 10,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const TextSpan(
+                    text: 'Em cumprimento: ',
+                    style: TextStyle(fontSize: 11)),
+                TextSpan(
+                  text: '${p.emCumprimentoSaldoFim}',
+                  style: TextStyle(
+                    color: cEm,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    fontStyle:
+                        p.projecao ? FontStyle.italic : FontStyle.normal,
+                  ),
+                ),
+                TextSpan(
+                  text: p.projecao ? ' (projeção)' : '',
+                  style: TextStyle(
+                    color: Colors.grey.shade700,
+                    fontSize: 10,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                if (p.projecao)
+                  const TextSpan(
+                    text:
+                        '\nProjeção pela tendência dos dias já registrados (MMQ) — indicativo.',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      height: 1.45,
+                      color: Color(0xFF64748B),
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+              ],
+            );
+            return List<LineTooltipItem?>.generate(
+              touchedSpots.length,
+              (idx) => idx == 0 ? item : null,
+            );
+          },
+        ),
+      ),
+      gridData: FlGridData(
+        show: true,
+        drawVerticalLine: false,
+        getDrawingHorizontalLine: (v) => FlLine(
+            color: Colors.grey.withValues(alpha: 0.22), strokeWidth: 1),
+      ),
+      titlesData: FlTitlesData(
+        topTitles:
+            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles:
+            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 38,
+            getTitlesWidget: (v, m) => Text(
+              '${v.toInt()}',
+              style: const TextStyle(fontSize: 10),
+            ),
+          ),
+        ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            interval: intervaloEixoX,
+            reservedSize: mesCorrente ? 34 : 30,
+            getTitlesWidget: (v, m) {
+              final i = v.round().clamp(0, pts.length - 1);
+              final diaNum = pts[i].inicio.day;
+              final rotuloHoje =
+                  mesCorrente && diaNum == agora.day;
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: rotuloHoje
+                    ? Text.rich(
+                        TextSpan(
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            height: 1.15,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '$diaNum',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                            TextSpan(
+                              text: ' · ',
+                              style: TextStyle(
+                                color: Colors.grey.shade500,
+                                fontSize: 8.5,
+                              ),
+                            ),
+                            const TextSpan(
+                              text: 'hoje',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 8.5,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                      )
+                    : Text(
+                        diaNum.toString(),
+                        style: const TextStyle(fontSize: 9.5),
+                        maxLines: 1,
+                      ),
+              );
+            },
+          ),
+        ),
+      ),
+      borderData: FlBorderData(show: false),
+      lineBarsData: lineBars,
+    ),
+  );
 
   return Material(
     color: Colors.white,
@@ -1204,202 +1546,103 @@ Widget _cartaoLinhaDoTempo(
           ),
           const SizedBox(height: 6),
           Text(
-            'Evolução das liminares ao longo do tempo',
+            mesCorrente
+                ? 'Eixo com todos os dias do mês. Linha contínua: saldos reais; tracejado: projeção pela tendência (MMQ) dos pontos já registados; linha vertical tracejada: hoje.'
+                : 'Cada ponto é um dia do mês; contínuo = real; tracejado = projeção pela tendência dos registos do mês atual.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final g in _granularidadesDashboard)
-                ChoiceChip(
-                  label: Text(labelGranularidadePt(g)),
-                  selected: g == granularidade,
-                  onSelected: (_) => onGranularidade(g),
-                ),
-            ],
-          ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 300,
-            child: LineChart(
-              LineChartData(
-                minX: 0,
-                maxX: (pts.length - 1).toDouble(),
-                minY: 0,
-                maxY: maxY * 1.15,
-                lineTouchData: LineTouchData(
-                  enabled: true,
-                  touchSpotThreshold: 72,
-                  mouseCursorResolver: (event, response) {
-                    final spots = response?.lineBarSpots;
-                    if (spots != null && spots.isNotEmpty) {
-                      return SystemMouseCursors.click;
-                    }
-                    return MouseCursor.defer;
-                  },
-                  touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: Colors.white,
-                    tooltipRoundedRadius: 12,
-                    tooltipPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    tooltipMargin: 10,
-                    tooltipBorder: BorderSide(color: Colors.grey.shade300),
-                    maxContentWidth: 280,
-                    fitInsideHorizontally: true,
-                    fitInsideVertically: true,
-                    showOnTopOfTheChartBoxArea: false,
-                    getTooltipItems: (touchedSpots) {
-                      if (touchedSpots.isEmpty) return [];
-                      final i =
-                          touchedSpots.first.spotIndex.clamp(0, pts.length - 1);
-                      final p = pts[i];
-                      final item = LineTooltipItem(
-                        p.rotulo,
-                        const TextStyle(
-                          color: Color(0xFF0F172A),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          height: 1.35,
-                        ),
-                        textAlign: TextAlign.left,
-                        children: [
-                          const TextSpan(text: '\n'),
-                          const TextSpan(
-                              text: 'Cumpridas: ',
-                              style: TextStyle(fontSize: 11)),
-                          TextSpan(
-                            text: '${p.cumpridasNoPeriodo}\n',
-                            style: const TextStyle(
-                              color: Color(0xFF059669),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const TextSpan(
-                              text: 'Atrasadas: ',
-                              style: TextStyle(fontSize: 11)),
-                          TextSpan(
-                            text: '${p.atrasadasSaldoFim}\n',
-                            style: const TextStyle(
-                              color: Color(0xFFDC2626),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const TextSpan(
-                              text: 'Em cumprimento: ',
-                              style: TextStyle(fontSize: 11)),
-                          TextSpan(
-                            text: '${p.emCumprimentoSaldoFim}',
-                            style: const TextStyle(
-                              color: Color(0xFF1565C0),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      );
-                      return List<LineTooltipItem?>.generate(
-                        touchedSpots.length,
-                        (idx) => idx == 0 ? item : null,
-                      );
-                    },
-                  ),
-                ),
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  getDrawingHorizontalLine: (v) => FlLine(
-                      color: Colors.grey.withValues(alpha: 0.22),
-                      strokeWidth: 1),
-                ),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false)),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 36,
-                      getTitlesWidget: (v, m) => Text(
-                        '${v.toInt()}',
-                        style: const TextStyle(fontSize: 10),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Mês anterior',
+                onPressed: onMesAnterior,
+                icon: const Icon(Icons.chevron_left_rounded),
+                visualDensity: VisualDensity.compact,
+              ),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => onEscolherMes(),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Text(
+                      tituloMes,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      interval: math.max(1, (pts.length / 6).ceilToDouble()),
-                      getTitlesWidget: (v, m) {
-                        final i = v.round().clamp(0, pts.length - 1);
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            pts[i].rotulo,
-                            style: const TextStyle(fontSize: 9.5),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
                 ),
-                borderData: FlBorderData(show: false),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: [
-                      for (var i = 0; i < pts.length; i++)
-                        FlSpot(
-                            i.toDouble(), pts[i].cumpridasNoPeriodo.toDouble()),
-                    ],
-                    color: const Color(0xFF059669),
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
-                  ),
-                  LineChartBarData(
-                    spots: [
-                      for (var i = 0; i < pts.length; i++)
-                        FlSpot(
-                            i.toDouble(), pts[i].atrasadasSaldoFim.toDouble()),
-                    ],
-                    color: const Color(0xFFDC2626),
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
-                  ),
-                  LineChartBarData(
-                    spots: [
-                      for (var i = 0; i < pts.length; i++)
-                        FlSpot(i.toDouble(),
-                            pts[i].emCumprimentoSaldoFim.toDouble()),
-                    ],
-                    color: const Color(0xFF1565C0),
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
-                  ),
-                ],
               ),
+              IconButton(
+                tooltip: 'Próximo mês',
+                onPressed: onMesProximo,
+                icon: const Icon(Icons.chevron_right_rounded),
+                visualDensity: VisualDensity.compact,
+              ),
+              TextButton(
+                onPressed: onIrMesAtual,
+                child: const Text('Mês atual'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Dias do mês · arraste no gráfico para mudar o mês',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 300,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (details) {
+                final v = details.primaryVelocity ?? 0;
+                if (v < -180) {
+                  onMesProximo();
+                } else if (v > 180) {
+                  onMesAnterior();
+                }
+              },
+              child: chart,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Text(
+            'Eixo horizontal: dia (1…${pts.length})',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 18,
             runSpacing: 8,
             children: [
               _legendaLinha(
-                  const Color(0xFF059669), 'Cumpridas (protocolos no período)'),
-              _legendaLinha(const Color(0xFFDC2626),
-                  'Atrasadas (saldo ao fim do período)'),
+                cCump,
+                'Cumpridas (protocolos no dia)',
+              ),
               _legendaLinha(
-                  const Color(0xFF1565C0), 'Em cumprimento (saldo ao fim)'),
+                cAtras,
+                'Atrasadas (saldo ao fim do dia)',
+              ),
+              _legendaLinha(
+                cEm,
+                'Em cumprimento (saldo ao fim do dia)',
+              ),
             ],
           ),
         ],

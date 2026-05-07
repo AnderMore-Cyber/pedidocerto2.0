@@ -980,6 +980,7 @@ class DashboardMetrics {
   final int vencendo24h;
   final int vencendo72h;
   final int cumpridasSemana;
+  /// Contagem alinhada à lista/ficha: [statusParaExibicao] == [StatusLiminar.atrasada] (não só prazo vencido).
   final int emAtraso;
   final int aguardandoManifestacao;
   /// Soma do valor da causa das liminares **ainda não cumpridas** (carteira em litígio).

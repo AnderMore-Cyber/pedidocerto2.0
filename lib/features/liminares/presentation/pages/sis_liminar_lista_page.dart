@@ -363,10 +363,33 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       );
     }
 
-    final somaValorCausaRecorte = recorte.fold<double>(
-      0,
-      (s, l) => s + (l.valorCausa ?? 0),
-    );
+    final somaValorCausaExibicao = () {
+      if (_statusSel.isEmpty) {
+        return recorte.fold<double>(
+          0,
+          (s, l) => s + (l.valorCausa ?? 0),
+        );
+      }
+      var t = 0.0;
+      for (final l in recorte) {
+        final st = statusParaExibicao(l, agora);
+        if (!_statusSel.contains(st)) continue;
+        t += l.valorCausa ?? 0;
+      }
+      return t;
+    }();
+
+    final rotuloValorCausaKpi = _statusSel.isEmpty
+        ? 'Valor da causa'
+        : _statusSel.length == 1
+            ? 'Valor (${_statusSel.first.labelPt})'
+            : 'Valor (${_statusSel.length} situações)';
+    final textoAjudaValorCausaKpi = _statusSel.isEmpty
+        ? 'Soma do valor da causa de todas as liminares deste recorte (mesmos filtros dos indicadores, '
+            'sem filtro por situação na lista). Toque num indicador de situação para ver só o total daquele grupo.'
+        : 'Soma do valor da causa apenas das liminares na(s) situação(ões) selecionada(s) nos indicadores — '
+            'o mesmo critério aplicado à tabela abaixo. Toque em «Total no recorte» ou de novo no mesmo indicador '
+            'para voltar ao valor de todo o recorte.';
 
     Widget cartaoValorCausaRecorte() {
       return Container(
@@ -388,7 +411,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               children: [
                 Flexible(
                   child: Text(
-                    'Valor da causa',
+                    rotuloValorCausaKpi,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -399,11 +422,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                   ),
                 ),
                 const SizedBox(width: 4),
-                const SisLiminarAjudaCampo(
+                SisLiminarAjudaCampo(
                   titulo: 'Valor da causa (recorte)',
-                  texto:
-                      'Soma do valor da causa das liminares deste mesmo recorte (mesmos filtros dos indicadores, '
-                      'sem filtro por situação na lista). Útil para leitura junto à última situação exibida.',
+                  texto: textoAjudaValorCausaKpi,
                   size: 16,
                 ),
               ],
@@ -413,7 +434,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                _moeda.format(somaValorCausaRecorte),
+                _moeda.format(somaValorCausaExibicao),
                 maxLines: 1,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w900,

@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
+import 'liminar_rules.dart';
 
 /// Nível da matriz de criticidade (metas de efetividade no prazo).
 enum NivelCriticidadeLiminar {
@@ -189,7 +192,11 @@ class LiminarStrategicSnapshot {
   double get pctEmCumprimento => pct(emCumprimento);
 }
 
-LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
+LiminarStrategicSnapshot computeStrategicSnapshot(
+  List<Liminar> items, [
+  DateTime? agora,
+]) {
+  final ref = agora ?? DateTime.now();
   final total = items.length;
   var integral = 0;
   var parcial = 0;
@@ -203,9 +210,10 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
   };
 
   for (final l in items) {
+    final st = statusParaExibicao(l, ref);
     if (l.isCumprida && !l.cumprimentoParcial) integral++;
     if (l.cumprimentoParcial) parcial++;
-    if (!l.isCumprida && l.status == StatusLiminar.emCumprimento) emCump++;
+    if (!l.isCumprida && st == StatusLiminar.emCumprimento) emCump++;
     if (liminarCumpridaNoPrazo(l)) noPrazo++;
 
     final niv = nivelCriticidadeDeLiminar(l);
@@ -216,7 +224,7 @@ LiminarStrategicSnapshot computeStrategicSnapshot(List<Liminar> items) {
     } else if (l.isCumprida) {
       acc.okFora++;
     } else {
-      acc.aberto[l.status] = (acc.aberto[l.status] ?? 0) + 1;
+      acc.aberto[st] = (acc.aberto[st] ?? 0) + 1;
     }
 
     final lt = diasLeadTimeCumprimento(l);
@@ -516,6 +524,7 @@ class DashboardLinhaTempoPonto {
     required this.cumpridasNoPeriodo,
     required this.atrasadasSaldoFim,
     required this.emCumprimentoSaldoFim,
+    this.projecao = false,
   });
 
   final String rotulo;
@@ -525,11 +534,18 @@ class DashboardLinhaTempoPonto {
   /// Protocolos registrados no intervalo [inicio, fim].
   final int cumpridasNoPeriodo;
 
-  /// Carteira em atraso (prazo vencido), avaliada ao fim do período.
+  /// Saldo ao fim do período: liminares abertas com [statusParaExibicao] == atrasada
+  /// na data de referência (mesma regra da lista). Para buckets que ainda não fecharam,
+  /// usa-se o dia atual como teto.
   final int atrasadasSaldoFim;
 
-  /// Carteira em cumprimento operacional ao fim do período.
+  /// Saldo em cumprimento operacional ao fim do período ([statusParaExibicao] em
+  /// cumprimento — não o campo persistido).
   final int emCumprimentoSaldoFim;
+
+  /// Valores projetados pela tendência (MMQ dos pontos reais do mês de hoje),
+  /// continuando a partir do último dia registado; não são saldos reais futuros.
+  final bool projecao;
 }
 
 bool _carteiraAbertaNoFimDoDia(Liminar l, DateTime diaFim) {
@@ -539,17 +555,208 @@ bool _carteiraAbertaNoFimDoDia(Liminar l, DateTime diaFim) {
   return true;
 }
 
-bool _emAtrasoNoDiaReferencia(Liminar l, DateTime diaRef) {
-  if (!_carteiraAbertaNoFimDoDia(l, diaRef)) return false;
-  final pf = l.prazoFinal;
-  if (pf == null) return false;
-  final fimPrazo = DateTime(pf.year, pf.month, pf.day, 23, 59, 59);
-  return diaRef.isAfter(fimPrazo);
+/// Um bucket (dia, semana, mês…) para o gráfico do dashboard — mesma regra que [computeSerieTemporalDashboardLinhas].
+DashboardLinhaTempoPonto computeDashboardLinhaTempoBucket({
+  required List<Liminar> items,
+  required DateTime ini,
+  required DateTime fim,
+  required String rotulo,
+  required DateTime hoje,
+}) {
+  var cum = 0;
+  for (final l in items) {
+    final dc = l.dataProtocoloCumprimento;
+    if (dc != null && _dataEmIntervaloInclusivo(dc, ini, fim)) cum++;
+  }
+  final fimEfetivo = _inicioDia(fim).isAfter(hoje) ? hoje : _inicioDia(fim);
+  final refStatus =
+      DateTime(fimEfetivo.year, fimEfetivo.month, fimEfetivo.day);
+  var atras = 0;
+  var emAnd = 0;
+  for (final l in items) {
+    if (!_carteiraAbertaNoFimDoDia(l, fimEfetivo)) continue;
+    final st = statusParaExibicao(l, refStatus);
+    if (st == StatusLiminar.atrasada) atras++;
+    if (st == StatusLiminar.emCumprimento) emAnd++;
+  }
+  return DashboardLinhaTempoPonto(
+    rotulo: rotulo,
+    inicio: ini,
+    fim: fim,
+    cumpridasNoPeriodo: cum,
+    atrasadasSaldoFim: atras,
+    emCumprimentoSaldoFim: emAnd,
+    projecao: false,
+  );
 }
 
-bool _emCumprimentoNoFim(Liminar l, DateTime diaFim) =>
-    _carteiraAbertaNoFimDoDia(l, diaFim) &&
-    l.status == StatusLiminar.emCumprimento;
+/// Regressão linear mínimos quadrados (y ≈ α + βx). Um só ponto → β=0.
+/// Se todos os x forem iguais, β=0 (linha horizontal na média de y).
+(double, double) _regressaoMinimosQuadrados(List<double> xs, List<double> ys) {
+  final n = xs.length;
+  assert(n == ys.length);
+  if (n == 0) return (0, 0);
+  if (n == 1) return (ys[0], 0);
+  var sumX = 0.0, sumY = 0.0, sumXY = 0.0, sumXX = 0.0;
+  for (var i = 0; i < n; i++) {
+    sumX += xs[i];
+    sumY += ys[i];
+    sumXY += xs[i] * ys[i];
+    sumXX += xs[i] * xs[i];
+  }
+  final denom = n * sumXX - sumX * sumX;
+  if (denom.abs() < 1e-12) {
+    return (sumY / n, 0);
+  }
+  final beta = (n * sumXY - sumX * sumY) / denom;
+  final alpha = (sumY - beta * sumX) / n;
+  return (alpha, beta);
+}
+
+/// Extrapola a partir do último ponto ([xUltimo], [yUltimo]) mantendo o declive β
+/// estimado em [xs]/[ys] (continuação coerente com a tendência já vista).
+double _extrapolarComTendencia(
+  List<double> xs,
+  List<double> ys,
+  double xUltimo,
+  double yUltimo,
+  double xDestino,
+) {
+  if (xs.isEmpty) return yUltimo;
+  final beta = _regressaoMinimosQuadrados(xs, ys).$2;
+  if (beta.isNaN || beta.isInfinite) return yUltimo;
+  final y = yUltimo + beta * (xDestino - xUltimo);
+  if (y.isNaN || y.isInfinite) return yUltimo;
+  return y;
+}
+
+double _maiorOuUm(List<double> ys) {
+  if (ys.isEmpty) return 1;
+  return ys.reduce(math.max);
+}
+
+int _arredondaEClampaExtr(int v, List<double> ysHistory) {
+  final mx = _maiorOuUm(ysHistory);
+  final lim = math.max((mx * 12).ceil(), mx + 100);
+  return v.clamp(0, lim).toInt();
+}
+
+/// Série **diária** para o mês indicado (eixo X = dias 1…último).
+///
+/// • Meses **já encerrados**: só valores reais (bucket por dia).
+/// • Dias **após hoje** (ou mês ainda no futuro): [DashboardLinhaTempoPonto.projecao]
+///   com extrapolação pela **tendência** (MMQ) dos valores reais do **mês corrente**
+///   de hoje (dias 1…hoje), continuando a partir do saldo do último dia registado.
+List<DashboardLinhaTempoPonto> computeSerieTemporalDashboardMes({
+  required List<Liminar> items,
+  required int ano,
+  required int mes,
+}) {
+  if (items.isEmpty || mes < 1 || mes > 12) return [];
+  final hoje = _inicioDia(DateTime.now());
+  final df = DateFormat('dd/MM', 'pt_BR');
+  final ultimoDia = DateTime(ano, mes + 1, 0).day;
+  final ultimoDiaMes = DateTime(ano, mes, ultimoDia);
+
+  final mesPassadoEncerrado = ultimoDiaMes.isBefore(hoje);
+
+  final treinoPrimeiro = DateTime(hoje.year, hoje.month, 1);
+  final xs = <double>[];
+  final yAtr = <double>[];
+  final yEm = <double>[];
+  final yCum = <double>[];
+
+  for (var d = 1; d <= hoje.day; d++) {
+    final ini = DateTime(hoje.year, hoje.month, d);
+    final p = computeDashboardLinhaTempoBucket(
+      items: items,
+      ini: ini,
+      fim: ini,
+      rotulo: '',
+      hoje: hoje,
+    );
+    xs.add(ini.difference(treinoPrimeiro).inDays.toDouble());
+    yAtr.add(p.atrasadasSaldoFim.toDouble());
+    yEm.add(p.emCumprimentoSaldoFim.toDouble());
+    yCum.add(p.cumpridasNoPeriodo.toDouble());
+  }
+
+  final xUltimo = hoje.difference(treinoPrimeiro).inDays.toDouble();
+  final pUltimo = computeDashboardLinhaTempoBucket(
+    items: items,
+    ini: hoje,
+    fim: hoje,
+    rotulo: '',
+    hoje: hoje,
+  );
+  final atrU = pUltimo.atrasadasSaldoFim.toDouble();
+  final emU = pUltimo.emCumprimentoSaldoFim.toDouble();
+  final cumU = pUltimo.cumpridasNoPeriodo.toDouble();
+
+  final out = <DashboardLinhaTempoPonto>[];
+
+  for (var d = 1; d <= ultimoDia; d++) {
+    final ini = DateTime(ano, mes, d);
+    final dia = _inicioDia(ini);
+
+    if (mesPassadoEncerrado) {
+      out.add(
+        computeDashboardLinhaTempoBucket(
+          items: items,
+          ini: ini,
+          fim: ini,
+          rotulo: df.format(ini),
+          hoje: hoje,
+        ),
+      );
+      continue;
+    }
+
+    if (!dia.isAfter(hoje)) {
+      out.add(
+        computeDashboardLinhaTempoBucket(
+          items: items,
+          ini: ini,
+          fim: ini,
+          rotulo: df.format(ini),
+          hoje: hoje,
+        ),
+      );
+      continue;
+    }
+
+    final xDest = ini.difference(treinoPrimeiro).inDays.toDouble();
+
+    final atrP = _arredondaEClampaExtr(
+      _extrapolarComTendencia(xs, yAtr, xUltimo, atrU, xDest).round(),
+      yAtr,
+    );
+
+    final emP = _arredondaEClampaExtr(
+      _extrapolarComTendencia(xs, yEm, xUltimo, emU, xDest).round(),
+      yEm,
+    );
+
+    final cumP = _arredondaEClampaExtr(
+      _extrapolarComTendencia(xs, yCum, xUltimo, cumU, xDest).round(),
+      yCum,
+    );
+
+    out.add(
+      DashboardLinhaTempoPonto(
+        rotulo: df.format(ini),
+        inicio: ini,
+        fim: ini,
+        cumpridasNoPeriodo: cumP,
+        atrasadasSaldoFim: atrP,
+        emCumprimentoSaldoFim: emP,
+        projecao: true,
+      ),
+    );
+  }
+
+  return out;
+}
 
 /// Série alinhada aos mesmos buckets de [computeSerieTemporalLiminares], com três séries para o painel executivo.
 List<DashboardLinhaTempoPonto> computeSerieTemporalDashboardLinhas({
@@ -578,25 +785,13 @@ List<DashboardLinhaTempoPonto> computeSerieTemporalDashboardLinhas({
   final out = <DashboardLinhaTempoPonto>[];
 
   void pushBucket(DateTime ini, DateTime fim, String rotulo) {
-    var cum = 0;
-    for (final l in items) {
-      final dc = l.dataProtocoloCumprimento;
-      if (dc != null && _dataEmIntervaloInclusivo(dc, ini, fim)) cum++;
-    }
-    var atras = 0;
-    var emAnd = 0;
-    for (final l in items) {
-      if (_emAtrasoNoDiaReferencia(l, fim)) atras++;
-      if (_emCumprimentoNoFim(l, fim)) emAnd++;
-    }
     out.add(
-      DashboardLinhaTempoPonto(
-        rotulo: rotulo,
-        inicio: ini,
+      computeDashboardLinhaTempoBucket(
+        items: items,
+        ini: ini,
         fim: fim,
-        cumpridasNoPeriodo: cum,
-        atrasadasSaldoFim: atras,
-        emCumprimentoSaldoFim: emAnd,
+        rotulo: rotulo,
+        hoje: hoje,
       ),
     );
   }

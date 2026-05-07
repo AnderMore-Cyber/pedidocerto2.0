@@ -48,8 +48,9 @@ List<PastaAssessoramentoKpi> computeKpisPastasAssessoramento({
   List<LiminarSetor> setoresAlertas = const [],
   SisLiminarPerfilOperador? perfilOperadorAlertas,
   Set<int>? pastasPermitidasOverrideAlertas,
+  DateTime? referenciaStatus,
 }) {
-  final agora = DateTime.now();
+  final agora = referenciaStatus ?? DateTime.now();
   final limite30 = agora.subtract(const Duration(days: 30));
   final mapLim = {for (final l in liminares) l.id: l};
 
