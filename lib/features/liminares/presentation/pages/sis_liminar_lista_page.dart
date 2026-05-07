@@ -97,7 +97,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
   static final _moeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
-  static final _pctKpiFmt = NumberFormat.percentPattern('pt_BR');
+  static final NumberFormat _pctKpiFmt = () {
+    final f = NumberFormat.percentPattern('pt_BR');
+    f.minimumFractionDigits = 1;
+    f.maximumFractionDigits = 2;
+    return f;
+  }();
 
   @override
   void dispose() {
