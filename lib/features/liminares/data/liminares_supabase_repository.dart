@@ -41,6 +41,22 @@ List<dynamic> _jsonbListaUuid(List<String> ids) {
   return jsonDecode(jsonEncode(limpos)) as List<dynamic>;
 }
 
+bool _rpcRetornoBoolPositivo(dynamic raw) {
+  if (raw == null) return false;
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  final s = raw.toString().toLowerCase().trim();
+  return s == 'true' || s == 't' || s == '1' || s == 'yes';
+}
+
+/// Só tratar ausência da RPC quando a migration ainda não foi aplicada ao projeto Supabase.
+bool _rpcLiminarExcluirAusenteOuIndisponivel(Object e) {
+  if (e is! PostgrestException) return false;
+  final m = e.message.toLowerCase();
+  final c = (e.code ?? '').toLowerCase();
+  return c == '42883' || m.contains('does not exist') || m.contains('could not find the function');
+}
+
 String _mensagemErroLiminarSetorSupabase(PostgrestException e) {
   final m = e.message;
   final code = e.code;
@@ -202,8 +218,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       if (payload.eventType == PostgresChangeEvent.delete) {
         final id = payload.oldRecord['id']?.toString();
         if (id == null || id.isEmpty) return;
-        _removerLiminarDoCacheLocal(id);
-        await _saveOfflineSnapshot();
+        await _atualizarCacheAposExclusaoLiminarServidor(id);
         _notify();
         return;
       }
@@ -221,6 +236,14 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     _items.removeWhere((e) => e.id == id);
     _rawLiminares.removeWhere((e) => e['id']?.toString() == id);
     _syncStatuses();
+  }
+
+  /// Só retira a liminar e alertas ligados do cache (evita recarregar todas as páginas).
+  Future<void> _atualizarCacheAposExclusaoLiminarServidor(String id) async {
+    _removerLiminarDoCacheLocal(id);
+    _alertas.removeWhere((a) => a.liminarId == id);
+    _rawAlertas.removeWhere((r) => r['liminar_id']?.toString() == id);
+    await _saveOfflineSnapshot();
   }
 
   Future<void> _processarRealtimeAlertas(PostgresChangePayload _) async {
@@ -1227,24 +1250,38 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   @override
   Future<void> excluirLiminar(String id) async {
     try {
-      final res = await _c.from(_tLim).delete().eq('id', id).select('id');
-      final deleted = List<dynamic>.from(res as List<dynamic>);
-      if (deleted.isEmpty) {
-        throw StateError(
-          'A exclusão não foi aplicada no servidor (nenhuma linha removida). '
-          'Liminares judiciais: só administrador do sistema pode excluir. '
-          'Extrajudiciais: administrador ou quem cadastrou o registro.',
-        );
+      // RPC SECURITY DEFINER: aplica as mesmas regras da RLS e remove a linha no servidor,
+      // evitando falhas onde DELETE direto pelo PostgREST retorna 0 linhas mesmo para admin global.
+      var excluida = false;
+      try {
+        final rpcRaw =
+            await _c.rpc('liminar_excluir_se_permitido', params: {'p_id': id});
+        excluida = _rpcRetornoBoolPositivo(rpcRaw);
+      } catch (e) {
+        if (_rpcLiminarExcluirAusenteOuIndisponivel(e)) {
+          debugPrint('liminar_excluir_se_permitido não disponível, usando DELETE REST: $e');
+        } else {
+          rethrow;
+        }
       }
-      await _reloadFromDb();
+      if (excluida) {
+        await _atualizarCacheAposExclusaoLiminarServidor(id);
+      } else {
+        final res = await _c.from(_tLim).delete().eq('id', id).select('id');
+        final deleted = List<dynamic>.from(res as List<dynamic>);
+        if (deleted.isEmpty) {
+          throw StateError(
+            'A exclusão não foi aplicada no servidor (nenhuma linha removida). '
+            'Liminares judiciais: só administrador do sistema pode excluir. '
+            'Extrajudiciais: administrador ou quem cadastrou o registro.',
+          );
+        }
+        await _atualizarCacheAposExclusaoLiminarServidor(id);
+      }
     } catch (e) {
       if (!_deveTentarModoOffline(e)) rethrow;
-      _items.removeWhere((l) => l.id == id);
-      _rawLiminares.removeWhere((r) => r['id']?.toString() == id);
-      _alertas.removeWhere((a) => a.liminarId == id);
-      _rawAlertas.removeWhere((r) => r['liminar_id']?.toString() == id);
+      await _atualizarCacheAposExclusaoLiminarServidor(id);
       await liminaresOutboxEnqueue(LiminaresOutboxOp.liminarExcluir, {'id': id});
-      await _saveOfflineSnapshot();
     }
     _notify();
   }

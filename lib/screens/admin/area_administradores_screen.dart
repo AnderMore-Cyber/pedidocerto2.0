@@ -36,6 +36,13 @@ class AreaAdministradoresScreen extends StatelessWidget {
       icon: Icons.people_outline,
     ),
     _AdminTileData(
+      id: 'diag-admin-rls-jwt',
+      titulo: 'Diagnóstico · admin global (JWT/RLS)',
+      subtitulo:
+          'Como is_administrador_global vê o token; promover por e-mail quando permitido',
+      icon: Icons.bug_report_outlined,
+    ),
+    _AdminTileData(
       id: 'aprova-modulos-ses',
       titulo: 'Aprovações · módulos SES-MT',
       subtitulo: 'Filas de pedidos de acesso (Projetos, Jurídica, Pessoas)',

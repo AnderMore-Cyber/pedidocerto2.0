@@ -47,6 +47,7 @@ import '../admin/area_administradores_screen.dart';
 import '../admin/cnes_xlsx_screen.dart';
 import '../admin/gabinete_unidades_screen.dart';
 import '../admin/logs_auditoria_screen.dart';
+import '../admin/admin_sessao_diag_rls_screen.dart';
 import '../admin/permissoes_screen.dart';
 import '../../modules/audit/services/audit_log_service.dart';
 import '../../modules/unidade_patrimonio/repositories/unidade_patrimonio_equipamento_repository.dart';
@@ -164,6 +165,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   static const _rotasAreaAdmin = <String>{
     'usuarios',
+    'diag-admin-rls-jwt',
     'mensagem-global',
     'modulos-manutencao',
     'aprova-modulos-ses',
@@ -1170,6 +1172,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'cnes-xlsx':
         return CnesXlsxScreen(onBack: _onBackDepoisDaAreaAdmin);
+      case 'diag-admin-rls-jwt':
+        return AdminSessaoDiagRlsScreen(onBack: _onBackDepoisDaAreaAdmin);
       default:
         return _buildEmbeddedContent();
     }
@@ -1259,6 +1263,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'cnes-xlsx':
         return CnesXlsxScreen(onBack: _onBackDepoisDaAreaAdmin);
+      case 'diag-admin-rls-jwt':
+        return AdminSessaoDiagRlsScreen(onBack: _onBackDepoisDaAreaAdmin);
       default:
         return const SizedBox.shrink();
     }

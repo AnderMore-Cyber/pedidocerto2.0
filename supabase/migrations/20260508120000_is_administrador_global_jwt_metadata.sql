@@ -1,6 +1,6 @@
--- Amplia novamente is_administrador_global: alguns JWT do Supabase/Flutter só trazem
--- e-mail em user_metadata, ou há quebra de vínculo sutil entre sub e usuarios.id.
--- Usa PL/pgSQL para extrair claims de forma estável.
+-- Amplia is_administrador_global (JWT/metadata + sub texto). Importante:
+-- não consultar auth.users aqui — em RLS com role authenticated/postgREST gera
+-- permission denied for table users (42501).
 
 CREATE OR REPLACE FUNCTION public.is_administrador_global()
 RETURNS boolean
@@ -39,16 +39,6 @@ BEGIN
             AND length(trim(u.email)) > 0
             AND lower(trim(u.email)) = lower(jwt_email)
           )
-          OR EXISTS (
-            SELECT 1
-            FROM auth.users au
-            WHERE au.id = v_uid
-              AND au.email IS NOT NULL
-              AND length(trim(au.email)) > 0
-              AND u.email IS NOT NULL
-              AND length(trim(u.email)) > 0
-              AND lower(trim(u.email)) = lower(trim(au.email))
-          )
         )
     ),
     false
@@ -57,7 +47,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.is_administrador_global() IS
-  'Administrador global: perfil nas usuarios e (id=auth.uid() OU id=texto=sub JWT OU email top-level/metadata OU email auth.users).';
+  'Administrador global: perfil nas usuarios e (auth.uid()/sub JWT/email em JWT). Sem auth.users (RLS 42501).';
 
 -- Cadastrante extrajudicial: mesmo problema de email só em user_metadata.
 DROP POLICY IF EXISTS liminares_delete_extrajudicial_criador ON public.liminares;
@@ -88,19 +78,9 @@ CREATE POLICY liminares_delete_extrajudicial_criador ON public.liminares
             ''
           )))
       )
-      OR EXISTS (
-        SELECT 1
-        FROM public.usuarios u_creator
-        INNER JOIN auth.users au ON au.id = auth.uid()
-        WHERE u_creator.id = liminares.created_by
-          AND au.email IS NOT NULL
-          AND length(trim(au.email)) > 0
-          AND u_creator.email IS NOT NULL
-          AND length(trim(u_creator.email)) > 0
-          AND lower(trim(u_creator.email)) = lower(trim(au.email))
-      )
     )
   );
 
 COMMENT ON POLICY liminares_delete_extrajudicial_criador ON public.liminares IS
-  'Extrajudicial: criador (created_by) por auth.uid() ou e-mail em JWT/email user_metadata ou e-mail auth.users.';
+  'Extrajudicial: criador por auth.uid() ou e-mail em JWT (raiz/user_metadata/app_metadata). Sem auth.users.';
+
