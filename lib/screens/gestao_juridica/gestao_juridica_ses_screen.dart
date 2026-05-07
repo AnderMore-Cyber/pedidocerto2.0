@@ -82,14 +82,22 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
     void onDataChanged() {
       if (mounted) setState(() {});
     }
+    LiminaresRepository? criadoMasNaoSubstituido;
     try {
       final r = LiminaresSupabaseRepository(onChanged: onDataChanged);
+      criadoMasNaoSubstituido = r;
       await r.init();
-      if (!mounted) return;
+      if (!mounted) {
+        r.teardownRealtime();
+        setState(() => _recarregandoSupabase = false);
+        return;
+      }
+      _repo?.teardownRealtime();
       setState(() {
         _repo = r;
         _recarregandoSupabase = false;
       });
+      criadoMasNaoSubstituido = null;
       unawaited(r.syncPendingOfflineOperations());
       if (!silencioso && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -101,6 +109,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
         );
       }
     } catch (e, st) {
+      criadoMasNaoSubstituido?.teardownRealtime();
       debugPrint(
         'SisLiminar: nova tentativa Supabase falhou — $e',
       );
@@ -130,6 +139,7 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
 
   @override
   void dispose() {
+    _repo?.teardownRealtime();
     pedidoCertoOnline.removeListener(_onConnectivityForSync);
     _authSub?.cancel();
     super.dispose();
@@ -140,16 +150,23 @@ class _GestaoJuridicaSesScreenState extends State<GestaoJuridicaSesScreen> {
       if (mounted) setState(() {});
     }
 
+    LiminaresRepository? supabaseTentativa;
     try {
       final r = LiminaresSupabaseRepository(onChanged: onDataChanged);
+      supabaseTentativa = r;
       await r.init();
-      if (!mounted) return;
+      if (!mounted) {
+        r.teardownRealtime();
+        return;
+      }
       setState(() {
         _repo = r;
         _carregando = false;
       });
+      supabaseTentativa = null;
       unawaited(r.syncPendingOfflineOperations());
     } catch (e, st) {
+      supabaseTentativa?.teardownRealtime();
       debugPrint(
         'SisLiminar: não foi possível carregar liminares do Supabase — '
         'usando conjunto fixo de demonstração (~18 registros). Erro: $e',

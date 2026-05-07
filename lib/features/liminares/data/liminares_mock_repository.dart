@@ -164,6 +164,9 @@ class LiminaresMockRepository implements LiminaresRepository {
   @override
   Future<void> refreshLiminarCache(String id) async {}
 
+  @override
+  void teardownRealtime() {}
+
   void _syncStatuses() {
     final agora = DateTime.now();
     for (final l in _items) {

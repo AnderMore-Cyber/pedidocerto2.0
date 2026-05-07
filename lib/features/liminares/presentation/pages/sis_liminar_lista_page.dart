@@ -1151,9 +1151,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               label: 'Pesquisa ampla (recorte)',
                                               tituloAjuda: 'Pesquisa ampla',
                                               textoAjuda:
-                                                  'Localiza trechos em CNJ, SES-PRO, paciente, protocolo de registro, '
-                                                  'especialidade, procedimento, comarca, vara e itens de atendimento — '
-                                                  'em conjunto com os demais filtros.',
+                                                  'Várias palavras separadas por espaço: todas precisam aparecer em '
+                                                  'algum lugar do recorte (CNJ, SES-PRO, paciente, protocolo, '
+                                                  'especialidade, procedimento, comarca, vara e pedido completo — '
+                                                  'códigos SIGTAP/CATMED/CATMAT, descrições, Home Care, busca por leito, '
+                                                  'itens já inativos na pasta). Cumulativo com os demais filtros.',
                                             ),
                                             onChanged: (_) =>
                                                 setState(() => _page = 0),
@@ -1382,8 +1384,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                               label: 'Itens do pedido',
                                               tituloAjuda: 'Itens do pedido',
                                               textoAjuda:
-                                                  'Itens com competência ativa, especialidade ou procedimento que '
-                                                  'contenham o texto. Cumulativo com os demais filtros.',
+                                                  'Busca em todo o pedido de atendimento: descrições, códigos (SIGTAP, '
+                                                  'SIAG/CATMED, CATMAT, NCM, PDM), especialidade da consulta, Home Care, '
+                                                  'busca por leito, transferência — inclusive itens com competência '
+                                                  'já encerrada na pasta. Várias palavras (espaço): todas devem '
+                                                  'aparecer em algum trecho. Cumulativo com os demais filtros.',
                                             ),
                                             onChanged: (_) =>
                                                 setState(() => _page = 0),

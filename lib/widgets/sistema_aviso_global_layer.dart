@@ -9,7 +9,7 @@ import '../modules/sistema/models/sistema_mensagem_global_model.dart';
 import '../modules/sistema/repositories/sistema_mensagem_global_repository.dart';
 import '../services/sistema_aviso_global_prefs.dart';
 
-/// Busca o comunicado global e abre um modal central (login, logado ou registro).
+/// Busca o comunicado global e abre um modal central após autenticação.
 class SistemaAvisoGlobalLayer extends StatefulWidget {
   const SistemaAvisoGlobalLayer({super.key});
 
@@ -62,16 +62,17 @@ class _SistemaAvisoGlobalLayerState extends State<SistemaAvisoGlobalLayer>
 
   bool _deveMostrarParaSessaoAtual(SistemaMensagemGlobalModel row) {
     if (!row.deveExibirAviso) return false;
-    if (row.escopoTodos) return true;
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null || uid.isEmpty) return false;
     final u = uid.toLowerCase();
+    if (row.escopoTodos) return true;
     return row.destinatariosIds
         .any((id) => id.toLowerCase() == u);
   }
 
   Future<void> _verificar() async {
     if (!mounted || _dialogAberto) return;
+    if (Supabase.instance.client.auth.currentUser == null) return;
     try {
       final row = await _repo.buscarAtual();
       if (row == null || !_deveMostrarParaSessaoAtual(row)) return;

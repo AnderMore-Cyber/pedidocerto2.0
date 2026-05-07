@@ -54,15 +54,117 @@ void _ordenarListaLiminarPrioridadeOperacional(List<Liminar> list, DateTime agor
   });
 }
 
-bool _liminarItensContemTrecho(Liminar l, String q) {
-  if (l.especialidade.toLowerCase().contains(q)) return true;
-  if (l.procedimento.toLowerCase().contains(q)) return true;
-  for (final i in l.atendimentoItens) {
-    if (!i.competenciaAtiva) continue;
-    if (i.displayLabel.toLowerCase().contains(q)) return true;
-    if (categoriaExibicaoLiminarItem(i).toLowerCase().contains(q)) return true;
+/// Palavras separadas por espaço: **todas** devem aparecer em algum trecho do pedido
+/// (itens + especialidade/procedimento da liminar). Case-insensitive.
+List<String> _tokensFiltroTexto(String raw) {
+  return raw
+      .trim()
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
+}
+
+bool _haystackContemTodosTokens(String haystackLower, List<String> tokens) {
+  for (final t in tokens) {
+    if (!haystackLower.contains(t)) return false;
   }
-  return false;
+  return true;
+}
+
+/// Extração defensiva de strings aninhadas (home care, busca por leito, etc.).
+Iterable<String> _valoresTextoBuscaRecursive(dynamic v) sync* {
+  if (v == null) return;
+  if (v is String) {
+    final s = v.trim();
+    if (s.isNotEmpty) yield s;
+    return;
+  }
+  if (v is num) {
+    yield v.toString();
+    return;
+  }
+  if (v is bool) {
+    yield v ? 'true' : 'false';
+    return;
+  }
+  if (v is Map) {
+    for (final e in v.values) {
+      yield* _valoresTextoBuscaRecursive(e);
+    }
+    return;
+  }
+  if (v is List) {
+    for (final e in v) {
+      yield* _valoresTextoBuscaRecursive(e);
+    }
+  }
+}
+
+/// Tudo que pode servir de “palavra de referência” em um item de atendimento.
+Iterable<String> _fragmentosTextoItemAtendimento(LiminarAtendimentoItem i) sync* {
+  yield i.displayLabel;
+  yield categoriaExibicaoLiminarItem(i);
+  yield detalheDescricaoLiminarItem(i);
+  yield i.tipo.dbValue;
+  final co = i.coProcedimento?.trim();
+  if (co != null && co.isNotEmpty) yield co;
+  final no = i.noProcedimento?.trim();
+  if (no != null && no.isNotEmpty) yield no;
+  final cid = i.customProcedimentoId?.trim();
+  if (cid != null && cid.isNotEmpty) yield cid;
+  final cn = i.customProcedimentoNome?.trim();
+  if (cn != null && cn.isNotEmpty) yield cn;
+  final eid = i.especialidadeId?.trim();
+  if (eid != null && eid.isNotEmpty) yield eid;
+  final en = i.especialidadeNome?.trim();
+  if (en != null && en.isNotEmpty) yield en;
+  final faixa = i.faixaConsulta;
+  if (faixa != null) {
+    yield faixa.labelPt;
+    yield faixa.dbValue;
+  }
+  final cir = i.cirurgiaDescricao?.trim();
+  if (cir != null && cir.isNotEmpty) yield cir;
+  final acA = i.acolhimentoAreaTitulo?.trim();
+  if (acA != null && acA.isNotEmpty) yield acA;
+  final acS = i.acolhimentoSubitem?.trim();
+  if (acS != null && acS.isNotEmpty) yield acS;
+  final cmS = i.catmedCodigoSiag?.trim();
+  if (cmS != null && cmS.isNotEmpty) yield cmS;
+  final cmD = i.catmedDescritivo?.trim();
+  if (cmD != null && cmD.isNotEmpty) yield cmD;
+  final matC = i.catmatCodigoItem?.trim();
+  if (matC != null && matC.isNotEmpty) yield matC;
+  final matD = i.catmatDescricaoItem?.trim();
+  if (matD != null && matD.isNotEmpty) yield matD;
+  final pdmC = i.catmatCodigoPdm?.trim();
+  if (pdmC != null && pdmC.isNotEmpty) yield pdmC;
+  final pdmN = i.catmatNomePdm?.trim();
+  if (pdmN != null && pdmN.isNotEmpty) yield pdmN;
+  final ncm = i.catmatCodigoNcm?.trim();
+  if (ncm != null && ncm.isNotEmpty) yield ncm;
+  yield* _valoresTextoBuscaRecursive(i.homeCareJson);
+  yield* _valoresTextoBuscaRecursive(i.buscaLeitoJson);
+}
+
+/// Inclui **todos** os itens (ativos e históricos) e campos aninhados dos JSONs.
+String _haystackCompletoPedidosLiminar(Liminar l) {
+  final buf = StringBuffer()
+    ..write(l.especialidade)
+    ..write(' ')
+    ..write(l.procedimento);
+  for (final i in l.atendimentoItens) {
+    buf.write(' ');
+    buf.write(_fragmentosTextoItemAtendimento(i).join(' '));
+  }
+  return buf.toString().toLowerCase();
+}
+
+bool _liminarItensContemTrecho(Liminar l, String rawQuery) {
+  final tokens = _tokensFiltroTexto(rawQuery);
+  if (tokens.isEmpty) return false;
+  return _haystackContemTodosTokens(_haystackCompletoPedidosLiminar(l), tokens);
 }
 
 bool _liminarPastasCitadasContemTrecho(Liminar l, String q) {
@@ -161,7 +263,7 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
     list = list.where((l) => _liminarPastasCitadasContemTrecho(l, q)).toList();
   }
   if (filtro.itensContemTexto != null && filtro.itensContemTexto!.trim().isNotEmpty) {
-    final q = filtro.itensContemTexto!.trim().toLowerCase();
+    final q = filtro.itensContemTexto!.trim();
     list = list.where((l) => _liminarItensContemTrecho(l, q)).toList();
   }
   final idNomeLower = _mapNomesUsuariosLower(filtro.nomesUsuariosPorId);
@@ -194,20 +296,23 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
       return true;
     }).toList();
   }
-  final qBusca = filtro.buscaTexto?.trim().toLowerCase();
-  if (qBusca != null && qBusca.isNotEmpty) {
+  final tokensBusca = _tokensFiltroTexto(filtro.buscaTexto ?? '');
+  if (tokensBusca.isNotEmpty) {
     list = list.where((l) {
       final nomesList = l.nomePacientesParaListagens.toLowerCase();
-      return l.processoSigadoc.toLowerCase().contains(qBusca) ||
-          l.nomePaciente.toLowerCase().contains(qBusca) ||
-          nomesList.contains(qBusca) ||
-          l.processoJudicial.toLowerCase().contains(qBusca) ||
-          (l.protocoloRegistro ?? '').toLowerCase().contains(qBusca) ||
-          l.especialidade.toLowerCase().contains(qBusca) ||
-          l.procedimento.toLowerCase().contains(qBusca) ||
-          l.comarca.toLowerCase().contains(qBusca) ||
-          l.vara.toLowerCase().contains(qBusca) ||
-          l.atendimentoItens.any((i) => i.displayLabel.toLowerCase().contains(qBusca));
+      final hay = [
+        l.processoSigadoc.toLowerCase(),
+        l.nomePaciente.toLowerCase(),
+        nomesList,
+        l.processoJudicial.toLowerCase(),
+        (l.protocoloRegistro ?? '').toLowerCase(),
+        l.especialidade.toLowerCase(),
+        l.procedimento.toLowerCase(),
+        l.comarca.toLowerCase(),
+        l.vara.toLowerCase(),
+        _haystackCompletoPedidosLiminar(l),
+      ].join(' ');
+      return _haystackContemTodosTokens(hay, tokensBusca);
     }).toList();
   }
 

@@ -50,6 +50,9 @@ abstract class LiminaresRepository {
   /// o histórico real com um snapshot stale do cache.
   Future<void> refreshLiminarCache(String id);
 
+  /// Encerra Postgres Realtime iniciado pelo repositório (mock: não faz nada).
+  void teardownRealtime();
+
   DashboardMetrics getDashboardMetrics();
 
   PaginatedResult<Liminar> getLiminares(FiltroLiminaresDto filtro);
