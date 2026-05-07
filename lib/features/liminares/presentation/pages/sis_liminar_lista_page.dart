@@ -97,6 +97,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
 
   static final _df = DateFormat('dd/MM/yyyy', 'pt_BR');
   static final _moeda = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$ ');
+  static final _pctKpiFmt = NumberFormat.percentPattern('pt_BR');
 
   @override
   void dispose() {
@@ -167,6 +168,198 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   String _cnjExibicao(Liminar l) {
     final t = l.processoJudicial.trim();
     return t.isEmpty ? '—' : t;
+  }
+
+  Color _kpiCorStatus(StatusLiminar s) {
+    switch (s) {
+      case StatusLiminar.cumprida:
+        return SisLiminarTheme.success;
+      case StatusLiminar.atrasada:
+        return SisLiminarTheme.danger;
+      case StatusLiminar.emCumprimento:
+      case StatusLiminar.emCumprimentoParcial:
+        return SisLiminarTheme.warning;
+      case StatusLiminar.aguardandoManifestacao:
+        return SisLiminarTheme.purple;
+      case StatusLiminar.aCumprir:
+        return SisLiminarTheme.sidebarActive;
+    }
+  }
+
+  /// KPIs sobre [recorte]: mesmos filtros da lista + visibilidade por perfil.
+  Widget _kpiRecorteEstrategico(
+    ThemeData theme,
+    List<Liminar> recorte,
+    DateTime agora,
+  ) {
+    const ordemStatus = [
+      StatusLiminar.atrasada,
+      StatusLiminar.cumprida,
+      StatusLiminar.aCumprir,
+      StatusLiminar.emCumprimento,
+      StatusLiminar.emCumprimentoParcial,
+      StatusLiminar.aguardandoManifestacao,
+    ];
+    final nTotal = recorte.length;
+    final contagem = <StatusLiminar, int>{
+      for (final s in StatusLiminar.values) s: 0,
+    };
+    for (final l in recorte) {
+      final s = statusParaExibicao(l, agora);
+      contagem[s] = (contagem[s] ?? 0) + 1;
+    }
+
+    Widget cartaoTotal() {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              SisLiminarTheme.sidebarActive.withValues(alpha: 0.14),
+              SisLiminarTheme.sidebarActive.withValues(alpha: 0.05),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+          border: Border.all(
+            color: SisLiminarTheme.sidebarActive.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Total no recorte',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const SisLiminarAjudaCampo(
+                  titulo: 'Indicadores estratégicos',
+                  texto:
+                      'Contagens e percentuais usam o mesmo recorte da tabela abaixo: filtros avançados '
+                      'e, para perfil restrito, só processos em que você atua (assessor, responsável ou pasta). '
+                      'Cada percentual é a fração desse total. O status é calculado na data atual, como na coluna «Status».',
+                  size: 16,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$nTotal',
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+                color: SisLiminarTheme.sidebarActive,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget cartaoStatus(StatusLiminar s) {
+      final cor = _kpiCorStatus(s);
+      final c = contagem[s] ?? 0;
+      final p = nTotal == 0 ? 0.0 : c / nTotal;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: const BoxConstraints(minWidth: 118),
+        decoration: BoxDecoration(
+          color: cor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+          border: Border.all(color: cor.withValues(alpha: 0.38)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              s.labelPt,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: cor,
+                height: 1.15,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$c',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            Text(
+              nTotal == 0 ? '—' : _pctKpiFmt.format(p),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final estreito = c.maxWidth < 540;
+            final chips = [
+              for (final s in ordemStatus) cartaoStatus(s),
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Indicadores do recorte',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (estreito) ...[
+                  cartaoTotal(),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, children: chips),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 2, child: cartaoTotal()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 5,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: chips,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   String _fmtPrazo(DateTime? d) => d == null ? '—' : _df.format(d);
@@ -993,6 +1186,14 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: _kpiRecorteEstrategico(
+                      theme,
+                      visiveisRecorte,
+                      agora,
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Material(
