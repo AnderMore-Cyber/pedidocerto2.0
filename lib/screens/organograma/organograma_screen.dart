@@ -21,6 +21,7 @@ import '../unidades/unidade_hospitalar_form_screen.dart';
 import 'governo_form_screen.dart';
 import 'organograma_tree.dart'; // OrganogramaData
 import 'organograma_destino_vinculo_dialog.dart';
+import 'organograma_canvas_view.dart';
 import 'organograma_tree_expansivel.dart';
 
 /// Limite de requisições HTTP em paralelo ao montar o organograma (evita saturar rede/servidor).
@@ -34,8 +35,7 @@ Future<void> _paraleloPorLotes<T>(
 ) async {
   if (itens.isEmpty) return;
   for (var i = 0; i < itens.length; i += tamanhoLote) {
-    final end =
-        i + tamanhoLote < itens.length ? i + tamanhoLote : itens.length;
+    final end = i + tamanhoLote < itens.length ? i + tamanhoLote : itens.length;
     await Future.wait(
       List<Future<void>>.generate(end - i, (j) => run(itens[i + j])),
     );
@@ -129,6 +129,7 @@ class OrganogramaScreen extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
   final VoidCallback? onAbrirMeusDados;
   final VoidCallback? onSair;
+
   /// Quando preenchido, o botão voltar chama este callback (ex.: tela embarcada no dashboard).
   final VoidCallback? onBack;
 
@@ -152,6 +153,9 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
   String? _erro;
   bool _carregando = true;
   bool _modoLote = false;
+
+  /// `true` = lista expansível; `false` = diagrama em canvas (desenhar posições e ver ligações).
+  bool _modoListaOrganograma = true;
   final Set<String> _loteSelecionados = {};
 
   @override
@@ -204,8 +208,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
         _kOrganogramaLoteParalelo,
         (a) async {
           final id = a.id!;
-          setoresByAdjunta[id] =
-              await _setorRepo.getBySecretariaAdjuntaId(id);
+          setoresByAdjunta[id] = await _setorRepo.getBySecretariaAdjuntaId(id);
         },
       );
 
@@ -219,8 +222,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
         _kOrganogramaLoteParalelo,
         (u) async {
           final id = u.id!;
-          setoresByUnidade[id] =
-              await _setorRepo.getByUnidadeHospitalarId(id);
+          setoresByUnidade[id] = await _setorRepo.getByUnidadeHospitalarId(id);
         },
       );
 
@@ -232,8 +234,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
         secretariasLogisticas.map((s) async {
           final id = s.id!;
           try {
-            galpoesBySecretaria[id] =
-                await _galpaoRepo.getBySecretariaId(id);
+            galpoesBySecretaria[id] = await _galpaoRepo.getBySecretariaId(id);
           } catch (_) {
             galpoesBySecretaria[id] = [];
           }
@@ -565,7 +566,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                       controller: tipoCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Tipo de armazenamento',
-                        hintText: 'Ex.: Medicamentos, Equipamentos hospitalares',
+                        hintText:
+                            'Ex.: Medicamentos, Equipamentos hospitalares',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -574,8 +576,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                       value: vinculoSecretariaId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText:
-                            'Vincular à secretaria (ex.: Saúde)',
+                        labelText: 'Vincular à secretaria (ex.: Saúde)',
                         helperText:
                             'Opcional: define a qual secretaria este armazenamento atende',
                       ),
@@ -630,8 +631,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                         value: selSuper,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText:
-                              'Superintendência / setor (opcional)',
+                          labelText: 'Superintendência / setor (opcional)',
                           helperText:
                               'Escolha um vínculo ou “Outro” para texto livre',
                         ),
@@ -718,8 +718,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           vinculoSuperintendencia: supFinal,
         ));
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Galpão cadastrado')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Galpão cadastrado')));
         }
       } else {
         await _galpaoRepo.update(GalpaoModel(
@@ -731,15 +731,15 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
           vinculoSuperintendencia: supFinal,
         ));
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Galpão atualizado')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Galpão atualizado')));
         }
       }
       _carregar();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao salvar galpão: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erro ao salvar galpão: $e')));
       }
     }
   }
@@ -763,8 +763,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Excluir galpão?'),
-        content: Text(
-            'Remover o galpão ${g.numero} (${g.tipoArmazenamento})?'),
+        content: Text('Remover o galpão ${g.numero} (${g.tipoArmazenamento})?'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -784,8 +783,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
     try {
       await _galpaoRepo.delete(g.id!);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Galpão removido')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Galpão removido')));
         _carregar();
       }
     } catch (e) {
@@ -1174,7 +1173,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Setor inválido para esta secretaria. Recarregue o organograma.'),
+          content: Text(
+              'Setor inválido para esta secretaria. Recarregue o organograma.'),
         ),
       );
       return;
@@ -1484,8 +1484,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
       if (!mounted) return;
       if (adjuntas.isEmpty && unidades.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Nenhuma Secretaria Adjunta ou Unidade disponível')));
+            content: Text('Nenhuma Secretaria Adjunta ou Unidade disponível')));
         return;
       }
       final escolha = await showDialog<String>(
@@ -1561,7 +1560,8 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
             child: Row(
               children: [
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
+                  constraints:
+                      const BoxConstraints(minWidth: 120, maxWidth: 220),
                   child: Text(
                     '$n selecionado${n == 1 ? '' : 's'}',
                     style: theme.textTheme.titleSmall,
@@ -1604,6 +1604,17 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                 icon: const Icon(Icons.person),
                 tooltip: 'Meus dados',
                 onPressed: widget.onAbrirMeusDados),
+          if (!_modoLote)
+            IconButton(
+              icon: Icon(_modoListaOrganograma
+                  ? Icons.polyline_outlined
+                  : Icons.view_list_outlined),
+              tooltip:
+                  _modoListaOrganograma ? 'Ver diagrama (canvas)' : 'Ver lista',
+              onPressed: () {
+                setState(() => _modoListaOrganograma = !_modoListaOrganograma);
+              },
+            ),
           if (_podeEditar)
             IconButton(
               icon: Icon(
@@ -1613,6 +1624,7 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                 setState(() {
                   _modoLote = !_modoLote;
                   if (!_modoLote) _loteSelecionados.clear();
+                  if (_modoLote) _modoListaOrganograma = true;
                 });
               },
             ),
@@ -1666,44 +1678,110 @@ class _OrganogramaScreenState extends State<OrganogramaScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Expanded(
-                                  child: OrganogramaTreeExpansivel(
-                            data: _data!,
-                            governoRepo: _governoRepo,
-                            unidadeRepo: _unidadeRepo,
-                            modoSelecaoLote: _podeEditar && _modoLote,
-                            selecionadosLote: _loteSelecionados,
-                            onToggleSelecaoLote:
-                                _podeEditar && _modoLote ? _onToggleLote : null,
-                            somenteLeitura: !_podeEditar,
-                            onGovernoEdit: _podeEditar
-                                ? () =>
-                                    _cadastrarOuEditarGoverno(gov: _governo)
-                                : null,
-                            onAddSecretaria:
-                                _podeEditar ? _adicionarSecretaria : null,
-                            onAddFilhoSecretaria:
-                                _podeEditar ? _onAddFilhoSecretaria : null,
-                            onGalpaoEdit: _podeEditar ? _editarGalpao : null,
-                            onGalpaoDelete: _podeEditar ? _excluirGalpao : null,
-                            onSecretariaEdit:
-                                _podeEditar ? _editarSecretaria : null,
-                            onAdjuntaEdit: _podeEditar ? _editarAdjunta : null,
-                            onUnidadeEdit: _podeEditar ? _editarUnidade : null,
-                            onSetorAdd: _podeEditar ? _adicionarSetor : null,
-                            onSetorEdit: _podeEditar ? _editarSetor : null,
-                            onAlterarVinculoSecretaria: _podeEditar
-                                ? _alterarVinculoSecretaria
-                                : null,
-                            onAlterarVinculoAdjunta: _podeEditar
-                                ? _alterarVinculoAdjunta
-                                : null,
-                            onAlterarVinculoUnidade: _podeEditar
-                                ? _alterarVinculoUnidade
-                                : null,
-                            onAlterarVinculoSetor: _podeEditar
-                                ? _alterarVinculoSetor
-                                : null,
-                                  ),
+                                  child: _modoListaOrganograma
+                                      ? OrganogramaTreeExpansivel(
+                                          data: _data!,
+                                          governoRepo: _governoRepo,
+                                          unidadeRepo: _unidadeRepo,
+                                          modoSelecaoLote:
+                                              _podeEditar && _modoLote,
+                                          selecionadosLote: _loteSelecionados,
+                                          onToggleSelecaoLote:
+                                              _podeEditar && _modoLote
+                                                  ? _onToggleLote
+                                                  : null,
+                                          somenteLeitura: !_podeEditar,
+                                          onGovernoEdit: _podeEditar
+                                              ? () => _cadastrarOuEditarGoverno(
+                                                  gov: _governo)
+                                              : null,
+                                          onAddSecretaria: _podeEditar
+                                              ? _adicionarSecretaria
+                                              : null,
+                                          onAddFilhoSecretaria: _podeEditar
+                                              ? _onAddFilhoSecretaria
+                                              : null,
+                                          onGalpaoEdit: _podeEditar
+                                              ? _editarGalpao
+                                              : null,
+                                          onGalpaoDelete: _podeEditar
+                                              ? _excluirGalpao
+                                              : null,
+                                          onSecretariaEdit: _podeEditar
+                                              ? _editarSecretaria
+                                              : null,
+                                          onAdjuntaEdit: _podeEditar
+                                              ? _editarAdjunta
+                                              : null,
+                                          onUnidadeEdit: _podeEditar
+                                              ? _editarUnidade
+                                              : null,
+                                          onSetorAdd: _podeEditar
+                                              ? _adicionarSetor
+                                              : null,
+                                          onSetorEdit:
+                                              _podeEditar ? _editarSetor : null,
+                                          onAlterarVinculoSecretaria:
+                                              _podeEditar
+                                                  ? _alterarVinculoSecretaria
+                                                  : null,
+                                          onAlterarVinculoAdjunta: _podeEditar
+                                              ? _alterarVinculoAdjunta
+                                              : null,
+                                          onAlterarVinculoUnidade: _podeEditar
+                                              ? _alterarVinculoUnidade
+                                              : null,
+                                          onAlterarVinculoSetor: _podeEditar
+                                              ? _alterarVinculoSetor
+                                              : null,
+                                        )
+                                      : OrganogramaCanvasView(
+                                          data: _data!,
+                                          somenteLeitura: !_podeEditar,
+                                          onGovernoEdit: _podeEditar
+                                              ? () => _cadastrarOuEditarGoverno(
+                                                  gov: _governo)
+                                              : null,
+                                          onAddSecretaria: _podeEditar
+                                              ? _adicionarSecretaria
+                                              : null,
+                                          onAddFilhoSecretaria: _podeEditar
+                                              ? _onAddFilhoSecretaria
+                                              : null,
+                                          onGalpaoEdit: _podeEditar
+                                              ? _editarGalpao
+                                              : null,
+                                          onGalpaoDelete: _podeEditar
+                                              ? _excluirGalpao
+                                              : null,
+                                          onSecretariaEdit: _podeEditar
+                                              ? _editarSecretaria
+                                              : null,
+                                          onAdjuntaEdit: _podeEditar
+                                              ? _editarAdjunta
+                                              : null,
+                                          onUnidadeEdit: _podeEditar
+                                              ? _editarUnidade
+                                              : null,
+                                          onSetorAdd: _podeEditar
+                                              ? _adicionarSetor
+                                              : null,
+                                          onSetorEdit:
+                                              _podeEditar ? _editarSetor : null,
+                                          onAlterarVinculoSecretaria:
+                                              _podeEditar
+                                                  ? _alterarVinculoSecretaria
+                                                  : null,
+                                          onAlterarVinculoAdjunta: _podeEditar
+                                              ? _alterarVinculoAdjunta
+                                              : null,
+                                          onAlterarVinculoUnidade: _podeEditar
+                                              ? _alterarVinculoUnidade
+                                              : null,
+                                          onAlterarVinculoSetor: _podeEditar
+                                              ? _alterarVinculoSetor
+                                              : null,
+                                        ),
                                 ),
                                 if (_podeEditar &&
                                     _modoLote &&
