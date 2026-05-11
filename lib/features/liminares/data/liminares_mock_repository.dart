@@ -1459,7 +1459,7 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
-  Future<LiminarSetor> criarLiminarSetor({
+  Future<void> criarLiminarSetor({
     required String sigla,
     required String descricao,
     required String competencias,
@@ -1502,7 +1502,6 @@ class LiminaresMockRepository implements LiminaresRepository {
     );
     _setores.add(s);
     _notify();
-    return s;
   }
 
   @override

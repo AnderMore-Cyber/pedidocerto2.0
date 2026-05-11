@@ -1873,7 +1873,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
-  Future<LiminarSetor> criarLiminarSetor({
+  Future<void> criarLiminarSetor({
     required String sigla,
     required String descricao,
     required String competencias,
@@ -1917,8 +1917,9 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
     try {
-      final ins = await _c.from(_tSetor).insert(row).select().single();
-      return liminarSetorFromSupabaseRow(Map<String, dynamic>.from(ins as Map));
+      // Sem `.select()` após insert: no web o cliente Supabase costumava não completar o Future
+      // com `insert(…).select().single()` mesmo com a linha criada no Postgres.
+      await _c.from(_tSetor).insert(row);
     } on PostgrestException catch (e) {
       throw Exception(_mensagemErroLiminarSetorSupabase(e));
     }

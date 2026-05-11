@@ -262,7 +262,7 @@ abstract class LiminaresRepository {
   /// Setores competentes (`liminar_setores`), ordenados por [LiminarSetor.sortOrder] e sigla.
   Future<List<LiminarSetor>> listarSetoresLiminar({bool apenasAtivos = true});
 
-  Future<LiminarSetor> criarLiminarSetor({
+  Future<void> criarLiminarSetor({
     required String sigla,
     required String descricao,
     required String competencias,

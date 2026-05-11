@@ -277,6 +277,8 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
     }
 
     if (!mounted) return;
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
     Navigator.of(context).pop(true);
   }
 
