@@ -503,6 +503,7 @@ Liminar liminarFromSupabaseRow(
     id: id,
     processoSigadoc: row['processo_sigadoc']?.toString() ?? '',
     processoApenso: row['processo_apenso']?.toString(),
+    processoInicial: row['processo_inicial']?.toString(),
     valorCausa: _parseNum(row['valor_causa']),
     nomePaciente: row['nome_paciente']?.toString() ?? '',
     cpfCns: row['cpf_cns']?.toString(),
@@ -726,6 +727,7 @@ Map<String, dynamic> liminarCadastroToInsertRow(
   final row = <String, dynamic>{
     'processo_sigadoc': _nullIfEmpty(dto.processoSigadoc.trim()),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
+    'processo_inicial': _nullIfEmpty(dto.processoInicial),
     'valor_causa': dto.valorCausa,
     'nome_paciente': nomePac,
     'cpf_cns': cpfRow,
@@ -813,6 +815,7 @@ Map<String, dynamic> liminarCadastroToUpdateRow(
   return <String, dynamic>{
     'processo_sigadoc': _nullIfEmpty(dto.processoSigadoc.trim()),
     'processo_apenso': _nullIfEmpty(dto.processoApenso),
+    'processo_inicial': _nullIfEmpty(dto.processoInicial),
     'valor_causa': dto.valorCausa,
     'nome_paciente': nomePac,
     'cpf_cns': cpfRow,

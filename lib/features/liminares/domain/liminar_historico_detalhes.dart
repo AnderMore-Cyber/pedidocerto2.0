@@ -136,6 +136,10 @@ List<HistoricoDetalheItem> historicoDetalhesSnapshotCadastroDto(
   if (ap != null && ap.isNotEmpty) {
     out.add(HistoricoDetalheItem(rotulo: 'Processo apenso', valor: ap));
   }
+  final pi = dto.processoInicial?.trim();
+  if (pi != null && pi.isNotEmpty) {
+    out.add(HistoricoDetalheItem(rotulo: 'Processo inicial', valor: pi));
+  }
   final comp = dto.componente?.trim();
   if (comp != null && comp.isNotEmpty) {
     out.add(HistoricoDetalheItem(rotulo: 'Componente / pedido', valor: comp));

@@ -247,30 +247,23 @@ Widget _detalheHistoricoLinha({
   );
 }
 
-PastaAssessoramento? _pastaAssessoramentoDeNumero(int? n) {
-  if (n == null || n < 1 || n > 5) return null;
-  for (final p in PastaAssessoramento.values) {
-    if (p.numero == n) return p;
-  }
-  return null;
-}
-
-String _linhaTituloPastaENumero(int pastaNum) {
-  final p = _pastaAssessoramentoDeNumero(pastaNum);
-  if (p == null) return 'Pasta $pastaNum';
-  return '${p.tipoBadge} · ${p.tituloAmigavel}';
+String _linhaTituloPastaENumero(int pastaNum, List<LiminarSetor> setores) {
+  final ref = LiminarPastasCatalog.refPorNumero(pastaNum);
+  if (ref == null) return 'Pasta $pastaNum';
+  return '${ref.tipoBadge} · ${ref.tituloParaExibicao(setores)}';
 }
 
 String _textoResumoTransferenciaItem(
   HistoricoAlteracaoLiminar h,
   LiminarHistoricoBlocoVisual vis,
+  List<LiminarSetor> setores,
 ) {
   final o = vis.pastaOrigemTransferencia;
   final d = vis.pastaDestinoTransferencia;
   final origemTxt =
-      o != null ? _linhaTituloPastaENumero(o) : (h.valorAnterior.trim().isEmpty ? '—' : h.valorAnterior.trim());
+      o != null ? _linhaTituloPastaENumero(o, setores) : (h.valorAnterior.trim().isEmpty ? '—' : h.valorAnterior.trim());
   final destTxt =
-      d != null ? _linhaTituloPastaENumero(d) : (h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim());
+      d != null ? _linhaTituloPastaENumero(d, setores) : (h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim());
   return 'Tramitação entre competências: o item passou de $origemTxt para $destTxt. '
       'À esquerda no quadro acima = quem envia; à direita = quem passa a responder nesta pasta.';
 }
@@ -538,6 +531,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     this.repo,
     this.usuarioLogado,
     this.somenteLeitura = false,
+    this.setoresTitulosPastas = const [],
     this.onDepoisAlteracaoHistorico,
   });
 
@@ -546,6 +540,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
   final LiminaresRepository? repo;
   final UsuarioModel? usuarioLogado;
   final bool somenteLeitura;
+  final List<LiminarSetor> setoresTitulosPastas;
   final Future<void> Function()? onDepoisAlteracaoHistorico;
 
   static const _bgPagina = Color(0xFFE8EEF7);
@@ -581,6 +576,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       h: eventos[i],
                       isFirst: i == 0,
                       isLast: i == eventos.length - 1,
+                      setoresTitulosPastas: setoresTitulosPastas,
                     ),
                   ],
                 ],
@@ -716,6 +712,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     required HistoricoAlteracaoLiminar h,
     required bool isFirst,
     required bool isLast,
+    required List<LiminarSetor> setoresTitulosPastas,
   }) {
     final cor = _corFaixaEvento(h);
     final mov = _IndicadorMovimento.paraCampo(h.campo);
@@ -771,7 +768,15 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
               child: _cartaoEvento(
-                  context, theme, df, narrow, h, mov, cor),
+                context,
+                theme,
+                df,
+                narrow,
+                h,
+                mov,
+                cor,
+                setoresTitulosPastas,
+              ),
             ),
           ),
         ],
@@ -782,18 +787,19 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
   Widget _faixaTransferenciaPastas(
     ThemeData theme,
     LiminarHistoricoBlocoVisual vis,
+    List<LiminarSetor> setores,
   ) {
     final o = vis.pastaOrigemTransferencia;
     final d = vis.pastaDestinoTransferencia;
     if (o == null || d == null) return const SizedBox.shrink();
-    final so = siglaMarcaDaguaPorNumeroPasta(o);
-    final sd = siglaMarcaDaguaPorNumeroPasta(d);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Expanded(child: _seloPastaTransferencia(theme, so, o, origem: true)),
+          Expanded(
+              child:
+                  _seloPastaTransferencia(theme, o, setores, origem: true)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Icon(
@@ -802,7 +808,9 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
               size: 26,
             ),
           ),
-          Expanded(child: _seloPastaTransferencia(theme, sd, d, origem: false)),
+          Expanded(
+              child:
+                  _seloPastaTransferencia(theme, d, setores, origem: false)),
         ],
       ),
     );
@@ -810,11 +818,16 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
 
   Widget _seloPastaTransferencia(
     ThemeData theme,
-    String sigla,
-    int pastaNum, {
+    int pastaNum,
+    List<LiminarSetor> setores, {
     required bool origem,
   }) {
     final recebe = !origem;
+    final ref = LiminarPastasCatalog.refPorNumero(pastaNum);
+    final titulo = ref?.tituloParaExibicao(setores) ?? 'Pasta $pastaNum';
+    final sub = ref != null
+        ? '${ref.tipoBadge} · ref. ${ref.setorEncaminhamentoResolvido(setores)}'
+        : '';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -843,21 +856,27 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            sigla,
+            titulo,
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w900,
-              letterSpacing: 0.4,
+              letterSpacing: 0.2,
+              height: 1.2,
             ),
           ),
-          Text(
-            _linhaTituloPastaENumero(pastaNum),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: recebe
-                  ? theme.colorScheme.onPrimaryContainer.withValues(alpha: 0.95)
-                  : theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w800,
+          if (sub.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              sub,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: recebe
+                    ? theme.colorScheme.onPrimaryContainer
+                        .withValues(alpha: 0.95)
+                    : theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -871,6 +890,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
     HistoricoAlteracaoLiminar h,
     _IndicadorMovimento? mov,
     Color corFaixa,
+    List<LiminarSetor> setoresTitulosPastas,
   ) {
     final vis = liminarHistoricoBlocoVisualDe(h);
     final cat = _categoriaChip(h.campo);
@@ -976,7 +996,7 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                       const SizedBox(height: 10),
                     ],
                     if (vis.exibirFaixaTransferencia)
-                      _faixaTransferenciaPastas(theme, vis),
+                      _faixaTransferenciaPastas(theme, vis, setoresTitulosPastas),
                     if (h.campo == 'atendimento.transferir_pasta') ...[
                       const SizedBox(height: 8),
                       Container(
@@ -1097,7 +1117,8 @@ class SisLiminarHistoricoTimeline extends StatelessWidget {
                         ),
                         child: SelectableText(
                           h.campo == 'atendimento.transferir_pasta'
-                              ? _textoResumoTransferenciaItem(h, vis)
+                              ? _textoResumoTransferenciaItem(
+                                  h, vis, setoresTitulosPastas)
                               : (h.valorNovo.trim().isEmpty ? '—' : h.valorNovo.trim()),
                           style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
                         ),

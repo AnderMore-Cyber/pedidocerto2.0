@@ -21,6 +21,7 @@ Future<void> showLiminarIncluirItemExtraDialog({
   required LiminaresRepository repo,
   required Liminar liminar,
   UsuarioModel? usuarioLogado,
+  List<LiminarSetor> setoresTitulosPastas = const [],
   required VoidCallback onConcluido,
 }) {
   return showDialog<void>(
@@ -30,6 +31,7 @@ Future<void> showLiminarIncluirItemExtraDialog({
       repo: repo,
       liminar: liminar,
       usuarioLogado: usuarioLogado,
+      setoresTitulosPastas: setoresTitulosPastas,
       onConcluido: () {
         Navigator.pop(ctx);
         onConcluido();
@@ -44,11 +46,13 @@ class _IncluirItemBody extends StatefulWidget {
     required this.liminar,
     required this.onConcluido,
     this.usuarioLogado,
+    this.setoresTitulosPastas = const [],
   });
 
   final LiminaresRepository repo;
   final Liminar liminar;
   final UsuarioModel? usuarioLogado;
+  final List<LiminarSetor> setoresTitulosPastas;
   final VoidCallback onConcluido;
 
   @override
@@ -293,6 +297,7 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
         registranteNome: base.registranteNome,
         registranteMatricula: base.registranteMatricula,
         processoApenso: base.processoApenso,
+        processoInicial: base.processoInicial,
         valorCausa: base.valorCausa,
         setorCompetente: base.setorCompetente,
         setorCompetenteId: base.setorCompetenteId,
@@ -324,7 +329,10 @@ class _IncluirItemBodyState extends State<_IncluirItemBody> {
           valorAnterior: '',
           valorNovo: 'Inclusão de item ao pedido da liminar.',
           detalhes: [
-            HistoricoDetalheItem(rotulo: 'Pasta de assessoramento', valor: '${pasta.numero} · ${pasta.tituloAmigavel}'),
+            HistoricoDetalheItem(
+                rotulo: 'Pasta de assessoramento',
+                valor:
+                    '${pasta.numero} · ${pasta.tituloParaExibicao(widget.setoresTitulosPastas)}'),
             HistoricoDetalheItem(rotulo: 'Categoria', valor: categoriaExibicaoLiminarItem(itemRefHistorico)),
             HistoricoDetalheItem(
               rotulo: 'Descrição',

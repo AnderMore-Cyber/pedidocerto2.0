@@ -9,6 +9,7 @@ import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
+import '../../domain/liminar_componente_pedido_inferencia.dart';
 import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_filtro_lista.dart';
 import '../../domain/liminar_atendimento_item.dart';
@@ -18,6 +19,7 @@ import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_nova_liminar_dialog.dart';
 import '../sis_liminar_theme.dart';
+import '../widgets/liminar_patrono_picker_dialog.dart';
 import '../widgets/liminar_processo_sigadoc_label.dart';
 import '../widgets/sis_liminar_ajuda_campo.dart';
 
@@ -56,6 +58,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   final _filtroProcessoJudicial = TextEditingController();
   final _filtroPaciente = TextEditingController();
   final _filtroProtocoloRegistro = TextEditingController();
+  final _filtroProcessoInicial = TextEditingController();
   final _filtroBuscaAvancada = TextEditingController();
   final _filtroItensPedido = TextEditingController();
   final _filtroPastaTexto = TextEditingController();
@@ -67,6 +70,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   String? _prioridade;
   bool? _prioridadeSecretarioSaude;
   int? _pastaCitadaNumero;
+  String? _chipPedidoFiltro;
+  String? _patronoTituloFiltro;
   int _page = 0;
   static const int _pageSize = 20;
 
@@ -112,6 +117,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     _filtroProcessoJudicial.dispose();
     _filtroPaciente.dispose();
     _filtroProtocoloRegistro.dispose();
+    _filtroProcessoInicial.dispose();
     _filtroBuscaAvancada.dispose();
     _filtroItensPedido.dispose();
     _filtroPastaTexto.dispose();
@@ -123,6 +129,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   FiltroLiminaresDto _filtroDto({
     required int page,
     required int pageSize,
+    required List<LiminarSetor> setoresTitulosPastas,
     bool ignorarFiltroStatusParaKpi = false,
   }) {
     final q = _filtroBuscaAvancada.text.trim();
@@ -147,6 +154,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       processoJudicialTexto: _filtroProcessoJudicial.text,
       pacienteTexto: _filtroPaciente.text,
       protocoloRegistroTexto: _filtroProtocoloRegistro.text,
+      processoInicialTexto: _filtroProcessoInicial.text,
+      chipPedidoCategoria: _chipPedidoFiltro,
+      patronoTituloExato: _patronoTituloFiltro,
       varaTexto: _vara,
       pastaAssessoramentoNumero: _pastaCitadaNumero,
       pastaBuscaTexto: qPast.isEmpty ? null : qPast,
@@ -157,10 +167,16 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       buscaTexto: q.isEmpty ? null : q,
       page: page,
       pageSize: pageSize,
+      setoresTitulosPastas: setoresTitulosPastas,
     );
   }
 
-  FiltroLiminaresDto _filtro() => _filtroDto(page: _page, pageSize: _pageSize);
+  FiltroLiminaresDto _filtro(List<LiminarSetor> setoresTitulosPastas) =>
+      _filtroDto(
+        page: _page,
+        pageSize: _pageSize,
+        setoresTitulosPastas: setoresTitulosPastas,
+      );
 
   /// Varas distintas já presentes no recorte; se [comarcaRotulo] não for nulo, só liminares dessa comarca.
   List<String> _varasFiltradasPorComarca(String? comarcaRotulo) {
@@ -957,7 +973,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     try {
       await widget.repo.excluirLiminar(l.id);
       if (!mounted) return;
-      final restante = widget.repo.getLiminares(_filtro());
+      final restante =
+          widget.repo.getLiminares(_filtro(const <LiminarSetor>[]));
       if (restante.items.isEmpty && _page > 0) {
         setState(() => _page--);
       } else {
@@ -1385,7 +1402,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           for (final u in usuariosList)
             if ((u.id ?? '').trim().isNotEmpty) (u.id!).trim(): u.nome.trim(),
         };
-        final res = widget.repo.getLiminares(_filtro());
+        final res = widget.repo.getLiminares(_filtro(setoresList));
         final restringe = widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
             temAux;
@@ -1393,7 +1410,11 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 widget.acessoPastas!.pastasVinculoForcado.isNotEmpty
             ? widget.acessoPastas!.pastasVinculoForcado
             : null;
-        final filtroSemPagina = _filtroDto(page: 0, pageSize: 2000000000);
+        final filtroSemPagina = _filtroDto(
+          page: 0,
+          pageSize: 2000000000,
+          setoresTitulosPastas: setoresList,
+        );
         final todosFiltrados =
             filtrarEOrdenarLiminares(widget.repo.all, filtroSemPagina);
         final todosFiltradosKpi = filtrarEOrdenarLiminares(
@@ -1401,6 +1422,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           _filtroDto(
             page: 0,
             pageSize: 2000000000,
+            setoresTitulosPastas: setoresList,
             ignorarFiltroStatusParaKpi: true,
           ),
         );
@@ -1483,11 +1505,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             const SisLiminarAjudaCampo(
                               titulo: 'Filtros avançados',
                               texto:
-                                  'Restringem a tabela por processo, paciente, '
-                                  'itens, pasta (menu e texto), assessor e responsável, comarca, vara e prioridades. '
-                                  'Para filtrar por situação (status), use os indicadores em «Indicadores do recorte» acima. '
-                                  'Todos os critérios se aculumam (E lógico). A pesquisa ampla varre ainda CNJ, SES-PRO, '
-                                  'especialidade e textos gerais.',
+                                  'Restringem a tabela por processo judicial, processo inicial (quando cadastrado), '
+                                  'patrono, tipo de pedido («O que se pede» nos mesmos moldes dos chips), '
+                                  'paciente, itens, pasta (menu e texto), assessor e responsável, comarca, '
+                                  'vara e prioridades. Para filtrar por situação (status), use os indicadores '
+                                  'em «Indicadores do recorte» acima. '
+                                  'Todos os critérios se aculumam (E lógico). A pesquisa ampla varre ainda CNJ, '
+                                  'SES-PRO, especialidade e textos gerais, mais processo inicial, patrono e categorias inferidas.',
                             ),
                           ],
                         ),
@@ -1566,6 +1590,26 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                             ),
                                             SizedBox(
                                               width: c.maxWidth > 500
+                                                  ? 260
+                                                  : double.infinity,
+                                              child: TextFormField(
+                                                controller:
+                                                    _filtroProcessoInicial,
+                                                decoration: _decFiltroComAjuda(
+                                                  label:
+                                                      'Processo inicial (CNJ)',
+                                                  tituloAjuda:
+                                                      'Processo inicial (CNJ)',
+                                                  textoAjuda:
+                                                      'Número do processo inicial, quando informado no cadastro. '
+                                                      'Busca por qualquer trecho do número.',
+                                                ),
+                                                onChanged: (_) =>
+                                                    setState(() => _page = 0),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: c.maxWidth > 500
                                                   ? double.infinity
                                                   : double.infinity,
                                               child: TextFormField(
@@ -1577,7 +1621,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   tituloAjuda: 'Pesquisa ampla',
                                                   textoAjuda:
                                                       'Várias palavras separadas por espaço: todas precisam aparecer em '
-                                                      'algum lugar do recorte (CNJ, SES-PRO, paciente, protocolo, '
+                                                      'algum lugar do recorte (CNJ, SES-PRO, paciente, protocolo, processo inicial, '
+                                                      'patrono, categorias do pedido (chips inferidos ou gravados no cadastro), '
                                                       'especialidade, procedimento, comarca, vara e pedido completo — '
                                                       'códigos SIGTAP/CATMED/CATMAT, descrições, Home Care, busca por leito, '
                                                       'itens já inativos na pasta). Cumulativo com os demais filtros.',
@@ -1830,6 +1875,96 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                 ),
                                                 onChanged: (_) =>
                                                     setState(() => _page = 0),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: c.maxWidth > 500
+                                                  ? 240
+                                                  : double.infinity,
+                                              child:
+                                                  DropdownButtonFormField<
+                                                      String?>(
+                                                key: ValueKey<String?>(
+                                                  'filtro_chip_pedido_$_chipPedidoFiltro',
+                                                ),
+                                                initialValue: _chipPedidoFiltro,
+                                                isExpanded: true,
+                                                menuMaxHeight: 440,
+                                                decoration: _decFiltroComAjuda(
+                                                  label: 'Tipo de pedido (chip)',
+                                                  tituloAjuda:
+                                                      'O que se pede na liminar',
+                                                  textoAjuda:
+                                                      'Mesmas categorias do cadastro («Medicamento», «Insumos», etc.). '
+                                                      'Considera rótulos gravados nos pedidos por pasta e os tipos '
+                                                      'inferidos dos itens de atendimento (como nos chips da tela nova liminar).',
+                                                ),
+                                                items: [
+                                                  const DropdownMenuItem<
+                                                      String?>(
+                                                    value: null,
+                                                    child: Text('Todas'),
+                                                  ),
+                                                  ...kChipsPedidoLiminarOrdemCadastro
+                                                      .map(
+                                                    (chip) =>
+                                                        DropdownMenuItem<
+                                                            String?>(
+                                                      value: chip,
+                                                      child: Text(chip),
+                                                    ),
+                                                  ),
+                                                ],
+                                                onChanged: (v) => setState(() {
+                                                  _chipPedidoFiltro = v;
+                                                  _page = 0;
+                                                }),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: c.maxWidth > 500
+                                                  ? 220
+                                                  : double.infinity,
+                                              child:
+                                                  DropdownButtonFormField<
+                                                      String?>(
+                                                key: ValueKey<String?>(
+                                                  'filtro_patrono_$_patronoTituloFiltro',
+                                                ),
+                                                initialValue:
+                                                    _patronoTituloFiltro,
+                                                isExpanded: true,
+                                                menuMaxHeight: 380,
+                                                decoration: _decFiltroComAjuda(
+                                                  label: 'Patrono',
+                                                  tituloAjuda: 'Patrono',
+                                                  textoAjuda:
+                                                      'Patrono institucional cadastrado na liminar. Opções nos mesmos '
+                                                      'rótulos do formulário de cadastro (inclui legados reconhecidos '
+                                                      'pela mesma normalização).',
+                                                ),
+                                                items: [
+                                                  const DropdownMenuItem<
+                                                      String?>(
+                                                    value: null,
+                                                    child: Text('Todas'),
+                                                  ),
+                                                  ...kPatronoOpcoesLiminar.map(
+                                                    (op) {
+                                                      final tit = formatoTituloPatronoOpcaoLista(
+                                                          op);
+                                                      return DropdownMenuItem<
+                                                          String?>(
+                                                        value: tit,
+                                                        child: Text(tit),
+                                                      );
+                                                    },
+                                                  ),
+                                                ],
+                                                onChanged: (v) => setState(() {
+                                                  _patronoTituloFiltro = v;
+                                                  _page = 0;
+                                                }),
                                               ),
                                             ),
                                             SizedBox(

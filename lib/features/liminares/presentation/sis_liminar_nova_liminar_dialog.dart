@@ -100,6 +100,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
   final _numeroOficio = TextEditingController();
   final _vara = TextEditingController();
   final _apenso = TextEditingController();
+  final _procInicial = TextEditingController();
   final _valor = TextEditingController();
   final _rep = TextEditingController();
   final _filtroComarcaTj = TextEditingController();
@@ -348,6 +349,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
           : '';
+      _procInicial.text = l.processoInicial?.trim().isNotEmpty == true
+          ? l.processoInicial!.trim()
+          : '';
       if (l.valorCausa != null) {
         _valor.text = NumberFormat.decimalPattern('pt_BR').format(l.valorCausa);
       }
@@ -356,7 +360,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _prioridadeDp = l.prioridadeDpEstadual;
       _natureza = NaturezaLiminar.fromDb(l.natureza);
       final pat = l.patrono?.trim();
-      _patrono = (pat == null || pat.isEmpty) ? null : pat;
+      _patrono = pat == null || pat.isEmpty
+          ? null
+          : normalizarPatronoLiminarArmazenado(pat);
       _meio = l.meioRecebimento.trim();
       _ligadaSecretarioSaudeMt = l.ligadaSecretarioSaudeMt;
       _dataReceb = l.dataRecebimento;
@@ -1240,6 +1246,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     _numeroOficio.dispose();
     _vara.dispose();
     _apenso.dispose();
+    _procInicial.dispose();
     _valor.dispose();
     _rep.removeListener(_onRepresentanteChanged);
     _rep.dispose();
@@ -1573,6 +1580,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _apenso.text = l.processoApenso?.trim().isNotEmpty == true
           ? l.processoApenso!.trim()
           : '';
+      _procInicial.text = l.processoInicial?.trim().isNotEmpty == true
+          ? l.processoInicial!.trim()
+          : '';
       if (l.valorCausa != null) {
         _valor.text = NumberFormat.decimalPattern('pt_BR').format(l.valorCausa);
       } else {
@@ -1583,7 +1593,9 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       _prioridadeDp = l.prioridadeDpEstadual;
       _natureza = NaturezaLiminar.fromDb(l.natureza);
       final pat = l.patrono?.trim();
-      _patrono = (pat == null || pat.isEmpty) ? null : pat;
+      _patrono = pat == null || pat.isEmpty
+          ? null
+          : normalizarPatronoLiminarArmazenado(pat);
       _meio = l.meioRecebimento.trim();
       _ligadaSecretarioSaudeMt = true;
       _dataReceb = null;
@@ -2033,6 +2045,24 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         }
       }
 
+      String? processoInicialGravar;
+      if (_procInicial.text.trim().isNotEmpty) {
+        if (!processoJudicialCnjVinteDigitos(_procInicial.text)) {
+          if (mounted) {
+            setState(() => _salvando = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Processo inicial: informe os 20 dígitos do CNJ ou deixe o campo vazio.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        processoInicialGravar = _procInicial.text.trim();
+      }
+
       final limEd = widget.liminarParaEdicao;
       final registradoEm = limEd == null
           ? DateTime.now()
@@ -2082,6 +2112,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
         registranteNome: registranteNomeDto,
         registranteMatricula: registranteMatriculaDto,
         processoApenso: processoApensoGravar,
+        processoInicial: processoInicialGravar,
         valorCausa: _parseValor(),
         setorCompetente: limEd?.setorCompetente,
         setorCompetenteId: limEd?.setorCompetenteId,
@@ -2572,7 +2603,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     required Color faixaBase,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final norm = formatarNomeTituloPreposicoesMinuscular(label);
+    final norm = formatoTituloPatronoOpcaoLista(label);
     final selected = _patrono == norm;
     final bg = selected
         ? Color.alphaBlend(
@@ -2626,6 +2657,59 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           ),
         ),
       ),
+    );
+  }
+
+  static const String _hintRegistroSistemaNovaLiminar =
+      'Dados travados pela sessão e pelo instante do envio — não fazem parte do '
+      'formulário editável abaixo. Ao salvar, é gerado o protocolo de registro.';
+  static const String _hintTipoCadastroPreliminar =
+      'Sobrestado (Pré) mantém o processo até haver decisão com prazo e prioridades '
+      'cadastrais completas.';
+  static const String _hintLiminarDescumprimento =
+      'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não '
+      'estiver no sistema, cadastre-a antes. '
+      'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação '
+      'ao Secretário de Saúde é aplicada. '
+      'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo '
+      'administrativo ganha destaque (# laranja) e a marcação é aplicada.';
+
+  Widget _rotuloValorLeitura(
+    BuildContext context, {
+    required String label,
+    required String texto,
+    bool alerta = false,
+    bool valorMultilinha = false,
+  }) {
+    final tema = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.2,
+            color: Colors.blueGrey.shade700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          texto,
+          maxLines: valorMultilinha ? 6 : 3,
+          overflow: TextOverflow.ellipsis,
+          softWrap: true,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+            height: 1.25,
+            color: alerta
+                ? Colors.orange.shade900
+                : tema.colorScheme.onSurface,
+          ),
+        ),
+      ],
     );
   }
 
@@ -2820,141 +2904,181 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
       );
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      color: Colors.blueGrey.shade50,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: border),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.shade50.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border.withValues(alpha: 0.75)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final wideSummary = c.maxWidth >= 640;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.verified_user_outlined,
-                    size: 22, color: Colors.blueGrey.shade800),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
+                Row(
+                  children: [
+                    Icon(Icons.verified_user_outlined,
+                        size: 20, color: Colors.blueGrey.shade800),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Registro no sistema',
+                        style:
+                            Theme.of(context).textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.blueGrey.shade900,
+                                ),
+                      ),
+                    ),
+                    Tooltip(
+                      message:
+                          '$_hintRegistroSistemaNovaLiminar\n\n'
+                          'Pré-visualização do relógio: ao salvar, grava-se o instante exato.',
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      waitDuration: const Duration(milliseconds: 350),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Icon(Icons.info_outline_rounded,
+                            size: 20, color: Colors.blueGrey.shade600),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_registranteNomeImutavel.isEmpty ||
+                    _registranteMatriculaImutavel.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.shade200),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cadastro incompleto no usuário logado:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: Colors.orange.shade900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          if (_registranteNomeImutavel.isEmpty)
+                            Text(
+                              '• Falta nome — ajuste no cadastro de usuários.',
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  height: 1.35,
+                                  color: Colors.orange.shade900),
+                            ),
+                          if (_registranteMatriculaImutavel.isEmpty)
+                            Text(
+                              '• Falta matrícula — ajuste no cadastro de usuários.',
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  height: 1.35,
+                                  color: Colors.orange.shade900),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (wideSummary)
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Registro no sistema',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: Colors.blueGrey.shade900,
-                            ),
+                      Expanded(
+                        flex: 3,
+                        child: _rotuloValorLeitura(
+                          context,
+                          label: 'Data e hora do registro',
+                          texto:
+                              '${dfData.format(agora)} ${dfHms.format(agora)}',
+                        ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Estes dados são fixos pela sessão e pelo instante do envio; não integram o formulário abaixo. '
-                        'Ao salvar, será gerado automaticamente um protocolo de registro da liminar.',
-                        style: TextStyle(
-                            fontSize: 11,
-                            height: 1.35,
-                            color: Colors.blueGrey.shade800),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 5,
+                        child: _rotuloValorLeitura(
+                          context,
+                          label: 'Nome de quem está cadastrando',
+                          texto: _registranteNomeImutavel.isNotEmpty
+                              ? _registranteNomeImutavel
+                              : '—',
+                          alerta: _registranteNomeImutavel.isEmpty,
+                          valorMultilinha: true,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: _rotuloValorLeitura(
+                          context,
+                          label: 'Matrícula',
+                          texto: _registranteMatriculaImutavel.isNotEmpty
+                              ? _registranteMatriculaImutavel
+                              : '—',
+                          alerta: _registranteMatriculaImutavel.isEmpty,
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Icon(Icons.schedule,
+                          color: Colors.blueGrey.shade700, size: 18),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _rotuloValorLeitura(
+                          context,
+                          label: 'Data e hora do registro',
+                          texto:
+                              '${dfData.format(agora)} ${dfHms.format(agora)}',
+                        ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  _campoAuditoriaSomenteLeitura(
+                    context,
+                    label: 'Nome de quem está cadastrando',
+                    valor: _registranteNomeImutavel,
+                    vazio:
+                        'Sem nome no cadastro do usuário — ajuste no cadastro de usuários.',
+                    mostrarAjudaNoCampo: false,
+                  ),
+                  const SizedBox(height: 12),
+                  _campoAuditoriaSomenteLeitura(
+                    context,
+                    label: 'Matrícula',
+                    valor: _registranteMatriculaImutavel,
+                    vazio:
+                        'Sem matrícula no cadastro do usuário — ajuste no cadastro de usuários.',
+                    mostrarAjudaNoCampo: false,
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  'Fixado pelo usuário logado — não editável após gravar a liminar.',
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.35,
+                    color: Colors.blueGrey.shade700,
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            if (_registranteNomeImutavel.isEmpty ||
-                _registranteMatriculaImutavel.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange.shade200),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Cadastro incompleto no usuário logado:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: Colors.orange.shade900,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        if (_registranteNomeImutavel.isEmpty)
-                          Text(
-                            '• Falta nome — ajuste no cadastro de usuários.',
-                            style: TextStyle(
-                                fontSize: 11,
-                                height: 1.35,
-                                color: Colors.orange.shade900),
-                          ),
-                        if (_registranteMatriculaImutavel.isEmpty)
-                          Text(
-                            '• Falta matrícula — ajuste no cadastro de usuários.',
-                            style: TextStyle(
-                                fontSize: 11,
-                                height: 1.35,
-                                color: Colors.orange.shade900),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.schedule, color: Colors.blueGrey.shade700),
-              title: const Text('Data e hora do registro'),
-              subtitle: Text(
-                '${dfData.format(agora)} ${dfHms.format(agora)}',
-                style:
-                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Pré-visualização do relógio. Ao tocar em Cadastrar, grava-se o instante exato — '
-                'após salvar, data/hora, nome e matrícula ficam registrados e não podem ser alterados.',
-                style: TextStyle(
-                    fontSize: 11,
-                    height: 1.35,
-                    color: Colors.blueGrey.shade800),
-              ),
-            ),
-            _campoAuditoriaSomenteLeitura(
-              context,
-              label: 'Nome de quem está cadastrando',
-              valor: _registranteNomeImutavel,
-              vazio:
-                  'Sem nome no cadastro do usuário — ajuste no cadastro de usuários.',
-              mostrarAjudaNoCampo: false,
-            ),
-            const SizedBox(height: 12),
-            _campoAuditoriaSomenteLeitura(
-              context,
-              label: 'Matrícula',
-              valor: _registranteMatriculaImutavel,
-              vazio:
-                  'Sem matrícula no cadastro do usuário — ajuste no cadastro de usuários.',
-              mostrarAjudaNoCampo: false,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Fixado pelo usuário logado — não editável após gravar a liminar.',
-              style: TextStyle(
-                  fontSize: 11, height: 1.35, color: Colors.blueGrey.shade800),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -2999,176 +3123,280 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Preenchimento da liminar',
-          style: Theme.of(context)
-              .textTheme
-              .titleSmall
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Forma de recebimento, processos e demais campos. O cumprimento (Cumprido / Não cumprido / Em cumprimento) '
-          'é informado depois pelos setores competentes nas pastas da liminar.',
-          style: TextStyle(
-              fontSize: 12, height: 1.35, color: Colors.grey.shade700),
-        ),
-        if (widget.liminarParaEdicao == null) ...[
-          const SizedBox(height: 16),
-          Text(
-            'Tipo de cadastro *',
-            style: Theme.of(context)
-                .textTheme
-                .labelLarge
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Sobrestado (Pré) guarda o processo até existir decisão com prazo, prioridades cadastrais e vínculo ao Secretário.',
-            style: TextStyle(
-                fontSize: 11, height: 1.35, color: Colors.grey.shade700),
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment<bool>(
-                value: false,
-                label: Text('Liminar'),
-                icon: Icon(Icons.gavel_outlined, size: 18),
-              ),
-              ButtonSegment<bool>(
-                value: true,
-                label: Text('Sobrestado (Pré)'),
-                icon: Icon(Icons.hourglass_empty_outlined, size: 18),
-              ),
-            ],
-            selected: {_cadastroPreliminarNovo},
-            onSelectionChanged: _salvando
-                ? null
-                : (Set<bool> s) {
-                    if (s.isEmpty) return;
-                    final v = s.first;
-                    setState(() {
-                      _cadastroPreliminarNovo = v;
-                      if (v) {
-                        _liminarDescumprimento = false;
-                        _procJudOutra.clear();
-                        _liminarOutraLookup = null;
-                        _buscandoLiminarOutra = false;
-                        _ultimoIdEspelhoDescumprimento = null;
-                        _ligadaSecretarioSaudeMt = false;
-                      }
-                    });
-                  },
-            multiSelectionEnabled: false,
-            emptySelectionAllowed: false,
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor:
-                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
-              selectedForegroundColor: SisLiminarTheme.sidebarBg,
-              side: BorderSide(color: Colors.grey.shade400),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (!_cadastroPreliminarNovo) ...[
-            Text(
-              'É liminar de descumprimento?',
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Se sim, informe o CNJ da liminar que está sendo descumprida. Se ela ainda não estiver no sistema, cadastre-a antes. '
-              'Com CNJ novo, os dados da liminar original são copiados e a marcação de ligação ao Secretário de Saúde é aplicada. '
-              'Se o CNJ for o mesmo da liminar original, nenhuma nova liminar é criada: o processo administrativo ganha # em destaque (laranja) e a marcação é aplicada.',
-              style: TextStyle(
-                  fontSize: 11, height: 1.35, color: Colors.grey.shade700),
-            ),
-            const SizedBox(height: 10),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text('Não'),
-                  icon: Icon(Icons.remove_done_outlined, size: 18),
-                ),
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text('Sim'),
-                  icon: Icon(Icons.warning_amber_outlined, size: 18),
-                ),
-              ],
-              selected: {_liminarDescumprimento},
-              onSelectionChanged: _salvando
-                  ? null
-                  : (Set<bool> s) {
-                      if (s.isEmpty) return;
-                      final v = s.first;
-                      setState(() {
-                        _liminarDescumprimento = v;
-                        if (!v) {
-                          _procJudOutra.clear();
-                          _liminarOutraLookup = null;
-                          _ultimoIdEspelhoDescumprimento = null;
-                        }
-                      });
-                    },
-              multiSelectionEnabled: false,
-              emptySelectionAllowed: false,
-              style: SegmentedButton.styleFrom(
-                selectedBackgroundColor:
-                    SisLiminarTheme.sidebarActive.withValues(alpha: 0.2),
-                selectedForegroundColor: SisLiminarTheme.sidebarBg,
-                side: BorderSide(color: Colors.grey.shade400),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Preenchimento da liminar',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
-            if (_liminarDescumprimento) ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _procJudOutra,
-                keyboardType: TextInputType.number,
-                inputFormatters: [ProcessoJudicialCnjInputFormatter()],
-                decoration: InputDecoration(
-                  labelText: 'CNJ da liminar original *',
-                  border: const OutlineInputBorder(),
-                  hintText: 'Ex.: 0001234-56.2025.8.11.0123',
-                  helperText: _buscandoLiminarOutra
-                      ? 'Buscando liminar cadastrada...'
-                      : (_liminarOutraLookup == null &&
-                              processoJudicialCnjVinteDigitos(
-                                  _procJudOutra.text)
-                          ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
-                          : (_liminarOutraLookup != null
-                              ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
-                                  'Espelho aplicado: complete os dados desta nova liminar (incluindo CNJ, se judicial).'
-                              : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
-                  suffixIcon: _buscandoLiminarOutra
-                      ? const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : null,
-                ),
-                validator: (x) {
-                  if (!_liminarDescumprimento) return null;
-                  final t = x?.trim() ?? '';
-                  if (t.isEmpty) return 'Informe o CNJ da liminar original';
-                  if (!processoJudicialCnjVinteDigitos(t)) {
-                    return 'Informe os 20 dígitos do CNJ (Res. CNJ 65/2008).';
-                  }
-                  return null;
-                },
-              ),
-            ],
+            Tooltip(
+              message:
+                  'Forma de recebimento e processo aparecem a seguir. O cumprimento '
+                  '(Cumprido / Não cumprido / Em cumprimento) é informado depois pelos '
+                  'setores nas pastas da liminar.',
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              child: Icon(Icons.info_outline_rounded,
+                  size: 18, color: Colors.grey.shade600),
+            ),
           ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Recebimento, processos e vínculos. Cumprimento: preenchimento posterior nos setores.',
+          style:
+              TextStyle(fontSize: 11, height: 1.35, color: Colors.grey.shade700),
+        ),
+        const SizedBox(height: 14),
+        Divider(height: 1, color: Colors.grey.shade200),
+        const SizedBox(height: 14),
+        if (widget.liminarParaEdicao == null) ...[
+          LayoutBuilder(
+            builder: (context, bx) {
+              final wideSplit =
+                  bx.maxWidth >= 680 && !_cadastroPreliminarNovo;
+
+              final tipoBloc = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Tipo de cadastro *',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Tooltip(
+                        message: _hintTipoCadastroPreliminar,
+                        margin:
+                            const EdgeInsets.symmetric(horizontal: 12),
+                        waitDuration:
+                            const Duration(milliseconds: 350),
+                        child: Icon(Icons.help_outline_rounded,
+                            size: 18, color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        label: Text('Liminar'),
+                        icon: Icon(Icons.gavel_outlined, size: 18),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        label: Text('Sobrestado (Pré)'),
+                        icon: Icon(Icons.hourglass_empty_outlined, size: 18),
+                      ),
+                    ],
+                    selected: {_cadastroPreliminarNovo},
+                    onSelectionChanged: _salvando
+                        ? null
+                        : (Set<bool> s) {
+                            if (s.isEmpty) return;
+                            final v = s.first;
+                            setState(() {
+                              _cadastroPreliminarNovo = v;
+                              if (v) {
+                                _liminarDescumprimento = false;
+                                _procJudOutra.clear();
+                                _liminarOutraLookup = null;
+                                _buscandoLiminarOutra = false;
+                                _ultimoIdEspelhoDescumprimento = null;
+                                _ligadaSecretarioSaudeMt = false;
+                              }
+                            });
+                          },
+                    multiSelectionEnabled: false,
+                    emptySelectionAllowed: false,
+                    style: SegmentedButton.styleFrom(
+                      minimumSize:
+                          const Size.fromHeight(40),
+                      selectedBackgroundColor: SisLiminarTheme.sidebarActive
+                          .withValues(alpha: 0.2),
+                      selectedForegroundColor: SisLiminarTheme.sidebarBg,
+                      side:
+                          BorderSide(color: Colors.grey.shade400),
+                    ),
+                  ),
+                ],
+              );
+
+              Widget descBloc() => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'É liminar de descumprimento? *',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(
+                                      fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          Tooltip(
+                            message: _hintLiminarDescumprimento,
+                            margin: const EdgeInsets.symmetric(
+                                horizontal: 12),
+                            waitDuration:
+                                const Duration(milliseconds: 350),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.only(top: 2),
+                              child: Icon(
+                                  Icons.help_outline_rounded,
+                                  size: 18,
+                                  color: Colors.grey.shade600),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment<bool>(
+                            value: false,
+                            label: Text('Não'),
+                            icon: Icon(Icons.remove_done_outlined,
+                                size: 18),
+                          ),
+                          ButtonSegment<bool>(
+                            value: true,
+                            label: Text('Sim'),
+                            icon: Icon(Icons.warning_amber_outlined,
+                                size: 18),
+                          ),
+                        ],
+                        selected: {_liminarDescumprimento},
+                        onSelectionChanged: _salvando
+                            ? null
+                            : (Set<bool> s) {
+                                if (s.isEmpty) return;
+                                final v = s.first;
+                                setState(() {
+                                  _liminarDescumprimento = v;
+                                  if (!v) {
+                                    _procJudOutra.clear();
+                                    _liminarOutraLookup = null;
+                                    _ultimoIdEspelhoDescumprimento =
+                                        null;
+                                  }
+                                });
+                              },
+                        multiSelectionEnabled: false,
+                        emptySelectionAllowed: false,
+                        style: SegmentedButton.styleFrom(
+                          minimumSize:
+                              const Size.fromHeight(40),
+                          selectedBackgroundColor:
+                              SisLiminarTheme.sidebarActive
+                                  .withValues(alpha: 0.2),
+                          selectedForegroundColor:
+                              SisLiminarTheme.sidebarBg,
+                          side: BorderSide(
+                              color: Colors.grey.shade400),
+                        ),
+                      ),
+                      if (_liminarDescumprimento) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _procJudOutra,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            ProcessoJudicialCnjInputFormatter()
+                          ],
+                          decoration: InputDecoration(
+                            labelText: 'CNJ da liminar original *',
+                            border: const OutlineInputBorder(),
+                            hintText:
+                                'Ex.: 0001234-56.2025.8.11.0123',
+                            helperText: _buscandoLiminarOutra
+                                ? 'Buscando liminar cadastrada...'
+                                : (_liminarOutraLookup ==
+                                            null &&
+                                        processoJudicialCnjVinteDigitos(
+                                            _procJudOutra.text)
+                                    ? 'Nenhuma liminar com este CNJ. Cadastre a liminar antes de continuar.'
+                                    : (_liminarOutraLookup != null
+                                        ? 'Encontrada liminar de ${_liminarOutraLookup!.nomePaciente}. '
+                                            'Espelho aplicado: complete os dados desta nova liminar (incluindo CNJ, se judicial).'
+                                        : 'Use o mesmo padrão da Numeração Única (20 dígitos).')),
+                            suffixIcon: _buscandoLiminarOutra
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          validator: (x) {
+                            if (!_liminarDescumprimento) {
+                              return null;
+                            }
+                            final t = x?.trim() ?? '';
+                            if (t.isEmpty) {
+                              return 'Informe o CNJ da liminar '
+                                  'original';
+                            }
+                            if (!processoJudicialCnjVinteDigitos(t)) {
+                              return 'Informe os 20 dígitos do '
+                                  'CNJ (Res. CNJ 65/2008).';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ],
+                  );
+
+              final descumo = !_cadastroPreliminarNovo ? descBloc() : null;
+
+              if (wideSplit) {
+                return Row(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: tipoBloc),
+                    const SizedBox(width: 28),
+                    Expanded(flex: 5, child: descumo ?? const SizedBox.shrink()),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  tipoBloc,
+                  if (!_cadastroPreliminarNovo) ...[
+                    const SizedBox(height: 18),
+                    descBloc(),
+                  ],
+                ],
+              );
+            },
+          ),
         ],
         const SizedBox(height: 14),
         Text(
@@ -3420,21 +3648,19 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
     final pad = MediaQuery.paddingOf(context);
     final w = size.width;
     final h = size.height;
-    // Largura maior em desktop; em telas estreitas mantém margem lateral.
-    final maxW = w >= 1200
-        ? 960.0
-        : w >= 900
-            ? 820.0
-            : w >= 640
-                ? 680.0
-                : w - 28;
-    // Até ~88% da altura útil (área segura + rodapé do teclado), mín. 600.
-    final maxH =
-        (h - pad.vertical - MediaQuery.viewInsetsOf(context).bottom) * 0.88;
-    final maxHeight = maxH.clamp(600.0, 940.0);
+    final insetH = w >= 900 ? 36.0 : w >= 600 ? 20.0 : 12.0;
+    final maxW = (w - insetH * 2).clamp(320.0, 1280.0);
+
+    final viewBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final maxVH = (h - pad.vertical - viewBottom).clamp(400.0, h);
+    final maxH = maxVH * 0.92;
+    final maxHeight = maxH.clamp(560.0, 1040.0);
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+      insetPadding:
+          EdgeInsets.symmetric(horizontal: insetH, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      elevation: 2,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxHeight),
         child: Column(
@@ -3442,7 +3668,8 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+                padding:
+                    const EdgeInsets.fromLTRB(22, 16, 8, 8),
               child: Row(
                 children: [
                   Icon(
@@ -3524,7 +3751,7 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
             const Divider(height: 1),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -4500,6 +4727,30 @@ class _NovaLiminarDialogState extends State<_NovaLiminarDialog> {
                           if (v == null || v.trim().isEmpty) return null;
                           if (normalizarProcessoSesPro(v) == null) {
                             return 'Informe ano (4 dígitos) e a inscrição (após a /), só números.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _procInicial,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [ProcessoJudicialCnjInputFormatter()],
+                        decoration: const InputDecoration(
+                          labelText: 'Processo inicial',
+                          border: OutlineInputBorder(),
+                          hintText:
+                              'Opcional · Numeração Única CNJ (20 dígitos)',
+                          helperText:
+                              'Opcional. Mesmo formato do CNJ; diferente do campo «Número do processo judicial», quando fizer sentido no caso.',
+                          counterText: '',
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return null;
+                          }
+                          if (!processoJudicialCnjVinteDigitos(v)) {
+                            return 'Informe os 20 dígitos do CNJ ou deixe em branco.';
                           }
                           return null;
                         },

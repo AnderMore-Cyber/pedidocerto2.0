@@ -280,7 +280,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 contentPadding: const EdgeInsets.only(
                     left: 24, right: 12, top: 0, bottom: 0),
                 title: Text(
-                  'Pasta ${p.setorResponsavelEncaminhamento}',
+                  p.tituloParaExibicao(_setoresMenu),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 13.5,
@@ -288,7 +288,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                   ),
                 ),
                 subtitle: Text(
-                  '${p.tipoBadge} · ${p.tituloAmigavel}',
+                  p.tipoBadge,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.72),
                     fontSize: 11.5,
@@ -452,6 +452,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           usuarioLogado: _user,
           acessoPastas: _acesso!,
           contextoAbertura: _atalhoPastaContexto,
+          setoresTitulosPastas: _setoresMenu,
         );
       }
       return pageAtual();
@@ -986,7 +987,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   String _tituloAppBar() {
     if (_atalhoPasta != null) {
-      return '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloAmigavel}';
+      return '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloParaExibicao(_setoresMenu)}';
     }
     if (_index == 4 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];

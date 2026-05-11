@@ -17,7 +17,8 @@ class AdminSessaoDiagRlsScreen extends StatefulWidget {
   final VoidCallback? onBack;
 
   @override
-  State<AdminSessaoDiagRlsScreen> createState() => _AdminSessaoDiagRlsScreenState();
+  State<AdminSessaoDiagRlsScreen> createState() =>
+      _AdminSessaoDiagRlsScreenState();
 }
 
 class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
@@ -30,7 +31,8 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
   @override
   void initState() {
     super.initState();
-    _emailCtr.text = Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
+    _emailCtr.text =
+        Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
     _carregarDiag();
   }
 
@@ -46,7 +48,8 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
       _erroDiag = null;
     });
     try {
-      final r = await Supabase.instance.client.rpc('sessao_diag_administrador_global');
+      final r = await Supabase.instance.client
+          .rpc('sessao_diag_administrador_global');
       if (mounted) setState(() => _jsonDiagRaw = r);
     } catch (e) {
       if (mounted) {
@@ -72,8 +75,8 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
     }
     setState(() => _promovendo = true);
     try {
-      final r =
-          await Supabase.instance.client.rpc('admin_promover_admin_global_email', params: {'p_email': email});
+      final r = await Supabase.instance.client
+          .rpc('admin_promover_admin_global_email', params: {'p_email': email});
       if (!mounted) return;
       final map = Map<String, dynamic>.from(r as Map);
       final ok = map['ok'] == true || map['ok'] == 'true';
@@ -143,12 +146,14 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.info_outline, color: PedidoCertoTheme.primaryBlue),
+                          const Icon(Icons.info_outline,
+                              color: PedidoCertoTheme.primaryBlue),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Por que o DELETE pode falhar?',
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                              style: theme.textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
                         ],
@@ -160,14 +165,16 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
                         '`is_administrador_global()`, que só retorna verdadeiro se conseguirmos '
                         'amarrar a sessão atual a uma linha em `public.usuarios` com perfil '
                         '`administrador`, usando principalmente:',
-                        style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                        style:
+                            theme.textTheme.bodyMedium?.copyWith(height: 1.45),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         '• o mesmo UUID em `usuarios.id` e `auth.uid()` (ou igual ao `sub` do JWT),\n'
                         '• OU o e-mail cadastrado em `usuarios.email` igual a algum e-mail encontrado nos claims do JWT,\n'
                         '• OU a matrícula em `usuarios.matricula` igual à matrícula presente nos metadados do token.',
-                        style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                        style:
+                            theme.textTheme.bodyMedium?.copyWith(height: 1.45),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -190,7 +197,12 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
                   FilledButton.icon(
                     onPressed: _carregandoDiag ? null : _carregarDiag,
                     icon: _carregandoDiag
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white.withValues(alpha: 0.9)))
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white.withValues(alpha: 0.9)))
                         : const Icon(Icons.refresh, size: 20),
                     label: const Text('Consultar servidor'),
                   ),
@@ -198,32 +210,43 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
               ),
               if (_erroDiag != null) ...[
                 const SizedBox(height: 12),
-                Text(_erroDiag!, style: TextStyle(color: theme.colorScheme.error)),
+                Text(_erroDiag!,
+                    style: TextStyle(color: theme.colorScheme.error)),
               ],
               const SizedBox(height: 14),
-              Text('Resultado (sessão atual)', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('Resultado (sessão atual)',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                  color: theme.colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: PedidoCertoTheme.borderGray.withValues(alpha: 0.6)),
+                  border: Border.all(
+                      color:
+                          PedidoCertoTheme.borderGray.withValues(alpha: 0.6)),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: SelectableText(_prettyJson(), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    child: SelectableText(_prettyJson(),
+                        style: const TextStyle(
+                            fontFamily: 'monospace', fontSize: 12)),
                   ),
                 ),
               ),
               const SizedBox(height: 28),
-              Text('Promover usuário por e-mail', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('Promover usuário por e-mail',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(
                 'Define `perfil_sistema = administrador` em todas as linhas com o e-mail indicado '
                 '(só se você tiver permissão de hub: veja sessao_eh_admin_hub_portal no JSON acima).',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -240,9 +263,13 @@ class _AdminSessaoDiagRlsScreenState extends State<AdminSessaoDiagRlsScreen> {
               FilledButton.icon(
                 onPressed: _promovendo ? null : _promover,
                 icon: _promovendo
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.admin_panel_settings_outlined),
-                label: const Text('Salvar como administrador global neste email'),
+                label:
+                    const Text('Salvar como administrador global neste email'),
               ),
             ],
           ),

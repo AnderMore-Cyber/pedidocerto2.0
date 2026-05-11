@@ -112,6 +112,7 @@ Future<Uint8List> gerarPdfLiminarResumo(
   Liminar l, {
   String? emitidoPorNome,
   String? emitidoPorMatricula,
+  List<LiminarSetor> setoresTitulosPastas = const [],
 }) async {
   final fontBase = await PdfGoogleFonts.notoSansRegular();
   final fontBold = await PdfGoogleFonts.notoSansBold();
@@ -325,7 +326,7 @@ Future<Uint8List> gerarPdfLiminarResumo(
               pw.Text('Sem pastas citadas nesta liminar.',
                   style: const pw.TextStyle(fontSize: 9))
             else
-              ...l.fluxoPastas.map((t) => _blocoTrilhaPdf(t, dtf)),
+              ...l.fluxoPastas.map((t) => _blocoTrilhaPdf(t, dtf, setoresTitulosPastas)),
           ]),
           bloco('Histórico de eventos (mais recente primeiro)', [
             if (hist.isEmpty)
@@ -362,8 +363,14 @@ pw.Widget _cellPdf(String t, bool header) {
   );
 }
 
-pw.Widget _blocoTrilhaPdf(LiminarTrilhaPasta t, DateFormat dtf) {
+pw.Widget _blocoTrilhaPdf(
+  LiminarTrilhaPasta t,
+  DateFormat dtf,
+  List<LiminarSetor> setores,
+) {
   final p = t.pasta;
+  final tituloLinha =
+      'Pasta ${p.numero} - ${p.tituloParaExibicao(setores)}';
   return pw.Container(
     margin: const pw.EdgeInsets.only(bottom: 10),
     padding: const pw.EdgeInsets.all(10),
@@ -376,7 +383,7 @@ pw.Widget _blocoTrilhaPdf(LiminarTrilhaPasta t, DateFormat dtf) {
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Text(
-          'Pasta ${p.numero} - ${p.tituloAmigavel}',
+          tituloLinha,
           style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,

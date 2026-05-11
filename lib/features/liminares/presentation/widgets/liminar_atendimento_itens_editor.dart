@@ -122,6 +122,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
         for (final pasta in pastas) ...[
           _PastaAssessoramentoCard(
             pasta: pasta,
+            setores: widget.setores,
             setorResolvido: pasta.setorEncaminhamentoResolvido(widget.setores),
             itens: _itensDaPasta(pasta),
             onRemover: (i) {
@@ -142,6 +143,7 @@ class _LiminarAtendimentoItensEditorState extends State<LiminarAtendimentoItensE
 class _PastaAssessoramentoCard extends StatelessWidget {
   const _PastaAssessoramentoCard({
     required this.pasta,
+    required this.setores,
     required this.setorResolvido,
     required this.itens,
     required this.onRemover,
@@ -149,6 +151,7 @@ class _PastaAssessoramentoCard extends StatelessWidget {
   });
 
   final PastaAssessoramentoRef pasta;
+  final List<LiminarSetor> setores;
   final String setorResolvido;
   final List<LiminarAtendimentoItem> itens;
   final void Function(LiminarAtendimentoItem) onRemover;
@@ -174,7 +177,7 @@ class _PastaAssessoramentoCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Pasta ${pasta.numero} · ${pasta.tituloAmigavel}',
+              'Pasta ${pasta.numero} · ${pasta.tituloParaExibicao(setores)}',
               style: tema.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
                 fontSize: 13,

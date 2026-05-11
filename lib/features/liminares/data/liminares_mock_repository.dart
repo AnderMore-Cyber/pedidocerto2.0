@@ -568,6 +568,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       id: id,
       processoSigadoc: dto.processoSigadoc.trim(),
       processoApenso: opt(dto.processoApenso),
+      processoInicial: opt(dto.processoInicial),
       valorCausa: dto.valorCausa,
       nomePaciente: nomeLista,
       cpfCns: legendaCpfCnsPaciente(
@@ -800,6 +801,7 @@ class LiminaresMockRepository implements LiminaresRepository {
       id: antiga.id,
       processoSigadoc: dto.processoSigadoc.trim(),
       processoApenso: opt(dto.processoApenso),
+      processoInicial: opt(dto.processoInicial),
       valorCausa: dto.valorCausa,
       nomePaciente: nomeLista,
       cpfCns: legendaCpfCnsPaciente(
@@ -918,7 +920,7 @@ class LiminaresMockRepository implements LiminaresRepository {
 
       final todas =
           l.fluxoPastas.every((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido);
-      final pend = l.titulosPastasPendentesCumprimento;
+      final pend = l.titulosPastasPendentesCumprimento(await listarSetoresLiminar());
 
       l.historico.add(
         HistoricoAlteracaoLiminar(
@@ -2472,6 +2474,7 @@ Liminar _liminarEspelhoPacienteMock(Liminar l, LiminarPaciente p) {
     id: l.id,
     processoSigadoc: l.processoSigadoc,
     processoApenso: l.processoApenso,
+    processoInicial: l.processoInicial,
     valorCausa: l.valorCausa,
     nomePaciente: p.nomeCompleto,
     cpfCns: legendaCpfCnsPaciente(
@@ -2682,6 +2685,7 @@ List<Liminar> _seedLiminares() {
       id: id(n),
       processoSigadoc: sigadoc,
       processoApenso: null,
+      processoInicial: null,
       valorCausa: valor ?? 11200,
       nomePaciente: paciente,
       cpfCns: cpfFmt,

@@ -149,7 +149,7 @@ OrganogramaCanvasMontagem montarOrganogramaCanvas({
       titulo: gov.nome,
       subtitulo: gov.sigla,
       rotuloContexto: 'GOVERNO',
-      pos: Offset(layerX, 120),
+      pos: const Offset(layerX, 120),
       onEditar: onGovernoEdit,
       onIncluirFilho: onAddSecretaria,
       onLigar: null,
@@ -564,7 +564,7 @@ class _OrganogramaCanvasViewState extends State<OrganogramaCanvasView> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.polyline_outlined,
+              const Icon(Icons.polyline_outlined,
                   color: PedidoCertoTheme.primaryBlue, size: 28),
               const SizedBox(width: 12),
               Expanded(

@@ -66,6 +66,10 @@ LiminarCadastroDto liminarCadastroDtoFromLiminar(
     processoApenso: l.processoApenso == null || l.processoApenso!.trim().isEmpty
         ? null
         : l.processoApenso!.trim(),
+    processoInicial:
+        l.processoInicial == null || l.processoInicial!.trim().isEmpty
+            ? null
+            : l.processoInicial!.trim(),
     valorCausa: l.valorCausa,
     setorCompetente:
         l.setorCompetente == null || l.setorCompetente!.trim().isEmpty ? null : l.setorCompetente!.trim(),

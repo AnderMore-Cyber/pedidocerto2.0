@@ -342,6 +342,7 @@ class Liminar {
     required this.id,
     required this.processoSigadoc,
     this.processoApenso,
+    this.processoInicial,
     this.valorCausa,
     required this.nomePaciente,
     this.cpfCns,
@@ -416,6 +417,7 @@ class Liminar {
   final String id;
   final String processoSigadoc;
   final String? processoApenso;
+  final String? processoInicial;
   final double? valorCausa;
 
   final String nomePaciente;
@@ -573,11 +575,12 @@ class Liminar {
     return ok > 0 && ok < fluxoPastas.length;
   }
 
-  /// Pastas ainda sem cumprimento protocolado (títulos amigáveis).
-  List<String> get titulosPastasPendentesCumprimento {
+  /// Pastas ainda sem cumprimento protocolado (título de exibição por pasta).
+  List<String> titulosPastasPendentesCumprimento(List<LiminarSetor> setores) {
     return [
       for (final t in fluxoPastas)
-        if (t.situacaoCumprimento != SituacaoGeralLiminar.cumprido) t.pasta.tituloAmigavel,
+        if (t.situacaoCumprimento != SituacaoGeralLiminar.cumprido)
+          t.pasta.tituloParaExibicao(setores),
     ];
   }
 }
@@ -790,6 +793,7 @@ class LiminarCadastroDto {
     required this.registranteNome,
     required this.registranteMatricula,
     this.processoApenso,
+    this.processoInicial,
     this.valorCausa,
     this.setorCompetente,
     this.setorCompetenteId,
@@ -845,6 +849,7 @@ class LiminarCadastroDto {
   final String registranteNome;
   final String registranteMatricula;
   final String? processoApenso;
+  final String? processoInicial;
   final double? valorCausa;
   final String? setorCompetente;
   final String? setorCompetenteId;
@@ -903,6 +908,9 @@ class FiltroLiminaresDto {
     this.processoJudicialTexto,
     this.pacienteTexto,
     this.protocoloRegistroTexto,
+    this.processoInicialTexto,
+    this.chipPedidoCategoria,
+    this.patronoTituloExato,
     this.varaTexto,
     this.pastaAssessoramentoNumero,
     this.pastaBuscaTexto,
@@ -916,6 +924,7 @@ class FiltroLiminaresDto {
     this.pageSize = 50,
     this.sortColumn,
     this.sortAsc = true,
+    this.setoresTitulosPastas = const [],
   });
 
   final List<StatusLiminar> status;
@@ -932,6 +941,12 @@ class FiltroLiminaresDto {
   final String? processoJudicialTexto;
   final String? pacienteTexto;
   final String? protocoloRegistroTexto;
+  /// Trecho no número do processo **inicial** (CNJ opcional), mesmo critério do processo judicial.
+  final String? processoInicialTexto;
+  /// Um dos rótulos dos chips «O que se pede» ([LiminarComponenteChipLabels]); igual ao cadastro.
+  final String? chipPedidoCategoria;
+  /// Título canônico de patrono — mesmo formato das opções do cadastro.
+  final String? patronoTituloExato;
   final String? varaTexto;
   /// Pasta citada na liminar (1–5).
   final int? pastaAssessoramentoNumero;
@@ -951,6 +966,9 @@ class FiltroLiminaresDto {
   final int pageSize;
   final String? sortColumn;
   final bool sortAsc;
+
+  /// Setores do cadastro (SisLiminar) para resolver [PastaAssessoramentoRef.tituloParaExibicao] na busca por pasta.
+  final List<LiminarSetor> setoresTitulosPastas;
 }
 
 class DashboardMetrics {
@@ -1029,6 +1047,7 @@ extension LiminarMutacaoLeve on Liminar {
       id: id,
       processoSigadoc: processoSigadoc,
       processoApenso: processoApenso,
+      processoInicial: processoInicial,
       valorCausa: valorCausa,
       nomePaciente: nomePaciente,
       cpfCns: cpfCns,
@@ -1106,6 +1125,7 @@ extension LiminarMutacaoLeve on Liminar {
       id: id,
       processoSigadoc: processoSigadoc,
       processoApenso: processoApenso,
+      processoInicial: processoInicial,
       valorCausa: valorCausa,
       nomePaciente: nomePaciente,
       cpfCns: cpfCns,
@@ -1183,6 +1203,7 @@ extension LiminarMutacaoLeve on Liminar {
       id: id,
       processoSigadoc: processoSigadoc,
       processoApenso: processoApenso,
+      processoInicial: processoInicial,
       valorCausa: valorCausa,
       nomePaciente: nomePaciente,
       cpfCns: cpfCns,

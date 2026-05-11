@@ -15,6 +15,7 @@ Future<void> showLiminarPdfPreviewDialog(
   BuildContext context, {
   required Liminar liminar,
   UsuarioModel? usuarioLogado,
+  List<LiminarSetor> setoresTitulosPastas = const [],
 }) {
   return showDialog<void>(
     context: context,
@@ -27,6 +28,7 @@ Future<void> showLiminarPdfPreviewDialog(
       emitidoPorMatricula: usuarioLogado?.matricula?.trim().isNotEmpty == true
           ? usuarioLogado!.matricula!.trim()
           : null,
+      setoresTitulosPastas: setoresTitulosPastas,
     ),
   );
 }
@@ -36,11 +38,13 @@ class _LiminarPdfPreview extends StatefulWidget {
     required this.liminar,
     this.emitidoPorNome,
     this.emitidoPorMatricula,
+    this.setoresTitulosPastas = const [],
   });
 
   final Liminar liminar;
   final String? emitidoPorNome;
   final String? emitidoPorMatricula;
+  final List<LiminarSetor> setoresTitulosPastas;
 
   @override
   State<_LiminarPdfPreview> createState() => _LiminarPdfPreviewState();
@@ -62,6 +66,7 @@ class _LiminarPdfPreviewState extends State<_LiminarPdfPreview> {
         widget.liminar,
         emitidoPorNome: widget.emitidoPorNome,
         emitidoPorMatricula: widget.emitidoPorMatricula,
+        setoresTitulosPastas: widget.setoresTitulosPastas,
       );
       if (mounted) setState(() => _bytes = b);
     } catch (e) {

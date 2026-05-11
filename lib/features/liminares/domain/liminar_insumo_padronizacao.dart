@@ -89,6 +89,7 @@ extension LiminarListaAtendimentoRecalculada on Liminar {
       id: id,
       processoSigadoc: processoSigadoc,
       processoApenso: processoApenso,
+      processoInicial: processoInicial,
       valorCausa: valorCausa,
       nomePaciente: nomePaciente,
       cpfCns: cpfCns,

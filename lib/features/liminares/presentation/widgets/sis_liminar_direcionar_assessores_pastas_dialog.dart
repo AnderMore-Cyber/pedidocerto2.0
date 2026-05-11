@@ -35,6 +35,7 @@ Future<({Map<int, String> assessorPorPasta, Set<int> definirDepois})?>
       return _DirecionarAssessoresPastasBody(
         pastasOrdenadas: ordenadas,
         usuarios: usuarios,
+        setoresCatalogo: setores,
         setorDaPasta: setorDaPasta,
         assessorInicialPorPasta: assessorInicialPorPasta,
         definirDepoisInicial: definirDepoisInicial,
@@ -47,6 +48,7 @@ class _DirecionarAssessoresPastasBody extends StatefulWidget {
   const _DirecionarAssessoresPastasBody({
     required this.pastasOrdenadas,
     required this.usuarios,
+    required this.setoresCatalogo,
     required this.setorDaPasta,
     this.assessorInicialPorPasta,
     this.definirDepoisInicial,
@@ -54,6 +56,7 @@ class _DirecionarAssessoresPastasBody extends StatefulWidget {
 
   final List<PastaAssessoramentoRef> pastasOrdenadas;
   final List<UsuarioModel> usuarios;
+  final List<LiminarSetor> setoresCatalogo;
   final LiminarSetor? Function(PastaAssessoramentoRef p) setorDaPasta;
   final Map<int, String>? assessorInicialPorPasta;
   final Set<int>? definirDepoisInicial;
@@ -200,7 +203,7 @@ class _DirecionarAssessoresPastasBodyState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Pasta $n · ${p.tituloAmigavel}',
+                'Pasta $n · ${p.tituloParaExibicao(widget.setoresCatalogo)}',
                 style: theme.textTheme.titleSmall
                     ?.copyWith(fontWeight: FontWeight.w800),
               ),

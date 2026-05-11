@@ -317,6 +317,7 @@ class _TrocarVaraBodyState extends State<_TrocarVaraBody> {
         registranteNome: base.registranteNome,
         registranteMatricula: base.registranteMatricula,
         processoApenso: base.processoApenso,
+        processoInicial: base.processoInicial,
         valorCausa: base.valorCausa,
         setorCompetente: base.setorCompetente,
         setorCompetenteId: base.setorCompetenteId,

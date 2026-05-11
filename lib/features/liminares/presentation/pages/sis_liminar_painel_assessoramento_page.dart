@@ -362,6 +362,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
                                               contextoAbertura:
                                                   SisLiminarPastaEquipeContexto
                                                       .equipeCompleta,
+                                              setoresTitulosPastas: setores,
                                             ),
                                           ),
                                         );
@@ -453,8 +454,7 @@ class SisLiminarPainelAssessoramentoPage extends StatelessWidget {
 
                           final na = sp == null ? null : nomesIds(sp.assessoresPastaUsuarioIds);
                           final nr = sp == null ? null : nomesIds(sp.responsaveisSetorUsuarioIds);
-                          final base =
-                              '${p.tituloAmigavel} → ${p.setorEncaminhamentoResolvido(setores)}';
+                          final base = PastaAssessoramentoRef.fromEnum(p).tituloParaExibicao(setores);
                           final extra = <String>[];
                           if (na != null && na.isNotEmpty) {
                             extra.add('Assessor pasta: $na');
@@ -723,7 +723,7 @@ class _PastaKpiCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        p.tituloAmigavel,
+                        p.tituloParaExibicao(setores),
                         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                       ),
                       Text(

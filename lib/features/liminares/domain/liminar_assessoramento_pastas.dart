@@ -242,6 +242,20 @@ class PastaAssessoramentoRef {
   String tituloAlertaNovoCadastro() =>
       'Nova liminar · Pasta $numero ($tituloAmigavel)';
 
+  /// Nome nas telas e relatórios: [LiminarSetor.descricao] do setor ativo com [LiminarSetor.assessoramentoPasta]
+  /// igual a [numero], se preenchida; senão [tituloAmigavel].
+  String tituloParaExibicao(List<LiminarSetor> setores) {
+    for (final s in setores) {
+      if (!s.ativo) continue;
+      if (s.assessoramentoPasta == numero) {
+        final d = s.descricao.trim();
+        if (d.isNotEmpty) return d;
+        break;
+      }
+    }
+    return tituloAmigavel;
+  }
+
   String setorEncaminhamentoResolvido(List<LiminarSetor> setores) {
     if (_builtin != null) {
       return _builtin!.setorEncaminhamentoResolvido(setores);

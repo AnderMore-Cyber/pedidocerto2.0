@@ -804,6 +804,7 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
     this.usuarioLogado,
     this.acessoPastas,
     this.contextoAbertura = SisLiminarPastaEquipeContexto.equipeCompleta,
+    this.setoresTitulosPastas = const [],
   });
 
   final LiminaresRepository repo;
@@ -821,6 +822,9 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
 
   /// Pastas (assessor) vs Setores (responsável) no shell alteram o recorte da equipe exibida.
   final SisLiminarPastaEquipeContexto contextoAbertura;
+
+  /// Cache opcional para título do AppBar (ex.: já carregado no shell); senão cai no rótulo do catálogo.
+  final List<LiminarSetor> setoresTitulosPastas;
 
   @override
   State<SisLiminarPastaEquipePage> createState() =>
@@ -2187,8 +2191,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     return Scaffold(
       backgroundColor: SisLiminarTheme.pageBg,
       appBar: AppBar(
-        title:
-            Text('${widget.pasta.tipoBadge} · ${widget.pasta.tituloAmigavel}'),
+        title: Text(
+            '${widget.pasta.tipoBadge} · ${widget.pasta.tituloParaExibicao(widget.setoresTitulosPastas)}'),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
       ),

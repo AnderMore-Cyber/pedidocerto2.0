@@ -1322,7 +1322,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
       final todas =
           l.fluxoPastas.every((t) => t.situacaoCumprimento == SituacaoGeralLiminar.cumprido);
-      final pend = l.titulosPastasPendentesCumprimento;
+      final setoresPend = await listarSetoresLiminar(apenasAtivos: true);
+      final pend = l.titulosPastasPendentesCumprimento(setoresPend);
 
       final novoHist = List<HistoricoAlteracaoLiminar>.from(l.historico)
         ..add(
@@ -1956,6 +1957,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
     try {
+      // Sem `.select()` após update: em alguns ambientes web o cliente aguardava o corpo indefinidamente
+      // mesmo com a linha já gravada no Postgres — o modal ficava em loading.
       await _c.from(_tSetor).update(row).eq('id', setor.id);
     } on PostgrestException catch (e) {
       throw Exception(_mensagemErroLiminarSetorSupabase(e));

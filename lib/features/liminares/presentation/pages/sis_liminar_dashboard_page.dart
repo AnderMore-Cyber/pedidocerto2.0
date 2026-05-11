@@ -308,7 +308,7 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                   nfMoeda,
                 ),
                 const SizedBox(height: 18),
-                _secaoAssessoramentoPorPasta(theme, kpisPastasDashboard),
+                _secaoAssessoramentoPorPasta(theme, kpisPastasDashboard, setoresDash),
                 const SizedBox(height: 18),
                 _cartaoLinhaDoTempo(
                   context,
@@ -730,7 +730,10 @@ Widget _cartaoDistribuicaoProcessual(ThemeData theme, DashboardMetrics m) {
 // --- Assessoramento por pasta ---
 
 Widget _secaoAssessoramentoPorPasta(
-    ThemeData theme, List<PastaAssessoramentoKpi> kpis) {
+  ThemeData theme,
+  List<PastaAssessoramentoKpi> kpis,
+  List<LiminarSetor> setores,
+) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -785,7 +788,7 @@ Widget _secaoAssessoramentoPorPasta(
                       if (i > 0) const SizedBox(width: gap),
                       SizedBox(
                         width: math.min(268.0, c.maxWidth - 8),
-                        child: _cartaoPastaAssessoramento(theme, kpis[i]),
+                        child: _cartaoPastaAssessoramento(theme, kpis[i], setores),
                       ),
                     ],
                   ],
@@ -797,7 +800,7 @@ Widget _secaoAssessoramentoPorPasta(
               children: [
                 for (var i = 0; i < kpis.length; i++) ...[
                   if (i > 0) const SizedBox(width: gap),
-                  Expanded(child: _cartaoPastaAssessoramento(theme, kpis[i])),
+                  Expanded(child: _cartaoPastaAssessoramento(theme, kpis[i], setores)),
                 ],
               ],
             );
@@ -810,6 +813,7 @@ Widget _secaoAssessoramentoPorPasta(
 Widget _cartaoPastaAssessoramento(
   ThemeData theme,
   PastaAssessoramentoKpi kpi,
+  List<LiminarSetor> setores,
 ) {
   final nf = NumberFormat('#0.0', 'pt_BR');
   final pct = _pctCumprimentoIntegralPasta(kpi).clamp(0, 100);
@@ -846,7 +850,7 @@ Widget _cartaoPastaAssessoramento(
           ),
           const SizedBox(height: 10),
           Text(
-            kpi.pasta.tituloAmigavel,
+            kpi.pasta.tituloParaExibicao(setores),
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w900,
               color: const Color(0xFF0F172A),

@@ -509,6 +509,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                                       ),
                                     ]
                                   : _acoesTopo(context, l,
+                                      setoresCache: setoresCache,
                                       visaoIntegral: visaoIntegral);
                               final varaTxt = l.vara.trim();
                               final comarcaTxt = l.comarca.trim();
@@ -804,9 +805,9 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 final Widget painel = switch (_tab.index) {
                   0 => _tabDados(l, df, agora, usuariosCadastro),
                   1 => _tabClass(l, pastasVis, setoresCache, visaoIntegral),
-                  2 => _tabFluxo(l, pastasVis, visaoIntegral),
+                  2 => _tabFluxo(l, pastasVis, visaoIntegral, setoresCache),
                   3 => _tabChat(l),
-                  4 => _tabHist(l, pastasVis, visaoIntegral),
+                  4 => _tabHist(l, pastasVis, visaoIntegral, setoresCache),
                   _ => const SizedBox.shrink(),
                 };
                 return SizedBox.expand(child: painel);
@@ -866,6 +867,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
   List<Widget> _acoesTopo(
     BuildContext context,
     Liminar l, {
+    required List<LiminarSetor> setoresCache,
     required bool visaoIntegral,
   }) {
     const labelStyle = TextStyle(fontSize: 12);
@@ -988,6 +990,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 repo: widget.repo,
                 liminar: l,
                 usuarioLogado: widget.usuarioLogado,
+                setoresTitulosPastas: setoresCache,
                 onConcluido: () {
                   widget.onChanged();
                   setState(() {});
@@ -1010,6 +1013,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 context,
                 liminar: atual,
                 usuarioLogado: widget.usuarioLogado,
+                setoresTitulosPastas: setoresCache,
               );
             },
             icon: const Icon(Icons.print, size: 18),
@@ -1814,7 +1818,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Pasta ${p.numero} · ${p.tituloAmigavel} — ref. $setorRef',
+                    'Pasta ${p.numero} · ${p.tituloParaExibicao(setoresCache)} — ref. $setorRef',
                     maxLines: compacto ? 1 : null,
                     overflow:
                         compacto ? TextOverflow.ellipsis : TextOverflow.clip,
@@ -1841,7 +1845,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             ),
             Tooltip(
               message:
-                  '${p.tipoBadge} · ${p.tituloAmigavel} · Setor ref.: $setorRef\n'
+                  '${p.tipoBadge} · ${p.tituloParaExibicao(setoresCache)} · Setor ref.: $setorRef\n'
                   'Tramitação: use o ícone → para mover a competência do item para outra pasta.',
               child: Chip(
                 avatar: Icon(
@@ -1871,6 +1875,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   context,
                   liminar: liminar,
                   item: item,
+                  setoresCache: setoresCache,
                 ),
               ),
             ],
@@ -1884,6 +1889,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     BuildContext context, {
     required Liminar liminar,
     required LiminarAtendimentoItem item,
+    required List<LiminarSetor> setoresCache,
   }) async {
     final orig = pastaAssessoramentoDoItem(item);
     final destinos = [
@@ -1910,7 +1916,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Competência atual: Pasta ${orig.numero} · ${orig.tituloAmigavel}',
+                    'Competência atual: Pasta ${orig.numero} · ${orig.tituloParaExibicao(setoresCache)}',
                     style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
                   ),
                   const SizedBox(height: 14),
@@ -1926,7 +1932,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                         DropdownMenuItem(
                           value: pa.numero,
                           child: Text(
-                            'Pasta ${pa.numero} · ${pa.tituloAmigavel} (${pa.marcaDaguaAssessoramento})',
+                            'Pasta ${pa.numero} · ${PastaAssessoramentoRef.fromEnum(pa).tituloParaExibicao(setoresCache)} (${pa.marcaDaguaAssessoramento})',
                           ),
                         ),
                     ],
@@ -2464,6 +2470,8 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                 expansivelSeLongo: true,
               ),
             cell('Processo apenso', l.processoApenso ?? '—'),
+            if (l.processoInicial != null && l.processoInicial!.trim().isNotEmpty)
+              cell('Processo inicial', l.processoInicial!.trim()),
             cell(
               'Assessor jurídico',
               '',
@@ -2738,7 +2746,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
                       ),
                     ),
                     label: Text(
-                      '${p.tituloAmigavel} — ref. ${p.setorEncaminhamentoResolvido(setoresCache)}',
+                      '${p.tituloParaExibicao(setoresCache)} — ref. ${p.setorEncaminhamentoResolvido(setoresCache)}',
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -2929,7 +2937,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabFluxo(Liminar l, Set<int> pastasVis, bool visaoIntegral) {
+  Widget _tabFluxo(
+    Liminar l,
+    Set<int> pastasVis,
+    bool visaoIntegral,
+    List<LiminarSetor> setoresCache,
+  ) {
     final agora = DateTime.now();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2952,6 +2965,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
             pastasVis: pastasVis,
             visaoIntegral: visaoIntegral,
             somenteLeitura: widget.somenteLeitura,
+            setoresTitulosPastas: setoresCache,
           ),
         ),
       ],
@@ -3036,7 +3050,12 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
     );
   }
 
-  Widget _tabHist(Liminar l, Set<int> pastasVis, bool visaoIntegral) {
+  Widget _tabHist(
+    Liminar l,
+    Set<int> pastasVis,
+    bool visaoIntegral,
+    List<LiminarSetor> setoresCache,
+  ) {
     var ordenado = List<HistoricoAlteracaoLiminar>.from(l.historico)
       ..sort((a, b) => b.quando.compareTo(a.quando));
 
@@ -3080,6 +3099,7 @@ class _SisLiminarDetalheScreenState extends State<SisLiminarDetalheScreen>
       repo: widget.repo,
       usuarioLogado: widget.usuarioLogado,
       somenteLeitura: widget.somenteLeitura,
+      setoresTitulosPastas: setoresCache,
       onDepoisAlteracaoHistorico: () async {
         await widget.repo.refreshLiminarCache(l.id);
         if (mounted) setState(() {});
@@ -3101,6 +3121,7 @@ class _SisLiminarFluxoPastasSubAbas extends StatefulWidget {
     this.usuarioLogado,
     this.meuSetorCompetenteId,
     this.somenteLeitura = false,
+    this.setoresTitulosPastas = const [],
   });
 
   final Liminar liminar;
@@ -3111,6 +3132,7 @@ class _SisLiminarFluxoPastasSubAbas extends StatefulWidget {
   final UsuarioModel? usuarioLogado;
   final String? meuSetorCompetenteId;
   final bool somenteLeitura;
+  final List<LiminarSetor> setoresTitulosPastas;
 
   @override
   State<_SisLiminarFluxoPastasSubAbas> createState() =>
@@ -3242,10 +3264,16 @@ class _SisLiminarFluxoPastasSubAbasState
         break;
       }
     }
-    final sigla = trilha?.pasta.marcaDaguaAssessoramento ?? '—';
+    final p = trilha?.pasta;
+    final ref = LiminarPastasCatalog.refPorNumero(numero);
+    final rotulo = p != null
+        ? '${p.tipoBadge} · ${p.tituloParaExibicao(widget.setoresTitulosPastas)}'
+        : '${ref?.tipoBadge ?? 'Pasta $numero'} · ${ref?.tituloParaExibicao(widget.setoresTitulosPastas) ?? '—'}';
     return Tab(
       child: Text(
-        'Pasta $numero · $sigla',
+        rotulo,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );

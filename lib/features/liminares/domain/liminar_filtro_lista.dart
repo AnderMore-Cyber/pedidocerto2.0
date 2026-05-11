@@ -1,6 +1,8 @@
 import 'liminar_atendimento_item.dart';
 import 'liminar_assessoramento_pastas.dart';
+import 'liminar_componente_pedido_inferencia.dart';
 import 'liminar_models.dart';
+import 'liminar_patrono_normalizacao.dart';
 import 'liminar_rules.dart';
 
 bool _liminarTemEspecialidadeFiltro(Liminar l, String esp) {
@@ -167,11 +169,18 @@ bool _liminarItensContemTrecho(Liminar l, String rawQuery) {
   return _haystackContemTodosTokens(_haystackCompletoPedidosLiminar(l), tokens);
 }
 
-bool _liminarPastasCitadasContemTrecho(Liminar l, String q) {
+bool _liminarPastasCitadasContemTrecho(
+  Liminar l,
+  String q,
+  List<LiminarSetor> setoresTitulos,
+) {
   for (final p in pastasAssessoramentoParaLiminar(l)) {
     if ('p${p.numero}'.toLowerCase().contains(q)) return true;
     if (p.marcaDaguaAssessoramento.toLowerCase().contains(q)) return true;
     if (p.tituloAmigavel.toLowerCase().contains(q)) return true;
+    if (p.tituloParaExibicao(setoresTitulos).toLowerCase().contains(q)) {
+      return true;
+    }
   }
   return false;
 }
@@ -248,6 +257,28 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
       return p.contains(q);
     }).toList();
   }
+  if (filtro.processoInicialTexto != null &&
+      filtro.processoInicialTexto!.trim().isNotEmpty) {
+    final q = filtro.processoInicialTexto!.trim().toLowerCase();
+    list = list.where((l) {
+      final p = l.processoInicial?.trim().toLowerCase() ?? '';
+      return p.contains(q);
+    }).toList();
+  }
+  if (filtro.chipPedidoCategoria != null &&
+      filtro.chipPedidoCategoria!.trim().isNotEmpty) {
+    final chip = filtro.chipPedidoCategoria!.trim();
+    list =
+        list.where((l) => componentesPedidoEfetivosLiminar(l).contains(chip)).toList();
+  }
+  if (filtro.patronoTituloExato != null &&
+      filtro.patronoTituloExato!.trim().isNotEmpty) {
+    final sel = filtro.patronoTituloExato!.trim();
+    list = list.where((l) {
+      final n = normalizarPatronoLiminarArmazenado(l.patrono);
+      return n != null && n == sel;
+    }).toList();
+  }
   if (filtro.varaTexto != null && filtro.varaTexto!.trim().isNotEmpty) {
     final q = filtro.varaTexto!.trim().toLowerCase();
     list = list.where((l) => l.vara.toLowerCase().contains(q)).toList();
@@ -260,7 +291,10 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
   }
   if (filtro.pastaBuscaTexto != null && filtro.pastaBuscaTexto!.trim().isNotEmpty) {
     final q = filtro.pastaBuscaTexto!.trim().toLowerCase();
-    list = list.where((l) => _liminarPastasCitadasContemTrecho(l, q)).toList();
+    list = list
+        .where((l) =>
+            _liminarPastasCitadasContemTrecho(l, q, filtro.setoresTitulosPastas))
+        .toList();
   }
   if (filtro.itensContemTexto != null && filtro.itensContemTexto!.trim().isNotEmpty) {
     final q = filtro.itensContemTexto!.trim();
@@ -305,7 +339,10 @@ List<Liminar> filtrarEOrdenarLiminares(List<Liminar> source, FiltroLiminaresDto 
         l.nomePaciente.toLowerCase(),
         nomesList,
         l.processoJudicial.toLowerCase(),
+        (l.processoInicial ?? '').toLowerCase(),
         (l.protocoloRegistro ?? '').toLowerCase(),
+        (normalizarPatronoLiminarArmazenado(l.patrono) ?? l.patrono ?? '').toLowerCase(),
+        componentesPedidoEfetivosLiminar(l).join(' ').toLowerCase(),
         l.especialidade.toLowerCase(),
         l.procedimento.toLowerCase(),
         l.comarca.toLowerCase(),

@@ -318,7 +318,7 @@ class _SisLiminarTramitesPastasPanelState
                             l.cumprimentoParcial) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'Cumprida parcialmente — ainda falta(m): ${l.titulosPastasPendentesCumprimento.join(', ')}',
+                            'Cumprida parcialmente — ainda falta(m): ${l.titulosPastasPendentesCumprimento(setores).join(', ')}',
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.35,
@@ -410,7 +410,7 @@ class _SisLiminarTramitesPastasPanelState
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              t.pasta.tituloAmigavel,
+                              t.pasta.tituloParaExibicao(setores),
                               style: theme.textTheme.titleSmall
                                   ?.copyWith(
                                 fontWeight: FontWeight.w800,
@@ -520,7 +520,8 @@ class _SisLiminarTramitesPastasPanelState
                                           liminar: l,
                                           repo: widget.repo,
                                           pastaNumero: n,
-                                          pastaTitulo: t.pasta.tituloAmigavel,
+                                          pastaTitulo:
+                                              t.pasta.tituloParaExibicao(setores),
                                           usuarioRegistroNome:
                                               widget.usuarioLogado?.nome,
                                           setorResponsavelInicial: setorRef
