@@ -49,10 +49,16 @@ Widget authPrimaryButton({
     width: double.infinity,
     height: 48,
     child: FilledButton(
-      onPressed: (loading || !enabled) ? null : onPressed,
+      // Com loading, `null` aplicaria estilo disabled (fundo cinza) e esconderia o
+      // CircularProgressIndicator branco — o botão parecia vazio/travado.
+      onPressed: loading
+          ? () {}
+          : (!enabled ? null : onPressed),
       style: FilledButton.styleFrom(
         backgroundColor: PedidoCertoTheme.primaryBlue,
         foregroundColor: Colors.white,
+        disabledBackgroundColor: PedidoCertoTheme.primaryBlue,
+        disabledForegroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         elevation: 0,
       ),
@@ -61,7 +67,9 @@ Widget authPrimaryButton({
               height: 24,
               width: 24,
               child: CircularProgressIndicator(
-                  strokeWidth: 2, color: Colors.white),
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             )
           : Text(
               label,

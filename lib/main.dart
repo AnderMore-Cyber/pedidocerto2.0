@@ -41,8 +41,8 @@ void clearPendingPasswordRecovery() {
   _pendingPasswordRecovery = false;
 }
 
-/// Inicialização assíncrona do app. Usado por web_entrypoint para aguardar
-/// antes do bootstrap encerrar, evitando tela branca na web.
+/// Inicialização assíncrona do app. Primeiro pinta splash (web não fica em branco
+/// esperando o Supabase), depois inicializa cliente e monta [PedidoCertoApp].
 Future<void> runPedidoCerto() async {
   WidgetsFlutterBinding.ensureInitialized();
   ensurePedidoCertoConnectivityHooked();
@@ -57,6 +57,8 @@ Future<void> runPedidoCerto() async {
     }
   }
 
+  runApp(const _SplashConexaoInicial());
+
   try {
     await Supabase.initialize(
       url: kSupabaseUrl,
@@ -69,6 +71,8 @@ Future<void> runPedidoCerto() async {
         authFlowType: AuthFlowType.implicit,
       ),
     );
+    // Projeto não usa Postgres Changes / broadcast; manter WebSocket fechado reduz carga no Realtime.
+    await Supabase.instance.client.realtime.disconnect();
   } catch (e, stack) {
     runApp(_ErroInicializacaoApp(erro: e, stack: stack));
     return;
@@ -87,6 +91,67 @@ Future<void> runPedidoCerto() async {
 
 void main() async {
   await runPedidoCerto();
+}
+
+/// Exibido enquanto aguardamos [Supabase.initialize] — primeiro frame rápido na web.
+class _SplashConexaoInicial extends StatelessWidget {
+  const _SplashConexaoInicial();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: PedidoCertoTheme.theme,
+      home: Scaffold(
+        backgroundColor: PedidoCertoTheme.brandNavy,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset(
+                  PedidoCertoTheme.logoAsset,
+                  height: 56,
+                  errorBuilder: (_, __, ___) => const SizedBox(height: 56),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'Macro Sigma-H',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Conectando aos serviços…',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.82),
+                    fontSize: 14,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Mostra o erro na tela quando a inicialização (ex.: Supabase) falha.
@@ -380,7 +445,7 @@ class _LoggedInWrapperState extends State<LoggedInWrapper> {
         await Supabase.instance.client.auth.signOut();
         return;
       }
-      await PermissaoService.carregarParaUsuario(u);
+      unawaited(PermissaoService.carregarParaUsuario(u));
       if (mounted) {
         setState(() {
           _usuarioLogado = u;

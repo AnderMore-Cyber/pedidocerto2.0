@@ -110,9 +110,6 @@ class SisLiminarConfiguracoesPage extends StatefulWidget {
 
 class _SisLiminarConfiguracoesPageState
     extends State<SisLiminarConfiguracoesPage> {
-  String _antec = '24';
-  bool e = true, u = true, el = true;
-  bool just = true;
   bool logAlt = true, maskCpf = true, logExp = true, restr = true, rbac = false;
 
   static const _maxContent = 1520.0;
@@ -566,8 +563,6 @@ class _SisLiminarConfiguracoesPageState
                     final cardTjmt = widget.repo == null
                         ? const SizedBox.shrink()
                         : _cardTjmtComarcasVaras(context);
-                    final cardAlertas = _cardAlertas(context);
-                    final cardPrazos = _cardPrazos(context);
                     final cardUsuarios = _cardAssessores(context);
                     final cardSeguranca = _cardSeguranca(context);
 
@@ -581,17 +576,6 @@ class _SisLiminarConfiguracoesPageState
                             cardTjmt,
                             const SizedBox(height: 20),
                           ],
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(child: cardAlertas),
-                                const SizedBox(width: 20),
-                                Expanded(child: cardPrazos),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 20),
                           cardUsuarios,
                           const SizedBox(height: 20),
                           cardSeguranca,
@@ -607,10 +591,6 @@ class _SisLiminarConfiguracoesPageState
                           cardTjmt,
                           const SizedBox(height: 20),
                         ],
-                        cardAlertas,
-                        const SizedBox(height: 20),
-                        cardPrazos,
-                        const SizedBox(height: 20),
                         cardUsuarios,
                         const SizedBox(height: 20),
                         cardSeguranca,
@@ -991,127 +971,6 @@ class _SisLiminarConfiguracoesPageState
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _cardAlertas(BuildContext context) {
-    return _sectionCard(
-      context,
-      icon: Icons.notifications_active_outlined,
-      title: 'Alertas',
-      subtitle:
-          'Antecedência e horários de verificação (preferências locais desta tela).',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Antecedência para alerta',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF334155),
-                ),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            // ignore: deprecated_member_use
-            value: _antec,
-            decoration: _inputDecoration(context, hint: 'Escolha o intervalo'),
-            items: const [
-              DropdownMenuItem(value: '24', child: Text('24 horas')),
-              DropdownMenuItem(value: '48', child: Text('48 horas')),
-              DropdownMenuItem(value: '72', child: Text('72 horas')),
-            ],
-            onChanged: (v) => setState(() => _antec = v ?? '24'),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Horários de verificação',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF334155),
-                ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: List.generate(4, (i) {
-              const labels = ['08:00', '12:00', '16:00', '18:00'];
-              return FilterChip(
-                label: Text(labels[i]),
-                selected: true,
-                showCheckmark: true,
-                selectedColor: SisLiminarTheme.success.withValues(alpha: 0.2),
-                checkmarkColor: const Color(0xFF065F46),
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF065F46),
-                ),
-                side: BorderSide(
-                    color: SisLiminarTheme.success.withValues(alpha: 0.45)),
-                onSelected: (_) {},
-              );
-            }),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Canais',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF334155),
-                ),
-          ),
-          const SizedBox(height: 4),
-          _checkboxRow(
-            title: 'E-mail',
-            value: false,
-            onChanged: (_) {},
-          ),
-          _checkboxRow(
-            title: 'Push',
-            value: false,
-            onChanged: (_) {},
-          ),
-          _checkboxRow(
-            title: 'In-app (sistema)',
-            value: true,
-            onChanged: (_) {},
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _cardPrazos(BuildContext context) {
-    return _sectionCard(
-      context,
-      icon: Icons.schedule_outlined,
-      title: 'Regras de prazo',
-      subtitle: 'Prazos por grau de prioridade (dias úteis).',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _diaRow('Emergência', '1', e, (v) => setState(() => e = v)),
-          const SizedBox(height: 12),
-          _diaRow('Urgência', '3', u, (v) => setState(() => u = v)),
-          const SizedBox(height: 12),
-          _diaRow('Eletivo', '10', el, (v) => setState(() => el = v)),
-          const SizedBox(height: 8),
-          Divider(
-              height: 28,
-              color: SisLiminarTheme.outline.withValues(alpha: 0.8)),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: just,
-            onChanged: (v) => setState(() => just = v ?? true),
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text(
-              'Justificativa obrigatória para alterar prazo',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1855,44 +1714,6 @@ class _SisLiminarConfiguracoesPageState
             const BorderSide(color: SisLiminarTheme.primaryBlue, width: 1.5),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    );
-  }
-
-  Widget _diaRow(String label, String dias, bool on, ValueChanged<bool> ch) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          flex: 2,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-          ),
-        ),
-        SizedBox(
-          width: 88,
-          child: TextFormField(
-            initialValue: dias,
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(SisLiminarTheme.radiusSm),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Flexible(
-          child: Text(
-            'dias úteis',
-            style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
-          ),
-        ),
-      ],
     );
   }
 

@@ -1516,6 +1516,39 @@ class LiminaresMockRepository implements LiminaresRepository {
   }
 
   @override
+  Future<void> toggleAtivoLiminarSetor(String setorId, {required bool ativo}) async {
+    final i = _setores.indexWhere((e) => e.id == setorId);
+    if (i < 0) return;
+    _setores[i] = _setores[i].copyWith(ativo: ativo);
+    _notify();
+  }
+
+  @override
+  Future<void> excluirLiminarSetor(String setorId) async {
+    final setor = _setores.where((s) => s.id == setorId).firstOrNull;
+    if (setor?.assessoramentoPasta != null) {
+      throw Exception(
+        'Setores vinculados a uma pasta de assessoramento não podem ser excluídos.',
+      );
+    }
+    final vinculadas = contarLiminaresComSetorId(setorId);
+    if (vinculadas > 0) {
+      throw Exception(
+        'Não é possível excluir: $vinculadas liminar(es) vinculada(s) a este setor.',
+      );
+    }
+    _setores.removeWhere((e) => e.id == setorId);
+    _notify();
+  }
+
+  @override
+  int contarLiminaresComSetorId(String setorId) {
+    final sid = setorId.trim();
+    if (sid.isEmpty) return 0;
+    return _items.where((l) => l.setorCompetenteId?.trim() == sid).length;
+  }
+
+  @override
   Future<void> registrarAberturaFluxoSeAplicavel(
     String liminarId, {
     String? usuarioId,

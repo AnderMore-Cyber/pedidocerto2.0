@@ -654,6 +654,40 @@ class LiminarSetor {
   final List<String> responsaveisSetorUsuarioIds;
   final String? assessorPastaContatoNome;
   final String? assessorPastaContatoEmail;
+
+  LiminarSetor copyWith({
+    String? id,
+    String? sigla,
+    String? descricao,
+    String? competencias,
+    String? categoria,
+    bool? ativo,
+    int? sortOrder,
+    int? assessoramentoPasta,
+    List<String>? assessoresPastaUsuarioIds,
+    List<String>? responsaveisSetorUsuarioIds,
+    String? assessorPastaContatoNome,
+    String? assessorPastaContatoEmail,
+  }) {
+    return LiminarSetor(
+      id: id ?? this.id,
+      sigla: sigla ?? this.sigla,
+      descricao: descricao ?? this.descricao,
+      competencias: competencias ?? this.competencias,
+      categoria: categoria ?? this.categoria,
+      ativo: ativo ?? this.ativo,
+      sortOrder: sortOrder ?? this.sortOrder,
+      assessoramentoPasta: assessoramentoPasta ?? this.assessoramentoPasta,
+      assessoresPastaUsuarioIds:
+          assessoresPastaUsuarioIds ?? this.assessoresPastaUsuarioIds,
+      responsaveisSetorUsuarioIds:
+          responsaveisSetorUsuarioIds ?? this.responsaveisSetorUsuarioIds,
+      assessorPastaContatoNome:
+          assessorPastaContatoNome ?? this.assessorPastaContatoNome,
+      assessorPastaContatoEmail:
+          assessorPastaContatoEmail ?? this.assessorPastaContatoEmail,
+    );
+  }
 }
 
 /// Ordem usada em [LiminaresRepository.listarPacientesLiminar].

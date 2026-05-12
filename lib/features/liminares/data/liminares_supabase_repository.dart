@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -110,13 +109,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   List<Map<String, dynamic>> _rawLiminares = [];
   List<Map<String, dynamic>> _rawAlertas = [];
 
-  /// Canal Postgres Changes (Realtime); mantido apenas para teardown caso esteja ativo.
-  RealtimeChannel? _realtimeChannel;
-
-  /// Timer de polling periódico (substitui Realtime para reduzir consumo de conexões).
-  Timer? _refreshTimer;
-
-  static const Duration _kPollingInterval = Duration(minutes: 1);
+  /// Evita sobreposição de `_reloadFromDb` (vários `await`/polling/ sync ao mesmo tempo).
+  Future<void>? _reloadFromDbInFlight;
 
   void _notify() => onChanged?.call();
 
@@ -156,22 +150,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
 
-  /// Inicia polling periódico a cada [_kPollingInterval] como alternativa ao Realtime.
-  void _iniciarPollingRefresh() {
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer.periodic(_kPollingInterval, (_) {
-      if (!ConnectivityBridge.isOnline) return;
-      unawaited(_reloadFromDbENotificar());
-    });
-    debugPrint('SisLiminar: polling de ${_kPollingInterval.inMinutes} min iniciado.');
-  }
-
   Future<void> _reloadFromDbENotificar() async {
     try {
       await _reloadFromDb();
       _notify();
     } catch (e, st) {
-      debugPrint('SisLiminar polling: erro ao recarregar — $e');
+      debugPrint('SisLiminar: erro ao recarregar dados — $e');
       debugPrint('$st');
     }
   }
@@ -198,26 +182,11 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       final ok = await _hydrateFromOfflineSnapshot();
       if (!ok) rethrow;
     }
-    _iniciarPollingRefresh();
   }
 
-  /// Libera Postgres Realtime e cancela o timer de polling.
+  /// Compatibilidade com telas que chamavam encerramento de Realtime/polling (hoje inexistentes).
   @override
-  void teardownRealtime() {
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
-    final ch = _realtimeChannel;
-    _realtimeChannel = null;
-    if (ch != null) {
-      unawaited(_c.removeChannel(ch));
-    }
-  }
-
-  @override
-  Future<void> recarregarDados() async {
-    if (!ConnectivityBridge.isOnline) return;
-    await _reloadFromDbENotificar();
-  }
+  void teardownRealtime() {}
 
   @override
   Future<void> syncPendingOfflineOperations() async {
@@ -352,7 +321,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     return out;
   }
 
-  Future<void> _reloadFromDb() async {
+  Future<void> _reloadFromDb() {
+    return _reloadFromDbInFlight ??=
+        _reloadFromDbBody().whenComplete(() => _reloadFromDbInFlight = null);
+  }
+
+  Future<void> _reloadFromDbBody() async {
     _rawLiminares = await _selectAllRowsPaged((start, end) async {
       final res = await _c
           .from(_tLim)
@@ -363,15 +337,29 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     });
     final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
 
-    Map<String, PacientesLiminarLinksSnapshot> lnkPor = {};
-    try {
-      lnkPor = await _pacientesLiminarPorConjuntoIds(ids);
-    } catch (e, st) {
-      debugPrint(
-        'SisLiminar: liminares carregadas; vínculos paciente falhou (continua sem multi-paciente): $e',
-      );
-      debugPrint('$st');
-    }
+    final parallel = await Future.wait([
+      _pacientesLiminarPorConjuntoIds(ids).catchError((e, st) {
+        debugPrint(
+          'SisLiminar: liminares carregadas; vínculos paciente falhou (continua sem multi-paciente): $e',
+        );
+        debugPrint('$st');
+        return <String, PacientesLiminarLinksSnapshot>{};
+      }),
+      _selectAllRowsPaged((start, end) async {
+        final ar = await _c
+            .from(_tAlert)
+            .select()
+            .order('created_at', ascending: false)
+            .range(start, end);
+        return ar as List<dynamic>;
+      }).catchError((e, st) {
+        debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
+        debugPrint('$st');
+        return <Map<String, dynamic>>[];
+      }),
+    ]);
+    final lnkPor = parallel[0] as Map<String, PacientesLiminarLinksSnapshot>;
+    final alertasRows = parallel[1] as List<Map<String, dynamic>>;
 
     _items = [
       for (final row in _rawLiminares)
@@ -386,15 +374,22 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     ];
     _syncStatuses();
 
-    try {
-      await _reloadAlertasOnly();
-    } catch (e, st) {
-      debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
-      debugPrint('$st');
-      _rawAlertas = [];
-      _alertas.clear();
-    }
+    _rawAlertas = alertasRows;
+    _alertas
+      ..clear()
+      ..addAll(_rawAlertas.map(alertaFromSupabaseRow));
     await _saveOfflineSnapshot();
+  }
+
+  void _marcarAlertasLidosLocal(Set<String> ids) {
+    if (ids.isEmpty) return;
+    for (final a in _alertas) {
+      if (ids.contains(a.id)) a.lido = true;
+    }
+    for (final row in _rawAlertas) {
+      final rid = row['id']?.toString();
+      if (rid != null && ids.contains(rid)) row['lido'] = true;
+    }
   }
 
   /// Recarrega uma linha de [liminares] no cache sem refazer a lista inteira.
@@ -469,7 +464,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   Future<void> marcarAlertaLido(String id) async {
     try {
       await _c.from(_tAlert).update({'lido': true}).eq('id', id);
-      await _reloadAlertasOnly();
+      _marcarAlertasLidosLocal({id});
+      await _saveOfflineSnapshot();
     } catch (e) {
       if (!_deveTentarModoOffline(e)) rethrow;
       await _marcarAlertaLidoOffline(id);
@@ -485,23 +481,6 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       if (row['id']?.toString() == id) row['lido'] = true;
     }
     await liminaresOutboxEnqueue(LiminaresOutboxOp.alertaLido, {'id': id});
-    await _saveOfflineSnapshot();
-  }
-
-  Future<void> _reloadAlertasOnly() async {
-    _rawAlertas = await _selectAllRowsPaged((start, end) async {
-      final ar = await _c
-          .from(_tAlert)
-          .select()
-          .order('created_at', ascending: false)
-          .range(start, end);
-      return ar as List<dynamic>;
-    });
-    _alertas
-      ..clear()
-      ..addAll(
-        _rawAlertas.map(alertaFromSupabaseRow),
-      );
     await _saveOfflineSnapshot();
   }
 
@@ -536,17 +515,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         final end = i + chunkSize > alvos.length ? alvos.length : i + chunkSize;
         await _c.from(_tAlert).update({'lido': true}).inFilter('id', alvos.sublist(i, end));
       }
-      await _reloadAlertasOnly();
+      _marcarAlertasLidosLocal(alvos.toSet());
+      await _saveOfflineSnapshot();
     } catch (e) {
       if (!_deveTentarModoOffline(e)) rethrow;
       final setAlvos = alvos.toSet();
-      for (final a in _alertas) {
-        if (setAlvos.contains(a.id)) a.lido = true;
-      }
-      for (final row in _rawAlertas) {
-        final rid = row['id']?.toString();
-        if (rid != null && setAlvos.contains(rid)) row['lido'] = true;
-      }
+      _marcarAlertasLidosLocal(setAlvos);
       for (final id in alvos) {
         await liminaresOutboxEnqueue(LiminaresOutboxOp.alertaLido, {'id': id});
       }
@@ -566,6 +540,12 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
 
   @override
   Future<void> refreshLiminarCache(String id) => _reloadLiminarRowIntoCache(id);
+
+  @override
+  Future<void> recarregarDados() async {
+    if (!ConnectivityBridge.isOnline) return;
+    await _reloadFromDbENotificar();
+  }
 
   @override
   DashboardMetrics getDashboardMetrics() {
@@ -1887,6 +1867,48 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       // Sem `.select()` após update: em alguns ambientes web o cliente aguardava o corpo indefinidamente
       // mesmo com a linha já gravada no Postgres — o modal ficava em loading.
       await _c.from(_tSetor).update(row).eq('id', setor.id);
+    } on PostgrestException catch (e) {
+      throw Exception(_mensagemErroLiminarSetorSupabase(e));
+    }
+  }
+
+  @override
+  Future<void> toggleAtivoLiminarSetor(String setorId, {required bool ativo}) async {
+    try {
+      await _c.from(_tSetor).update({'ativo': ativo}).eq('id', setorId.trim());
+    } on PostgrestException catch (e) {
+      throw Exception(_mensagemErroLiminarSetorSupabase(e));
+    }
+  }
+
+  @override
+  int contarLiminaresComSetorId(String setorId) {
+    final sid = setorId.trim();
+    if (sid.isEmpty) return 0;
+    return _items.where((l) => l.setorCompetenteId?.trim() == sid).length;
+  }
+
+  @override
+  Future<void> excluirLiminarSetor(String setorId) async {
+    final id = setorId.trim();
+    if (id.isEmpty) return;
+    final row = await _c.from(_tSetor).select().eq('id', id).maybeSingle();
+    if (row == null) return;
+    final map = Map<String, dynamic>.from(row as Map);
+    final setor = liminarSetorFromSupabaseRow(map);
+    if (setor.assessoramentoPasta != null) {
+      throw Exception(
+        'Setores vinculados a uma pasta de assessoramento não podem ser excluídos.',
+      );
+    }
+    final vinculadas = contarLiminaresComSetorId(id);
+    if (vinculadas > 0) {
+      throw Exception(
+        'Não é possível excluir: $vinculadas liminar(es) vinculada(s) a este setor.',
+      );
+    }
+    try {
+      await _c.from(_tSetor).delete().eq('id', id);
     } on PostgrestException catch (e) {
       throw Exception(_mensagemErroLiminarSetorSupabase(e));
     }

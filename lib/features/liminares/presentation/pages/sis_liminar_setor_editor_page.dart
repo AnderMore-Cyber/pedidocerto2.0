@@ -282,6 +282,31 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
     Navigator.of(context).pop(true);
   }
 
+  Widget _campoPasta() {
+    return DropdownButtonFormField<int?>(
+      value: _pasta,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Pasta de assessoramento',
+        border: const OutlineInputBorder(),
+        helperText: _bloqueiaEstrutura
+            ? 'Pasta oficial — não altere.'
+            : 'Um setor ativo por pasta.',
+      ),
+      items: [
+        const DropdownMenuItem<int?>(value: null, child: Text('Nenhuma')),
+        for (int i = 1; i <= 20; i++)
+          DropdownMenuItem<int>(
+            value: i,
+            child: Text('Pasta $i'),
+          ),
+      ],
+      onChanged: (_bloqueiaEstrutura || _salvando)
+          ? null
+          : (v) => setState(() => _pasta = v),
+    );
+  }
+
   Widget _secaoMultiplos({
     required String titulo,
     required String subtitulo,
@@ -404,309 +429,317 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
               ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 60),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
-                    borderRadius:
-                        BorderRadius.circular(SisLiminarTheme.radiusSm),
-                  ),
-                  child: Icon(
-                    widget.existente == null
-                        ? Icons.add_circle_outline
-                        : Icons.edit_outlined,
-                    color: SisLiminarTheme.primaryBlue,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Identificação, pasta de assessoramento e papéis no módulo jurídico.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.35,
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w500,
+                // ── Cabeçalho ──────────────────────────────────────────────
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: SisLiminarTheme.primaryBlue
+                            .withValues(alpha: 0.12),
+                        borderRadius:
+                            BorderRadius.circular(SisLiminarTheme.radiusSm),
+                      ),
+                      child: Icon(
+                        widget.existente == null
+                            ? Icons.add_circle_outline
+                            : Icons.edit_outlined,
+                        color: SisLiminarTheme.primaryBlue,
+                        size: 22,
+                      ),
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Identificação, pasta de assessoramento e papéis no módulo jurídico.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: Colors.grey.shade700,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                // ── Formulário ─────────────────────────────────────────────
+                Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Sigla + Ordem lado a lado
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextFormField(
+                              controller: _sigla,
+                              readOnly: _bloqueiaEstrutura || _salvando,
+                              decoration: InputDecoration(
+                                labelText: 'Sigla',
+                                border: const OutlineInputBorder(),
+                                helperText: _bloqueiaEstrutura
+                                    ? 'Sigla oficial — não pode ser alterada.'
+                                    : null,
+                              ),
+                              textCapitalization: TextCapitalization.characters,
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) {
+                                  return 'Informe a sigla.';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: _ord,
+                              readOnly: _bloqueiaEstrutura || _salvando,
+                              decoration: InputDecoration(
+                                labelText: 'Ordem',
+                                border: const OutlineInputBorder(),
+                                helperText: _bloqueiaEstrutura
+                                    ? 'Ordem fixa.'
+                                    : 'Ordem de exibição.',
+                              ),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly
+                              ],
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) {
+                                  return 'Informe.';
+                                }
+                                if (int.tryParse(v.trim()) == null) {
+                                  return 'Inválido.';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _desc,
+                        maxLines: 3,
+                        maxLength: _kDescMax,
+                        readOnly: _salvando,
+                        buildCounter: (context,
+                                {required currentLength,
+                                required isFocused,
+                                maxLength}) =>
+                            Text(
+                              '$currentLength / ${maxLength ?? _kDescMax}',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.grey.shade700),
+                            ),
+                        decoration: InputDecoration(
+                          labelText: 'Descrição',
+                          border: const OutlineInputBorder(),
+                          helperText: _bloqueiaEstrutura
+                              ? 'Nome exibido em todo o módulo para esta pasta.'
+                              : null,
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Informe a descrição.';
+                          }
+                          if (v.length > _kDescMax) {
+                            return 'Muito longa (máx. $_kDescMax car.).';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _comp,
+                        maxLines: 4,
+                        maxLength: _kCompMax,
+                        readOnly: _salvando,
+                        buildCounter: (context,
+                                {required currentLength,
+                                required isFocused,
+                                maxLength}) =>
+                            Text(
+                              '$currentLength / ${maxLength ?? _kCompMax}',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.grey.shade700),
+                            ),
+                        decoration: const InputDecoration(
+                          labelText: 'Competências',
+                          border: OutlineInputBorder(),
+                          alignLabelWithHint: true,
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Descreva as competências.';
+                          }
+                          if (v.length > _kCompMax) {
+                            return 'Muito longa (máx. $_kCompMax car.).';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      // Categoria + Pasta lado a lado
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _cat,
+                              readOnly: _salvando,
+                              decoration: const InputDecoration(
+                                labelText: 'Categoria (opcional)',
+                                border: OutlineInputBorder(),
+                                hintText: 'juridico, saude_mt…',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _campoPasta(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      // ── Ativo ──────────────────────────────────────────
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: SisLiminarTheme.outline),
+                          borderRadius: BorderRadius.circular(
+                              SisLiminarTheme.radiusSm),
+                        ),
+                        child: SwitchListTile(
+                          title: const Text('Setor ativo'),
+                          subtitle: const Text(
+                            'Setores inativos não aparecem ao criar uma liminar.',
+                          ),
+                          value: _ativo,
+                          onChanged: _salvando
+                              ? null
+                              : (b) => setState(() => _ativo = b),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      // ── Papéis ─────────────────────────────────────────
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: SisLiminarTheme.primaryBlue
+                              .withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(
+                              SisLiminarTheme.radiusSm),
+                          border:
+                              Border.all(color: SisLiminarTheme.outline),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Papéis (módulo Gestão Jurídica)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Lista restrita a quem tem acesso a '
+                              '«${ModuloSistema.titulo(ModuloSistema.juridicaSes)}» '
+                              '(${ModuloSistema.juridicaSes}). O assessor da pasta '
+                              'acompanha e encaminha; o responsável do setor responde '
+                              'formalmente na pasta.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            _secaoMultiplos(
+                              titulo: 'Assessores da pasta',
+                              subtitulo:
+                                  'Podem registrar leitura da pasta ao abrir a liminar.',
+                              ids: _assessoresIds,
+                              onAdicionar: () => _escolherUsuario(
+                                titulo: 'Adicionar assessor da pasta',
+                                jaEscolhidos: _assessoresIds,
+                                onAdd: (id) =>
+                                    setState(() => _assessoresIds.add(id)),
+                              ),
+                              onRemover: (id) =>
+                                  setState(() => _assessoresIds.remove(id)),
+                            ),
+                            const SizedBox(height: 16),
+                            _secaoMultiplos(
+                              titulo: 'Responsáveis do setor (nesta pasta)',
+                              subtitulo:
+                                  'Podem registrar recebimento da pasta ao abrir a liminar.',
+                              ids: _responsaveisIds,
+                              onAdicionar: () => _escolherUsuario(
+                                titulo: 'Adicionar responsável do setor',
+                                jaEscolhidos: _responsaveisIds,
+                                onAdd: (id) =>
+                                    setState(() => _responsaveisIds.add(id)),
+                              ),
+                              onRemover: (id) =>
+                                  setState(() => _responsaveisIds.remove(id)),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _contatoNome,
+                                    readOnly: _salvando,
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'Nota / contato do assessor (opcional)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _contatoEmail,
+                                    readOnly: _salvando,
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'E-mail de contato (opcional)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    keyboardType: TextInputType.emailAddress,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    controller: _sigla,
-                    readOnly: _bloqueiaEstrutura || _salvando,
-                    decoration: InputDecoration(
-                      labelText: 'Sigla',
-                      border: const OutlineInputBorder(),
-                      helperText: _bloqueiaEstrutura
-                          ? 'Sigla oficial: não pode ser alterada.'
-                          : null,
-                    ),
-                    textCapitalization: TextCapitalization.characters,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) {
-                        return 'Informe a sigla.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _desc,
-                    maxLines: 3,
-                    maxLength: _kDescMax,
-                    readOnly: _salvando,
-                    buildCounter: (context,
-                            {required currentLength,
-                            required isFocused,
-                            maxLength}) =>
-                        Text(
-                          '$currentLength / ${maxLength ?? _kDescMax}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                    decoration: InputDecoration(
-                      labelText: 'Descrição',
-                      border: const OutlineInputBorder(),
-                      helperText: _bloqueiaEstrutura
-                          ? 'Nome exibido em todo o módulo para esta pasta (substitui o rótulo curto).'
-                          : null,
-                    ),
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) {
-                        return 'Informe a descrição.';
-                      }
-                      if (v.length > _kDescMax) {
-                        return 'Descrição muito longa (máx. $_kDescMax caracteres).';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _comp,
-                    maxLines: 5,
-                    maxLength: _kCompMax,
-                    readOnly: _salvando,
-                    buildCounter: (context,
-                            {required currentLength,
-                            required isFocused,
-                            maxLength}) =>
-                        Text(
-                          '$currentLength / ${maxLength ?? _kCompMax}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                    decoration: const InputDecoration(
-                      labelText: 'Competências',
-                      border: OutlineInputBorder(),
-                      alignLabelWithHint: true,
-                    ),
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) {
-                        return 'Descreva as competências (pode ser resumido).';
-                      }
-                      if (v.length > _kCompMax) {
-                        return 'Competências muito longas (máx. $_kCompMax caracteres).';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _cat,
-                    readOnly: _salvando,
-                    decoration: const InputDecoration(
-                      labelText: 'Categoria (opcional)',
-                      border: OutlineInputBorder(),
-                      hintText: 'juridico, saude_mt, interno…',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _ord,
-                    readOnly: _bloqueiaEstrutura || _salvando,
-                    decoration: InputDecoration(
-                      labelText: 'Ordem de exibição',
-                      border: const OutlineInputBorder(),
-                      helperText: _bloqueiaEstrutura
-                          ? 'Ordem fixa para setor oficial.'
-                          : null,
-                    ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) {
-                        return 'Informe um número.';
-                      }
-                      if (int.tryParse(v.trim()) == null) {
-                        return 'Número inválido.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: 'Pasta de assessoramento (opcional)',
-                      helperText: _bloqueiaEstrutura
-                          ? 'Pasta oficial vinculada a esta sigla — não altere.'
-                          : 'Oficial: 1 SAF, 2 ATCRUE, 3 HOME CARE, 4 CRIDAC, 5 NAJ. Um setor ativo por pasta.',
-                      border: const OutlineInputBorder(),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int?>(
-                        value: _pasta,
-                        isExpanded: true,
-                        isDense: true,
-                        items: const [
-                          DropdownMenuItem<int?>(
-                            value: null,
-                            child: Text('Nenhuma'),
-                          ),
-                          DropdownMenuItem(
-                            value: 1,
-                            child: Text('Pasta 1 — Medicamentos e Insumos'),
-                          ),
-                          DropdownMenuItem(
-                            value: 2,
-                            child: Text('Pasta 2 — Procedimento'),
-                          ),
-                          DropdownMenuItem(
-                            value: 3,
-                            child: Text('Pasta 3 — Home Care'),
-                          ),
-                          DropdownMenuItem(
-                            value: 4,
-                            child: Text('Pasta 4 — Acolhimento'),
-                          ),
-                          DropdownMenuItem(
-                            value: 5,
-                            child: Text('Pasta 5 — Especialidade Médica'),
-                          ),
-                        ],
-                        onChanged: (_bloqueiaEstrutura || _salvando)
-                            ? null
-                            : (v) => setState(() => _pasta = v),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color:
-                          SisLiminarTheme.primaryBlue.withValues(alpha: 0.06),
-                      borderRadius:
-                          BorderRadius.circular(SisLiminarTheme.radiusSm),
-                      border: Border.all(color: SisLiminarTheme.outline),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Papéis (módulo Gestão Jurídica)',
-                          style:
-                              Theme.of(context).textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
-                                  ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Lista restrita a quem tem acesso a «${ModuloSistema.titulo(ModuloSistema.juridicaSes)}» '
-                          '(${ModuloSistema.juridicaSes}). O assessor da pasta acompanha e encaminha; o responsável '
-                          'do setor responde formalmente na pasta.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            color: Colors.grey.shade800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _secaoMultiplos(
-                    titulo: 'Assessores da pasta',
-                    subtitulo:
-                        'Podem registrar leitura da pasta ao abrir a liminar.',
-                    ids: _assessoresIds,
-                    onAdicionar: () => _escolherUsuario(
-                      titulo: 'Adicionar assessor da pasta',
-                      jaEscolhidos: _assessoresIds,
-                      onAdd: (id) => setState(() => _assessoresIds.add(id)),
-                    ),
-                    onRemover: (id) =>
-                        setState(() => _assessoresIds.remove(id)),
-                  ),
-                  const SizedBox(height: 16),
-                  _secaoMultiplos(
-                    titulo: 'Responsáveis do setor (nesta pasta)',
-                    subtitulo:
-                        'Podem registrar recebimento da pasta ao abrir a liminar.',
-                    ids: _responsaveisIds,
-                    onAdicionar: () => _escolherUsuario(
-                      titulo: 'Adicionar responsável do setor',
-                      jaEscolhidos: _responsaveisIds,
-                      onAdd: (id) =>
-                          setState(() => _responsaveisIds.add(id)),
-                    ),
-                    onRemover: (id) =>
-                        setState(() => _responsaveisIds.remove(id)),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _contatoNome,
-                    readOnly: _salvando,
-                    decoration: const InputDecoration(
-                      labelText: 'Nota / contato do assessor (opcional)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _contatoEmail,
-                    readOnly: _salvando,
-                    decoration: const InputDecoration(
-                      labelText: 'E-mail de contato do assessor (opcional)',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Ativo'),
-                    subtitle: const Text(
-                      'Setores inativos não aparecem na nova liminar.',
-                    ),
-                    value: _ativo,
-                    onChanged: _salvando
-                        ? null
-                        : (b) => setState(() => _ativo = b),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

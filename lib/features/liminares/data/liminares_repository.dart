@@ -50,10 +50,10 @@ abstract class LiminaresRepository {
   /// o histórico real com um snapshot stale do cache.
   Future<void> refreshLiminarCache(String id);
 
-  /// Recarrega todos os dados do banco agora (independente do polling automático).
+  /// Recarrega todos os dados do banco agora (pull manual; não há sincronização periódica automática).
   Future<void> recarregarDados();
 
-  /// Encerra Postgres Realtime iniciado pelo repositório (mock: não faz nada).
+  /// Encerramento legado (Realtime/polling); pode ser ignorado pelas implementações.
   void teardownRealtime();
 
   DashboardMetrics getDashboardMetrics();
@@ -280,6 +280,15 @@ abstract class LiminaresRepository {
   });
 
   Future<void> atualizarLiminarSetor(LiminarSetor setor);
+
+  /// Ativa ou desativa um setor sem alterar os outros campos.
+  Future<void> toggleAtivoLiminarSetor(String setorId, {required bool ativo});
+
+  /// Exclui o setor. Lança exceção se houver liminares vinculadas.
+  Future<void> excluirLiminarSetor(String setorId);
+
+  /// Quantas liminares têm [setorCompetenteId] igual a [setorId] (cache em memória).
+  int contarLiminaresComSetorId(String setorId);
 
   /// Registra data/hora de abertura pelo assessor (se for o caso) e pelo setor (após encaminhamento).
   /// [perfilOperadorLiminar] quando informado (ex.: [SisLiminarPerfilOperadorEfetivo.paraUsuario]) substitui só a leitura de prefs.
