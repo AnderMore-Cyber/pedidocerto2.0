@@ -50,6 +50,9 @@ abstract class LiminaresRepository {
   /// o histórico real com um snapshot stale do cache.
   Future<void> refreshLiminarCache(String id);
 
+  /// Recarrega todos os dados do banco agora (independente do polling automático).
+  Future<void> recarregarDados();
+
   /// Encerra Postgres Realtime iniciado pelo repositório (mock: não faz nada).
   void teardownRealtime();
 

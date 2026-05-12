@@ -110,8 +110,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   List<Map<String, dynamic>> _rawLiminares = [];
   List<Map<String, dynamic>> _rawAlertas = [];
 
-  /// Canal Postgres Changes (Realtime); liberado por [teardownRealtime].
+  /// Canal Postgres Changes (Realtime); mantido apenas para teardown caso esteja ativo.
   RealtimeChannel? _realtimeChannel;
+
+  /// Timer de polling periódico (substitui Realtime para reduzir consumo de conexões).
+  Timer? _refreshTimer;
+
+  static const Duration _kPollingInterval = Duration(minutes: 1);
 
   void _notify() => onChanged?.call();
 
@@ -150,84 +155,23 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     return true;
   }
 
-  void _logStatusRealtimeLiminar(RealtimeSubscribeStatus status, Object? err) {
-    switch (status) {
-      case RealtimeSubscribeStatus.subscribed:
-        debugPrint(
-          'SisLiminar Realtime: inscrito em $_tLim / $_tAlert / $_tPacLnk.',
-        );
-        break;
-      case RealtimeSubscribeStatus.timedOut:
-      case RealtimeSubscribeStatus.channelError:
-        debugPrint('SisLiminar Realtime: status=$status ${err ?? ''}');
-        break;
-      default:
-        break;
-    }
-  }
 
-  /// Requer as tabelas `public.liminares`, `liminar_alertas`, `liminar_pacientes_lnk`
-  /// na publicação `supabase_realtime`.
-  /// Ver migração `*_sis_liminar_realtime_publication.sql`.
-  void _inscreverRealtimeLiminares() {
-    teardownRealtime();
-    try {
-      _realtimeChannel = _c
-          .channel('sis_liminar_postgres_changes')
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: _tLim,
-            callback: _dispararSincRealtimeLiminar,
-          )
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: _tAlert,
-            callback: _dispararSincRealtimeAlertas,
-          )
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: _tPacLnk,
-            callback: _dispararSincRealtimePacLink,
-          )
-          .subscribe(_logStatusRealtimeLiminar);
-    } catch (e, st) {
-      debugPrint('SisLiminar: falha ao subscrever Realtime — $e');
-      debugPrint('$st');
-      _realtimeChannel = null;
-    }
-  }
-
-  void _dispararSincRealtimeLiminar(PostgresChangePayload payload) {
-    unawaited(_processarRealtimeLiminar(payload));
-  }
-
-  void _dispararSincRealtimeAlertas(PostgresChangePayload payload) {
-    unawaited(_processarRealtimeAlertas(payload));
-  }
-
-  void _dispararSincRealtimePacLink(PostgresChangePayload payload) {
-    unawaited(_processarRealtimePacLink(payload));
-  }
-
-  Future<void> _processarRealtimeLiminar(PostgresChangePayload payload) async {
-    try {
+  /// Inicia polling periódico a cada [_kPollingInterval] como alternativa ao Realtime.
+  void _iniciarPollingRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(_kPollingInterval, (_) {
       if (!ConnectivityBridge.isOnline) return;
-      if (payload.eventType == PostgresChangeEvent.delete) {
-        final id = payload.oldRecord['id']?.toString();
-        if (id == null || id.isEmpty) return;
-        await _atualizarCacheAposExclusaoLiminarServidor(id);
-        _notify();
-        return;
-      }
-      final id = payload.newRecord['id']?.toString();
-      if (id == null || id.isEmpty) return;
-      await _reloadLiminarRowIntoCache(id);
+      unawaited(_reloadFromDbENotificar());
+    });
+    debugPrint('SisLiminar: polling de ${_kPollingInterval.inMinutes} min iniciado.');
+  }
+
+  Future<void> _reloadFromDbENotificar() async {
+    try {
+      await _reloadFromDb();
       _notify();
     } catch (e, st) {
-      debugPrint('SisLiminar Realtime (liminares): $e');
+      debugPrint('SisLiminar polling: erro ao recarregar — $e');
       debugPrint('$st');
     }
   }
@@ -246,32 +190,6 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await _saveOfflineSnapshot();
   }
 
-  Future<void> _processarRealtimeAlertas(PostgresChangePayload _) async {
-    try {
-      if (!ConnectivityBridge.isOnline) return;
-      await _reloadAlertasOnly();
-      _notify();
-    } catch (e, st) {
-      debugPrint('SisLiminar Realtime (alertas): $e');
-      debugPrint('$st');
-    }
-  }
-
-  Future<void> _processarRealtimePacLink(PostgresChangePayload payload) async {
-    try {
-      if (!ConnectivityBridge.isOnline) return;
-      final liminarId =
-          payload.newRecord['liminar_id']?.toString() ??
-              payload.oldRecord['liminar_id']?.toString();
-      if (liminarId == null || liminarId.isEmpty) return;
-      await _reloadLiminarRowIntoCache(liminarId);
-      _notify();
-    } catch (e, st) {
-      debugPrint('SisLiminar Realtime (pacientes liminar vínculos): $e');
-      debugPrint('$st');
-    }
-  }
-
   @override
   Future<void> init() async {
     try {
@@ -280,17 +198,25 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       final ok = await _hydrateFromOfflineSnapshot();
       if (!ok) rethrow;
     }
-    _inscreverRealtimeLiminares();
+    _iniciarPollingRefresh();
   }
 
-  /// Libera Postgres Realtime (ex.: antes de substituir o repositório).
+  /// Libera Postgres Realtime e cancela o timer de polling.
   @override
   void teardownRealtime() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     final ch = _realtimeChannel;
     _realtimeChannel = null;
     if (ch != null) {
       unawaited(_c.removeChannel(ch));
     }
+  }
+
+  @override
+  Future<void> recarregarDados() async {
+    if (!ConnectivityBridge.isOnline) return;
+    await _reloadFromDbENotificar();
   }
 
   @override

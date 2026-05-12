@@ -58,6 +58,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   String? _meuSetorCompetenteId;
   bool _prefsCarregadas = false;
   SisLiminarAcessoEfetivo? _acesso;
+  bool _isSyncing = false;
 
   /// Visão direta de uma pasta (atalhos na sidebar); sobrepõe a página atual.
   PastaAssessoramentoRef? _atalhoPasta;
@@ -139,6 +140,23 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   void _refresh() {
     _carregarSetoresMenu();
     setState(() {});
+  }
+
+  Future<void> _sincronizarDados() async {
+    if (_isSyncing) return;
+    setState(() => _isSyncing = true);
+    try {
+      await widget.repo.recarregarDados();
+      if (!mounted) return;
+      _refresh();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao sincronizar: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
   }
 
   Future<void> _carregarSetoresMenu() async {
@@ -634,6 +652,22 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
         title: Text(_tituloAppBar()),
         actions: [
+          Tooltip(
+            message: 'Sincronizar dados agora',
+            child: _isSyncing
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    icon: const Icon(Icons.sync),
+                    onPressed: _sincronizarDados,
+                  ),
+          ),
           if (widget.onAbrirAdmin != null)
             TextButton.icon(
               onPressed: widget.onAbrirAdmin,

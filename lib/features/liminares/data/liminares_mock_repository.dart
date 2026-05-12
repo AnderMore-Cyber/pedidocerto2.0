@@ -51,6 +51,9 @@ class LiminaresMockRepository implements LiminaresRepository {
   Future<void> syncPendingOfflineOperations() async {}
 
   @override
+  Future<void> recarregarDados() async {}
+
+  @override
   Future<void> init() async {
     _setores = List<LiminarSetor>.from(_liminarSetoresMockSeed());
     _items = _seedLiminares();
