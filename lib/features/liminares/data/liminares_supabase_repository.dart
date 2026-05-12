@@ -109,6 +109,16 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   List<Map<String, dynamic>> _rawLiminares = [];
   List<Map<String, dynamic>> _rawAlertas = [];
 
+  /// Evita full scan de `liminares` em toda recarga; usa incremental por `updated_at`.
+  String? _liminaresSyncCursorIsoUtc;
+  DateTime? _ultimaCargaCompletaLiminaresUtc;
+  DateTime? _ultimaCargaAlertasUtc;
+  static const Duration _kCargaCompletaLiminaresIntervalo = Duration(minutes: 12);
+  static const Duration _kCargaCompletaAlertasIntervalo = Duration(minutes: 3);
+
+  static const String _kAlertasColunas =
+      'id,tipo_badge,titulo,mensagem,created_at,lido,liminar_id,usuario_destino_id';
+
   /// Evita sobreposição de `_reloadFromDb` (vários `await`/polling/ sync ao mesmo tempo).
   Future<void>? _reloadFromDbInFlight;
 
@@ -146,13 +156,23 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       ..clear()
       ..addAll(_rawAlertas.map(alertaFromSupabaseRow));
     _syncStatuses();
+    _liminaresSyncCursorIsoUtc = _maiorCursorLiminarIsoUtc(_rawLiminares);
+    final agora = DateTime.now().toUtc();
+    _ultimaCargaCompletaLiminaresUtc = agora;
+    _ultimaCargaAlertasUtc = agora;
     return true;
   }
 
 
-  Future<void> _reloadFromDbENotificar() async {
+  Future<void> _reloadFromDbENotificar({
+    bool forceFullLiminares = false,
+    bool forceReloadAlertas = false,
+  }) async {
     try {
-      await _reloadFromDb();
+      await _reloadFromDb(
+        forceFullLiminares: forceFullLiminares,
+        forceReloadAlertas: forceReloadAlertas,
+      );
       _notify();
     } catch (e, st) {
       debugPrint('SisLiminar: erro ao recarregar dados — $e');
@@ -177,7 +197,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   @override
   Future<void> init() async {
     try {
-      await _reloadFromDb();
+      await _reloadFromDb(
+        forceFullLiminares: true,
+        forceReloadAlertas: true,
+      );
     } catch (_) {
       final ok = await _hydrateFromOfflineSnapshot();
       if (!ok) rethrow;
@@ -194,7 +217,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (!ConnectivityBridge.isOnline) return;
     await liminaresOutboxFlush(_c);
     try {
-      await _reloadFromDb();
+      await _reloadFromDb(
+        forceFullLiminares: true,
+        forceReloadAlertas: true,
+      );
     } catch (_) {
       await _hydrateFromOfflineSnapshot();
     }
@@ -321,12 +347,96 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     return out;
   }
 
-  Future<void> _reloadFromDb() {
-    return _reloadFromDbInFlight ??=
-        _reloadFromDbBody().whenComplete(() => _reloadFromDbInFlight = null);
+  DateTime? _parseDateTimeUtc(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value.toUtc();
+    return DateTime.tryParse(value.toString())?.toUtc();
   }
 
-  Future<void> _reloadFromDbBody() async {
+  DateTime? _cursorLiminarFromRow(Map<String, dynamic> row) {
+    return _parseDateTimeUtc(row['updated_at']) ??
+        _parseDateTimeUtc(row['data_recebimento']) ??
+        _parseDateTimeUtc(row['registrado_em']) ??
+        _parseDateTimeUtc(row['created_at']);
+  }
+
+  String? _maiorCursorLiminarIsoUtc(List<Map<String, dynamic>> rows) {
+    DateTime? maior;
+    for (final r in rows) {
+      final ts = _cursorLiminarFromRow(r);
+      if (ts == null) continue;
+      if (maior == null || ts.isAfter(maior)) maior = ts;
+    }
+    return maior?.toIso8601String();
+  }
+
+  void _atualizarCursorLiminares(List<Map<String, dynamic>> rows) {
+    final maior = _maiorCursorLiminarIsoUtc(rows);
+    if (maior != null) _liminaresSyncCursorIsoUtc = maior;
+  }
+
+  bool _deveCargaCompletaLiminares(DateTime agoraUtc) {
+    return _rawLiminares.isEmpty ||
+        _liminaresSyncCursorIsoUtc == null ||
+        _ultimaCargaCompletaLiminaresUtc == null ||
+        agoraUtc.difference(_ultimaCargaCompletaLiminaresUtc!) >=
+            _kCargaCompletaLiminaresIntervalo;
+  }
+
+  bool _deveCargaCompletaAlertas(DateTime agoraUtc) {
+    return _rawAlertas.isEmpty ||
+        _ultimaCargaAlertasUtc == null ||
+        agoraUtc.difference(_ultimaCargaAlertasUtc!) >=
+            _kCargaCompletaAlertasIntervalo;
+  }
+
+  Future<Map<String, PacientesLiminarLinksSnapshot>> _carregarLinksComResiliencia(
+    Set<String> ids,
+  ) async {
+    try {
+      return await _pacientesLiminarPorConjuntoIds(ids);
+    } catch (e, st) {
+      debugPrint(
+        'SisLiminar: liminares carregadas; vínculos paciente falhou (continua sem multi-paciente): $e',
+      );
+      debugPrint('$st');
+      return <String, PacientesLiminarLinksSnapshot>{};
+    }
+  }
+
+  void _ordenarCacheLiminares() {
+    _items.sort((a, b) => b.dataRecebimento.compareTo(a.dataRecebimento));
+  }
+
+  void _aplicarLiminarNoCache(
+    Map<String, dynamic> row,
+    PacientesLiminarLinksSnapshot? snap,
+  ) {
+    final id = row['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final lim = liminarFromSupabaseRow(
+      row,
+      pacientesTodosIdsOrdenados: snap?.idsOrdenados ?? const [],
+      pacientesClassEtariaPorPacienteId:
+          snap?.classEtariaPorPacienteId ?? const {},
+    );
+
+    final i = _items.indexWhere((e) => e.id == id);
+    if (i >= 0) {
+      _items[i] = lim;
+    } else {
+      _items.add(lim);
+    }
+
+    final ri = _rawLiminares.indexWhere((e) => e['id']?.toString() == id);
+    if (ri >= 0) {
+      _rawLiminares[ri] = row;
+    } else {
+      _rawLiminares.add(row);
+    }
+  }
+
+  Future<void> _recarregarLiminaresCompleto() async {
     _rawLiminares = await _selectAllRowsPaged((start, end) async {
       final res = await _c
           .from(_tLim)
@@ -336,48 +446,115 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       return res as List<dynamic>;
     });
     final ids = _rawLiminares.map((e) => e['id']?.toString()).whereType<String>().toSet();
-
-    final parallel = await Future.wait([
-      _pacientesLiminarPorConjuntoIds(ids).catchError((e, st) {
-        debugPrint(
-          'SisLiminar: liminares carregadas; vínculos paciente falhou (continua sem multi-paciente): $e',
-        );
-        debugPrint('$st');
-        return <String, PacientesLiminarLinksSnapshot>{};
-      }),
-      _selectAllRowsPaged((start, end) async {
-        final ar = await _c
-            .from(_tAlert)
-            .select()
-            .order('created_at', ascending: false)
-            .range(start, end);
-        return ar as List<dynamic>;
-      }).catchError((e, st) {
-        debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
-        debugPrint('$st');
-        return <Map<String, dynamic>>[];
-      }),
-    ]);
-    final lnkPor = parallel[0] as Map<String, PacientesLiminarLinksSnapshot>;
-    final alertasRows = parallel[1] as List<Map<String, dynamic>>;
-
+    final links = await _carregarLinksComResiliencia(ids);
     _items = [
       for (final row in _rawLiminares)
         liminarFromSupabaseRow(
           row,
           pacientesTodosIdsOrdenados:
-              lnkPor[row['id']?.toString() ?? '']?.idsOrdenados ?? const [],
+              links[row['id']?.toString() ?? '']?.idsOrdenados ?? const [],
           pacientesClassEtariaPorPacienteId:
-              lnkPor[row['id']?.toString() ?? '']?.classEtariaPorPacienteId ??
+              links[row['id']?.toString() ?? '']?.classEtariaPorPacienteId ??
                   const {},
         ),
     ];
+    _ordenarCacheLiminares();
     _syncStatuses();
+    _atualizarCursorLiminares(_rawLiminares);
+    _ultimaCargaCompletaLiminaresUtc = DateTime.now().toUtc();
+  }
 
-    _rawAlertas = alertasRows;
+  Future<void> _recarregarLiminaresIncremental() async {
+    final cursorBase = _liminaresSyncCursorIsoUtc;
+    if (cursorBase == null) {
+      await _recarregarLiminaresCompleto();
+      return;
+    }
+    final dtCursor = DateTime.tryParse(cursorBase)?.toUtc();
+    final isoComMargem = (dtCursor ?? DateTime.now().toUtc())
+        .subtract(const Duration(seconds: 2))
+        .toIso8601String();
+
+    final alteradas = await _selectAllRowsPaged((start, end) async {
+      final res = await _c
+          .from(_tLim)
+          .select()
+          .gte('updated_at', isoComMargem)
+          .order('updated_at', ascending: true)
+          .order('id', ascending: true)
+          .range(start, end);
+      return res as List<dynamic>;
+    });
+    if (alteradas.isEmpty) return;
+
+    final ids = alteradas.map((e) => e['id']?.toString()).whereType<String>().toSet();
+    final links = await _carregarLinksComResiliencia(ids);
+
+    for (final row in alteradas) {
+      final id = row['id']?.toString() ?? '';
+      _aplicarLiminarNoCache(row, links[id]);
+    }
+
+    _ordenarCacheLiminares();
+    _syncStatuses();
+    _atualizarCursorLiminares(alteradas);
+  }
+
+  Future<void> _recarregarAlertasCompleto() async {
+    _rawAlertas = await _selectAllRowsPaged((start, end) async {
+      final ar = await _c
+          .from(_tAlert)
+          .select(_kAlertasColunas)
+          .order('created_at', ascending: false)
+          .range(start, end);
+      return ar as List<dynamic>;
+    });
     _alertas
       ..clear()
       ..addAll(_rawAlertas.map(alertaFromSupabaseRow));
+    _ultimaCargaAlertasUtc = DateTime.now().toUtc();
+  }
+
+  Future<void> _reloadFromDb({
+    bool forceFullLiminares = false,
+    bool forceReloadAlertas = false,
+  }) {
+    return _reloadFromDbInFlight ??= _reloadFromDbBody(
+      forceFullLiminares: forceFullLiminares,
+      forceReloadAlertas: forceReloadAlertas,
+    ).whenComplete(() => _reloadFromDbInFlight = null);
+  }
+
+  Future<void> _reloadFromDbBody({
+    bool forceFullLiminares = false,
+    bool forceReloadAlertas = false,
+  }) async {
+    final agoraUtc = DateTime.now().toUtc();
+    final usarCargaCompleta = forceFullLiminares || _deveCargaCompletaLiminares(agoraUtc);
+
+    if (usarCargaCompleta) {
+      await _recarregarLiminaresCompleto();
+    } else {
+      try {
+        await _recarregarLiminaresIncremental();
+      } on PostgrestException catch (e, st) {
+        // Fallback seguro se houver schema legado sem `updated_at` ou erro transitório.
+        debugPrint('SisLiminar: incremental indisponível, voltando para carga completa: $e');
+        debugPrint('$st');
+        await _recarregarLiminaresCompleto();
+      }
+    }
+
+    if (forceReloadAlertas || _deveCargaCompletaAlertas(agoraUtc)) {
+      try {
+        await _recarregarAlertasCompleto();
+      } catch (e, st) {
+        debugPrint('SisLiminar: liminares OK; alertas não carregados: $e');
+        debugPrint('$st');
+        _rawAlertas = [];
+        _alertas.clear();
+      }
+    }
     await _saveOfflineSnapshot();
   }
 
@@ -398,26 +575,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     if (row == null) return;
     final map = Map<String, dynamic>.from(row as Map);
     final snap = (await _pacientesLiminarPorConjuntoIds({id}))[id];
-    final lim = liminarFromSupabaseRow(
-      map,
-      pacientesTodosIdsOrdenados: snap?.idsOrdenados ?? const [],
-      pacientesClassEtariaPorPacienteId:
-          snap?.classEtariaPorPacienteId ?? const {},
-    );
-    final i = _items.indexWhere((e) => e.id == id);
-    if (i >= 0) {
-      _items[i] = lim;
-      final ri = _rawLiminares.indexWhere((e) => e['id']?.toString() == id);
-      if (ri >= 0) {
-        _rawLiminares[ri] = map;
-      } else {
-        _rawLiminares.add(map);
-      }
-    } else {
-      _items.add(lim);
-      _rawLiminares.add(map);
-    }
+    _aplicarLiminarNoCache(map, snap);
+    _ordenarCacheLiminares();
     _syncStatuses();
+    _atualizarCursorLiminares([map]);
     await _saveOfflineSnapshot();
   }
 
@@ -544,7 +705,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   @override
   Future<void> recarregarDados() async {
     if (!ConnectivityBridge.isOnline) return;
-    await _reloadFromDbENotificar();
+    await _reloadFromDbENotificar(
+      forceFullLiminares: true,
+      forceReloadAlertas: true,
+    );
   }
 
   @override
