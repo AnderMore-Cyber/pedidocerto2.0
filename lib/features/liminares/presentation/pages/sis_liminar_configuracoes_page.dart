@@ -8,6 +8,7 @@ import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_pastas_extras_prefs.dart';
+import '../../data/sis_liminar_pastas_padrao_prefs.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_models.dart';
@@ -117,25 +118,47 @@ class _SisLiminarConfiguracoesPageState
   late Future<_AssessoresSnapshot> _futureAssessores;
   late final TextEditingController _ctrlFiltroAssessores = TextEditingController();
   List<LiminarPastaExtra> _pastasExtras = [];
+  List<LiminarPastaExtra> _pastasPadraoCustom = [];
 
   @override
   void initState() {
     super.initState();
     _futureAssessores = _carregarAssessoresSnapshot();
-    _carregarPastasExtras();
+    _carregarPastasAssessoramento();
   }
 
-  Future<void> _carregarPastasExtras() async {
-    final l = await SisLiminarPastasExtrasPrefs.load();
+  Future<void> _carregarPastasAssessoramento() async {
+    final padrao = await SisLiminarPastasPadraoPrefs.load();
+    LiminarPastasCatalog.setPadraoOverrides(padrao);
+    final prefsExtras = await SisLiminarPastasExtrasPrefs.load();
+    final merged = mergePastasExtrasComUsoNasLiminares(
+      prefsExtras,
+      widget.repo?.all ?? const [],
+    );
+    LiminarPastasCatalog.setExtras(merged);
+    if (!SisLiminarPastasExtrasPrefs.listasEquivalentes(prefsExtras, merged)) {
+      await SisLiminarPastasExtrasPrefs.save(merged);
+    }
     if (!mounted) return;
-    setState(() => _pastasExtras = l);
-    LiminarPastasCatalog.setExtras(l);
+    setState(() {
+      _pastasPadraoCustom = padrao;
+      _pastasExtras = merged;
+    });
   }
 
   Future<void> _persistirPastasExtras(List<LiminarPastaExtra> list) async {
     await SisLiminarPastasExtrasPrefs.save(list);
     if (!mounted) return;
     setState(() => _pastasExtras = List.from(LiminarPastasCatalog.extras));
+  }
+
+  Future<void> _persistirPastasPadrao(List<LiminarPastaExtra> list) async {
+    await SisLiminarPastasPadraoPrefs.save(list);
+    if (!mounted) return;
+    setState(
+      () => _pastasPadraoCustom =
+          LiminarPastasCatalog.padraoOverridesOrdenadas,
+    );
   }
 
   @override
@@ -669,6 +692,19 @@ class _SisLiminarConfiguracoesPageState
 
   Future<void> _confirmarRemoverPastaExtra(
       BuildContext context, LiminarPastaExtra e) async {
+    final lims = widget.repo?.all ?? const <Liminar>[];
+    final usos = contarLiminaresQueRegistramPastaNumero(lims, e.numero);
+    if (usos > 0) {
+      _snackAviso(
+        context,
+        usos == 1
+            ? 'Não é possível excluir: existe 1 liminar com registro nesta pasta '
+                '(fluxo ou objeto do pedido).'
+            : 'Não é possível excluir: existem $usos liminares com registro nesta pasta '
+                '(fluxo ou objeto do pedido).',
+      );
+      return;
+    }
     final sim = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -702,6 +738,111 @@ class _SisLiminarConfiguracoesPageState
         const SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text('Pasta adicional removida.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _abrirDialogPastaPadrao(
+    BuildContext context,
+    PastaAssessoramento builtin,
+  ) async {
+    final existente = LiminarPastasCatalog.padraoOverride(builtin.numero);
+    final tituloCtrl = TextEditingController(
+      text: existente?.titulo ?? builtin.tituloAmigavel,
+    );
+    final siglaCtrl = TextEditingController(
+      text: existente?.sigla ?? builtin.setorResponsavelEncaminhamento,
+    );
+
+    final salvar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Text('Editar pasta ${builtin.numero}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'O número da pasta é fixo (1–5). Altere apenas o título e a sigla '
+                  'exibidos no módulo; vínculos com setores continuam em «Gerenciar setores».',
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF64748B),
+                        height: 1.4,
+                      ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: tituloCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Título da pasta',
+                    border: OutlineInputBorder(),
+                  ),
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: siglaCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Sigla exibida (opcional)',
+                    hintText: 'Ex.: SAF',
+                    border: OutlineInputBorder(),
+                  ),
+                  textCapitalization: TextCapitalization.characters,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    final tit = tituloCtrl.text.trim();
+    final sig = siglaCtrl.text.trim();
+    tituloCtrl.dispose();
+    siglaCtrl.dispose();
+
+    if (salvar != true || !context.mounted) return;
+
+    if (tit.isEmpty) {
+      _snackAviso(context, 'Informe o título da pasta.');
+      return;
+    }
+
+    final baseTit = builtin.tituloAmigavel;
+    final baseSig = builtin.setorResponsavelEncaminhamento;
+    final next = <LiminarPastaExtra>[
+      for (final e in _pastasPadraoCustom)
+        if (e.numero != builtin.numero) e,
+    ];
+    if (tit != baseTit || sig != baseSig) {
+      next.add(
+        LiminarPastaExtra(
+          numero: builtin.numero,
+          titulo: tit,
+          sigla: sig,
+        ),
+      );
+    }
+    next.sort((a, b) => a.numero.compareTo(b.numero));
+    await _persistirPastasPadrao(next);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Nome da pasta atualizado.'),
         ),
       );
     }
@@ -816,14 +957,112 @@ class _SisLiminarConfiguracoesPageState
     return _sectionCard(
       context,
       icon: Icons.create_new_folder_outlined,
-      title: 'Pastas adicionais',
+      title: 'Pastas do assessoramento',
       subtitle:
-          'Além das pastas 1–5, cadastre blocos extras (número ≥ 6) para o '
-          'registro de itens na liminar. Preferência salva neste aparelho; '
-          'associe cada pasta a um setor em «Gerenciar setores».',
+          'Edite o nome (título e sigla) das pastas 1–5 ou das adicionais (≥ 6). '
+          'Pastas extras usadas em liminares já carregadas aparecem mesmo sem ter sido '
+          'criadas antes neste aparelho. Preferências de nome ficam neste aparelho; '
+          'associe cada pasta a um setor em «Gerenciar setores». '
+          'Não é possível excluir uma pasta adicional enquanto existir liminar que a cite.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(
+            'Pastas 1–5 (padrão)',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Os números 1–5 são fixos; o título e a sigla exibidos podem ser personalizados. '
+            'Para competências, assessores e responsáveis, use «Gerenciar setores».',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: const Color(0xFF64748B),
+                  height: 1.45,
+                ),
+          ),
+          const SizedBox(height: 10),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: SisLiminarTheme.outline.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < PastaAssessoramento.values.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      color: SisLiminarTheme.outline.withValues(alpha: 0.35),
+                    ),
+                  Builder(
+                    builder: (ctx) {
+                      final pEnum = PastaAssessoramento.values[i];
+                      final ref = PastaAssessoramentoRef.fromEnum(pEnum);
+                      final sigExib =
+                          ref.setorResponsavelEncaminhamento.trim().isEmpty
+                              ? '—'
+                              : ref.setorResponsavelEncaminhamento.trim();
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: SisLiminarTheme.sidebarActive
+                              .withValues(alpha: 0.15),
+                          child: Text(
+                            '${pEnum.numero}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: SisLiminarTheme.sidebarActive,
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          'Pasta ${pEnum.numero} · $sigExib',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        subtitle: Text(
+                          ref.tituloAmigavel,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Editar nome',
+                          onPressed: () =>
+                              _abrirDialogPastaPadrao(ctx, pEnum),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Pastas adicionais (número ≥ 6)',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 6),
           if (_pastasExtras.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
@@ -904,7 +1143,7 @@ class _SisLiminarConfiguracoesPageState
       icon: Icons.apartment_outlined,
       title: 'Setores das pastas',
       subtitle:
-          'Pastas 1–5 (padrão) e adicionais (cartão «Pastas adicionais») — vínculo em «Gerenciar setores».',
+          'Pastas 1–5 (padrão) e adicionais (cartão «Pastas do assessoramento») — vínculo em «Gerenciar setores».',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

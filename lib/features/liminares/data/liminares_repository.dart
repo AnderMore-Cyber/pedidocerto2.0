@@ -3,6 +3,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_pacientes_kpi.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 
 /// Fonte de dados do SisLiminar (mock em memória ou Supabase).
@@ -93,7 +94,8 @@ abstract class LiminaresRepository {
   /// Remove a liminar e registros dependentes (ex.: alertas em cascata no Supabase).
   Future<void> excluirLiminar(String id);
 
-  /// Busca pacientes por nome ou por CPF/CNS (dígitos na consulta).
+  /// Busca pacientes por nome (várias palavras em qualquer ordem, AND em [nome_completo])
+  /// ou por CPF/CNS (dígitos na consulta).
   Future<List<LiminarPaciente>> buscarPacientesLiminar(String consulta, {int limit = 30});
 
   /// Lista pacientes cadastrados com paginação (`offset` 0-based).
@@ -111,6 +113,11 @@ abstract class LiminaresRepository {
   /// (paginado internamente no Supabase); com texto, busca ampla até limite elevado.
   /// Usado para KPI e filtros por chip sem perder registros fora da página.
   Future<List<LiminarPaciente>> carregarUniversoPacientesLiminar(String? filtroTexto);
+
+  /// Contagens do painel de KPI sem carregar o cadastro completo (colunas mínimas no Supabase).
+  Future<LiminarPacientesKpiResumo> carregarResumoKpiPacientesLiminar(
+    String? filtroBusca,
+  );
 
   Future<LiminarPaciente?> pacienteLiminarPorId(String id);
 

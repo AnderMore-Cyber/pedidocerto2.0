@@ -38,8 +38,7 @@ class ProcedimentoRepository {
 
   /// Total de procedimentos (para KPI do dashboard).
   Future<int> getCount() async {
-    final res = await _supabase.from('procedimentos_sigtap').select('co_procedimento');
-    return (res as List).length;
+    return await _supabase.from('procedimentos_sigtap').count();
   }
 
   Future<ProcedimentoSigtapModel?> getProcedimentoPorCodigo(String codigo) async {

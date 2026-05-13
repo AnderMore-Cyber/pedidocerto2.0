@@ -74,8 +74,7 @@ class RenemRepository {
 
   /// Total de equipamentos (para KPI do dashboard).
   Future<int> getCount() async {
-    final res = await _supabase.from('renem_equipamentos').select('cod_item');
-    return (res as List).length;
+    return await _supabase.from('renem_equipamentos').count();
   }
 
   Future<List<String>> getClassificacoes() async {

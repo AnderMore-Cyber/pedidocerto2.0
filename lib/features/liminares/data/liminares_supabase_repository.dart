@@ -14,6 +14,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_pacientes_kpi.dart';
 import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_alertas_visibilidade.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
@@ -30,6 +31,7 @@ import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminar_supabase_mapper.dart';
 import 'liminar_tjmt_supabase_mapper.dart';
 import 'liminares_repository.dart';
+import '../utils/liminar_paciente_busca_nome.dart';
 import 'sis_liminar_perfil_operador_prefs.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import 'tjmt_comarcas_varas_seed.dart';
@@ -218,7 +220,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     await liminaresOutboxFlush(_c);
     try {
       await _reloadFromDb(
-        forceFullLiminares: true,
+        forceFullLiminares: false,
         forceReloadAlertas: true,
       );
     } catch (_) {
@@ -706,7 +708,7 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   Future<void> recarregarDados() async {
     if (!ConnectivityBridge.isOnline) return;
     await _reloadFromDbENotificar(
-      forceFullLiminares: true,
+      forceFullLiminares: false,
       forceReloadAlertas: true,
     );
   }
@@ -818,10 +820,13 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
         addRow(e);
       }
     }
-    final nameQ = q.replaceAll(RegExp(r'\d'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (out.length < limit && nameQ.length >= 2) {
-      final safe = nameQ.replaceAll('%', '').replaceAll('_', '');
-      final r = await _c.from(_tPac).select().ilike('nome_completo', '%$safe%').limit(limit);
+    final nameTokens = liminarPacienteNomeTokensAND(q);
+    if (out.length < limit && nameTokens.isNotEmpty) {
+      var nameQuery = _c.from(_tPac).select();
+      for (final tok in nameTokens) {
+        nameQuery = nameQuery.ilike('nome_completo', '%$tok%');
+      }
+      final r = await nameQuery.limit(limit);
       for (final e in r as List<dynamic>) {
         addRow(e);
       }
@@ -875,6 +880,27 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       return r as List<dynamic>;
     });
     return rows.map(liminarPacienteFromSupabaseRow).toList();
+  }
+
+  @override
+  Future<LiminarPacientesKpiResumo> carregarResumoKpiPacientesLiminar(
+    String? filtroBusca,
+  ) async {
+    final q = filtroBusca?.trim() ?? '';
+    if (q.isNotEmpty) {
+      final u = await buscarPacientesLiminar(q, limit: 20000);
+      return LiminarPacientesKpiResumo.calcular(u);
+    }
+    final rows = await _selectAllRowsPaged((start, end) async {
+      final r = await _c
+          .from(_tPac)
+          .select('id, sexo, data_nascimento, faixa_etaria_cadastro')
+          .order('id', ascending: true)
+          .range(start, end);
+      return r as List<dynamic>;
+    });
+    final lean = rows.map(liminarPacienteKpiLeanFromSupabaseRow).toList();
+    return LiminarPacientesKpiResumo.calcular(lean);
   }
 
   @override

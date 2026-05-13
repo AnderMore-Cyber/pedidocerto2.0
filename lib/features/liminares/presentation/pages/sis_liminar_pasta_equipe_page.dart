@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +12,7 @@ import '../../domain/liminar_atendimento_item.dart';
 import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_pasta_equipe_kpi.dart';
 import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
@@ -846,6 +849,63 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
   /// Lista agrupada por assessor (abaixo dos filtros): página 0-based.
   int _paginaListaPastaEquipe = 0;
 
+  /// Em modo edição, liminares desta pasta só entram em memória após «Aplicar filtros e carregar».
+  bool _dadosCompetenciaCarregados = false;
+  List<Liminar>? _cacheLiminaresNaPasta;
+  DateTime? _kpiEnvelopeGeradoEmUtc;
+
+  /// Evita agendar várias vezes o carregamento automático no shell.
+  bool _autoCargaShellAgendada = false;
+
+  /// Carregado uma vez — não recriar o [Future] a cada [setState] (evita piscar a página).
+  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})>?
+      _futureSetoresUsuarios;
+
+  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})>
+      _fetchSetoresUsuarios() async {
+    final setores =
+        await widget.repo.listarSetoresLiminar(apenasAtivos: true);
+    final usuarios = await UsuarioRepository().getUsuarios();
+    return (setores: setores, usuarios: usuarios);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _futureSetoresUsuarios = _fetchSetoresUsuarios();
+  }
+
+  @override
+  void didUpdateWidget(covariant SisLiminarPastaEquipePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repo != widget.repo) {
+      _futureSetoresUsuarios = _fetchSetoresUsuarios();
+    }
+    if (oldWidget.pasta.numero != widget.pasta.numero ||
+        oldWidget.contextoAbertura != widget.contextoAbertura) {
+      _dadosCompetenciaCarregados = false;
+      _cacheLiminaresNaPasta = null;
+      _kpiEnvelopeGeradoEmUtc = null;
+      _paginaListaPastaEquipe = 0;
+      _autoCargaShellAgendada = false;
+    }
+  }
+
+  void _carregarRecorteCompetencia() {
+    final agora = DateTime.now();
+    final snap = widget.repo.all
+        .where(
+            (l) => pastasAssessoramentoParaLiminar(l).contains(widget.pasta))
+        .toList()
+      ..sort((a, b) => _compareUrg(a, b, agora));
+    setState(() {
+      _cacheLiminaresNaPasta = snap;
+      _dadosCompetenciaCarregados = true;
+      _kpiEnvelopeGeradoEmUtc = DateTime.now().toUtc();
+      _paginaListaPastaEquipe = 0;
+    });
+  }
+
   @override
   void dispose() {
     _busca.dispose();
@@ -1006,6 +1066,205 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     );
   }
 
+  Map<String, dynamic> _kpiEnvelopeJson({
+    required LiminarPastaEquipeKpiContagens contagens,
+    required int totalSnapshot,
+    required int recorteSemStatus,
+  }) {
+    final gerado = _kpiEnvelopeGeradoEmUtc ?? DateTime.now().toUtc();
+    return <String, dynamic>{
+      'schema_version': 1,
+      'gerado_em': gerado.toIso8601String(),
+      'contexto_abertura': widget.contextoAbertura.name,
+      'pasta': <String, dynamic>{
+        'numero': widget.pasta.numero,
+        'tipo_badge': widget.pasta.tipoBadge,
+      },
+      'filtros': <String, dynamic>{
+        'busca_texto': _busca.text.trim(),
+        'status_filtro': _filtroStatus?.name,
+        'prazo': _filtroPrazo.name,
+        'somente_extrajudicial': _filtroSomenteExtrajudicial,
+        if (_filtroAssessorChave != null && _filtroAssessorChave!.isNotEmpty)
+          'direcionamento_chave': _filtroAssessorChave,
+      },
+      'totais_pre_filtro_status': <String, dynamic>{
+        'registros_na_pasta_carregados': totalSnapshot,
+        'recorte_com_busca_prazo_natureza_direcionamento': recorteSemStatus,
+      },
+      'contagens_painel_sem_filtro_status': contagens.toJson(),
+    };
+  }
+
+  Widget _painelFiltrosRecorteTopo(ThemeData theme, bool somenteLeitura) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.tune_rounded, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Filtros do recorte (lista e painel de KPI)',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              somenteLeitura
+                  ? 'Modo leitura: o recorte é carregado automaticamente para consulta.'
+                  : widget.incorporadaNoShell
+                      ? 'Aberta pelo menu lateral ou pelo Ambiente de trabalho: o recorte carrega sozinho '
+                          'em seguida (KPI da equipe e lista). Pode afinar filtros no topo e usar o botão para '
+                          'recarregar o snapshot a partir da base já sincronizada.'
+                      : 'Defina busca, status, prazo e natureza e confirme abaixo. O painel da competência, '
+                          'a equipe e a lista só são montados após carregar — evita processar centenas de '
+                          'registros ao abrir a pasta.',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _busca,
+              readOnly: somenteLeitura,
+              decoration: const InputDecoration(
+                labelText: 'Buscar (paciente, SES-PRO, CNJ)',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onChanged: somenteLeitura
+                  ? null
+                  : (_) => setState(() {
+                        _paginaListaPastaEquipe = 0;
+                      }),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<StatusLiminar?>(
+                    initialValue: _filtroStatus,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Status',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<StatusLiminar?>(
+                        value: null,
+                        child: Text('Todos os status'),
+                      ),
+                      for (final s in StatusLiminar.values)
+                        DropdownMenuItem(
+                          value: s,
+                          child: Text(s.labelPt),
+                        ),
+                    ],
+                    onChanged: somenteLeitura
+                        ? null
+                        : (v) => setState(() {
+                              _filtroStatus = v;
+                              _paginaListaPastaEquipe = 0;
+                            }),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<_FiltroPrazo>(
+                    initialValue: _filtroPrazo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Prazo',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: _FiltroPrazo.todos,
+                        child: Text('Todos'),
+                      ),
+                      DropdownMenuItem(
+                        value: _FiltroPrazo.venceEm7Dias,
+                        child: Text('Vence em até 7 dias'),
+                      ),
+                      DropdownMenuItem(
+                        value: _FiltroPrazo.vencidas,
+                        child: Text('Atrasadas (vencidas)'),
+                      ),
+                    ],
+                    onChanged: somenteLeitura
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setState(() {
+                                _filtroPrazo = v;
+                                _paginaListaPastaEquipe = 0;
+                              });
+                            }
+                          },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<bool>(
+              initialValue: _filtroSomenteExtrajudicial,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Natureza (cadastro)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: const [
+                DropdownMenuItem<bool>(
+                  value: false,
+                  child: Text('Todas (judicial e extrajudicial)'),
+                ),
+                DropdownMenuItem<bool>(
+                  value: true,
+                  child: Text('Apenas extrajudiciais'),
+                ),
+              ],
+              onChanged: somenteLeitura
+                  ? null
+                  : (v) {
+                      if (v == null) return;
+                      setState(() {
+                        _filtroSomenteExtrajudicial = v;
+                        _paginaListaPastaEquipe = 0;
+                      });
+                    },
+            ),
+            if (!somenteLeitura) ...[
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _carregarRecorteCompetencia,
+                icon: const Icon(Icons.filter_alt_outlined),
+                label: const Text('Aplicar filtros e carregar dados'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: SisLiminarTheme.sidebarBg,
+                  minimumSize: const Size(0, 48),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1018,12 +1277,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           List<LiminarSetor> setores,
           List<UsuarioModel> usuarios,
         })>(
-      future: () async {
-        final setores =
-            await widget.repo.listarSetoresLiminar(apenasAtivos: true);
-        final usuarios = await UsuarioRepository().getUsuarios();
-        return (setores: setores, usuarios: usuarios);
-      }(),
+      future: _futureSetoresUsuarios,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
@@ -1037,6 +1291,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
         final u = widget.usuarioLogado;
         final acc = widget.acessoPastas;
         final somenteLeitura = acc?.somenteLeitura ?? false;
+        final podeVerDados =
+            somenteLeitura || _dadosCompetenciaCarregados;
         if (u != null &&
             !usuarioPodeAcessarPastaSisLiminar(
               usuario: u,
@@ -1079,6 +1335,16 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             ),
           );
         }
+        if (widget.incorporadaNoShell &&
+            !somenteLeitura &&
+            !_dadosCompetenciaCarregados &&
+            !_autoCargaShellAgendada) {
+          _autoCargaShellAgendada = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _dadosCompetenciaCarregados) return;
+            _carregarRecorteCompetencia();
+          });
+        }
         final setorPasta = () {
           for (final s in setores) {
             if (s.ativo && s.assessoramentoPasta == widget.pasta.numero) {
@@ -1088,11 +1354,15 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
           return null;
         }();
 
-        final liminaresBase = widget.repo.all
-            .where((l) =>
-                pastasAssessoramentoParaLiminar(l).contains(widget.pasta))
-            .toList()
-          ..sort((a, b) => _compareUrg(a, b, agora));
+        final liminaresBase = !podeVerDados
+            ? <Liminar>[]
+            : somenteLeitura
+                ? (widget.repo.all
+                        .where((l) => pastasAssessoramentoParaLiminar(l)
+                            .contains(widget.pasta))
+                        .toList()
+                      ..sort((a, b) => _compareUrg(a, b, agora)))
+                : (_cacheLiminaresNaPasta ?? <Liminar>[]);
 
         final recorteParaKpis = _filtrarExcetoStatus(liminaresBase, agora);
         final filtradas = _aplicarFiltroStatusSomente(recorteParaKpis, agora);
@@ -1180,6 +1450,11 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
         final kpCargaSetorNaCompetencia =
             _kpisLiminarLista(recorteParaKpis, agora);
 
+        final mostrarListaDetalhada = somenteLeitura ||
+            _filtroStatus != null ||
+            (_filtroAssessorChave != null &&
+                _filtroAssessorChave!.trim().isNotEmpty);
+
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Center(
@@ -1220,6 +1495,22 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         ),
                       ),
                     ),
+                  _painelFiltrosRecorteTopo(theme, somenteLeitura),
+                  if (!podeVerDados && !somenteLeitura && !widget.incorporadaNoShell)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14, top: 4),
+                      child: Text(
+                        'Use «Aplicar filtros e carregar dados» para exibir o painel da competência, '
+                        'a equipe e a lista nesta pasta.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: Colors.grey.shade700,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  if (podeVerDados) ...[
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1236,7 +1527,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             'Mostra quem acompanha esta competência (pasta) no fluxo das liminares: '
                             'assessores jurídicos direcionados no cadastro e responsáveis pela unidade/setor '
                             'quando o processo é encaminhado ao setor. Os números refletem busca, '
-                            'natureza (cadastro) e filtro de prazo abaixo, e o direcionamento por assessor '
+                            'natureza (cadastro) e filtro de prazo no cartão de filtros no topo, e o direcionamento por assessor '
                             '(toque na linha do assessor para filtrar ou limpar).',
                       ),
                     ],
@@ -1465,7 +1756,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                                         'Usuários jurídicos direcionados nesta competência no cadastro da liminar. '
                                         'Os números mostram quantos processos do recorte atual estão atribuídos a '
                                         'cada assessor pelo campo de direcionamento — o mesmo recorte da busca, '
-                                        'natureza e prazo abaixo (+ direcionamento quando você filtra por assessor). '
+                                        'natureza e prazo no cartão de filtros no topo (+ direcionamento quando você filtra por assessor). '
                                         'Toque numa linha para filtrar a lista por aquele assessor; toque de novo '
                                         'na mesma linha para voltar a «todos».',
                                     size: 17,
@@ -1812,7 +2103,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         texto:
                             'Resumo por status das liminares desta pasta, usando a mesma busca, natureza (cadastro), '
                             'filtro de prazo e direcionamento (sem o filtro de status). Toque num bloco para '
-                            'restringir a lista abaixo àquele status; «Total» remove o filtro de status.',
+                            'restringir os cartões da lista (secção «Lista de liminares») àquele status; '
+                            '«Total» remove o filtro de status e oculta a lista até nova seleção.',
                       ),
                     ],
                   ),
@@ -1822,7 +2114,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         ? 'Painel informativo: em modo leitura os filtros por status estão desativados. '
                             'Contagem com busca, natureza, prazo e direcionamento (${recorteParaKpis.length} de '
                             '${liminaresBase.length} nesta pasta).'
-                        : 'Toque em um bloco para filtrar por status — o mesmo filtro do menu «Status» abaixo. '
+                        : 'Toque em um bloco para filtrar por status — o mesmo filtro do cartão «Status» no topo. '
                             'Os números do painel usam busca, natureza, prazo e direcionamento, sem o filtro de status '
                             '(${recorteParaKpis.length} de ${liminaresBase.length} nesta pasta).',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
@@ -1889,6 +2181,69 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       ),
                     ],
                   ),
+                  Theme(
+                    data: theme.copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        'JSON para auditoria / integração',
+                        style: theme.textTheme.labelLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'schema_version, contexto, pasta e contagens do painel.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          constraints: const BoxConstraints(maxHeight: 220),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              const JsonEncoder.withIndent('  ').convert(
+                                _kpiEnvelopeJson(
+                                  contagens: LiminarPastaEquipeKpiContagens(
+                                    totalRecorteExcetoStatus:
+                                        recorteParaKpis.length,
+                                    totalNaPastaCarregado: liminaresBase.length,
+                                    atrasadas: nAtraso,
+                                    aCumprir: nACumprir,
+                                    emCumprimento: nEm,
+                                    cumpridas: nCump,
+                                    aguardandoManifestacao: nAg,
+                                  ),
+                                  totalSnapshot: liminaresBase.length,
+                                  recorteSemStatus: recorteParaKpis.length,
+                                ),
+                              ),
+                              style: TextStyle(
+                                fontFamily: 'uiMonospace',
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                fontSize: 12,
+                                height: 1.45,
+                                color: theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.88),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   if (_filtroStatus != null) ...[
                     const SizedBox(height: 10),
                     Material(
@@ -1906,7 +2261,7 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                             Expanded(
                               child: Text(
                                 'Filtro de status: ${_filtroStatus!.labelPt}. '
-                                'Altere também pelo menu «Status» abaixo. '
+                                'Altere também no cartão «Status» no topo. '
                                 'Toque de novo no mesmo bloco do painel ou em «Total» para limpar.',
                                 style: TextStyle(
                                   fontSize: 12,
@@ -1926,122 +2281,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                       ),
                     ),
                   ],
+                  if (mostrarListaDetalhada) ...[
                   const SizedBox(height: 16),
-                  TextField(
-                    controller: _busca,
-                    readOnly: somenteLeitura,
-                    decoration: const InputDecoration(
-                      labelText: 'Buscar (paciente, SES-PRO, CNJ)',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: somenteLeitura
-                        ? null
-                        : (_) => setState(() {
-                              _paginaListaPastaEquipe = 0;
-                            }),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<StatusLiminar?>(
-                          key: ValueKey<StatusLiminar?>(_filtroStatus),
-                          initialValue: _filtroStatus,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Status',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            const DropdownMenuItem<StatusLiminar?>(
-                              value: null,
-                              child: Text('Todos os status'),
-                            ),
-                            for (final s in StatusLiminar.values)
-                              DropdownMenuItem(
-                                value: s,
-                                child: Text(s.labelPt),
-                              ),
-                          ],
-                          onChanged: somenteLeitura
-                              ? null
-                              : (v) => setState(() {
-                                    _filtroStatus = v;
-                                    _paginaListaPastaEquipe = 0;
-                                  }),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<_FiltroPrazo>(
-                          initialValue: _filtroPrazo,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Prazo',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: _FiltroPrazo.todos,
-                              child: Text('Todos'),
-                            ),
-                            DropdownMenuItem(
-                              value: _FiltroPrazo.venceEm7Dias,
-                              child: Text('Vence em até 7 dias'),
-                            ),
-                            DropdownMenuItem(
-                              value: _FiltroPrazo.vencidas,
-                              child: Text('Atrasadas (vencidas)'),
-                            ),
-                          ],
-                          onChanged: somenteLeitura
-                              ? null
-                              : (v) {
-                                  if (v != null) {
-                                    setState(() {
-                                      _filtroPrazo = v;
-                                      _paginaListaPastaEquipe = 0;
-                                    });
-                                  }
-                                },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<bool>(
-                    initialValue: _filtroSomenteExtrajudicial,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Natureza (cadastro)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: const [
-                      DropdownMenuItem<bool>(
-                        value: false,
-                        child: Text('Todas (judicial e extrajudicial)'),
-                      ),
-                      DropdownMenuItem<bool>(
-                        value: true,
-                        child: Text('Apenas extrajudiciais'),
-                      ),
-                    ],
-                    onChanged: somenteLeitura
-                        ? null
-                        : (v) {
-                            if (v == null) return;
-                            setState(() {
-                              _filtroSomenteExtrajudicial = v;
-                              _paginaListaPastaEquipe = 0;
-                            });
-                          },
-                  ),
-                  const SizedBox(height: 20),
                   Text(
                     focoResp
                         ? 'Liminares nesta pasta (${filtradas.length})'
@@ -2174,6 +2415,47 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
                         ),
                       ),
                   ],
+                  ] else ...[
+                    const SizedBox(height: 16),
+                    Material(
+                      color: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Icon(
+                              Icons.touch_app_outlined,
+                              size: 40,
+                              color: theme.colorScheme.outline,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Lista de liminares',
+                              style: theme.textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Os cartões detalhados só aparecem depois de escolher um filtro ou um utilizador:\n\n'
+                              '• toque numa linha de assessor em «Encaminhamento e equipe», ou num chip '
+                              '«Definir assessor depois» / «Sem direcionamento»;\n\n'
+                              '• ou escolha um status no painel da competência (ou no menu «Status» no cartão de filtros).\n\n'
+                              '«Total» no painel limpa o filtro de status e oculta de novo esta lista.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.45,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
                 ],
               ),
             ),

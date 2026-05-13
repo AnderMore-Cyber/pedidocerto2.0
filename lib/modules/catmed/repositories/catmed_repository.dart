@@ -106,8 +106,7 @@ codigo_atc, atc, obs, status, data_atualizacao
 
   /// Total de medicamentos (para KPI do dashboard).
   Future<int> getCount() async {
-    final res = await _supabase.from('catmed_medicamentos').select('codigo_siag');
-    return (res as List).length;
+    return await _supabase.from('catmed_medicamentos').count();
   }
 
   Future<List<CatmedOpcaoModel>> listOpcoesConservacao() async {

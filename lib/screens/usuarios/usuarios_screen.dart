@@ -1,14 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../theme/pedido_certo_theme.dart';
 import '../../modules/permissoes/services/permissao_service.dart';
 import '../../modules/sistema/modulo_sistema.dart';
 import '../../modules/usuarios/models/usuario_model.dart';
-import '../../modules/usuarios/repositories/ultimos_acessos_repository.dart';
 import '../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../modules/unidades_lotacao/repositories/unidade_hospitalar_repository.dart';
 import '../../modules/unidades_lotacao/repositories/gabinete_gestao_hospitalar_repository.dart';
@@ -46,7 +44,6 @@ import '../admin/aprovacao_modulos_hub_screen.dart';
 import '../admin/area_administradores_screen.dart';
 import '../admin/cnes_xlsx_screen.dart';
 import '../admin/gabinete_unidades_screen.dart';
-import '../admin/logs_auditoria_screen.dart';
 import '../admin/admin_sessao_diag_rls_screen.dart';
 import '../admin/permissoes_screen.dart';
 import '../../modules/audit/services/audit_log_service.dart';
@@ -71,8 +68,6 @@ class _ContentScope extends InheritedWidget {
     required this.totalEquipamentos,
     required this.totalMedicamentos,
     required this.totalProcedimentos,
-    this.onlineCount,
-    this.onlineTopNomes,
     required this.totalPatrimonio,
     this.totalPatrimonioEmGalpoes = 0,
     this.totalPatrimonioTransferencia = 0,
@@ -93,8 +88,6 @@ class _ContentScope extends InheritedWidget {
   final int totalPatrimonio;
   final int totalPatrimonioEmGalpoes;
   final int totalPatrimonioTransferencia;
-  final int? onlineCount;
-  final List<String>? onlineTopNomes;
 
   static _ContentScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_ContentScope>();
@@ -117,9 +110,7 @@ class _ContentScope extends InheritedWidget {
       totalProcedimentos != old.totalProcedimentos ||
       totalPatrimonio != old.totalPatrimonio ||
       totalPatrimonioEmGalpoes != old.totalPatrimonioEmGalpoes ||
-      totalPatrimonioTransferencia != old.totalPatrimonioTransferencia ||
-      onlineCount != old.onlineCount ||
-      onlineTopNomes != old.onlineTopNomes;
+      totalPatrimonioTransferencia != old.totalPatrimonioTransferencia;
 }
 
 /// Tela de usuários: menu próprio, filtro por categoria, sem exclusão.
@@ -148,11 +139,10 @@ class UsuariosScreen extends StatefulWidget {
   State<UsuariosScreen> createState() => _UsuariosScreenState();
 }
 
-class _UsuariosScreenState extends State<UsuariosScreen> {
+class _UsuariosScreenState extends State<UsuariosScreen> with WidgetsBindingObserver {
   final _repository = UsuarioRepository();
   final _unidadeRepo = UnidadeHospitalarRepository();
   final _gabineteGestaoRepo = GabineteGestaoHospitalarRepository();
-  final _acessosRepo = UltimosAcessosRepository();
   final _patrimonioRepo = UnidadePatrimonioEquipamentoRepository();
   List<UsuarioModel> _usuarios = [];
   String? _erro;
@@ -172,7 +162,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     'duplicados',
     'gabinete-unidades',
     'permissoes',
-    'logs',
     'api-usuarios',
     'cnes-xlsx',
   };
@@ -208,14 +197,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   int _totalEquipamentos = 0;
   int _totalMedicamentos = 0;
   int _totalProcedimentos = 0;
-  int? _onlineCount;
-  List<String>? _onlineTopNomes;
   int _totalPatrimonio = 0;
   int _totalPatrimonioEmGalpoes = 0;
   int _totalPatrimonioTransferencia = 0;
-  Set<String> _usuariosOnlineIds = <String>{};
-  Map<String, DateTime> _ultimoAcessoPorUsuarioId = <String, DateTime>{};
-  bool _destacarStatusOnline = false;
   /// Menu lateral expandido (true) ou recolhido (false, só ícones).
   bool _sidebarExpanded = true;
 
@@ -252,12 +236,18 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   String? _backgroundPath;
-  Timer? _timerAcessosDashboard;
   Timer? _timerTotaisDashboard;
+
+  /// Pausa o timer de KPIs quando a aba/app não está em primeiro plano.
+  bool _dashboardPollingAtivo = true;
+  bool _totaisKpiRodando = false;
+
+  static const _kIntervaloTotaisKpi = Duration(minutes: 5);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final initial = widget.initialContentMenuId?.trim();
     if (initial != null && initial.isNotEmpty && initial != 'dashboard') {
       _selectedMenuId = initial;
@@ -279,7 +269,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 
   @override
   void dispose() {
-    _timerAcessosDashboard?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _timerTotaisDashboard?.cancel();
     _controllerMatricula.dispose();
     _controllerNome.dispose();
@@ -287,44 +277,32 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     super.dispose();
   }
 
-  void _iniciarAtualizacaoDashboardTempoReal() {
-    _timerAcessosDashboard?.cancel();
-    _timerTotaisDashboard?.cancel();
-    // Online e últimos acessos em atualização contínua.
-    _timerAcessosDashboard =
-        Timer.periodic(const Duration(seconds: 8), (_) => _atualizarAcessosKpi());
-    // Totais reais das bases atualizados periodicamente.
-    _timerTotaisDashboard =
-        Timer.periodic(const Duration(seconds: 45), (_) => _atualizarTotaisKpi());
-  }
-
-  Future<void> _atualizarAcessosKpi() async {
-    if (!mounted) return;
-    try {
-      final usuarioLogado = widget.usuarioLogado;
-      final online = await _acessosRepo.getOnlineCount();
-      final onlineTop = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
-      final onlineIds = await _acessosRepo.getUsuariosOnlineIds();
-      final ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
-      final onlineAjustado =
-          (usuarioLogado != null && online < 1) ? 1 : online;
-      if (usuarioLogado?.id != null) {
-        onlineIds.add(usuarioLogado!.id!);
-      }
-      if (!mounted) return;
-      setState(() {
-        _onlineCount = onlineAjustado;
-        _onlineTopNomes = onlineTop;
-        _usuariosOnlineIds = onlineIds;
-        _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
-      });
-    } catch (_) {
-      // Falha silenciosa: evita ruído visual quando tabela de acessos não existir.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _dashboardPollingAtivo = true;
+      _iniciarAtualizacaoDashboardTempoReal();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      _dashboardPollingAtivo = false;
+      _timerTotaisDashboard?.cancel();
+      _timerTotaisDashboard = null;
     }
   }
 
+  void _iniciarAtualizacaoDashboardTempoReal() {
+    _timerTotaisDashboard?.cancel();
+    if (!_dashboardPollingAtivo) return;
+    _timerTotaisDashboard =
+        Timer.periodic(_kIntervaloTotaisKpi, (_) => _atualizarTotaisKpi());
+  }
+
   Future<void> _atualizarTotaisKpi() async {
-    if (!mounted) return;
+    if (!mounted || !_dashboardPollingAtivo) return;
+    if (_totaisKpiRodando) return;
+    _totaisKpiRodando = true;
     try {
       final futures = <Future>[
         _repository.getUsuarios(),
@@ -340,7 +318,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         _patrimonioRepo.countComGalpao(),
       ];
       final results = await Future.wait(futures);
-      if (!mounted) return;
+      if (!mounted || !_dashboardPollingAtivo) return;
       final unidades = results[1] as List;
       final unidadeIdsGestao = (results[2] as List<String>).toSet();
       final totalUnidadesGestao = unidades
@@ -354,7 +332,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         totalOrdensFornecimento =
             await OrdemFornecimentoRepository().countOrdensTotal();
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || !_dashboardPollingAtivo) return;
       setState(() {
         _usuarios = results[0] as List<UsuarioModel>;
         _totalUnidades = totalUnidadesGestao;
@@ -371,6 +349,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       });
     } catch (_) {
       // Falha silenciosa para não interromper a navegação do usuário.
+    } finally {
+      _totaisKpiRodando = false;
     }
   }
 
@@ -434,36 +414,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       final totalUnidadesGestao = unidades
           .where((u) => unidadeIdsGestao.contains((u.id ?? '').toString()))
           .length;
-      int? onlineCount;
-      List<String>? onlineTopNomes;
-      Set<String> onlineIds = <String>{};
-      Map<String, DateTime> ultimoAcessoPorUsuario = <String, DateTime>{};
-      final usuarioLogado = widget.usuarioLogado;
-      try {
-        if (usuarioLogado?.id != null) {
-          await _acessosRepo.registrarAcesso(
-            usuarioId: usuarioLogado!.id!,
-            nome: usuarioLogado.nome,
-            email: usuarioLogado.email,
-          );
-        }
-        onlineCount = await _acessosRepo.getOnlineCount();
-        onlineTopNomes = await _acessosRepo.getUsuariosOnlineTop(limit: 10);
-        onlineIds = await _acessosRepo.getUsuariosOnlineIds();
-        ultimoAcessoPorUsuario = await _acessosRepo.getUltimoAcessoPorUsuario();
-        // Quem está vendo o dashboard está online: mostrar pelo menos 1.
-        if (usuarioLogado != null && onlineCount < 1) {
-          onlineCount = 1;
-        }
-        if (usuarioLogado?.id != null) {
-          onlineIds.add(usuarioLogado!.id!);
-        }
-      } catch (e) {
-        // Tabela ultimos_acessos pode não existir: rode docs/supabase_criar_tabela_ultimos_acessos.sql
-        onlineCount = usuarioLogado != null ? 1 : 0;
-        onlineTopNomes = usuarioLogado != null ? [usuarioLogado.nome] : [];
-        if (usuarioLogado?.id != null) onlineIds.add(usuarioLogado!.id!);
-      }
       var totalOrdensFornecimento = 0;
       try {
         totalOrdensFornecimento =
@@ -483,10 +433,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           _totalPatrimonio = countPatrimonio;
           _totalPatrimonioEmGalpoes = countPatrimonioGalpao;
           _totalPatrimonioTransferencia = countPatrimonioTransferencia;
-          _onlineCount = onlineCount;
-          _onlineTopNomes = onlineTopNomes;
-          _usuariosOnlineIds = onlineIds;
-          _ultimoAcessoPorUsuarioId = ultimoAcessoPorUsuario;
           _carregando = false;
           _primeiraCargaConcluida = true;
         });
@@ -1009,8 +955,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       DashboardKpis(
                         totalUnidades: scope.totalUnidades,
                         totalUsuarios: scope.totalUsuarios,
-                        onlineCount: scope.onlineCount,
-                        onlineTopNomes: scope.onlineTopNomes,
                         totalPatrimonio: scope.totalPatrimonio,
                         totalPatrimonioEmGalpoes: scope.totalPatrimonioEmGalpoes,
                         totalPatrimonioTransferencia: scope.totalPatrimonioTransferencia,
@@ -1023,8 +967,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalMedicamentos: scope.totalMedicamentos,
                         totalProcedimentos: scope.totalProcedimentos,
                         onKpiTap: (routeId) {
-                          if (routeId == 'usuarios-online' ||
-                              routeId == 'usuarios') {
+                          if (routeId == 'usuarios') {
                             if (!_ehAdmin) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
@@ -1034,11 +977,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                                 ),
                               );
                               return;
-                            }
-                            if (routeId == 'usuarios-online') {
-                              setState(() => _destacarStatusOnline = true);
-                            } else {
-                              setState(() => _destacarStatusOnline = false);
                             }
                             _navigateToFromAdminHub('usuarios');
                             return;
@@ -1166,8 +1104,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return GabineteUnidadesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'permissoes':
         return PermissoesScreen(onBack: _onBackDepoisDaAreaAdmin);
-      case 'logs':
-        return LogsAuditoriaScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'api-usuarios':
         return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'cnes-xlsx':
@@ -1257,8 +1193,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         return GabineteUnidadesScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'permissoes':
         return PermissoesScreen(onBack: _onBackDepoisDaAreaAdmin);
-      case 'logs':
-        return LogsAuditoriaScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'api-usuarios':
         return ApiUsuariosScreen(onBack: _onBackDepoisDaAreaAdmin);
       case 'cnes-xlsx':
@@ -1364,8 +1298,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         totalPatrimonio: _totalPatrimonio,
                         totalPatrimonioEmGalpoes: _totalPatrimonioEmGalpoes,
                         totalPatrimonioTransferencia: _totalPatrimonioTransferencia,
-                        onlineCount: _onlineCount,
-                        onlineTopNomes: _onlineTopNomes,
                         child: Navigator(
                           key: _contentNavKey,
                           initialRoute: '/',
@@ -1421,23 +1353,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (_destacarStatusOnline)
-                    Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
-                      ),
-                      child: Text(
-                        'Online/Offline ativo',
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                              color: Colors.green.shade800,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    ),
                   IconButton(
                     icon: const Icon(Icons.settings),
                     tooltip: 'Configurações',
@@ -1705,38 +1620,6 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     );
   }
 
-  bool _usuarioEstaOnline(UsuarioModel u) {
-    final id = u.id;
-    if (id == null || id.isEmpty) return false;
-    return _usuariosOnlineIds.contains(id);
-  }
-
-  String _formatarUltimoAcesso(UsuarioModel u) {
-    final id = u.id;
-    if (id == null || id.isEmpty) return 'sem registro';
-    final dt = _ultimoAcessoPorUsuarioId[id];
-    if (dt == null) return 'sem registro';
-    final local = dt.toLocal();
-    final hoje = DateTime.now();
-    final mesmoDia = local.year == hoje.year &&
-        local.month == hoje.month &&
-        local.day == hoje.day;
-    if (mesmoDia) {
-      return 'hoje ${DateFormat('HH:mm').format(local)}';
-    }
-    return DateFormat('dd/MM HH:mm').format(local);
-  }
-
-  /// Uma linha: data de cadastro (se houver) + último acesso.
-  String _linhaCadastroEUltimoAcesso(UsuarioModel u) {
-    var a = _formatarUltimoAcesso(u);
-    if (a == 'sem registro') a = '—';
-    if (u.criadoEm == null) {
-      return 'Últ. acesso: $a';
-    }
-    return 'Cad. ${DateFormat('dd/MM/yy HH:mm').format(u.criadoEm!.toLocal())} · $a';
-  }
-
   static const _modulosChips = <String>[
     ModuloSistema.sigmaH,
     ModuloSistema.projetosSes,
@@ -1812,27 +1695,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   Widget _buildCardUsuarioLista(BuildContext context, UsuarioModel u) {
     final liberandoModulo =
         u.id != null && _usuariosLiberandoModulos.contains(u.id!);
-    final online = _usuarioEstaOnline(u);
-    final corStatus = online ? Colors.green.shade700 : Colors.red.shade700;
-    final fundoStatus = online
-        ? Colors.green.withValues(alpha: 0.08)
-        : Colors.red.withValues(alpha: 0.07);
-    final corBorda = _destacarStatusOnline
-        ? (online
-            ? Colors.green.withValues(alpha: 0.65)
-            : Colors.red.withValues(alpha: 0.65))
-        : Theme.of(context).colorScheme.outline.withValues(alpha: 0.25);
+    final outline =
+        Theme.of(context).colorScheme.outline.withValues(alpha: 0.25);
     final sw = MediaQuery.sizeOf(context).width;
     final compact = sw < 520;
+    final avatarColor = Theme.of(context).colorScheme.primary;
 
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      color: fundoStatus,
+      color: Theme.of(context).colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: corBorda, width: _destacarStatusOnline ? 1.2 : 1),
+        side: BorderSide(color: outline, width: 1),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: compact ? 5 : 6),
@@ -1841,11 +1717,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           children: [
             CircleAvatar(
               radius: compact ? 16 : 18,
-              backgroundColor: corStatus.withValues(alpha: 0.15),
+              backgroundColor: avatarColor.withValues(alpha: 0.12),
               child: Text(
                 u.nome.isNotEmpty ? u.nome[0].toUpperCase() : '?',
                 style: TextStyle(
-                  color: corStatus,
+                  color: avatarColor,
                   fontWeight: FontWeight.w700,
                   fontSize: compact ? 13 : 14,
                 ),
@@ -1890,39 +1766,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                           ),
                     ),
                   ],
-                  const SizedBox(height: 2),
-                  Text(
-                    _linhaCadastroEUltimoAcesso(u),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Colors.blueGrey.shade700,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                        ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 3,
                     runSpacing: 2,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: fundoStatus,
-                          borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: corStatus.withValues(alpha: 0.25)),
-                        ),
-                        child: Text(
-                          online ? 'Online' : 'Offline',
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                color: corStatus,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 9.5,
-                              ),
-                        ),
-                      ),
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxWidth: sw < 400 ? 140 : 200,

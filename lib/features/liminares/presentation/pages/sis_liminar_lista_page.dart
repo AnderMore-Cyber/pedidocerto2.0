@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
 
@@ -14,6 +16,7 @@ import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_filtro_lista.dart';
 import '../../domain/liminar_atendimento_item.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_rules.dart';
 import '../../domain/sis_liminar_perfil_operador.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
@@ -75,6 +78,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   int _page = 0;
   static const int _pageSize = 20;
 
+  /// Só monta a tabela (e o recorte pesado com filtros) após pedido explícito — evita carregar milhares de linhas ao abrir.
+  bool _resultadosListaAtivos = false;
+
+  /// Setores carregados (para `getLiminares` após exclusão, com os mesmos títulos de pasta da lista).
+  List<LiminarSetor> _setoresListaSnapshot = const [];
+
   /// Último mapa id→nome da lista de usuários (para filtros de assessor/responsável sem async no `getLiminares` após excluir).
   Map<String, String> _nomesUsuariosFiltroSnapshot = const {};
 
@@ -82,6 +91,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
   void initState() {
     super.initState();
     _cargaSetoresEUsuarios = _fetchSetoresEUsuariosLista();
+    _cargaSetoresEUsuarios.then((d) {
+      if (!mounted) return;
+      setState(() => _setoresListaSnapshot = d.$1);
+    });
   }
 
   Future<(List<LiminarSetor>, List<UsuarioModel>)>
@@ -124,6 +137,39 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     _filtroAssessorNome.dispose();
     _filtroResponsavelNome.dispose();
     super.dispose();
+  }
+
+  void _ativarListagemComFiltrosAtuais() {
+    setState(() {
+      _resultadosListaAtivos = true;
+      _page = 0;
+    });
+  }
+
+  String _jsonIndicadoresRecorte(
+    List<Liminar> recorte,
+    DateTime agora, {
+    required String escopoIndicadores,
+  }) {
+    final dm = computeDashboardMetrics(recorte, agora);
+    final n = recorte.length;
+    double pct(int c) => n == 0 ? 0.0 : (100 * c / n);
+    final situacoes = <String, Map<String, Object>>{};
+    for (final s in StatusLiminar.values) {
+      final c = dm.porStatus[s] ?? 0;
+      situacoes[s.name] = {
+        'count': c,
+        'pct': double.parse(pct(c).toStringAsFixed(4)),
+      };
+    }
+    final map = <String, Object?>{
+      'total_no_recorte': n,
+      'valor_causa_total': dm.valorCausaTotalRecorte,
+      'por_situacao': situacoes,
+      'escopo_indicadores': escopoIndicadores,
+      'gerado_em': agora.toIso8601String(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(map);
   }
 
   FiltroLiminaresDto _filtroDto({
@@ -216,12 +262,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
     }
   }
 
-  /// KPIs sobre [recorte]: mesmos filtros da lista + visibilidade por perfil.
+  /// KPIs sobre [recorte]: com a lista ativa, alinha-se aos filtros; antes de carregar a tabela, só visibilidade por perfil.
   Widget _kpiRecorteEstrategico(
     ThemeData theme,
     List<Liminar> recorte,
-    DateTime agora,
-  ) {
+    DateTime agora, {
+    VoidCallback? onCopiarJson,
+  }) {
     const ordemStatus = [
       StatusLiminar.atrasada,
       StatusLiminar.cumprida,
@@ -243,7 +290,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       setState(() {
         if (_statusSel.length == 1 && _statusSel.contains(s)) {
           _statusSel.clear();
+          _resultadosListaAtivos = false;
         } else {
+          _resultadosListaAtivos = true;
           _statusSel
             ..clear()
             ..add(s);
@@ -252,79 +301,69 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       });
     }
 
-    void aoMostrarTodosStatus() {
-      setState(() {
-        _statusSel.clear();
-        _page = 0;
-      });
-    }
-
     Widget cartaoTotal({required bool compacto}) {
       final ativo = _statusSel.isEmpty;
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              SisLiminarTheme.sidebarActive.withValues(alpha: 0.14),
+              SisLiminarTheme.sidebarActive.withValues(alpha: 0.05),
+            ],
+          ),
           borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
-          onTap: aoMostrarTodosStatus,
-          child: Ink(
-            padding: EdgeInsets.symmetric(
-              horizontal: compacto ? 10 : 14,
-              vertical: compacto ? 6 : 10,
-            ),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.14),
-                  SisLiminarTheme.sidebarActive.withValues(alpha: 0.05),
+          border: Border.all(
+            color: SisLiminarTheme.sidebarActive
+                .withValues(alpha: ativo ? 0.95 : 0.35),
+            width: ativo ? (compacto ? 2 : 2.5) : 1,
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compacto ? 10 : 14,
+            vertical: compacto ? 6 : 10,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'Total no recorte',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: compacto ? 11.5 : null,
+                    ),
+                  ),
+                  SizedBox(width: compacto ? 4 : 6),
+                  SisLiminarAjudaCampo(
+                    titulo: 'Indicadores estratégicos',
+                    texto:
+                        '«Total no recorte» é só informativo (não abre a lista). Antes de carregar a tabela, as contagens '
+                        'refletem só a sua visibilidade de perfil (assessor, responsável ou pasta). Depois de «Listar com filtros '
+                        'atuais» ou ao tocar num indicador de situação, o recorte passa a incluir também os filtros avançados. '
+                        'Toque num indicador para filtrar por situação; toque de novo no mesmo para limpar esse filtro — '
+                        'a lista deixa de ser exibida até você listar de novo ou escolher outra situação. '
+                        'O status é na data atual, como na coluna «Status».',
+                    size: compacto ? 14 : 16,
+                  ),
                 ],
               ),
-              borderRadius: BorderRadius.circular(SisLiminarTheme.radiusMd),
-              border: Border.all(
-                color: SisLiminarTheme.sidebarActive
-                    .withValues(alpha: ativo ? 0.95 : 0.35),
-                width: ativo ? (compacto ? 2 : 2.5) : 1,
+              SizedBox(height: compacto ? 2 : 4),
+              Text(
+                '$nTotal',
+                style: (compacto
+                        ? theme.textTheme.titleLarge
+                        : theme.textTheme.headlineMedium)
+                    ?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: SisLiminarTheme.sidebarActive,
+                  letterSpacing: -0.5,
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Total no recorte',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: compacto ? 11.5 : null,
-                      ),
-                    ),
-                    SizedBox(width: compacto ? 4 : 6),
-                    SisLiminarAjudaCampo(
-                      titulo: 'Indicadores estratégicos',
-                      texto:
-                          'Contagens e percentuais usam o mesmo recorte da tabela abaixo: demais filtros avançados '
-                          'e, para perfil restrito, só processos em que você atua (assessor, responsável ou pasta). '
-                          'Toque em um indicador de situação para filtrar a lista; toque de novo no mesmo indicador '
-                          'ou em «Total no recorte» para ver todas. O status é calculado na data atual, como na coluna «Status».',
-                      size: compacto ? 14 : 16,
-                    ),
-                  ],
-                ),
-                SizedBox(height: compacto ? 2 : 4),
-                Text(
-                  '$nTotal',
-                  style: (compacto
-                          ? theme.textTheme.titleLarge
-                          : theme.textTheme.headlineMedium)
-                      ?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    color: SisLiminarTheme.sidebarActive,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       );
@@ -421,8 +460,8 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
         ? 'Soma do valor da causa de todas as liminares deste recorte (mesmos filtros dos indicadores, '
             'sem filtro por situação na lista). Toque num indicador de situação para ver só o total daquele grupo.'
         : 'Soma do valor da causa apenas das liminares na(s) situação(ões) selecionada(s) nos indicadores — '
-            'o mesmo critério aplicado à tabela abaixo. Toque em «Total no recorte» ou de novo no mesmo indicador '
-            'para voltar ao valor de todo o recorte.';
+            'o mesmo critério aplicado à tabela abaixo. Toque de novo no mesmo indicador de situação para limpar o filtro '
+            'e voltar ao valor de todo o recorte.';
 
     Widget cartaoValorCausaRecorte({required bool compacto}) {
       return Container(
@@ -501,10 +540,10 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       ),
       child: LayoutBuilder(
         builder: (context, c) {
-          final estreito = c.maxWidth < 560;
+          final usarKpiEmpilhado = c.maxWidth < 1040;
           final compacto = c.maxWidth < 900;
 
-          /// Faixa horizontal: status + valor no mesmo alinhamento; em telas estreitas quebra em [Wrap].
+          /// Faixa horizontal (scroll) só em painéis muito largos; caso contrário [Wrap] em duas+ linhas.
           Widget faixaStatusEVAlor({required bool usarScrollHorizontal}) {
             final statusEwValor = [
               for (final s in ordemStatus) cartaoStatus(s, compacto: compacto),
@@ -554,17 +593,30 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Indicadores do recorte',
-                  style: (compacto
-                          ? theme.textTheme.labelLarge
-                          : theme.textTheme.titleSmall)
-                      ?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Indicadores do recorte',
+                        style: (compacto
+                                ? theme.textTheme.labelLarge
+                                : theme.textTheme.titleSmall)
+                            ?.copyWith(
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    if (onCopiarJson != null)
+                      IconButton(
+                        tooltip: 'Copiar indicadores (JSON)',
+                        icon: const Icon(Icons.copy_all_outlined, size: 22),
+                        onPressed: onCopiarJson,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
                 ),
                 SizedBox(height: compacto ? 6 : 10),
-                if (estreito) ...[
+                if (usarKpiEmpilhado) ...[
                   cartaoTotal(compacto: compacto),
                   SizedBox(height: compacto ? 6 : 10),
                   faixaStatusEVAlor(usarScrollHorizontal: false),
@@ -974,7 +1026,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       await widget.repo.excluirLiminar(l.id);
       if (!mounted) return;
       final restante =
-          widget.repo.getLiminares(_filtro(const <LiminarSetor>[]));
+          widget.repo.getLiminares(_filtro(_setoresListaSnapshot));
       if (restante.items.isEmpty && _page > 0) {
         setState(() => _page--);
       } else {
@@ -998,7 +1050,9 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
       usuarioLogado: widget.usuarioLogado,
       onCadastrado: () {
         if (!mounted) return;
-        setState(() {});
+        setState(() {
+          _resultadosListaAtivos = true;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Liminar cadastrada com sucesso.')),
         );
@@ -1402,7 +1456,7 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
           for (final u in usuariosList)
             if ((u.id ?? '').trim().isNotEmpty) (u.id!).trim(): u.nome.trim(),
         };
-        final res = widget.repo.getLiminares(_filtro(setoresList));
+        final listagemAtiva = _resultadosListaAtivos;
         final restringe = widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
             temAux;
@@ -1410,22 +1464,6 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 widget.acessoPastas!.pastasVinculoForcado.isNotEmpty
             ? widget.acessoPastas!.pastasVinculoForcado
             : null;
-        final filtroSemPagina = _filtroDto(
-          page: 0,
-          pageSize: 2000000000,
-          setoresTitulosPastas: setoresList,
-        );
-        final todosFiltrados =
-            filtrarEOrdenarLiminares(widget.repo.all, filtroSemPagina);
-        final todosFiltradosKpi = filtrarEOrdenarLiminares(
-          widget.repo.all,
-          _filtroDto(
-            page: 0,
-            pageSize: 2000000000,
-            setoresTitulosPastas: setoresList,
-            ignorarFiltroStatusParaKpi: true,
-          ),
-        );
         bool liminarNoRecortePerfil(Liminar l) =>
             liminarVisivelParaPerfilOperador(
               perfil: widget.perfilSisLiminar,
@@ -1435,17 +1473,64 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
               pastasPermitidasOverride: pastasOv,
               usuario: widget.usuarioLogado,
             );
-        final itemsMostrados = restringe
-            ? res.items.where(liminarNoRecortePerfil).toList()
-            : res.items;
-        final visiveisRecorte = restringe && temAux
-            ? todosFiltrados.where(liminarNoRecortePerfil).toList()
-            : todosFiltrados;
-        final visiveisRecorteKpi = restringe && temAux
-            ? todosFiltradosKpi.where(liminarNoRecortePerfil).toList()
-            : todosFiltradosKpi;
-        final somaValorCausaRecorte =
-            visiveisRecorte.fold<double>(0, (s, l) => s + (l.valorCausa ?? 0));
+
+        final visiveisSoloPerfil = restringe && temAux
+            ? widget.repo.all.where(liminarNoRecortePerfil).toList()
+            : List<Liminar>.from(widget.repo.all);
+
+        late final PaginatedResult<Liminar> res;
+        late final List<Liminar> todosFiltrados;
+        late final List<Liminar> todosFiltradosKpi;
+        late final List<Liminar> visiveisRecorte;
+        late final double somaValorCausaRecorte;
+
+        if (!listagemAtiva) {
+          res = PaginatedResult<Liminar>(
+            items: const [],
+            total: 0,
+            page: 0,
+            pageSize: _pageSize,
+          );
+          todosFiltrados = const [];
+          todosFiltradosKpi = const [];
+          visiveisRecorte = const [];
+          somaValorCausaRecorte = 0;
+        } else {
+          res = widget.repo.getLiminares(_filtro(setoresList));
+          final filtroSemPagina = _filtroDto(
+            page: 0,
+            pageSize: 2000000000,
+            setoresTitulosPastas: setoresList,
+          );
+          todosFiltrados =
+              filtrarEOrdenarLiminares(widget.repo.all, filtroSemPagina);
+          todosFiltradosKpi = filtrarEOrdenarLiminares(
+            widget.repo.all,
+            _filtroDto(
+              page: 0,
+              pageSize: 2000000000,
+              setoresTitulosPastas: setoresList,
+              ignorarFiltroStatusParaKpi: true,
+            ),
+          );
+          visiveisRecorte = restringe && temAux
+              ? todosFiltrados.where(liminarNoRecortePerfil).toList()
+              : todosFiltrados;
+          somaValorCausaRecorte = visiveisRecorte.fold<double>(
+              0, (s, l) => s + (l.valorCausa ?? 0));
+        }
+
+        final visiveisRecorteKpi = !listagemAtiva
+            ? visiveisSoloPerfil
+            : (restringe && temAux
+                ? todosFiltradosKpi.where(liminarNoRecortePerfil).toList()
+                : todosFiltradosKpi);
+
+        final itemsMostrados = listagemAtiva
+            ? (restringe
+                ? res.items.where(liminarNoRecortePerfil).toList()
+                : res.items)
+            : const <Liminar>[];
         if (widget.usuarioLogado?.isAdministrador != true &&
             !perfilVeLiminarIntegral(widget.perfilSisLiminar) &&
             snapAux.connectionState != ConnectionState.done) {
@@ -1462,30 +1547,52 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                     child: _kpiRecorteEstrategico(
                       theme,
                       visiveisRecorteKpi,
                       agora,
+                      onCopiarJson: () async {
+                        final escopo = listagemAtiva
+                            ? 'lista_com_filtros_avancados'
+                            : 'somente_visibilidade_perfil';
+                        final json = _jsonIndicadoresRecorte(
+                          visiveisRecorteKpi,
+                          agora,
+                          escopoIndicadores: escopo,
+                        );
+                        await Clipboard.setData(ClipboardData(text: json));
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Indicadores copiados (JSON).',
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Material(
-                      color: Colors.white,
-                      elevation: 0,
-                      shadowColor: Colors.black26,
-                      shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(SisLiminarTheme.radiusMd),
-                        side: BorderSide(
-                          color: theme.colorScheme.outlineVariant
-                              .withValues(alpha: 0.5),
+                  Flexible(
+                    flex: 1,
+                    fit: FlexFit.loose,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Material(
+                        color: Colors.white,
+                        elevation: 0,
+                        shadowColor: Colors.black26,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(SisLiminarTheme.radiusMd),
+                          side: BorderSide(
+                            color: theme.colorScheme.outlineVariant
+                                .withValues(alpha: 0.5),
+                          ),
                         ),
-                      ),
-                      child: ExpansionTile(
+                        child: ExpansionTile(
                         tilePadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
+                            horizontal: 16, vertical: 12),
                         title: Row(
                           children: [
                             const Icon(
@@ -1505,21 +1612,20 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                             const SisLiminarAjudaCampo(
                               titulo: 'Filtros avançados',
                               texto:
-                                  'Restringem a tabela por processo judicial, processo inicial (quando cadastrado), '
-                                  'patrono, tipo de pedido («O que se pede» nos mesmos moldes dos chips), '
-                                  'paciente, itens, pasta (menu e texto), assessor e responsável, comarca, '
-                                  'vara e prioridades. Para filtrar por situação (status), use os indicadores '
-                                  'em «Indicadores do recorte» acima. '
-                                  'Todos os critérios se aculumam (E lógico). A pesquisa ampla varre ainda CNJ, '
-                                  'SES-PRO, especialidade e textos gerais, mais processo inicial, patrono e categorias inferidas.',
+                                  'A lista não carrega sozinha ao abrir a página: use «Listar com filtros atuais» abaixo '
+                                  'ou toque num indicador de situação em «Indicadores do recorte». Os campos restringem '
+                                  'processo judicial, processo inicial (quando cadastrado), patrono, tipo de pedido '
+                                  '(«O que se pede» nos mesmos moldes dos chips), paciente, itens, pasta (menu e texto), '
+                                  'assessor e responsável, comarca, vara e prioridades. Para filtrar por situação (status), '
+                                  'use os indicadores acima. Todos os critérios se acumulam (E lógico). A pesquisa ampla '
+                                  'varre ainda CNJ, SES-PRO, especialidade e textos gerais, mais processo inicial, patrono '
+                                  'e categorias inferidas.',
                             ),
                           ],
                         ),
                         children: [
                           LayoutBuilder(
                             builder: (ctx, _) {
-                              final filtrosEmPainelScroll =
-                                  MediaQuery.sizeOf(ctx).width < 900;
                               final painelCampos = Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -2009,27 +2115,73 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                   ],
                                 ),
                               );
-                              if (!filtrosEmPainelScroll) return painelCampos;
                               final alturaPainel =
                                   MediaQuery.sizeOf(ctx).height;
+                              final maxH = (alturaPainel * 0.42)
+                                  .clamp(220.0, 520.0);
                               return ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight:
-                                      (alturaPainel * 0.42).clamp(220.0, 520.0),
-                                ),
+                                constraints: BoxConstraints(maxHeight: maxH),
                                 child: SingleChildScrollView(
                                   child: painelCampos,
                                 ),
                               );
                             },
                           ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton.icon(
+                                onPressed: _ativarListagemComFiltrosAtuais,
+                                icon: const Icon(Icons.search_rounded),
+                                label: const Text('Listar com filtros atuais'),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
+                    ),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: itemsMostrados.isEmpty
+                    child: !listagemAtiva
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.filter_alt_outlined,
+                                    size: 56,
+                                    color: Colors.grey.shade400,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'Lista ainda não carregada',
+                                    style:
+                                        theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.grey.shade800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Use «Listar com filtros atuais» nos filtros avançados ou toque num indicador '
+                                    'de situação (um por vez) para carregar a lista. Se limpar o indicador de situação '
+                                    '(toque de novo no mesmo), a tabela esvazia até um novo pedido.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : itemsMostrados.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(32),
@@ -2391,9 +2543,12 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                   ),
                                                   const SizedBox(height: 6),
                                                   Text(
-                                                    visiveisRecorte.isEmpty
-                                                        ? 'Nenhum registro no recorte.'
-                                                        : '${visiveisRecorte.length} liminar(es) · Total valor da causa: ${_moeda.format(somaValorCausaRecorte)}',
+                                                    !listagemAtiva
+                                                        ? 'Carregue a lista para ver o resumo do recorte filtrado.'
+                                                        : visiveisRecorte
+                                                                .isEmpty
+                                                            ? 'Nenhum registro no recorte.'
+                                                            : '${visiveisRecorte.length} liminar(es) · Total valor da causa: ${_moeda.format(somaValorCausaRecorte)}',
                                                     style: TextStyle(
                                                       fontWeight:
                                                           FontWeight.w700,
@@ -2685,10 +2840,13 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                                                 ),
                                                 DataCell(
                                                   Text(
-                                                    visiveisRecorte.isEmpty
-                                                        ? '—'
-                                                        : '${visiveisRecorte.length} liminar(es)\n'
-                                                            'Valor causa: ${_moeda.format(somaValorCausaRecorte)}',
+                                                    !listagemAtiva
+                                                        ? 'Carregue a lista para ver o resumo filtrado.'
+                                                        : visiveisRecorte
+                                                                .isEmpty
+                                                            ? '—'
+                                                            : '${visiveisRecorte.length} liminar(es)\n'
+                                                                'Valor causa: ${_moeda.format(somaValorCausaRecorte)}',
                                                     style: const TextStyle(
                                                       fontWeight:
                                                           FontWeight.w800,
@@ -2723,6 +2881,14 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                         children: [
                           Builder(
                             builder: (context) {
+                              if (!listagemAtiva) {
+                                return Text(
+                                  'Lista ainda não carregada · Use filtros e «Listar com filtros atuais» ou um indicador de situação.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              }
                               final total = res.total;
                               final totalPaginas = total <= 0
                                   ? 1
@@ -2745,13 +2911,14 @@ class _SisLiminarListaPageState extends State<SisLiminarListaPage> {
                           ),
                           const Spacer(),
                           TextButton(
-                            onPressed: _page > 0
+                            onPressed: listagemAtiva && _page > 0
                                 ? () => setState(() => _page--)
                                 : null,
                             child: const Text('Anterior'),
                           ),
                           TextButton(
-                            onPressed: (_page + 1) * _pageSize < res.total
+                            onPressed: listagemAtiva &&
+                                    (_page + 1) * _pageSize < res.total
                                 ? () => setState(() => _page++)
                                 : null,
                             child: const Text('Próxima'),

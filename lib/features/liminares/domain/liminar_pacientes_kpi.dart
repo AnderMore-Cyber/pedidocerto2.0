@@ -91,6 +91,19 @@ class LiminarPacientesKpiResumo {
       cadastroIncompleto: inc,
     );
   }
+
+  /// JSON para integração / cópia na UI (apenas tipos serializáveis).
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'total': total,
+        'masculino': masculino,
+        'feminino': feminino,
+        'sexo_nao_informado': sexoNaoInformado,
+        'crianca': crianca,
+        'adolescente': adolescente,
+        'adulto': adulto,
+        'idoso': idoso,
+        'cadastro_incompleto_sem_dn_faixa': cadastroIncompleto,
+      };
 }
 
 enum _KpiFaixaInterna { crianca, adolescente, adulto, idoso, incompleto }

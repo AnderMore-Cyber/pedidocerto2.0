@@ -54,9 +54,20 @@ class _SisLiminarTramitesPastasPanelState
   final Map<int, bool> _envioTodoSetor = {};
   final Map<int, Set<String>> _envioRespSelecionados = {};
 
+  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})>?
+      _futureSetoresUsuarios;
+
+  Future<({List<LiminarSetor> setores, List<UsuarioModel> usuarios})>
+      _fetchSetoresUsuarios() async {
+    final setores = await widget.repo.listarSetoresLiminar();
+    final usuarios = await UsuarioRepository().getUsuarios();
+    return (setores: setores, usuarios: usuarios);
+  }
+
   @override
   void initState() {
     super.initState();
+    _futureSetoresUsuarios = _fetchSetoresUsuarios();
     _ensureControllers(widget.liminar);
     _aplicarEpoch(widget.liminar, forcar: true);
   }
@@ -64,6 +75,10 @@ class _SisLiminarTramitesPastasPanelState
   @override
   void didUpdateWidget(covariant SisLiminarTramitesPastasPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.repo != widget.repo ||
+        oldWidget.liminar.id != widget.liminar.id) {
+      _futureSetoresUsuarios = _fetchSetoresUsuarios();
+    }
     if (oldWidget.liminar.id != widget.liminar.id) {
       _disposeControllers();
       _epochMem.clear();
@@ -245,11 +260,7 @@ class _SisLiminarTramitesPastasPanelState
             List<LiminarSetor> setores,
             List<UsuarioModel> usuarios,
           })>(
-        future: () async {
-          final setores = await widget.repo.listarSetoresLiminar();
-          final usuarios = await UsuarioRepository().getUsuarios();
-          return (setores: setores, usuarios: usuarios);
-        }(),
+        future: _futureSetoresUsuarios,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());

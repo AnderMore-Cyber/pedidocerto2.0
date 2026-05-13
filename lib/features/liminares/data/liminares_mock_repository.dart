@@ -7,6 +7,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_pacientes_kpi.dart';
 import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_historico_detalhes.dart';
@@ -24,6 +25,7 @@ import '../domain/liminar_rules.dart';
 import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminares_repository.dart';
 import 'tjmt_comarcas_varas_seed.dart';
+import '../utils/liminar_paciente_busca_nome.dart';
 
 /// Repositório em memória (fallback local ou desenvolvimento sem tabela).
 class LiminaresMockRepository implements LiminaresRepository {
@@ -245,13 +247,14 @@ class LiminaresMockRepository implements LiminaresRepository {
 
   @override
   Future<List<LiminarPaciente>> buscarPacientesLiminar(String consulta, {int limit = 30}) async {
-    final q = consulta.trim().toLowerCase();
-    if (q.isEmpty) return [];
+    final bruto = consulta.trim();
+    if (bruto.isEmpty) return [];
     final digits = cpfApenasDigitos(consulta);
     final out = <LiminarPaciente>[];
+    final nomeTokens = liminarPacienteNomeTokensAND(consulta);
     for (final p in _pacientes) {
       if (out.length >= limit) break;
-      final okNome = p.nomeCompleto.toLowerCase().contains(q);
+      final okNome = liminarPacienteNomePassaTokensAND(p.nomeCompleto, nomeTokens);
       final okCpf = digits.length >= 3 &&
           p.cpfDigitos != null &&
           p.cpfDigitos!.contains(digits);
@@ -294,6 +297,14 @@ class LiminaresMockRepository implements LiminaresRepository {
     }
     final full = List<LiminarPaciente>.from(_pacientes);
     return full;
+  }
+
+  @override
+  Future<LiminarPacientesKpiResumo> carregarResumoKpiPacientesLiminar(
+    String? filtroBusca,
+  ) async {
+    final u = await carregarUniversoPacientesLiminar(filtroBusca);
+    return LiminarPacientesKpiResumo.calcular(u);
   }
 
   @override

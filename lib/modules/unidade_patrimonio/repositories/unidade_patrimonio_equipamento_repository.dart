@@ -22,15 +22,17 @@ class UnidadePatrimonioEquipamentoRepository {
   /// Lista consolidada (todos os registros de patrimônio importados/manuais).
   /// Total de registros (para KPI do dashboard).
   Future<int> getCount() async {
-    final res = await _supabase.from(_table).select('id');
-    return (res as List).length;
+    return await _supabase.from(_table).count();
   }
 
   /// Itens vinculados a um galpão CELAD (`galpao_id` preenchido).
   Future<int> countComGalpao() async {
-    final res =
-        await _supabase.from(_table).select('id').not('galpao_id', 'is', null);
-    return (res as List).length;
+    final res = await _supabase
+        .from(_table)
+        .select('id')
+        .not('galpao_id', 'is', null)
+        .count(CountOption.exact);
+    return res.count;
   }
 
   /// Patrimônio com **destino (CNES)** definido e diferente do CNES da unidade atual

@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../modules/usuarios/models/usuario_model.dart';
@@ -9,9 +11,9 @@ import '../../data/liminares_repository.dart';
 import '../../data/sis_liminar_acesso_efetivo.dart';
 import '../../domain/liminar_assessoramento_kpis.dart';
 import '../../domain/liminar_assessoramento_pastas.dart';
-import '../../domain/liminar_dashboard_metrics.dart';
 import '../../domain/liminar_dashboard_strategic.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/sis_liminar_dashboard_kpis_dto.dart';
 import '../../domain/sis_liminar_simulacao_perfil.dart';
 import '../sis_liminar_theme.dart';
 
@@ -72,11 +74,16 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
     final padH = screenW < 600 ? 14.0 : 22.0;
     final agora = DateTime.now();
     final todosRepo = widget.repo.all;
-    final todosAno =
-        filtrarAnoCompetenciaChegada(todosRepo, _anoCompetenciaChegada);
+    final kpiDto = SisLiminarDashboardKpisDto.compute(
+      todosRepo: todosRepo,
+      anoCompetencia: _anoCompetenciaChegada,
+      agora: agora,
+    );
+    final todosAno = kpiDto.liminaresNoRecorte;
+    final strategic = kpiDto.strategic;
+    final mPainel = kpiDto.metrics;
+    final anosDisponiveis = kpiDto.anosDisponiveis;
 
-    final strategic = computeStrategicSnapshot(todosAno, agora);
-    final mPainel = computeDashboardMetrics(todosAno, agora);
     final seriePts = computeSerieTemporalDashboardMes(
       items: todosAno,
       ano: _mesLinhaTempo.year,
@@ -129,14 +136,9 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
             .where((k) => vinculoPastas.contains(k.pasta.numero))
             .toList();
 
-    final anosDisponiveis = <int>{
-      for (final l in todosRepo) l.dataRecebimento.year,
-    }.toList()
-      ..sort();
-
-    final total = todosAno.length;
-    final cumpridas = mPainel.porStatus[StatusLiminar.cumprida] ?? 0;
-    final atrasadas = mPainel.emAtraso;
+    final total = kpiDto.totalNoRecorte;
+    final cumpridas = kpiDto.cumpridas;
+    final atrasadas = kpiDto.atrasadas;
     final emCump = strategic.emCumprimento;
 
     final pct = NumberFormat('#0.0', 'pt_BR');
@@ -159,6 +161,17 @@ class _SisLiminarDashboardPageState extends State<SisLiminarDashboardPage> {
                   anosDisponiveis: anosDisponiveis,
                   anoSelecionado: _anoCompetenciaChegada,
                   onAno: (a) => setState(() => _anoCompetenciaChegada = a),
+                  onCopiarJsonKpis: () async {
+                    final json = const JsonEncoder.withIndent('  ')
+                        .convert(kpiDto.toJson());
+                    await Clipboard.setData(ClipboardData(text: json));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('KPIs do dashboard copiados (JSON).'),
+                      ),
+                    );
+                  },
                 ),
                 if (widget.usuarioLogado?.sisLiminarAltaGestaoModulo == true ||
                     widget.acesso.simulacaoAtiva ==
@@ -360,6 +373,7 @@ Widget _cabecalhoVisaoGeral(
   required List<int> anosDisponiveis,
   required int? anoSelecionado,
   required ValueChanged<int?> onAno,
+  VoidCallback? onCopiarJsonKpis,
 }) {
   final theme = Theme.of(context);
   final dfData = DateFormat("EEEE, d 'de' MMMM 'de' yyyy", 'pt_BR');
@@ -403,6 +417,17 @@ Widget _cabecalhoVisaoGeral(
           ],
           onChanged: onAno,
         ),
+        if (onCopiarJsonKpis != null) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: onCopiarJsonKpis,
+              icon: const Icon(Icons.copy_all_outlined, size: 20),
+              label: const Text('Copiar KPIs (JSON)'),
+            ),
+          ),
+        ],
       ] else
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,6 +470,12 @@ Widget _cabecalhoVisaoGeral(
                 onChanged: onAno,
               ),
             ),
+            if (onCopiarJsonKpis != null)
+              IconButton(
+                tooltip: 'Copiar KPIs do dashboard (JSON)',
+                onPressed: onCopiarJsonKpis,
+                icon: const Icon(Icons.copy_all_outlined),
+              ),
           ],
         ),
     ],

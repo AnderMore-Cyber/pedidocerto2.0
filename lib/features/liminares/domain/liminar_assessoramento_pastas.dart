@@ -138,10 +138,44 @@ class LiminarPastasCatalog {
 
   static List<LiminarPastaExtra> _extras = [];
 
+  /// Sobrescreve título/sigla exibidos das pastas 1–5 (preferência local).
+  static final Map<int, LiminarPastaExtra> _padraoOverridePorNumero = {};
+
   static List<LiminarPastaExtra> get extras => List.unmodifiable(_extras);
 
   static void setExtras(List<LiminarPastaExtra> list) {
     _extras = [...list]..sort((a, b) => a.numero.compareTo(b.numero));
+  }
+
+  /// Apenas números 1–5 com [LiminarPastaExtra.titulo] não vazio.
+  static void setPadraoOverrides(List<LiminarPastaExtra> list) {
+    _padraoOverridePorNumero
+      ..clear()
+      ..addEntries(
+        [
+          for (final e in list)
+            if (e.numero >= 1 &&
+                e.numero <= 5 &&
+                e.titulo.trim().isNotEmpty)
+              MapEntry(
+                e.numero,
+                LiminarPastaExtra(
+                  numero: e.numero,
+                  titulo: e.titulo.trim(),
+                  sigla: e.sigla.trim(),
+                ),
+              ),
+        ],
+      );
+  }
+
+  static LiminarPastaExtra? padraoOverride(int numero) =>
+      _padraoOverridePorNumero[numero];
+
+  static List<LiminarPastaExtra> get padraoOverridesOrdenadas {
+    final out = _padraoOverridePorNumero.values.toList()
+      ..sort((a, b) => a.numero.compareTo(b.numero));
+    return List.unmodifiable(out);
   }
 
   /// Próximo número livre a partir de 6.
@@ -203,10 +237,17 @@ class PastaAssessoramentoRef {
         _builtin = builtin;
 
   factory PastaAssessoramentoRef.fromEnum(PastaAssessoramento p) {
+    final o = LiminarPastasCatalog.padraoOverride(p.numero);
+    final tit = (o != null && o.titulo.trim().isNotEmpty)
+        ? o.titulo.trim()
+        : p.tituloAmigavel;
+    final sig = (o != null && o.sigla.trim().isNotEmpty)
+        ? o.sigla.trim()
+        : p.setorResponsavelEncaminhamento;
     return PastaAssessoramentoRef._(
       numero: p.numero,
-      tituloAmigavel: p.tituloAmigavel,
-      setorResponsavelEncaminhamento: p.setorResponsavelEncaminhamento,
+      tituloAmigavel: tit,
+      setorResponsavelEncaminhamento: sig,
       builtin: p,
     );
   }
@@ -612,6 +653,58 @@ Set<PastaAssessoramentoRef> pastasAssessoramentoParaLiminar(Liminar l) {
   if (out.isNotEmpty) return out;
   _adicionarPorComponenteGravado(l.componente, out);
   return out;
+}
+
+/// Pastas adicionais (≥ 6) vindas das preferências locais fundidas com números
+/// já usados em liminares carregadas (fluxo ou competência), para o catálogo
+/// reconhecer tudo o que existe na base em memória.
+List<LiminarPastaExtra> mergePastasExtrasComUsoNasLiminares(
+  List<LiminarPastaExtra> preferencias,
+  Iterable<Liminar> liminares,
+) {
+  final byNum = <int, LiminarPastaExtra>{};
+  for (final l in liminares) {
+    final ns = <int>{
+      ...numerosPastasCitadasLiminar(l),
+      for (final p in pastasAssessoramentoParaLiminar(l)) p.numero,
+    };
+    for (final n in ns) {
+      if (n < 6) continue;
+      byNum.putIfAbsent(
+        n,
+        () => LiminarPastaExtra(numero: n, titulo: 'Pasta $n', sigla: ''),
+      );
+    }
+  }
+  for (final e in preferencias) {
+    if (e.numero >= 6) {
+      byNum[e.numero] = e;
+    }
+  }
+  final out = byNum.values.toList()
+    ..sort((a, b) => a.numero.compareTo(b.numero));
+  return out;
+}
+
+/// Liminar «usa» a pasta se ela aparece no fluxo persistido ou na competência derivada.
+bool liminarRegistraUsoDaPastaNumero(Liminar liminar, int pastaNumero) {
+  if (pastaNumero < 1) return false;
+  if (numerosPastasCitadasLiminar(liminar).contains(pastaNumero)) {
+    return true;
+  }
+  return pastasAssessoramentoParaLiminar(liminar)
+      .any((p) => p.numero == pastaNumero);
+}
+
+int contarLiminaresQueRegistramPastaNumero(
+  Iterable<Liminar> liminares,
+  int pastaNumero,
+) {
+  var c = 0;
+  for (final l in liminares) {
+    if (liminarRegistraUsoDaPastaNumero(l, pastaNumero)) c++;
+  }
+  return c;
 }
 
 /// Cor ARGB para faixa do histórico/PDF por pasta.

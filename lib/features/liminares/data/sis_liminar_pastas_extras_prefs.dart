@@ -42,4 +42,22 @@ class SisLiminarPastasExtrasPrefs {
     );
     LiminarPastasCatalog.setExtras(ok);
   }
+
+  /// Mesmas pastas (número + título + sigla), ordem irrelevante.
+  static bool listasEquivalentes(
+    List<LiminarPastaExtra> a,
+    List<LiminarPastaExtra> b,
+  ) {
+    if (a.length != b.length) return false;
+    final ma = {for (final e in a) e.numero: e};
+    final mb = {for (final e in b) e.numero: e};
+    if (ma.length != mb.length) return false;
+    for (final n in ma.keys) {
+      final x = ma[n]!;
+      final y = mb[n];
+      if (y == null) return false;
+      if (x.titulo != y.titulo || x.sigla != y.sigla) return false;
+    }
+    return true;
+  }
 }

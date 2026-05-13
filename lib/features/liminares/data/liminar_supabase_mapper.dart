@@ -638,6 +638,18 @@ DateTime? _parseDateOnly(dynamic v) {
   return DateTime.utc(p.year, p.month, p.day);
 }
 
+/// Linha mínima para KPI (sexo / DN / faixa) — reduz payload quando não se precisa do cadastro completo.
+LiminarPaciente liminarPacienteKpiLeanFromSupabaseRow(Map<String, dynamic> row) {
+  return LiminarPaciente(
+    id: row['id']?.toString() ?? '',
+    nomeCompleto: '',
+    sexo: row['sexo']?.toString() ?? '',
+    dataNascimento: _parseDateOnly(row['data_nascimento']),
+    faixaEtariaCadastroSemDn:
+        FaixaEtariaLiminar.fromDb(row['faixa_etaria_cadastro']?.toString()),
+  );
+}
+
 LiminarPaciente liminarPacienteFromSupabaseRow(Map<String, dynamic> row) {
   var cpfD = row['cpf_digitos']?.toString();
   var cnsD = row['cns_digitos']?.toString();

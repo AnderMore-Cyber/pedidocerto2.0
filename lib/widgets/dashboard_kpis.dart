@@ -10,8 +10,6 @@ class DashboardKpis extends StatelessWidget {
     super.key,
     required this.totalUnidades,
     required this.totalUsuarios,
-    this.onlineCount,
-    this.onlineTopNomes,
     this.totalPatrimonio = 0,
     this.totalPatrimonioEmGalpoes = 0,
     this.totalPatrimonioTransferencia = 0,
@@ -28,8 +26,6 @@ class DashboardKpis extends StatelessWidget {
 
   final int totalUnidades;
   final int totalUsuarios;
-  final int? onlineCount;
-  final List<String>? onlineTopNomes;
   /// Itens em patrimônio (importação consolidada + manuais por unidade).
   final int totalPatrimonio;
   /// Subconjunto em galpão CELAD (`galpao_id` preenchido).
@@ -132,21 +128,6 @@ class DashboardKpis extends StatelessWidget {
                     icon: Icons.people,
                     color: PedidoCertoTheme.tealAccent,
                     onTap: onKpiTap != null ? () => onKpiTap!('usuarios') : null,
-                  ),
-                  _KpiCard(
-                    title: 'Online agora',
-                    value: onlineCount != null ? n(onlineCount!) : '—',
-                    subtitle: onlineCount != null
-                        ? '${p(onlineCount!, totalUsuarios)} da base'
-                        : 'sincronizando',
-                    detail: onlineCount != null ? 'atualização contínua' : null,
-                    icon: Icons.wifi,
-                    color: PedidoCertoTheme.successGreen,
-                    isPlaceholder: onlineCount == null,
-                    hoverMessage: (onlineTopNomes != null && onlineTopNomes!.isNotEmpty)
-                        ? 'Online (top 10):\n${onlineTopNomes!.take(10).map((n) => '• $n').join('\n')}'
-                        : null,
-                    onTap: onKpiTap != null ? () => onKpiTap!('usuarios-online') : null,
                   ),
                   _KpiCard(
                     title: 'Patrimônio',
@@ -255,8 +236,6 @@ class _KpiCard extends StatefulWidget {
     required this.icon,
     required this.color,
     this.detail,
-    this.hoverMessage,
-    this.isPlaceholder = false,
     this.onTap,
   });
 
@@ -266,8 +245,6 @@ class _KpiCard extends StatefulWidget {
   final IconData icon;
   final Color color;
   final String? detail;
-  final String? hoverMessage;
-  final bool isPlaceholder;
   final VoidCallback? onTap;
 
   @override
@@ -321,36 +298,20 @@ class _KpiCardState extends State<_KpiCard> {
                   children: [
                     Row(
                       children: [
-                        if (widget.isPlaceholder)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: PedidoCertoTheme.labelGray.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'Em breve',
-                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: PedidoCertoTheme.labelGray,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                            ),
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: widget.color.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              widget.subtitle,
-                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: widget.color.withValues(alpha: 0.95),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: widget.color.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(8),
                           ),
+                          child: Text(
+                            widget.subtitle,
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: widget.color.withValues(alpha: 0.95),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -362,9 +323,7 @@ class _KpiCardState extends State<_KpiCard> {
                           widget.value,
                           style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
-                                color: widget.isPlaceholder
-                                    ? PedidoCertoTheme.labelGray.withValues(alpha: 0.8)
-                                    : const Color(0xFF111827),
+                                color: const Color(0xFF111827),
                                 fontSize: valueFontSize,
                               ),
                         ),
@@ -402,7 +361,7 @@ class _KpiCardState extends State<_KpiCard> {
     );
 
     if (widget.onTap != null) {
-      final clickableCard = MouseRegion(
+      return MouseRegion(
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
         cursor: SystemMouseCursors.click,
@@ -415,15 +374,6 @@ class _KpiCardState extends State<_KpiCard> {
           ),
         ),
       );
-      if (widget.hoverMessage != null && widget.hoverMessage!.trim().isNotEmpty) {
-        return Tooltip(
-          message: widget.hoverMessage!,
-          waitDuration: const Duration(milliseconds: 300),
-          showDuration: const Duration(seconds: 6),
-          child: clickableCard,
-        );
-      }
-      return clickableCard;
     }
     return card;
   }

@@ -67,12 +67,6 @@ class AreaAdministradoresScreen extends StatelessWidget {
       icon: Icons.business_center_outlined,
     ),
     _AdminTileData(
-      id: 'logs',
-      titulo: 'Trilha de auditoria',
-      subtitulo: 'Registros de alterações no sistema',
-      icon: Icons.history,
-    ),
-    _AdminTileData(
       id: 'cnes-xlsx',
       titulo: 'Atualização dados do CNES em XLSX',
       subtitulo: 'Enviar arquivo .XLSX para sobrescrever tabelas CNES no banco',
