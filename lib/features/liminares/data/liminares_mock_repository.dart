@@ -1146,14 +1146,39 @@ class LiminaresMockRepository implements LiminaresRepository {
     if (_cacheComarcasTjmt!.any((c) => c.codigo == codigo && c.id != id)) {
       throw StateError('Código $codigo já usado por outra comarca (mock).');
     }
+    final prev = _cacheComarcasTjmt![i];
     final atualizado = LiminarComarcaTjmt(
       id: id,
       codigo: codigo,
       nome: nome.trim(),
       categoria: categoria,
+      latitude: prev.latitude,
+      longitude: prev.longitude,
     );
     _cacheComarcasTjmt![i] = atualizado;
     _cacheComarcasTjmt!.sort((a, b) => a.codigo.compareTo(b.codigo));
+    return atualizado;
+  }
+
+  @override
+  Future<LiminarComarcaTjmt> atualizarCoordenadasComarcaTjmt({
+    required String id,
+    double? latitude,
+    double? longitude,
+  }) async {
+    await listarComarcasTjMt();
+    final i = _cacheComarcasTjmt!.indexWhere((c) => c.id == id);
+    if (i < 0) throw StateError('Comarca não encontrada (mock).');
+    final prev = _cacheComarcasTjmt![i];
+    final atualizado = LiminarComarcaTjmt(
+      id: prev.id,
+      codigo: prev.codigo,
+      nome: prev.nome,
+      categoria: prev.categoria,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    _cacheComarcasTjmt![i] = atualizado;
     return atualizado;
   }
 
@@ -1175,6 +1200,8 @@ class LiminaresMockRepository implements LiminaresRepository {
     String? email,
     String? horarioFuncionamento,
     bool ehPlantao = false,
+    double? latitude,
+    double? longitude,
   }) async {
     final com = _comarcaMockPorId(comarcaId);
     if (com == null) {
@@ -1197,6 +1224,8 @@ class LiminaresMockRepository implements LiminaresRepository {
       email: _nullIfEmpty(email),
       horarioFuncionamento: _nullIfEmpty(horarioFuncionamento),
       ehPlantao: ehPlantao,
+      latitude: latitude,
+      longitude: longitude,
     );
     lista.add(v);
     lista.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));

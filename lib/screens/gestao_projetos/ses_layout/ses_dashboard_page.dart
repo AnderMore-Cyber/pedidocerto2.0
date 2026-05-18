@@ -107,11 +107,11 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     return all
         .where(
           (p) => projetoVisivelParaUsuarioSes(
-                projeto: p,
-                usuarioId: uid,
-                membroAltaGestao: _membroAltaGestao,
-                idsProjetosComVinculo: _idsProjetosVinculoUsuario,
-              ),
+            projeto: p,
+            usuarioId: uid,
+            membroAltaGestao: _membroAltaGestao,
+            idsProjetosComVinculo: _idsProjetosVinculoUsuario,
+          ),
         )
         .toList();
   }
@@ -157,9 +157,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         /* árvore opcional para KPIs — lista de projetos segue disponível */
       }
       if (!mounted) return;
-      final visivel = alta
-          ? all
-          : _filtrarProjetosPorVisibilidade(all);
+      final visivel = alta ? all : _filtrarProjetosPorVisibilidade(all);
       final idsOk = {for (final p in visivel) p.id};
       setState(() {
         _membroAltaGestao = alta;
@@ -438,8 +436,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       filled: true,
       fillColor: SesProjetosTheme.cardWhite,
       isDense: false,
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       floatingLabelBehavior: FloatingLabelBehavior.auto,
       labelStyle: const TextStyle(
         fontSize: 13,
@@ -461,8 +458,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
       ),
       focusedBorder: const OutlineInputBorder(
         borderRadius: r,
-        borderSide:
-            BorderSide(color: SesProjetosTheme.sidebarBg, width: 2),
+        borderSide: BorderSide(color: SesProjetosTheme.sidebarBg, width: 2),
       ),
     );
   }
@@ -492,8 +488,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
               ),
             ),
             const TextSpan(
-              text:
-                  ': filtra projetos marcados como estratégicos no TAP. ',
+              text: ': filtra projetos marcados como estratégicos no TAP. ',
             ),
             TextSpan(
               text: 'Modo do plano',
@@ -570,8 +565,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         .toList(growable: false);
 
     final candStatus = _candidatosExceto(_DimFiltroPainelCascata.status);
-    final statusPresentes =
-        candStatus.map((p) => p.status).toSet();
+    final statusPresentes = candStatus.map((p) => p.status).toSet();
     final statusItens = StatusProjetoPublico.values
         .where(statusPresentes.contains)
         .toList(growable: false);
@@ -915,16 +909,13 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
         agg.total == 0 ? null : 100.0 * agg.concluidas / agg.total;
     final mediaExec =
         mediaPercentualEmExecucaoComTarefas(projetosVisao, arvoresVisao);
-    final nRisco =
-        contarProjetosProjecaoAposPrazo(projetosVisao, arvoresVisao);
+    final nRisco = contarProjetosProjecaoAposPrazo(projetosVisao, arvoresVisao);
     final statusMap = _contagemPorStatus(projetosVisao);
-    final kanbanPorColuna =
-        contarTarefasKanbanConsolidado(arvoresVisao.values);
+    final kanbanPorColuna = contarTarefasKanbanConsolidado(arvoresVisao.values);
     final totalTarefasKanban =
         kanbanPorColuna.values.fold<int>(0, (a, b) => a + b);
-    final nProjetosComTarefas = arvoresVisao.values
-        .where((t) => t.totalTarefas > 0)
-        .length;
+    final nProjetosComTarefas =
+        arvoresVisao.values.where((t) => t.totalTarefas > 0).length;
 
     return LayoutBuilder(
       builder: (context, c) {
@@ -1724,7 +1715,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                 children: [
                   if (_membroAltaGestao && p.archivedAt == null)
                     IconButton(
-                      icon: Icon(Icons.inventory_2_outlined,
+                      icon: const Icon(Icons.inventory_2_outlined,
                           color: SesProjetosTheme.sidebarBg),
                       tooltip: 'Arquivar projeto',
                       onPressed: () => _confirmarArquivarProjeto(p),
@@ -1736,8 +1727,7 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
                       tooltip: 'Excluir projeto',
                       onPressed: () => _confirmarExcluirProjeto(p),
                     ),
-                  if (_podeExcluirNoPainel(p))
-                    const SizedBox(width: 4),
+                  if (_podeExcluirNoPainel(p)) const SizedBox(width: 4),
                   Icon(Icons.chevron_right, color: Colors.grey.shade400),
                 ],
               );
@@ -2084,8 +2074,8 @@ class _DialogSelecionarProjetoComBuscaState
                                   ),
                                 ),
                           selected: p.id == widget.selecionadoId,
-                          selectedTileColor:
-                              SesProjetosTheme.sidebarBg.withValues(alpha: 0.08),
+                          selectedTileColor: SesProjetosTheme.sidebarBg
+                              .withValues(alpha: 0.08),
                           onTap: () => Navigator.pop(context, p.id),
                         ),
                   ],

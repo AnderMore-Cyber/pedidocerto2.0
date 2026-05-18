@@ -33,6 +33,9 @@ import 'widgets/aprovar_usuario_cadastro_dialog.dart';
 import 'widgets/app_update_floating_prompt.dart';
 import 'widgets/sistema_aviso_global_layer.dart';
 import 'app_navigator.dart';
+import 'webview_platform_register_stub.dart'
+    if (dart.library.html) 'webview_platform_register_web.dart'
+    as webview_platform_register;
 
 /// True quando o usuário entrou pelo link "Redefinir senha" do e-mail (web).
 bool _pendingPasswordRecovery = false;
@@ -45,6 +48,7 @@ void clearPendingPasswordRecovery() {
 /// esperando o Supabase), depois inicializa cliente e monta [PedidoCertoApp].
 Future<void> runPedidoCerto() async {
   WidgetsFlutterBinding.ensureInitialized();
+  webview_platform_register.registerWebViewPlatformIfWeb();
   ensurePedidoCertoConnectivityHooked();
   url_strategy.configureUrlStrategy();
 

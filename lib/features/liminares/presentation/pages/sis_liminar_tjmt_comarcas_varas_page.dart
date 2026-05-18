@@ -6,6 +6,12 @@ import '../../domain/liminar_comarca_vara_tjmt.dart';
 import '../../domain/sis_liminar_visibilidade.dart';
 import '../sis_liminar_theme.dart';
 
+double? _parseCoordGrauDecimal(String? raw) {
+  final t = raw?.trim().replaceAll(',', '.');
+  if (t == null || t.isEmpty) return null;
+  return double.tryParse(t);
+}
+
 /// Cadastro e manutenção das tabelas `liminar_comarcas_tjmt` e `liminar_varas_tjmt` (Supabase).
 class SisLiminarTjmtComarcasVarasPage extends StatefulWidget {
   const SisLiminarTjmtComarcasVarasPage({
@@ -177,6 +183,112 @@ class _SisLiminarTjmtComarcasVarasPageState
     );
   }
 
+  Future<void> _dialogCoordenadasComarca(LiminarComarcaTjmt c) async {
+    if (!_podeGerenciarVaras) {
+      _snack(
+        'Coordenadas da comarca: apenas administrador do sistema ou gerente '
+        'do módulo SisLiminar.',
+        erro: true,
+      );
+      return;
+    }
+    final latCtrl = TextEditingController(
+      text: c.latitude != null ? '${c.latitude}' : '',
+    );
+    final lngCtrl = TextEditingController(
+      text: c.longitude != null ? '${c.longitude}' : '',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mapa — ${c.rotulo}'),
+        content: SizedBox(
+          width: 400,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Coordenadas da sede da comarca (WGS84). No Looker Studio use '
+                  '«liminares_com_geo» com tipo geográfico Latitude/Longitude em '
+                  'map_latitude e map_longitude — não use a dimensão comarca como '
+                  'localização (Sinop, Rio Branco, Canarana etc. têm homónimos fora de MT). '
+                  'Para geocódigo por texto no mapa use map_localidade_texto_completo '
+                  '(«Cidade, Mato Grosso, Brasil») ou map_localidade_cidade / '
+                  'map_localidade_estado / map_localidade_pais. '
+                  'A vara, quando tiver ponto próprio, sobrepõe este centro.',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: latCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Latitude',
+                    hintText: '-15,5989',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: lngCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Longitude',
+                    hintText: '-56,0949',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    final latRaw = latCtrl.text;
+    final lngRaw = lngCtrl.text;
+    latCtrl.dispose();
+    lngCtrl.dispose();
+    if (ok != true || !mounted) return;
+
+    final lat = _parseCoordGrauDecimal(latRaw);
+    final lng = _parseCoordGrauDecimal(lngRaw);
+    if ((lat == null) != (lng == null)) {
+      _snack(
+        'Informe latitude e longitude juntos, ou deixe os dois vazios para limpar.',
+        erro: true,
+      );
+      return;
+    }
+
+    try {
+      await widget.repo.atualizarCoordenadasComarcaTjmt(
+        id: c.id,
+        latitude: lat,
+        longitude: lng,
+      );
+      _snack(lat == null ? 'Coordenadas da comarca removidas.' : 'Coordenadas salvas.');
+      await _recarregarComarcas();
+    } catch (e) {
+      _snack('Erro ao salvar coordenadas: $e', erro: true);
+    }
+  }
+
   Future<void> _dialogVara({LiminarVaraTjmt? existente}) async {
     final c = _selecionada;
     if (c == null) return;
@@ -202,6 +314,12 @@ class _SisLiminarTjmtComarcasVarasPageState
     final emailCtrl = TextEditingController(text: existente?.email ?? '');
     final horCtrl =
         TextEditingController(text: existente?.horarioFuncionamento ?? '');
+    final latCtrl = TextEditingController(
+      text: existente?.latitude != null ? '${existente!.latitude}' : '',
+    );
+    final lngCtrl = TextEditingController(
+      text: existente?.longitude != null ? '${existente!.longitude}' : '',
+    );
     final holder = _PlantaoVaraHolder(existente?.ehPlantao ?? false);
 
     final ok = await showDialog<bool>(
@@ -271,6 +389,37 @@ class _SisLiminarTjmtComarcasVarasPageState
                     decoration:
                         const InputDecoration(labelText: 'Horário de funcionamento'),
                   ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Localização no mapa (Looker Studio)',
+                    style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: latCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Latitude (opcional)',
+                      helperText: 'Graus decimais WGS84, ex.: -15,5989',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: lngCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Longitude (opcional)',
+                      helperText: 'Ex.: -56,0949. Use com latitude; vazio em ambos limpa.',
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -288,6 +437,10 @@ class _SisLiminarTjmtComarcasVarasPageState
         ),
       ),
     );
+    final latRaw = latCtrl.text;
+    final lngRaw = lngCtrl.text;
+    latCtrl.dispose();
+    lngCtrl.dispose();
     if (ok != true || !mounted) return;
 
     final ord = int.tryParse(ordemCtrl.text.trim());
@@ -298,6 +451,16 @@ class _SisLiminarTjmtComarcasVarasPageState
     final nome = nomeCtrl.text.trim();
     if (nome.isEmpty) {
       _snack('Nome da vara obrigatório.', erro: true);
+      return;
+    }
+
+    final latV = _parseCoordGrauDecimal(latRaw);
+    final lngV = _parseCoordGrauDecimal(lngRaw);
+    if ((latV == null) != (lngV == null)) {
+      _snack(
+        'Latitude e longitude devem vir juntos, ou deixe os dois vazios.',
+        erro: true,
+      );
       return;
     }
 
@@ -313,6 +476,8 @@ class _SisLiminarTjmtComarcasVarasPageState
           email: emailCtrl.text,
           horarioFuncionamento: horCtrl.text,
           ehPlantao: holder.ehPlantao,
+          latitude: latV,
+          longitude: lngV,
         );
         _snack('Vara incluída.');
       } else {
@@ -332,6 +497,8 @@ class _SisLiminarTjmtComarcasVarasPageState
             horarioFuncionamento:
                 horCtrl.text.trim().isEmpty ? null : horCtrl.text.trim(),
             ehPlantao: holder.ehPlantao,
+            latitude: latV,
+            longitude: lngV,
           ),
         );
         _snack('Vara atualizada.');
@@ -506,7 +673,9 @@ class _SisLiminarTjmtComarcasVarasPageState
             Text(
               'Catálogo TJMT em liminar_comarcas_tjmt — apenas consulta e seleção '
               '(nova comarca, edição e exclusão não estão disponíveis nesta tela). '
-              'Varas: manutenção somente para administrador do sistema ou gerente do módulo.',
+              'Coordenadas da comarca (ícone de mapa): centro para Looker quando a vara '
+              'não tem latitude/longitude. Varas: endereço + coordenadas opcionais no '
+              'cadastro da vara; manutenção para administrador ou gerente do módulo.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             const SizedBox(height: 12),
@@ -572,11 +741,24 @@ class _SisLiminarTjmtComarcasVarasPageState
         ),
         subtitle: Text(
           '${c.categoria == 'comarca_nao_instalada' ? 'Comarca não instalada' : 'Entrância única'}'
+          '${c.temCoordenadasMapa ? ' · Mapa (centro comarca)' : ''}'
           ' · ${nCom > 0 ? '$nCom liminar(es)' : 'sem liminares'}',
           softWrap: true,
           maxLines: 4,
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
+        trailing: _podeGerenciarVaras
+            ? IconButton(
+                tooltip: 'Coordenadas da comarca para mapa (Looker)',
+                icon: Icon(
+                  c.temCoordenadasMapa ? Icons.map : Icons.map_outlined,
+                  color: c.temCoordenadasMapa
+                      ? SisLiminarTheme.primaryBlue
+                      : Colors.grey.shade600,
+                ),
+                onPressed: () => _dialogCoordenadasComarca(c),
+              )
+            : null,
         selected: sel,
         onTap: () {
           setState(() => _selecionada = c);
@@ -738,6 +920,12 @@ class _SisLiminarTjmtComarcasVarasPageState
                   : 0;
               final linhas = <String>[
                 if (v.ehPlantao) 'Plantão',
+                if (v.endereco != null && v.endereco!.trim().isNotEmpty)
+                  v.endereco!.trim(),
+                if (v.cidadeUfCep != null && v.cidadeUfCep!.trim().isNotEmpty)
+                  v.cidadeUfCep!.trim(),
+                if (v.temCoordenadasMapa)
+                  'Lat/long mapa: ${v.latitude}, ${v.longitude}',
                 if (nVar > 0) '$nVar liminar(es)' else 'sem liminares',
                 if (v.email != null && v.email!.trim().isNotEmpty)
                   v.email!.trim(),

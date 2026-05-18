@@ -1638,6 +1638,20 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
   }
 
   @override
+  Future<LiminarComarcaTjmt> atualizarCoordenadasComarcaTjmt({
+    required String id,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final row = await _c.from(_tComTjmt).update({
+      'latitude': latitude,
+      'longitude': longitude,
+    }).eq('id', id).select().single();
+    _notify();
+    return comarcaTjmtFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
   Future<void> excluirComarcaTjmt(String id) async {
     await _c.from(_tComTjmt).delete().eq('id', id);
     _notify();
@@ -1660,6 +1674,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     String? email,
     String? horarioFuncionamento,
     bool ehPlantao = false,
+    double? latitude,
+    double? longitude,
   }) async {
     final row = await _c.from(_tVaraTjmt).insert({
       'comarca_id': comarcaId,
@@ -1671,6 +1687,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'email': _tjmtTextoOpcional(email),
       'horario_funcionamento': _tjmtTextoOpcional(horarioFuncionamento),
       'eh_plantao': ehPlantao,
+      'latitude': latitude,
+      'longitude': longitude,
     }).select().single();
     _notify();
     return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));
@@ -1688,6 +1706,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       'email': _tjmtTextoOpcional(vara.email),
       'horario_funcionamento': _tjmtTextoOpcional(vara.horarioFuncionamento),
       'eh_plantao': vara.ehPlantao,
+      'latitude': vara.latitude,
+      'longitude': vara.longitude,
     }).eq('id', vara.id).select().single();
     _notify();
     return varaTjmtFromRow(Map<String, dynamic>.from(row as Map));

@@ -141,7 +141,7 @@ class _SesArquivadosPageState extends State<SesArquivadosPage> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline,
+                    const Icon(Icons.info_outline,
                         color: SesProjetosTheme.sidebarBg, size: 22),
                     const SizedBox(width: 12),
                     Expanded(
@@ -190,13 +190,13 @@ class _SesArquivadosPageState extends State<SesArquivadosPage> {
                       onTap: () {
                         Navigator.of(context)
                             .push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (c) => ProjetoWorkspaceScreen(
-                              projetoId: p.id,
-                              usuarioLogado: widget.usuarioLogado,
-                            ),
-                          ),
-                        )
+                              MaterialPageRoute<void>(
+                                builder: (c) => ProjetoWorkspaceScreen(
+                                  projetoId: p.id,
+                                  usuarioLogado: widget.usuarioLogado,
+                                ),
+                              ),
+                            )
                             .then((_) => _carregar());
                       },
                       child: Container(
@@ -222,7 +222,7 @@ class _SesArquivadosPageState extends State<SesArquivadosPage> {
                                 ),
                                 IconButton(
                                   tooltip: 'Desarquivar',
-                                  icon: Icon(
+                                  icon: const Icon(
                                     Icons.unarchive_outlined,
                                     color: SesProjetosTheme.sidebarBg,
                                   ),

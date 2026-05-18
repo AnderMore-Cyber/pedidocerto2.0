@@ -178,16 +178,25 @@ class LiminarPastasCatalog {
     return List.unmodifiable(out);
   }
 
-  /// Próximo número livre a partir de 6.
+  /// Próximo número livre a partir de 6 (só reserva pastas 1–5 fixas).
   static int proximoNumeroDisponivel() {
+    return proximoNumeroExtraDisponivel(const {});
+  }
+
+  /// Próximo número de pasta extra (≥ 6), evitando colisão com 1–5 fixas e com pastas
+  /// já atribuídas a setores no servidor (`ocupadasPorSetores`).
+  ///
+  /// **Não** reserva números só porque existem entradas em prefs locais: o cadastro no
+  /// browser não deve «consumir» um número se o Supabase ainda não tem setor naquela pasta.
+  static int proximoNumeroExtraDisponivel(Set<int> ocupadasPorSetores) {
     final used = <int>{
       for (final p in PastaAssessoramento.values) p.numero,
-      for (final e in _extras) e.numero,
+      ...ocupadasPorSetores,
     };
     var n = 6;
     while (used.contains(n)) {
       n++;
-      if (n > 99) return 6;
+      if (n > 999) return 6;
     }
     return n;
   }

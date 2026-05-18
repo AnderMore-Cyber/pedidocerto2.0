@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../../../modules/usuarios/models/usuario_model.dart';
 import '../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../data/liminares_repository.dart';
@@ -11,6 +13,7 @@ import '../data/sis_liminar_operador_setor_prefs.dart';
 import '../data/sis_liminar_perfil_operador_prefs.dart';
 import '../data/sis_liminar_pastas_extras_prefs.dart';
 import '../data/sis_liminar_pastas_padrao_prefs.dart';
+import '../data/sis_liminar_looker_embed_repository.dart';
 import '../data/sis_liminar_simulacao_prefs.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
@@ -21,6 +24,7 @@ import '../domain/sis_liminar_visibilidade.dart';
 import 'pages/sis_liminar_configuracoes_page.dart';
 import 'pages/sis_liminar_dashboard_page.dart';
 import 'pages/sis_liminar_lista_page.dart';
+import 'pages/sis_liminar_looker_embed_page.dart';
 import 'pages/sis_liminar_ambiente_trabalho_page.dart';
 import 'pages/sis_liminar_pacientes_page.dart';
 import 'pages/sis_liminar_pasta_equipe_page.dart';
@@ -81,6 +85,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     'Liminares',
     'Pacientes',
     'Comarcas e Varas',
+    'Painel Liminares',
     'Configurações',
   ];
 
@@ -129,7 +134,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     setState(() {
       _meuSetorCompetenteId = id;
       _prefsCarregadas = true;
-      if (!_podeAcessarConfiguracoes && _index == 5) {
+      if (!_podeAcessarConfiguracoes && _index == 6) {
         _index = 0;
       }
     });
@@ -179,6 +184,38 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       );
     } finally {
       if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _abrirLookerEmNovaAba() async {
+    try {
+      final uri =
+          await SisLiminarLookerEmbedRepository.instance.resolveEmbedUri();
+      if (!mounted) return;
+      if (uri == null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('URL do painel não configurada ou indisponível.'),
+          ),
+        );
+        return;
+      }
+      final ok = await launchUrl(
+        uri,
+        webOnlyWindowName: '_blank',
+      );
+      if (!ok && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível abrir o painel no navegador.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Erro ao abrir: $e')),
+      );
     }
   }
 
@@ -444,6 +481,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
             usuarioLogado: _user,
           );
         case 5:
+          return const SisLiminarLookerEmbedPage();
+        case 6:
           if (!_podeAcessarConfiguracoes) {
             return Center(
               child: Padding(
@@ -523,7 +562,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 );
                 return;
               }
-              if (i == 5 && !_podeAcessarConfiguracoes) {
+              if (i == 6 && !_podeAcessarConfiguracoes) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
@@ -616,8 +655,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                         navItem(Icons.people_outline, 3, 'Pacientes'),
                         navItem(Icons.account_balance_outlined, 4,
                             'Comarcas e Varas'),
+                        navItem(Icons.analytics_outlined, 5,
+                            'Painel Liminares'),
                         if (_podeAcessarConfiguracoes)
-                          navItem(Icons.settings_outlined, 5, 'Configurações'),
+                          navItem(Icons.settings_outlined, 6, 'Configurações'),
                       ],
                     ],
                   ),
@@ -660,6 +701,12 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               ),
         title: Text(_tituloAppBar()),
         actions: [
+          if (_index == 5 && _atalhoPasta == null)
+            IconButton(
+              icon: const Icon(Icons.open_in_new),
+              tooltip: 'Abrir em nova aba',
+              onPressed: _abrirLookerEmNovaAba,
+            ),
           Tooltip(
             message: 'Sincronizar dados agora',
             child: _isSyncing
@@ -805,8 +852,10 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                               navItem(Icons.people_outline, 3, 'Pacientes'),
                               navItem(Icons.account_balance_outlined, 4,
                                   'Comarcas e Varas'),
+                              navItem(Icons.analytics_outlined, 5,
+                                  'Painel Liminares'),
                               if (_podeAcessarConfiguracoes)
-                                navItem(Icons.settings_outlined, 5,
+                                navItem(Icons.settings_outlined, 6,
                                     'Configurações'),
                             ],
                           ],
@@ -1037,7 +1086,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       }
       return t;
     }
-    if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
+    if (_index == 6 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];
   }
 

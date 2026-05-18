@@ -198,6 +198,13 @@ abstract class LiminaresRepository {
     required int sortOrder,
   });
 
+  /// Latitude/longitude WGS84 da sede da comarca (Looker: fallback quando a vara não tem ponto).
+  Future<LiminarComarcaTjmt> atualizarCoordenadasComarcaTjmt({
+    required String id,
+    double? latitude,
+    double? longitude,
+  });
+
   Future<void> excluirComarcaTjmt(String id);
 
   Future<LiminarVaraTjmt> inserirVaraTjmt({
@@ -210,6 +217,8 @@ abstract class LiminaresRepository {
     String? email,
     String? horarioFuncionamento,
     bool ehPlantao = false,
+    double? latitude,
+    double? longitude,
   });
 
   Future<LiminarVaraTjmt> atualizarVaraTjmt(LiminarVaraTjmt vara);

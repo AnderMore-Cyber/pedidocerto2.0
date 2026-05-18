@@ -6,7 +6,15 @@ LiminarComarcaTjmt comarcaTjmtFromRow(Map<String, dynamic> row) {
     codigo: (row['codigo'] as num).toInt(),
     nome: row['nome']?.toString() ?? '',
     categoria: row['categoria']?.toString() ?? 'entrancia_unica',
+    latitude: _coordTjmtFromRow(row['latitude']),
+    longitude: _coordTjmtFromRow(row['longitude']),
   );
+}
+
+double? _coordTjmtFromRow(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString());
 }
 
 LiminarVaraTjmt varaTjmtFromRow(Map<String, dynamic> row) {
@@ -22,5 +30,7 @@ LiminarVaraTjmt varaTjmtFromRow(Map<String, dynamic> row) {
     horarioFuncionamento: row['horario_funcionamento']?.toString(),
     // Coluna opcional até migração: `ALTER TABLE liminar_varas_tjmt ADD COLUMN IF NOT EXISTS eh_plantao boolean NOT NULL DEFAULT false;`
     ehPlantao: row['eh_plantao'] == true,
+    latitude: _coordTjmtFromRow(row['latitude']),
+    longitude: _coordTjmtFromRow(row['longitude']),
   );
 }

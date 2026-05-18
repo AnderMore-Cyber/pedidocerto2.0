@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../modules/sistema/modulo_sistema.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
+import '../../data/sis_liminar_pastas_extras_prefs.dart';
+import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_models.dart';
 import '../../domain/liminar_subpastas.dart';
 import '../sis_liminar_theme.dart';
@@ -79,12 +81,19 @@ class SisLiminarSetorEditorPage extends StatefulWidget {
     required this.existente,
     required this.usuariosJuridico,
     required this.todosUsuariosParaNome,
+    this.pastaInicialNovoSetor,
+    this.siglaInicialNovoSetor,
+    this.descricaoInicialNovoSetor,
   });
 
   final LiminaresRepository repo;
   final LiminarSetor? existente;
   final List<UsuarioModel> usuariosJuridico;
   final List<UsuarioModel> todosUsuariosParaNome;
+  /// Só para **novo** setor: vem de «Nova pasta» / card na lista.
+  final int? pastaInicialNovoSetor;
+  final String? siglaInicialNovoSetor;
+  final String? descricaoInicialNovoSetor;
 
   @override
   State<SisLiminarSetorEditorPage> createState() =>
@@ -116,8 +125,12 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
   void initState() {
     super.initState();
     final e = widget.existente;
-    _sigla = TextEditingController(text: e?.sigla ?? '');
-    _desc = TextEditingController(text: e?.descricao ?? '');
+    _sigla = TextEditingController(
+      text: e?.sigla ?? widget.siglaInicialNovoSetor ?? '',
+    );
+    _desc = TextEditingController(
+      text: e?.descricao ?? widget.descricaoInicialNovoSetor ?? '',
+    );
     _comp = TextEditingController(text: e?.competencias ?? '');
     _cat = TextEditingController(text: e?.categoria ?? '');
     _ord = TextEditingController(text: e != null ? '${e.sortOrder}' : '0');
@@ -125,7 +138,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
         TextEditingController(text: e?.assessorPastaContatoNome ?? '');
     _contatoEmail =
         TextEditingController(text: e?.assessorPastaContatoEmail ?? '');
-    _pasta = e?.assessoramentoPasta;
+    _pasta = e?.assessoramentoPasta ?? widget.pastaInicialNovoSetor;
     _assessoresIds =
         List<String>.from(e?.assessoresPastaUsuarioIds ?? const []);
     _responsaveisIds =
@@ -270,6 +283,22 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
     }
   }
 
+  Future<void> _registrarPastaExtraNoCatalogoLocal() async {
+    final n = _pasta;
+    if (n == null || n < 6) return;
+    final titulo = _desc.text.trim();
+    final sigla = _sigla.text.trim();
+    if (titulo.isEmpty || sigla.isEmpty) return;
+    try {
+      final extras = await SisLiminarPastasExtrasPrefs.load();
+      final byNum = {for (final x in extras) x.numero: x};
+      byNum[n] = LiminarPastaExtra(numero: n, titulo: titulo, sigla: sigla);
+      final merged = byNum.values.toList()
+        ..sort((a, b) => a.numero.compareTo(b.numero));
+      await SisLiminarPastasExtrasPrefs.save(merged);
+    } catch (_) {}
+  }
+
   Future<void> _salvar() async {
     if (_salvando) return;
     if (_formKey.currentState?.validate() != true) return;
@@ -311,6 +340,8 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
     }
 
     if (!mounted) return;
+    await _registrarPastaExtraNoCatalogoLocal();
+    if (!mounted) return;
     await Future<void>.delayed(Duration.zero);
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -325,7 +356,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
         border: const OutlineInputBorder(),
         helperText: _bloqueiaEstrutura
             ? 'Pasta oficial — não altere.'
-            : 'Um setor ativo por pasta.',
+            : 'Um setor ativo por pasta. Cadastre competências extras com «Nova pasta» na lista de setores.',
       ),
       items: [
         const DropdownMenuItem<int?>(value: null, child: Text('Nenhuma')),
