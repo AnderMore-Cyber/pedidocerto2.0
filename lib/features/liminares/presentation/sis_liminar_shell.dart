@@ -14,6 +14,7 @@ import '../data/sis_liminar_pastas_padrao_prefs.dart';
 import '../data/sis_liminar_simulacao_prefs.dart';
 import '../domain/liminar_assessoramento_pastas.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_subpastas.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 import '../domain/sis_liminar_simulacao_perfil.dart';
 import '../domain/sis_liminar_visibilidade.dart';
@@ -67,6 +68,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
   PastaAssessoramentoRef? _atalhoPasta;
   SisLiminarPastaEquipeContexto _atalhoPastaContexto =
       SisLiminarPastaEquipeContexto.equipeCompleta;
+  String? _atalhoSubpastaFolhaId;
+  String? _atalhoSubpastaTituloComposto;
   List<LiminarSetor> _setoresMenu = const [];
 
   /// Atualizado após atribuir/remover gerente no Supabase (evita precisar sair do módulo).
@@ -179,6 +182,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     }
   }
 
+  void _limparEstadoAtalhoPasta() {
+    _atalhoPasta = null;
+    _atalhoSubpastaFolhaId = null;
+    _atalhoSubpastaTituloComposto = null;
+    _atalhoPastaContexto = SisLiminarPastaEquipeContexto.equipeCompleta;
+  }
+
   Future<void> _carregarSetoresMenu() async {
     try {
       final s = await widget.repo.listarSetoresLiminar(apenasAtivos: true);
@@ -195,8 +205,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
               vinculoPastasOverride:
                   _acesso!.pastasVinculoUsuario(_user?.id, s),
             )) {
-          _atalhoPasta = null;
-          _atalhoPastaContexto = SisLiminarPastaEquipeContexto.equipeCompleta;
+          _limparEstadoAtalhoPasta();
         }
       });
     } catch (_) {
@@ -253,6 +262,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     Set<int> numerosPainel,
     SisLiminarPastaEquipeContexto contexto, {
     bool fecharDrawer = false,
+    String? subpastaFolhaId,
+    String? subpastaTituloComposto,
   }) {
     if (!_podeAbrirPastaNestePainel(pasta, numerosPainel) ||
         !usuarioPodeAcessarPastaSisLiminar(
@@ -270,11 +281,65 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
       );
       return;
     }
+    final fid = subpastaFolhaId?.trim();
+    if (fid != null &&
+        fid.isNotEmpty &&
+        !_podeAbrirSubpastaNoAtalho(
+          pasta: pasta,
+          contexto: contexto,
+          folhaId: fid,
+        )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sem permissão para abrir esta subpasta.'),
+        ),
+      );
+      return;
+    }
     setState(() {
       _atalhoPasta = pasta;
       _atalhoPastaContexto = contexto;
+      _atalhoSubpastaFolhaId =
+          (fid == null || fid.isEmpty) ? null : fid;
+      final tc = subpastaTituloComposto?.trim();
+      _atalhoSubpastaTituloComposto =
+          (tc == null || tc.isEmpty) ? null : tc;
     });
     if (fecharDrawer) Navigator.of(context).pop();
+  }
+
+  bool _podeAbrirSubpastaNoAtalho({
+    required PastaAssessoramentoRef pasta,
+    required SisLiminarPastaEquipeContexto contexto,
+    required String folhaId,
+  }) {
+    if (_acesso?.veTodasAsPastas == true) return true;
+    final uid = _user?.id?.trim();
+    if (uid == null || uid.isEmpty) return false;
+    LiminarSetor? setorRef;
+    for (final s in _setoresMenu) {
+      if (s.ativo && s.assessoramentoPasta == pasta.numero) {
+        setorRef = s;
+        break;
+      }
+    }
+    if (setorRef == null) return false;
+    if (contexto == SisLiminarPastaEquipeContexto.focoAssessoresPasta) {
+      final f = setorRef.folhaAssessoramentoPorId(folhaId);
+      if (f == null) return false;
+      return usuarioNoEscopoAssessorSubpasta(
+        folha: f,
+        assessoresPastaSetor: setorRef.assessoresPastaUsuarioIds,
+        usuarioId: uid,
+      );
+    }
+    final f = setorRef.folhaSetorPorId(folhaId);
+    if (f == null) return false;
+    return usuarioNoEscopoResponsavelSubpasta(
+      folha: f,
+      responsaveisSetor: setorRef.responsaveisSetorUsuarioIds,
+      usuarioId: uid,
+    );
   }
 
   void _abrirSuporteChat() {
@@ -288,10 +353,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
     );
   }
 
-  void _fecharAtalhoPasta() => setState(() {
-        _atalhoPasta = null;
-        _atalhoPastaContexto = SisLiminarPastaEquipeContexto.equipeCompleta;
-      });
+  void _fecharAtalhoPasta() => setState(_limparEstadoAtalhoPasta);
 
   void _abrirDetalhe(String liminarId) {
     Navigator.of(context).push<void>(
@@ -339,16 +401,24 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 _pastasOrdenadas(_numerosPastasAtalhoAssessor()),
             pastasSetor: _pastasOrdenadas(_numerosPastasAtalhoSetor()),
             setoresMenu: _setoresMenu,
-            onAbrirComoAssessor: (p) => _abrirPastaAtalho(
-              p,
-              _numerosPastasAtalhoAssessor(),
-              SisLiminarPastaEquipeContexto.focoAssessoresPasta,
-            ),
-            onAbrirComoSetor: (p) => _abrirPastaAtalho(
-              p,
-              _numerosPastasAtalhoSetor(),
-              SisLiminarPastaEquipeContexto.focoResponsaveisSetor,
-            ),
+            usuarioLogado: _user,
+            usuarioVeTodasPastas: _acesso?.veTodasAsPastas ?? false,
+            onAbrirComoAssessor: (p, {subpastaFolhaId, subpastaTituloComposto}) =>
+                _abrirPastaAtalho(
+                  p,
+                  _numerosPastasAtalhoAssessor(),
+                  SisLiminarPastaEquipeContexto.focoAssessoresPasta,
+                  subpastaFolhaId: subpastaFolhaId,
+                  subpastaTituloComposto: subpastaTituloComposto,
+                ),
+            onAbrirComoSetor: (p, {subpastaFolhaId, subpastaTituloComposto}) =>
+                _abrirPastaAtalho(
+                  p,
+                  _numerosPastasAtalhoSetor(),
+                  SisLiminarPastaEquipeContexto.focoResponsaveisSetor,
+                  subpastaFolhaId: subpastaFolhaId,
+                  subpastaTituloComposto: subpastaTituloComposto,
+                ),
             mensagemVazioAssessor:
                 'Nenhuma pasta vinculada ao seu usuário como assessor da pasta. '
                 'Gerente ou administrador vê todas; demais precisam de vínculo em Configurações (setores).',
@@ -408,6 +478,8 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
           acessoPastas: _acesso!,
           contextoAbertura: _atalhoPastaContexto,
           setoresTitulosPastas: _setoresMenu,
+          subpastaFolhaIdFiltro: _atalhoSubpastaFolhaId,
+          bannerSubpastaTitulo: _atalhoSubpastaTituloComposto,
         );
       }
       return pageAtual();
@@ -462,9 +534,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 return;
               }
               setState(() {
-                _atalhoPasta = null;
-                _atalhoPastaContexto =
-                    SisLiminarPastaEquipeContexto.equipeCompleta;
+                _limparEstadoAtalhoPasta();
                 _index = i;
               });
               if (narrow) Navigator.of(context).pop();
@@ -623,9 +693,7 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
                 if (!mounted) return;
                 setState(() {
                   if (_acesso?.menuApenasDashboard == true) {
-                    _atalhoPasta = null;
-                    _atalhoPastaContexto =
-                        SisLiminarPastaEquipeContexto.equipeCompleta;
+                    _limparEstadoAtalhoPasta();
                     _index = 0;
                   }
                 });
@@ -961,7 +1029,13 @@ class _SisLiminarShellState extends State<SisLiminarShell> {
 
   String _tituloAppBar() {
     if (_atalhoPasta != null) {
-      return '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloParaExibicao(_setoresMenu)}';
+      var t =
+          '${_atalhoPasta!.tipoBadge} · ${_atalhoPasta!.tituloParaExibicao(_setoresMenu)}';
+      final sub = _atalhoSubpastaTituloComposto?.trim();
+      if (sub != null && sub.isNotEmpty) {
+        t += ' · $sub';
+      }
+      return t;
     }
     if (_index == 5 && !_podeAcessarConfiguracoes) return _titles[0];
     return _titles[_index];

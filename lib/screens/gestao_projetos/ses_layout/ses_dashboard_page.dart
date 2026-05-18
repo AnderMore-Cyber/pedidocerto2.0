@@ -230,6 +230,51 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
     }
   }
 
+  Future<void> _confirmarArquivarProjeto(ProjectModel p) async {
+    final uid = widget.usuarioLogado?.id ?? '';
+    if (!_membroAltaGestao || uid.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Arquivar projeto?'),
+        content: Text(
+          '«${p.nome}» deixa de aparecer no painel principal e nas listagens ativas. '
+          'A Alta Gestão pode consultá-lo em «Arquivados» e desarquivar quando necessário.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Arquivar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _repo.arquivarProjeto(
+        projectId: p.id,
+        usuarioId: uid,
+        usuarioNome: widget.usuarioLogado?.nome ?? '',
+      );
+      await _refreshTudo();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Projeto arquivado.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível arquivar: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _carregarLista() async {
     setState(() {
       _ajustarFiltrosEntreSi();
@@ -1677,6 +1722,13 @@ class _SesDashboardPageState extends State<SesDashboardPage> {
               final acoes = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_membroAltaGestao && p.archivedAt == null)
+                    IconButton(
+                      icon: Icon(Icons.inventory_2_outlined,
+                          color: SesProjetosTheme.sidebarBg),
+                      tooltip: 'Arquivar projeto',
+                      onPressed: () => _confirmarArquivarProjeto(p),
+                    ),
                   if (_podeExcluirNoPainel(p))
                     IconButton(
                       icon: Icon(Icons.delete_outline,

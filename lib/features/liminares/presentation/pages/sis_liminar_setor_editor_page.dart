@@ -8,7 +8,9 @@ import '../../../../modules/sistema/modulo_sistema.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../data/liminares_repository.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_subpastas.dart';
 import '../sis_liminar_theme.dart';
+import '../widgets/sis_liminar_subpastas_arvore_editor.dart';
 
 bool _setorEstruturaOficial(String sigla) {
   const o = {'SAF', 'ATCRUE', 'HOME CARE', 'CRIDAC', 'NAJ'};
@@ -17,6 +19,27 @@ bool _setorEstruturaOficial(String sigla) {
 
 const int _kDescMax = 8000;
 const int _kCompMax = 12000;
+
+List<LiminarSubpastaNivel1> _cloneArvoreSubpastas(List<LiminarSubpastaNivel1> src) {
+  return [
+    for (final n in src)
+      LiminarSubpastaNivel1(
+        id: n.id,
+        titulo: n.titulo,
+        filhos: [
+          for (final f in n.filhos)
+            LiminarSubpastaFolha(
+              id: f.id,
+              titulo: f.titulo,
+              assessoresPastaUsuarioIds:
+                  List<String>.from(f.assessoresPastaUsuarioIds),
+              responsaveisSetorUsuarioIds:
+                  List<String>.from(f.responsaveisSetorUsuarioIds),
+            ),
+        ],
+      ),
+  ];
+}
 
 String? _nomeUsuario(List<UsuarioModel> usuarios, String id) {
   for (final u in usuarios) {
@@ -79,6 +102,8 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
   late int? _pasta;
   late List<String> _assessoresIds;
   late List<String> _responsaveisIds;
+  late List<LiminarSubpastaNivel1> _subpastasAssessor;
+  late List<LiminarSubpastaNivel1> _subpastasSetor;
   late bool _ativo;
   final _formKey = GlobalKey<FormState>();
   bool _salvando = false;
@@ -106,6 +131,9 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
     _responsaveisIds =
         List<String>.from(e?.responsaveisSetorUsuarioIds ?? const []);
     _ativo = e?.ativo ?? true;
+    _subpastasAssessor =
+        _cloneArvoreSubpastas(e?.subpastasAssessoramento ?? const []);
+    _subpastasSetor = _cloneArvoreSubpastas(e?.subpastasSetor ?? const []);
   }
 
   @override
@@ -209,6 +237,9 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
           final t = _contatoEmail.text.trim();
           return t.isEmpty ? null : t;
         }(),
+        subpastasAssessoramento:
+            List<LiminarSubpastaNivel1>.from(_subpastasAssessor),
+        subpastasSetor: List<LiminarSubpastaNivel1>.from(_subpastasSetor),
       );
     } else {
       await widget.repo.atualizarLiminarSetor(
@@ -231,6 +262,9 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
             final t = _contatoEmail.text.trim();
             return t.isEmpty ? null : t;
           }(),
+          subpastasAssessoramento:
+              List<LiminarSubpastaNivel1>.from(_subpastasAssessor),
+          subpastasSetor: List<LiminarSubpastaNivel1>.from(_subpastasSetor),
         ),
       );
     }
@@ -284,7 +318,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
 
   Widget _campoPasta() {
     return DropdownButtonFormField<int?>(
-      value: _pasta,
+      initialValue: _pasta,
       isExpanded: true,
       decoration: InputDecoration(
         labelText: 'Pasta de assessoramento',
@@ -359,8 +393,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                     for (final id in ids)
                       InputChip(
                         label: Text(
-                          _nomeUsuario(widget.todosUsuariosParaNome, id) ??
-                              id,
+                          _nomeUsuario(widget.todosUsuariosParaNome, id) ?? id,
                         ),
                         onDeleted: () => setState(() => onRemover(id)),
                       ),
@@ -386,8 +419,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final titulo =
-        widget.existente == null ? 'Novo setor' : 'Editar setor';
+    final titulo = widget.existente == null ? 'Novo setor' : 'Editar setor';
 
     return PopScope(
       canPop: !_salvando,
@@ -442,8 +474,8 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: SisLiminarTheme.primaryBlue
-                            .withValues(alpha: 0.12),
+                        color:
+                            SisLiminarTheme.primaryBlue.withValues(alpha: 0.12),
                         borderRadius:
                             BorderRadius.circular(SisLiminarTheme.radiusSm),
                       ),
@@ -542,10 +574,10 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                                 required isFocused,
                                 maxLength}) =>
                             Text(
-                              '$currentLength / ${maxLength ?? _kDescMax}',
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.grey.shade700),
-                            ),
+                          '$currentLength / ${maxLength ?? _kDescMax}',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade700),
+                        ),
                         decoration: InputDecoration(
                           labelText: 'Descrição',
                           border: const OutlineInputBorder(),
@@ -574,10 +606,10 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                                 required isFocused,
                                 maxLength}) =>
                             Text(
-                              '$currentLength / ${maxLength ?? _kCompMax}',
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.grey.shade700),
-                            ),
+                          '$currentLength / ${maxLength ?? _kCompMax}',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade700),
+                        ),
                         decoration: const InputDecoration(
                           labelText: 'Competências',
                           border: OutlineInputBorder(),
@@ -620,8 +652,8 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                       Container(
                         decoration: BoxDecoration(
                           border: Border.all(color: SisLiminarTheme.outline),
-                          borderRadius: BorderRadius.circular(
-                              SisLiminarTheme.radiusSm),
+                          borderRadius:
+                              BorderRadius.circular(SisLiminarTheme.radiusSm),
                         ),
                         child: SwitchListTile(
                           title: const Text('Setor ativo'),
@@ -641,10 +673,9 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                         decoration: BoxDecoration(
                           color: SisLiminarTheme.primaryBlue
                               .withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(
-                              SisLiminarTheme.radiusSm),
-                          border:
-                              Border.all(color: SisLiminarTheme.outline),
+                          borderRadius:
+                              BorderRadius.circular(SisLiminarTheme.radiusSm),
+                          border: Border.all(color: SisLiminarTheme.outline),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -722,8 +753,7 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                                     controller: _contatoEmail,
                                     readOnly: _salvando,
                                     decoration: const InputDecoration(
-                                      labelText:
-                                          'E-mail de contato (opcional)',
+                                      labelText: 'E-mail de contato (opcional)',
                                       border: OutlineInputBorder(),
                                     ),
                                     keyboardType: TextInputType.emailAddress,
@@ -734,6 +764,35 @@ class _SisLiminarSetorEditorPageState extends State<SisLiminarSetorEditorPage> {
                           ],
                         ),
                       ),
+                    if (_pasta != null) ...[
+                      const SizedBox(height: 22),
+                      SisLiminarSubpastasArvoreEditor(
+                        titulo: 'Subpastas — assessores',
+                        subtitulo:
+                            'Dois níveis no Ambiente de trabalho (coluna Pastas). '
+                            'Lista vazia na folha herda os assessores da pasta.',
+                        ehArvoreAssessor: true,
+                        niveis: _subpastasAssessor,
+                        onChanged: (v) =>
+                            setState(() => _subpastasAssessor = v),
+                        readOnly: _salvando,
+                        usuariosJuridico: widget.usuariosJuridico,
+                        todosUsuariosParaNome: widget.todosUsuariosParaNome,
+                      ),
+                      const SizedBox(height: 16),
+                      SisLiminarSubpastasArvoreEditor(
+                        titulo: 'Subpastas — responsáveis do setor',
+                        subtitulo:
+                            'Coluna Setores no Ambiente de trabalho. Lista vazia herda os responsáveis da pasta.',
+                        ehArvoreAssessor: false,
+                        niveis: _subpastasSetor,
+                        onChanged: (v) =>
+                            setState(() => _subpastasSetor = v),
+                        readOnly: _salvando,
+                        usuariosJuridico: widget.usuariosJuridico,
+                        todosUsuariosParaNome: widget.todosUsuariosParaNome,
+                      ),
+                    ],
                     ],
                   ),
                 ),

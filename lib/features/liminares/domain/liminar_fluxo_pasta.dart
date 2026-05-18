@@ -1,5 +1,6 @@
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_models.dart';
+import 'liminar_subpastas.dart';
 
 /// Mensagem entre assessor da pasta e setor (persistida em `fluxo_pastas_json.comunicacao_log`).
 class ComunicacaoTrilhaEntrada {
@@ -89,6 +90,7 @@ class LiminarTrilhaPasta {
     List<ComunicacaoTrilhaEntrada>? comunicacaoLog,
     this.assessorDirecionadoUsuarioId,
     this.definirAssessorPastaDepois = false,
+    this.subpastaFolhaId,
   })  : tramiteUltimoEnvioDestinatariosResponsavelIds =
             List<String>.from(
                 tramiteUltimoEnvioDestinatariosResponsavelIds ?? const []),
@@ -178,6 +180,9 @@ class LiminarTrilhaPasta {
 
   /// Cadastro registrou «definir assessor depois» para esta pasta (sem UUID nesta etapa).
   bool definirAssessorPastaDepois;
+
+  /// Identificador da folha (2.º nível) em [LiminarSetor.subpastasAssessoramento] ou [LiminarSetor.subpastasSetor].
+  String? subpastaFolhaId;
 
   /// Observações trocadas entre assessor da pasta e setor (não substitui marcos operacionais).
   final List<ComunicacaoTrilhaEntrada> comunicacaoLog;
@@ -333,6 +338,20 @@ bool usuarioEhAssessorDaPastaNaTrilha({
   final uid = usuarioId?.trim();
   if (uid == null || uid.isEmpty) return false;
   final n = trilha.pasta.numero;
+  final fid = trilha.subpastaFolhaId?.trim();
+  if (fid != null && fid.isNotEmpty) {
+    for (final s in setores) {
+      if (!s.ativo || s.assessoramentoPasta != n) continue;
+      final folha = s.folhaAssessoramentoPorId(fid);
+      if (folha != null) {
+        return usuarioNoEscopoAssessorSubpasta(
+          folha: folha,
+          assessoresPastaSetor: s.assessoresPastaUsuarioIds,
+          usuarioId: uid,
+        );
+      }
+    }
+  }
   for (final s in setores) {
     if (!s.ativo || s.assessoramentoPasta != n) continue;
     if (s.assessoresPastaUsuarioIds.any((x) => x.trim() == uid)) return true;
@@ -350,6 +369,23 @@ bool usuarioEhResponsavelSetorNaTrilha({
   final uid = usuarioId?.trim();
   final sid = meuSetorCompetenteId?.trim();
   final n = trilha.pasta.numero;
+  final fid = trilha.subpastaFolhaId?.trim();
+  if (fid != null && fid.isNotEmpty) {
+    for (final s in setores) {
+      if (!s.ativo || s.assessoramentoPasta != n) continue;
+      if (sid != null && sid.isNotEmpty && s.id.trim() == sid) {
+        final folha = s.folhaSetorPorId(fid);
+        if (folha != null) {
+          return usuarioNoEscopoResponsavelSubpasta(
+            folha: folha,
+            responsaveisSetor: s.responsaveisSetorUsuarioIds,
+            usuarioId: uid ?? '',
+          );
+        }
+      }
+    }
+    return false;
+  }
   for (final s in setores) {
     if (!s.ativo || s.assessoramentoPasta != n) continue;
     if (sid != null && sid.isNotEmpty && s.id.trim() == sid) {

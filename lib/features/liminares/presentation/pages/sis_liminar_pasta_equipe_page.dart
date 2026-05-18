@@ -808,6 +808,8 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
     this.acessoPastas,
     this.contextoAbertura = SisLiminarPastaEquipeContexto.equipeCompleta,
     this.setoresTitulosPastas = const [],
+    this.subpastaFolhaIdFiltro,
+    this.bannerSubpastaTitulo,
   });
 
   final LiminaresRepository repo;
@@ -828,6 +830,12 @@ class SisLiminarPastaEquipePage extends StatefulWidget {
 
   /// Cache opcional para título do AppBar (ex.: já carregado no shell); senão cai no rótulo do catálogo.
   final List<LiminarSetor> setoresTitulosPastas;
+
+  /// Quando não nulo, a lista de competência exibe só liminares cuja trilha tem esta folha.
+  final String? subpastaFolhaIdFiltro;
+
+  /// Texto opcional exibido no topo quando [subpastaFolhaIdFiltro] está ativo.
+  final String? bannerSubpastaTitulo;
 
   @override
   State<SisLiminarPastaEquipePage> createState() =>
@@ -882,7 +890,8 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
       _futureSetoresUsuarios = _fetchSetoresUsuarios();
     }
     if (oldWidget.pasta.numero != widget.pasta.numero ||
-        oldWidget.contextoAbertura != widget.contextoAbertura) {
+        oldWidget.contextoAbertura != widget.contextoAbertura ||
+        oldWidget.subpastaFolhaIdFiltro != widget.subpastaFolhaIdFiltro) {
       _dadosCompetenciaCarregados = false;
       _cacheLiminaresNaPasta = null;
       _kpiEnvelopeGeradoEmUtc = null;
@@ -891,11 +900,22 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
     }
   }
 
+  bool _liminarPassaFiltroSubpasta(Liminar l) {
+    final want = widget.subpastaFolhaIdFiltro?.trim();
+    if (want == null || want.isEmpty) return true;
+    final t = _trilhaPara(l, widget.pasta);
+    final id = t?.subpastaFolhaId?.trim();
+    return id == want;
+  }
+
   void _carregarRecorteCompetencia() {
     final agora = DateTime.now();
     final snap = widget.repo.all
         .where(
-            (l) => pastasAssessoramentoParaLiminar(l).contains(widget.pasta))
+          (l) =>
+              pastasAssessoramentoParaLiminar(l).contains(widget.pasta) &&
+              _liminarPassaFiltroSubpasta(l),
+        )
         .toList()
       ..sort((a, b) => _compareUrg(a, b, agora));
     setState(() {
@@ -1358,8 +1378,10 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
             ? <Liminar>[]
             : somenteLeitura
                 ? (widget.repo.all
-                        .where((l) => pastasAssessoramentoParaLiminar(l)
-                            .contains(widget.pasta))
+                        .where((l) =>
+                            pastasAssessoramentoParaLiminar(l)
+                                .contains(widget.pasta) &&
+                            _liminarPassaFiltroSubpasta(l))
                         .toList()
                       ..sort((a, b) => _compareUrg(a, b, agora)))
                 : (_cacheLiminaresNaPasta ?? <Liminar>[]);
@@ -1463,6 +1485,42 @@ class _SisLiminarPastaEquipePageState extends State<SisLiminarPastaEquipePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.bannerSubpastaTitulo != null &&
+                      widget.bannerSubpastaTitulo!.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Material(
+                        color: Colors.indigo.shade50,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(color: Colors.indigo.shade200),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.folder_special_outlined,
+                                  color: Colors.indigo.shade800),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Subpasta: ${widget.bannerSubpastaTitulo!.trim()} — '
+                                  'somente liminares com esta folha na trilha da pasta.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                    color: Colors.indigo.shade900,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (somenteLeitura)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),

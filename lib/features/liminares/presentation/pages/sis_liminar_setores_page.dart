@@ -676,7 +676,13 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Toque no card para editar. '
+                      'As competências do sistema são as pastas (Pasta 1…5 e extras). '
+                      'Aqui você cadastra ou edita setores (SAF, NAJ, …): em cada um, defina '
+                      '«Pasta de assessoramento» para ligar ao Pasta N — só assim o setor aparece '
+                      'no Ambiente de trabalho com subpastas. '
+                      'Setores em «Outros setores» sem pasta não entram nessa árvore de competências. '
+                      '\n\n'
+                      'Toque no card para editar (inclui árvores de subpastas no final do formulário). '
                       'Use o toggle para ativar/desativar e a lixeira para excluir '
                       '(somente setores sem liminares vinculadas).',
                       style: TextStyle(
@@ -785,6 +791,9 @@ class _SisLiminarSetoresPageState extends State<SisLiminarSetoresPage> {
         backgroundColor: SisLiminarTheme.sidebarBg,
         foregroundColor: SisLiminarTheme.onDark,
         elevation: 2,
+        tooltip:
+            'Cria um setor (unidade organizacional). Para vincular à Pasta 1–5, preencha '
+            '«Pasta de assessoramento» ao salvar.',
         icon: const Icon(Icons.add),
         label: const Text('Novo setor'),
       ),

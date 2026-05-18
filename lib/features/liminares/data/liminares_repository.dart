@@ -3,6 +3,7 @@ import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_fluxo_dtos.dart';
 import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_subpastas.dart';
 import '../domain/liminar_pacientes_kpi.dart';
 import '../domain/sis_liminar_perfil_operador.dart';
 
@@ -284,6 +285,8 @@ abstract class LiminaresRepository {
     List<String>? responsaveisSetorUsuarioIds,
     String? assessorPastaContatoNome,
     String? assessorPastaContatoEmail,
+    List<LiminarSubpastaNivel1> subpastasAssessoramento = const [],
+    List<LiminarSubpastaNivel1> subpastasSetor = const [],
   });
 
   Future<void> atualizarLiminarSetor(LiminarSetor setor);
@@ -357,5 +360,12 @@ abstract class LiminaresRepository {
   Future<InsumoPadronizacaoResultado> padronizarDescricaoInsumoGlobal({
     required String descricaoAtual,
     required String descricaoNova,
+  });
+
+  /// Define a folha de subpasta (cadastro em `liminar_setores.subpastas_json`) na trilha da pasta.
+  Future<void> definirSubpastaFolhaTrilhaLiminar({
+    required String liminarId,
+    required int pastaNumero,
+    String? subpastaFolhaId,
   });
 }

@@ -6,6 +6,7 @@ import '../../../modules/usuarios/models/usuario_model.dart';
 import '../projeto_cadastro_screen.dart';
 import '../projetos_equipes_screen.dart';
 import 'ses_aprovacao_tap_page.dart';
+import 'ses_arquivados_page.dart';
 import 'ses_dashboard_page.dart';
 import 'ses_meu_trabalho_page.dart';
 import 'ses_rascunhos_page.dart';
@@ -54,7 +55,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
         final tinha = _membroAltaGestao;
         _membroAltaGestao = ok;
         if (ok && !tinha && _index >= 3) {
-          _index++;
+          _index += 2;
         }
       });
     } catch (_) {
@@ -69,6 +70,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
       'Rascunhos',
     ];
     if (_membroAltaGestao) {
+      t.add('Projetos arquivados');
       t.add('Aprovação de TAP — Alta Gestão');
     }
     t.addAll(const [
@@ -78,7 +80,7 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
     return t;
   }
 
-  int get _indiceMaximo => _membroAltaGestao ? 5 : 4;
+  int get _indiceMaximo => _membroAltaGestao ? 6 : 4;
 
   Widget _timesPage() {
     if (!widget.podeGerirEquipes) {
@@ -120,10 +122,12 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
       case 2:
         return SesRascunhosPage(usuarioLogado: widget.usuarioLogado);
       case 3:
-        return SesAprovacaoTapPage(usuarioLogado: widget.usuarioLogado);
+        return SesArquivadosPage(usuarioLogado: widget.usuarioLogado);
       case 4:
-        return _timesPage();
+        return SesAprovacaoTapPage(usuarioLogado: widget.usuarioLogado);
       case 5:
+        return _timesPage();
+      case 6:
         return SesMeuTrabalhoPage(usuarioLogado: widget.usuarioLogado);
       default:
         return const SizedBox.shrink();
@@ -184,16 +188,23 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                   tooltip: 'Termo de Abertura de Projeto',
                 ),
                 _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
-                if (_membroAltaGestao)
+                if (_membroAltaGestao) ...[
+                  _navItem(
+                    Icons.inventory_2_outlined,
+                    3,
+                    'Arquivados',
+                    tooltip: 'Projetos arquivados pela Alta Gestão',
+                  ),
                   _navItem(
                     Icons.fact_check_outlined,
-                    3,
+                    4,
                     'Aprovação TAP',
                     tooltip: 'Projetos em análise — Alta Gestão',
                   ),
-                _navItem(Icons.groups_outlined, _membroAltaGestao ? 4 : 3, 'Times'),
+                ],
+                _navItem(Icons.groups_outlined, _membroAltaGestao ? 5 : 3, 'Times'),
                 const Divider(color: Colors.white24, height: 20),
-                _navItem(Icons.task_alt, _membroAltaGestao ? 5 : 4, 'Meu trabalho'),
+                _navItem(Icons.task_alt, _membroAltaGestao ? 6 : 4, 'Meu trabalho'),
                 const Spacer(),
                 _footerUser(),
               ],
@@ -317,16 +328,23 @@ class _SesProjetosShellState extends State<SesProjetosShell> {
                           tooltip: 'Termo de Abertura de Projeto',
                         ),
                         _navItem(Icons.drafts_outlined, 2, 'Rascunhos'),
-                        if (_membroAltaGestao)
+                        if (_membroAltaGestao) ...[
+                          _navItem(
+                            Icons.inventory_2_outlined,
+                            3,
+                            'Arquivados',
+                            tooltip: 'Projetos arquivados pela Alta Gestão',
+                          ),
                           _navItem(
                             Icons.fact_check_outlined,
-                            3,
+                            4,
                             'Aprovação TAP',
                             tooltip: 'Projetos em análise — Alta Gestão',
                           ),
-                        _navItem(Icons.groups_outlined, _membroAltaGestao ? 4 : 3, 'Times'),
+                        ],
+                        _navItem(Icons.groups_outlined, _membroAltaGestao ? 5 : 3, 'Times'),
                         const Divider(color: Colors.white24, height: 20),
-                        _navItem(Icons.task_alt, _membroAltaGestao ? 5 : 4, 'Meu trabalho'),
+                        _navItem(Icons.task_alt, _membroAltaGestao ? 6 : 4, 'Meu trabalho'),
                         const Spacer(),
                         _footerUser(),
                       ],

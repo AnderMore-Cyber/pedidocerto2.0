@@ -3,6 +3,7 @@ import 'paciente_classificacao_etaria_vinculo_liminar.dart';
 import 'liminar_chat_interno.dart';
 import 'liminar_faixa_etaria.dart';
 import 'liminar_fluxo_pasta.dart';
+import 'liminar_subpastas.dart';
 
 // Entidades do módulo SisLiminar — acompanhamento de liminares judiciais.
 
@@ -640,6 +641,10 @@ class LiminarSetor {
     /// Opcional: nota ou contato além do cadastro em `usuarios`.
     this.assessorPastaContatoNome,
     this.assessorPastaContatoEmail,
+    /// Árvore em dois níveis (categoria → folhas) para direcionar assessores por subpasta.
+    this.subpastasAssessoramento = const [],
+    /// Árvore em dois níveis para direcionar responsáveis do setor por subpasta.
+    this.subpastasSetor = const [],
   });
 
   final String id;
@@ -654,6 +659,30 @@ class LiminarSetor {
   final List<String> responsaveisSetorUsuarioIds;
   final String? assessorPastaContatoNome;
   final String? assessorPastaContatoEmail;
+  final List<LiminarSubpastaNivel1> subpastasAssessoramento;
+  final List<LiminarSubpastaNivel1> subpastasSetor;
+
+  LiminarSubpastaFolha? folhaAssessoramentoPorId(String rawId) {
+    final id = rawId.trim();
+    if (id.isEmpty) return null;
+    for (final n1 in subpastasAssessoramento) {
+      for (final f in n1.filhos) {
+        if (f.id.trim() == id) return f;
+      }
+    }
+    return null;
+  }
+
+  LiminarSubpastaFolha? folhaSetorPorId(String rawId) {
+    final id = rawId.trim();
+    if (id.isEmpty) return null;
+    for (final n1 in subpastasSetor) {
+      for (final f in n1.filhos) {
+        if (f.id.trim() == id) return f;
+      }
+    }
+    return null;
+  }
 
   LiminarSetor copyWith({
     String? id,
@@ -668,6 +697,8 @@ class LiminarSetor {
     List<String>? responsaveisSetorUsuarioIds,
     String? assessorPastaContatoNome,
     String? assessorPastaContatoEmail,
+    List<LiminarSubpastaNivel1>? subpastasAssessoramento,
+    List<LiminarSubpastaNivel1>? subpastasSetor,
   }) {
     return LiminarSetor(
       id: id ?? this.id,
@@ -686,6 +717,9 @@ class LiminarSetor {
           assessorPastaContatoNome ?? this.assessorPastaContatoNome,
       assessorPastaContatoEmail:
           assessorPastaContatoEmail ?? this.assessorPastaContatoEmail,
+      subpastasAssessoramento:
+          subpastasAssessoramento ?? this.subpastasAssessoramento,
+      subpastasSetor: subpastasSetor ?? this.subpastasSetor,
     );
   }
 }

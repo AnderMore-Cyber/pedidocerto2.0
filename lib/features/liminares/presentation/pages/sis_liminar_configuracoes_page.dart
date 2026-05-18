@@ -7,15 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../modules/usuarios/models/usuario_model.dart';
 import '../../../../modules/usuarios/repositories/usuario_repository.dart';
 import '../../data/liminares_repository.dart';
-import '../../data/sis_liminar_pastas_extras_prefs.dart';
-import '../../data/sis_liminar_pastas_padrao_prefs.dart';
-import '../../domain/liminar_assessoramento_pastas.dart';
 import '../../domain/liminar_busca_normalizar.dart';
 import '../../domain/liminar_models.dart';
 import '../sis_liminar_theme.dart';
 import 'sis_liminar_insumo_padronizacao_page.dart';
 import 'sis_liminar_setores_page.dart';
-import 'sis_liminar_tjmt_comarcas_varas_page.dart';
 
 class _AssessoresSnapshot {
   const _AssessoresSnapshot({required this.usuarios, this.setores});
@@ -46,10 +42,12 @@ bool _setorEhReferenciaPastaAssessoramento(LiminarSetor s) {
 
 /// Pesquisa por várias palavras em qualquer ordem; ignora acentos.
 bool _usuarioCombinaFiltroAssessor(UsuarioModel u, String filtro) {
+  final mat = u.matricula?.trim();
   return liminarFraseContemTokensBusca(
     [
       u.nome,
       if (u.email != null && u.email!.isNotEmpty) u.email!,
+      if (mat != null && mat.isNotEmpty) mat,
       if (u.cargo != null && u.cargo!.isNotEmpty) u.cargo!,
     ].join(' '),
     filtro,
@@ -117,48 +115,11 @@ class _SisLiminarConfiguracoesPageState
 
   late Future<_AssessoresSnapshot> _futureAssessores;
   late final TextEditingController _ctrlFiltroAssessores = TextEditingController();
-  List<LiminarPastaExtra> _pastasExtras = [];
-  List<LiminarPastaExtra> _pastasPadraoCustom = [];
 
   @override
   void initState() {
     super.initState();
     _futureAssessores = _carregarAssessoresSnapshot();
-    _carregarPastasAssessoramento();
-  }
-
-  Future<void> _carregarPastasAssessoramento() async {
-    final padrao = await SisLiminarPastasPadraoPrefs.load();
-    LiminarPastasCatalog.setPadraoOverrides(padrao);
-    final prefsExtras = await SisLiminarPastasExtrasPrefs.load();
-    final merged = mergePastasExtrasComUsoNasLiminares(
-      prefsExtras,
-      widget.repo?.all ?? const [],
-    );
-    LiminarPastasCatalog.setExtras(merged);
-    if (!SisLiminarPastasExtrasPrefs.listasEquivalentes(prefsExtras, merged)) {
-      await SisLiminarPastasExtrasPrefs.save(merged);
-    }
-    if (!mounted) return;
-    setState(() {
-      _pastasPadraoCustom = padrao;
-      _pastasExtras = merged;
-    });
-  }
-
-  Future<void> _persistirPastasExtras(List<LiminarPastaExtra> list) async {
-    await SisLiminarPastasExtrasPrefs.save(list);
-    if (!mounted) return;
-    setState(() => _pastasExtras = List.from(LiminarPastasCatalog.extras));
-  }
-
-  Future<void> _persistirPastasPadrao(List<LiminarPastaExtra> list) async {
-    await SisLiminarPastasPadraoPrefs.save(list);
-    if (!mounted) return;
-    setState(
-      () => _pastasPadraoCustom =
-          LiminarPastasCatalog.padraoOverridesOrdenadas,
-    );
   }
 
   @override
@@ -200,8 +161,8 @@ class _SisLiminarConfiguracoesPageState
     if (setoresFiltrados.isEmpty) {
       _snackAviso(
         context,
-        'Nenhum setor elegível: cadastre SAF, ATCRUE, HOME CARE, CRIDAC ou NAJ, '
-        'ou defina «pasta de assessoramento» em um setor em «Gerenciar setores e assessores».',
+        'Nenhum setor elegível: cadastre SAF, ATCRUE, HOME CARE, CRIDAC ou NAJ '
+        'com «pasta de assessoramento» definida (via administração / suporte).',
       );
       return;
     }
@@ -328,19 +289,9 @@ class _SisLiminarConfiguracoesPageState
     try {
       await repo
           .atualizarLiminarSetor(
-            LiminarSetor(
-              id: setor.id,
-              sigla: setor.sigla,
-              descricao: setor.descricao,
-              competencias: setor.competencias,
-              categoria: setor.categoria,
-              ativo: setor.ativo,
-              sortOrder: setor.sortOrder,
-              assessoramentoPasta: setor.assessoramentoPasta,
+            setor.copyWith(
               assessoresPastaUsuarioIds: novosAssessores,
               responsaveisSetorUsuarioIds: novosResp,
-              assessorPastaContatoNome: setor.assessorPastaContatoNome,
-              assessorPastaContatoEmail: setor.assessorPastaContatoEmail,
             ),
           )
           .timeout(
@@ -385,19 +336,9 @@ class _SisLiminarConfiguracoesPageState
     try {
       await repo
           .atualizarLiminarSetor(
-            LiminarSetor(
-              id: setor.id,
-              sigla: setor.sigla,
-              descricao: setor.descricao,
-              competencias: setor.competencias,
-              categoria: setor.categoria,
-              ativo: setor.ativo,
-              sortOrder: setor.sortOrder,
-              assessoramentoPasta: setor.assessoramentoPasta,
+            setor.copyWith(
               assessoresPastaUsuarioIds: novosAss,
               responsaveisSetorUsuarioIds: novosResp,
-              assessorPastaContatoNome: setor.assessorPastaContatoNome,
-              assessorPastaContatoEmail: setor.assessorPastaContatoEmail,
             ),
           )
           .timeout(
@@ -575,52 +516,15 @@ class _SisLiminarConfiguracoesPageState
               children: [
                 _hero(context),
                 const SizedBox(height: 24),
-                _cardPastasAdicionais(context),
-                const SizedBox(height: 24),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final wide = c.maxWidth > 900;
-                    final cardSetores = widget.repo == null
-                        ? const SizedBox.shrink()
-                        : _cardSetoresPastas(context);
-                    final cardTjmt = widget.repo == null
-                        ? const SizedBox.shrink()
-                        : _cardTjmtComarcasVaras(context);
-                    final cardUsuarios = _cardAssessores(context);
-                    final cardSeguranca = _cardSeguranca(context);
-
-                    if (wide) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (widget.repo != null) ...[
-                            cardSetores,
-                            const SizedBox(height: 20),
-                            cardTjmt,
-                            const SizedBox(height: 20),
-                          ],
-                          cardUsuarios,
-                          const SizedBox(height: 20),
-                          cardSeguranca,
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (widget.repo != null) ...[
-                          cardSetores,
-                          const SizedBox(height: 20),
-                          cardTjmt,
-                          const SizedBox(height: 20),
-                        ],
-                        cardUsuarios,
-                        const SizedBox(height: 20),
-                        cardSeguranca,
-                      ],
-                    );
-                  },
-                ),
+                if (widget.repo != null) ...[
+                  _cardPadronizarInsumos(context),
+                  const SizedBox(height: 24),
+                  _cardSetoresDasPastas(context),
+                  const SizedBox(height: 24),
+                ],
+                _cardAssessores(context),
+                const SizedBox(height: 20),
+                _cardSeguranca(context),
                 const SizedBox(height: 28),
                 Align(
                   alignment: Alignment.centerRight,
@@ -690,525 +594,55 @@ class _SisLiminarConfiguracoesPageState
     );
   }
 
-  Future<void> _confirmarRemoverPastaExtra(
-      BuildContext context, LiminarPastaExtra e) async {
-    final lims = widget.repo?.all ?? const <Liminar>[];
-    final usos = contarLiminaresQueRegistramPastaNumero(lims, e.numero);
-    if (usos > 0) {
-      _snackAviso(
-        context,
-        usos == 1
-            ? 'Não é possível excluir: existe 1 liminar com registro nesta pasta '
-                '(fluxo ou objeto do pedido).'
-            : 'Não é possível excluir: existem $usos liminares com registro nesta pasta '
-                '(fluxo ou objeto do pedido).',
-      );
-      return;
-    }
-    final sim = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remover pasta'),
-        content: Text(
-          'Remover «${e.titulo}» (Pasta ${e.numero})? Itens já gravados podem '
-          'perder o rótulo desta pasta até você reatribuir.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB91C1C),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remover'),
-          ),
-        ],
-      ),
-    );
-    if (sim != true || !context.mounted) return;
-    await _persistirPastasExtras(
-      _pastasExtras.where((x) => x.numero != e.numero).toList(),
-    );
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Pasta adicional removida.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _abrirDialogPastaPadrao(
-    BuildContext context,
-    PastaAssessoramento builtin,
-  ) async {
-    final existente = LiminarPastasCatalog.padraoOverride(builtin.numero);
-    final tituloCtrl = TextEditingController(
-      text: existente?.titulo ?? builtin.tituloAmigavel,
-    );
-    final siglaCtrl = TextEditingController(
-      text: existente?.sigla ?? builtin.setorResponsavelEncaminhamento,
-    );
-
-    final salvar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text('Editar pasta ${builtin.numero}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'O número da pasta é fixo (1–5). Altere apenas o título e a sigla '
-                  'exibidos no módulo; vínculos com setores continuam em «Gerenciar setores».',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF64748B),
-                        height: 1.4,
-                      ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: tituloCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Título da pasta',
-                    border: OutlineInputBorder(),
-                  ),
-                  textCapitalization: TextCapitalization.sentences,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: siglaCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Sigla exibida (opcional)',
-                    hintText: 'Ex.: SAF',
-                    border: OutlineInputBorder(),
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Salvar'),
-            ),
-          ],
-        );
-      },
-    );
-
-    final tit = tituloCtrl.text.trim();
-    final sig = siglaCtrl.text.trim();
-    tituloCtrl.dispose();
-    siglaCtrl.dispose();
-
-    if (salvar != true || !context.mounted) return;
-
-    if (tit.isEmpty) {
-      _snackAviso(context, 'Informe o título da pasta.');
-      return;
-    }
-
-    final baseTit = builtin.tituloAmigavel;
-    final baseSig = builtin.setorResponsavelEncaminhamento;
-    final next = <LiminarPastaExtra>[
-      for (final e in _pastasPadraoCustom)
-        if (e.numero != builtin.numero) e,
-    ];
-    if (tit != baseTit || sig != baseSig) {
-      next.add(
-        LiminarPastaExtra(
-          numero: builtin.numero,
-          titulo: tit,
-          sigla: sig,
-        ),
-      );
-    }
-    next.sort((a, b) => a.numero.compareTo(b.numero));
-    await _persistirPastasPadrao(next);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Nome da pasta atualizado.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _abrirDialogPastaExtra(
-    BuildContext context, {
-    LiminarPastaExtra? existente,
-  }) async {
-    final tituloCtrl = TextEditingController(text: existente?.titulo ?? '');
-    final siglaCtrl = TextEditingController(text: existente?.sigla ?? '');
-
-    final salvar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            existente == null
-                ? 'Nova pasta adicional'
-                : 'Editar pasta ${existente.numero}',
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existente == null
-                      ? 'Será usado o próximo número livre a partir de 6.'
-                      : 'O número da pasta não pode ser alterado.',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF64748B),
-                        height: 1.4,
-                      ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: tituloCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Título da pasta',
-                    hintText: 'Ex.: Novo bloco de itens',
-                    border: OutlineInputBorder(),
-                  ),
-                  textCapitalization: TextCapitalization.sentences,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: siglaCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Sigla (opcional)',
-                    hintText: 'Ex.: ABREV',
-                    border: OutlineInputBorder(),
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Salvar'),
-            ),
-          ],
-        );
-      },
-    );
-
-    final tit = tituloCtrl.text.trim();
-    final sig = siglaCtrl.text.trim();
-    tituloCtrl.dispose();
-    siglaCtrl.dispose();
-
-    if (salvar != true || !context.mounted) return;
-
-    if (tit.isEmpty) {
-      _snackAviso(context, 'Informe o título da pasta.');
-      return;
-    }
-
-    late final List<LiminarPastaExtra> next;
-    if (existente != null) {
-      next = [
-        for (final x in _pastasExtras)
-          if (x.numero == existente.numero)
-            LiminarPastaExtra(numero: x.numero, titulo: tit, sigla: sig)
-          else
-            x,
-      ];
-    } else {
-      final n = LiminarPastasCatalog.proximoNumeroDisponivel();
-      next = [..._pastasExtras, LiminarPastaExtra(numero: n, titulo: tit, sigla: sig)];
-    }
-    await _persistirPastasExtras(next);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            existente == null ? 'Pasta adicional criada.' : 'Pasta atualizada.',
-          ),
-        ),
-      );
-    }
-  }
-
-  Widget _cardPastasAdicionais(BuildContext context) {
+  Widget _cardPadronizarInsumos(BuildContext context) {
     return _sectionCard(
       context,
-      icon: Icons.create_new_folder_outlined,
-      title: 'Pastas do assessoramento',
+      icon: Icons.inventory_2_outlined,
+      title: 'Padronizar insumos (manual)',
       subtitle:
-          'Edite o nome (título e sigla) das pastas 1–5 ou das adicionais (≥ 6). '
-          'Pastas extras usadas em liminares já carregadas aparecem mesmo sem ter sido '
-          'criadas antes neste aparelho. Preferências de nome ficam neste aparelho; '
-          'associe cada pasta a um setor em «Gerenciar setores». '
-          'Não é possível excluir uma pasta adicional enquanto existir liminar que a cite.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Pastas 1–5 (padrão)',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Os números 1–5 são fixos; o título e a sigla exibidos podem ser personalizados. '
-            'Para competências, assessores e responsáveis, use «Gerenciar setores».',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: const Color(0xFF64748B),
-                  height: 1.45,
-                ),
-          ),
-          const SizedBox(height: 10),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: SisLiminarTheme.outline.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < PastaAssessoramento.values.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      color: SisLiminarTheme.outline.withValues(alpha: 0.35),
-                    ),
-                  Builder(
-                    builder: (ctx) {
-                      final pEnum = PastaAssessoramento.values[i];
-                      final ref = PastaAssessoramentoRef.fromEnum(pEnum);
-                      final sigExib =
-                          ref.setorResponsavelEncaminhamento.trim().isEmpty
-                              ? '—'
-                              : ref.setorResponsavelEncaminhamento.trim();
-                      return ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        leading: CircleAvatar(
-                          radius: 16,
-                          backgroundColor: SisLiminarTheme.sidebarActive
-                              .withValues(alpha: 0.15),
-                          child: Text(
-                            '${pEnum.numero}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: SisLiminarTheme.sidebarActive,
-                            ),
-                          ),
-                        ),
-                        title: Text(
-                          'Pasta ${pEnum.numero} · $sigExib',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                        subtitle: Text(
-                          ref.tituloAmigavel,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.35,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                        trailing: IconButton(
-                          tooltip: 'Editar nome',
-                          onPressed: () =>
-                              _abrirDialogPastaPadrao(ctx, pEnum),
-                          icon: const Icon(Icons.edit_outlined, size: 20),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Pastas adicionais (número ≥ 6)',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-          ),
-          const SizedBox(height: 6),
-          if (_pastasExtras.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                'Nenhuma pasta adicional. Toque em «Adicionar pasta» para criar um novo bloco.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: const Color(0xFF64748B),
-                      height: 1.45,
-                    ),
-              ),
-            )
-          else
-            Column(
-              children: [
-                for (final idx in _pastasExtras.indexed) ...[
-                  if (idx.$1 > 0)
-                    Divider(
-                      height: 1,
-                      color:
-                          SisLiminarTheme.outline.withValues(alpha: 0.45),
-                    ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'Pasta ${idx.$2.numero} · ${idx.$2.sigla.trim().isEmpty ? '—' : idx.$2.sigla.trim()}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
-                    ),
-                    subtitle: Text(
-                      idx.$2.titulo.trim(),
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.35,
-                        color: Colors.grey.shade700,
-                      ),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Editar',
-                          onPressed: () => _abrirDialogPastaExtra(
-                            context,
-                            existente: idx.$2,
-                          ),
-                          icon: const Icon(Icons.edit_outlined, size: 20),
-                        ),
-                        IconButton(
-                          tooltip: 'Remover',
-                          onPressed: () => _confirmarRemoverPastaExtra(
-                            context,
-                            idx.$2,
-                          ),
-                          icon: const Icon(Icons.delete_outline, size: 20),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          const SizedBox(height: 6),
-          OutlinedButton.icon(
-            onPressed: () => _abrirDialogPastaExtra(context),
-            icon: const Icon(Icons.add, size: 20),
-            label: const Text('Adicionar pasta'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _cardSetoresPastas(BuildContext context) {
-    return _sectionCard(
-      context,
-      icon: Icons.apartment_outlined,
-      title: 'Setores das pastas',
-      subtitle:
-          'Pastas 1–5 (padrão) e adicionais (cartão «Pastas do assessoramento») — vínculo em «Gerenciar setores».',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _navTile(
-            context,
-            icon: Icons.groups_outlined,
-            iconBg: const Color(0xFFBEE3F8),
-            title: 'Gerenciar setores e assessores',
-            subtitle:
-                'Pastas, descrição, competências, assessores e responsáveis.',
-            onTap: () {
-              Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (ctx) => SisLiminarSetoresPage(repo: widget.repo!),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          _navTile(
-            context,
-            icon: Icons.inventory_2_outlined,
-            iconBg: const Color(0xFFFDE68A),
-            title: 'Padronizar insumos (manual)',
-            subtitle:
-                'Corrigir texto em todas as liminares e unificar duplicatas.',
-            onTap: () {
-              Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (ctx) =>
-                      SisLiminarInsumoPadronizacaoPage(repo: widget.repo!),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _cardTjmtComarcasVaras(BuildContext context) {
-    return _sectionCard(
-      context,
-      icon: Icons.account_balance_outlined,
-      title: 'Comarcas e varas (TJMT)',
-      subtitle:
-          'Comarcas: catálogo TJMT (somente consulta na app). Varas: incluir, editar '
-          '(propaga nome nas liminares) e excluir só sem liminar vinculada.',
+          'Corrigir texto em todas as liminares e unificar duplicatas.',
       child: _navTile(
         context,
-        icon: Icons.map_outlined,
-        iconBg: const Color(0xFFC7D2FE),
-        title: 'Abrir cadastro TJMT',
+        icon: Icons.inventory_2_outlined,
+        iconBg: const Color(0xFFFDE68A),
+        title: 'Abrir padronização',
         subtitle:
-            'Tabelas liminar_comarcas_tjmt e liminar_varas_tjmt. Exige migração RLS com escrita para authenticated.',
+            'Busca, substitui e consolida insumos duplicados nas liminares.',
         onTap: () {
           Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
               builder: (ctx) =>
-                  SisLiminarTjmtComarcasVarasPage(
-                    repo: widget.repo!,
-                    usuarioLogado: widget.usuarioLogado,
-                  ),
+                  SisLiminarInsumoPadronizacaoPage(repo: widget.repo!),
             ),
           );
+        },
+      ),
+    );
+  }
+
+  Widget _cardSetoresDasPastas(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.folder_special_outlined,
+      title: 'Setores das pastas',
+      subtitle:
+          'Cadastro do setor (sigla, pasta de assessoramento), árvores de subpastas '
+          '(assessoramento e setor) e listas por folha. '
+          'Os vínculos rápidos de usuários continuam na seção Assessores abaixo.',
+      child: _navTile(
+        context,
+        icon: Icons.edit_note_outlined,
+        iconBg: const Color(0xFFC7D2FE),
+        title: 'Abrir cadastro de setores',
+        subtitle:
+            'Incluir ou editar SAF, ATCRUE, etc., inclusive grupos e folhas de subpastas.',
+        onTap: () async {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (ctx) => SisLiminarSetoresPage(repo: widget.repo!),
+            ),
+          );
+          if (context.mounted) _recarregarAssessoresSnapshot();
         },
       ),
     );
@@ -1390,7 +824,7 @@ class _SisLiminarConfiguracoesPageState
                 decoration: _inputDecoration(
                   context,
                   hint:
-                      'Pesquisar — várias palavras, qualquer ordem, sem precisar de acentos (ex.: jose ferri)',
+                      'Pesquisar — várias palavras, qualquer ordem, sem precisar de acentos (ex.: jose ferri ou matrícula)',
                 ).copyWith(
                   prefixIcon: Icon(
                     Icons.search_rounded,
@@ -1421,7 +855,7 @@ class _SisLiminarConfiguracoesPageState
                             padding: const EdgeInsets.all(24),
                             child: Text(
                               'Nenhum assessor corresponde à pesquisa. '
-                              'Use várias palavras em qualquer ordem (ex.: nome e sobrenome).',
+                              'Use várias palavras em qualquer ordem (nome, e-mail ou matrícula).',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.grey.shade700,
@@ -1479,11 +913,14 @@ class _SisLiminarConfiguracoesPageState
                                           if (u.email != null &&
                                               u.email!.isNotEmpty)
                                             u.email!,
+                                          if (u.matricula != null &&
+                                              u.matricula!.trim().isNotEmpty)
+                                            'Mat. ${u.matricula!.trim()}',
                                           if (u.cargo != null &&
                                               u.cargo!.isNotEmpty)
                                             u.cargo!,
                                         ].join(' · '),
-                                        maxLines: 1,
+                                        maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           height: 1.3,

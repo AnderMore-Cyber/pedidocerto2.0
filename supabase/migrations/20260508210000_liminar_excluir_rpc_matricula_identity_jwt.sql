@@ -128,7 +128,7 @@ DECLARE
   v_uid uuid := auth.uid();
   jwt_sub text;
   emails text[];
-  matricula text := public.jwt_sessao_matricula_normalizada();
+  v_matricula_jwt text := public.jwt_sessao_matricula_normalizada();
 BEGIN
   jwt_sub := trim(COALESCE(auth.jwt() ->> 'sub', ''));
   emails := public.jwt_sessao_emails_claims_normalizados();
@@ -145,9 +145,9 @@ BEGIN
             AND u.id::text = jwt_sub
           )
           OR (
-            matricula IS NOT NULL
+            v_matricula_jwt IS NOT NULL
             AND u.matricula IS NOT NULL
-            AND trim(u.matricula) = trim(matricula)
+            AND trim(u.matricula) = trim(v_matricula_jwt)
           )
           OR (
             u.email IS NOT NULL

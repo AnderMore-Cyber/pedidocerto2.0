@@ -8,6 +8,7 @@ import '../domain/liminar_chat_interno.dart';
 import '../domain/liminar_fluxo_pasta.dart';
 import '../domain/liminar_historico_detalhes.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_subpastas.dart';
 import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 
 DateTime? _parseTs(dynamic v) {
@@ -85,6 +86,7 @@ LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
   }
   final arn = row['assessor_responsavel_nome']?.toString().trim();
   final are = row['assessor_responsavel_email']?.toString().trim();
+  final sub = parseLiminarSetorSubpastasJson(row['subpastas_json']);
   return LiminarSetor(
     id: row['id']?.toString() ?? '',
     sigla: row['sigla']?.toString() ?? '',
@@ -98,6 +100,8 @@ LiminarSetor liminarSetorFromSupabaseRow(Map<String, dynamic> row) {
     responsaveisSetorUsuarioIds: resp,
     assessorPastaContatoNome: (arn == null || arn.isEmpty) ? null : arn,
     assessorPastaContatoEmail: (are == null || are.isEmpty) ? null : are,
+    subpastasAssessoramento: sub.assessoramento,
+    subpastasSetor: sub.setor,
   );
 }
 
@@ -182,6 +186,10 @@ List<LiminarTrilhaPasta> parseFluxoPastasJson(dynamic v) {
       comunicacaoLog: _parseComunicacaoLog(m['comunicacao_log']),
       assessorDirecionadoUsuarioId: _uuidOuNull(m['assessor_direcionado_usuario_id']),
       definirAssessorPastaDepois: m['definir_assessor_pasta_depois'] == true,
+      subpastaFolhaId: () {
+        final s = (m['subpasta_folha_id']?.toString() ?? '').trim();
+        return s.isEmpty ? null : s;
+      }(),
     );
     out.add(t);
   }
@@ -340,6 +348,8 @@ List<Map<String, dynamic>> fluxoPastasToJsonList(List<LiminarTrilhaPasta> list) 
             t.assessorDirecionadoUsuarioId!.trim().isNotEmpty)
           'assessor_direcionado_usuario_id': t.assessorDirecionadoUsuarioId!.trim(),
         if (t.definirAssessorPastaDepois) 'definir_assessor_pasta_depois': true,
+        if (t.subpastaFolhaId != null && t.subpastaFolhaId!.trim().isNotEmpty)
+          'subpasta_folha_id': t.subpastaFolhaId!.trim(),
         if (t.comunicacaoLog.isNotEmpty)
           'comunicacao_log': [
             for (final c in t.comunicacaoLog)

@@ -7,6 +7,7 @@ import '../../data/liminares_repository.dart';
 import '../../domain/liminar_fluxo_dtos.dart';
 import '../../domain/liminar_fluxo_pasta.dart';
 import '../../domain/liminar_models.dart';
+import '../../domain/liminar_subpastas.dart';
 import '../registrar_cumprimento_sheet.dart';
 import '../sis_liminar_theme.dart';
 
@@ -109,6 +110,7 @@ class _SisLiminarTramitesPastasPanelState
       t.tramiteUltimoRetornoAoAssessorEm?.millisecondsSinceEpoch ?? 0,
       (t.tramiteUltimoEnvioVisivelTodosSetor ?? false) ? 1 : 0,
       t.tramiteUltimoEnvioDestinatariosResponsavelIds.join(','),
+      t.subpastaFolhaId ?? '',
     ].join(':');
   }
 
@@ -137,6 +139,23 @@ class _SisLiminarTramitesPastasPanelState
       if (s.ativo && s.assessoramentoPasta == pastaNumero) return s;
     }
     return null;
+  }
+
+  List<LiminarSubpastaFolha> _folhasSubpastasTrilha(LiminarSetor? s) {
+    if (s == null) return [];
+    final seen = <String>{};
+    final out = <LiminarSubpastaFolha>[];
+    for (final n1 in s.subpastasAssessoramento) {
+      for (final f in n1.filhos) {
+        if (seen.add(f.id)) out.add(f);
+      }
+    }
+    for (final n1 in s.subpastasSetor) {
+      for (final f in n1.filhos) {
+        if (seen.add(f.id)) out.add(f);
+      }
+    }
+    return out;
   }
 
   void _garantirEstadoDestino(int n, LiminarSetor? setor) {
@@ -431,6 +450,69 @@ class _SisLiminarTramitesPastasPanelState
                           ),
                         ],
                       ),
+                      if (!widget.somenteLeitura) ...[
+                        Builder(
+                          builder: (ctx) {
+                            final folhas = _folhasSubpastasTrilha(
+                                _setorDaPasta(setores, n));
+                            if (folhas.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            final curRaw = t.subpastaFolhaId?.trim();
+                            String? curVal;
+                            if (curRaw != null &&
+                                curRaw.isNotEmpty &&
+                                folhas.any((f) => f.id == curRaw)) {
+                              curVal = curRaw;
+                            }
+                            return Padding(
+                              padding: EdgeInsets.only(
+                                  bottom: widget.layoutCompacto ? 8 : 10),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'Subpasta (direcionamento)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                  helperText:
+                                      'Opcional: direciona o caso a uma folha do setor.',
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String?>(
+                                    isExpanded: true,
+                                    value: curVal,
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('Nenhuma (visão geral)'),
+                                      ),
+                                      for (final f in folhas)
+                                        DropdownMenuItem<String?>(
+                                          value: f.id,
+                                          child: Text(
+                                            f.titulo.trim().isEmpty
+                                                ? f.id
+                                                : f.titulo.trim(),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: _busy
+                                        ? null
+                                        : (v) async => _run(() async {
+                                              await widget.repo
+                                                  .definirSubpastaFolhaTrilhaLiminar(
+                                                liminarId: l.id,
+                                                pastaNumero: n,
+                                                subpastaFolhaId: v,
+                                              );
+                                            }),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                       SizedBox(height: widget.layoutCompacto ? 6 : 8),
                       _BannerPendenciaTramite(
                         notificado: notificado,

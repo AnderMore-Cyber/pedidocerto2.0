@@ -12,6 +12,31 @@ bool _prioridadePortfolioColunasAusentes(Object e) {
       msg.contains('gut_tendencia');
 }
 
+bool _projectsArchiveColumnsAusentes(Object e) {
+  if (e is! PostgrestException) return false;
+  if (e.code != 'PGRST204') return false;
+  final msg = e.message.toLowerCase();
+  return msg.contains('archived_at') ||
+      msg.contains('archived_by_user_id') ||
+      msg.contains('archived_by_nome');
+}
+
+List<ProjectModel> _filtrarProjetosArquivamento(
+  Iterable<ProjectModel> rows,
+  ProjetoArquivamentoFiltro arquivamento,
+) {
+  var list =
+      rows.where((p) => p.deletedAt == null).toList();
+  switch (arquivamento) {
+    case ProjetoArquivamentoFiltro.apenasAtivos:
+      return list.where((p) => p.archivedAt == null).toList();
+    case ProjetoArquivamentoFiltro.apenasArquivados:
+      return list.where((p) => p.archivedAt != null).toList();
+    case ProjetoArquivamentoFiltro.todos:
+      return list;
+  }
+}
+
 /// Acesso aos dados do módulo (Supabase). Uma consulta aninhada monta a árvore.
 class GestaoProjetosRepository {
   GestaoProjetosRepository([SupabaseClient? client])
@@ -50,6 +75,7 @@ class GestaoProjetosRepository {
     for (final e in list) {
       final m = Map<String, dynamic>.from(e as Map);
       if (m['deleted_at'] != null) continue;
+      if (m['archived_at'] != null) continue;
       out.add(_parseProjectTree(m));
     }
     return out;
@@ -124,38 +150,103 @@ class GestaoProjetosRepository {
     String? projectId,
     bool? projetoEstrategico,
     bool? planoSimples,
+    ProjetoArquivamentoFiltro arquivamento = ProjetoArquivamentoFiltro.apenasAtivos,
   }) async {
-    var q = _c.from('projects').select();
-    if (status != null) {
-      q = q.eq('status', status.dbValue);
+    dynamic montarQuery() {
+      dynamic q = _c.from('projects').select();
+      if (status != null) {
+        q = q.eq('status', status.dbValue);
+      }
+      if (createdBy != null && createdBy.isNotEmpty) {
+        q = q.eq('created_by', createdBy);
+      }
+      if (gerenteId != null && gerenteId.isNotEmpty) {
+        q = q.eq('gerente_projeto_id', gerenteId);
+      }
+      if (tipoProjeto != null && tipoProjeto.isNotEmpty) {
+        q = q.eq('tipo_projeto', tipoProjeto);
+      }
+      if (buscaNome != null && buscaNome.trim().isNotEmpty) {
+        q = q.ilike('nome', '%${buscaNome.trim()}%');
+      }
+      if (projectId != null && projectId.trim().isNotEmpty) {
+        q = q.eq('id', projectId.trim());
+      }
+      if (projetoEstrategico != null) {
+        q = q.eq('projeto_estrategico', projetoEstrategico);
+      }
+      if (planoSimples != null) {
+        q = q.eq('plano_simples', planoSimples);
+      }
+      if (arquivamento == ProjetoArquivamentoFiltro.apenasAtivos) {
+        q = q.isFilter('archived_at', null);
+      } else if (arquivamento == ProjetoArquivamentoFiltro.apenasArquivados) {
+        q = q.not('archived_at', 'is', null);
+      }
+      return q;
     }
-    if (createdBy != null && createdBy.isNotEmpty) {
-      q = q.eq('created_by', createdBy);
+
+    List<ProjectModel> mapear(dynamic res) {
+      final list = res as List<dynamic>;
+      return list
+          .map((e) =>
+              ProjectModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
     }
-    if (gerenteId != null && gerenteId.isNotEmpty) {
-      q = q.eq('gerente_projeto_id', gerenteId);
+
+    try {
+      final res = await montarQuery().order('data_inicio', ascending: false);
+      return _filtrarProjetosArquivamento(mapear(res), ProjetoArquivamentoFiltro.todos);
+    } catch (e) {
+      if (!_projectsArchiveColumnsAusentes(e)) rethrow;
+      dynamic q = _c.from('projects').select();
+      if (status != null) q = q.eq('status', status.dbValue);
+      if (createdBy != null && createdBy.isNotEmpty) {
+        q = q.eq('created_by', createdBy);
+      }
+      if (gerenteId != null && gerenteId.isNotEmpty) {
+        q = q.eq('gerente_projeto_id', gerenteId);
+      }
+      if (tipoProjeto != null && tipoProjeto.isNotEmpty) {
+        q = q.eq('tipo_projeto', tipoProjeto);
+      }
+      if (buscaNome != null && buscaNome.trim().isNotEmpty) {
+        q = q.ilike('nome', '%${buscaNome.trim()}%');
+      }
+      if (projectId != null && projectId.trim().isNotEmpty) {
+        q = q.eq('id', projectId.trim());
+      }
+      if (projetoEstrategico != null) {
+        q = q.eq('projeto_estrategico', projetoEstrategico);
+      }
+      if (planoSimples != null) {
+        q = q.eq('plano_simples', planoSimples);
+      }
+      final res = await q.order('data_inicio', ascending: false);
+      return _filtrarProjetosArquivamento(mapear(res), arquivamento);
     }
-    if (tipoProjeto != null && tipoProjeto.isNotEmpty) {
-      q = q.eq('tipo_projeto', tipoProjeto);
-    }
-    if (buscaNome != null && buscaNome.trim().isNotEmpty) {
-      q = q.ilike('nome', '%${buscaNome.trim()}%');
-    }
-    if (projectId != null && projectId.trim().isNotEmpty) {
-      q = q.eq('id', projectId.trim());
-    }
-    if (projetoEstrategico != null) {
-      q = q.eq('projeto_estrategico', projetoEstrategico);
-    }
-    if (planoSimples != null) {
-      q = q.eq('plano_simples', planoSimples);
-    }
-    final res = await q.order('data_inicio', ascending: false);
-    final list = res as List<dynamic>;
-    return list
-        .map((e) => ProjectModel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .where((p) => p.deletedAt == null)
-        .toList();
+  }
+
+  /// Arquivamento operacional (Alta Gestão): oculta do painel até desarquivar.
+  Future<void> arquivarProjeto({
+    required String projectId,
+    required String usuarioId,
+    required String usuarioNome,
+  }) async {
+    final nome = usuarioNome.trim();
+    await _c.from('projects').update({
+      'archived_at': DateTime.now().toUtc().toIso8601String(),
+      'archived_by_user_id': usuarioId,
+      'archived_by_nome': nome.isEmpty ? null : nome,
+    }).eq('id', projectId);
+  }
+
+  Future<void> desarquivarProjeto(String projectId) async {
+    await _c.from('projects').update({
+      'archived_at': null,
+      'archived_by_user_id': null,
+      'archived_by_nome': null,
+    }).eq('id', projectId);
   }
 
   /// Rascunhos que o usuário pode retomar: criador do TAP, [gerente_projeto_id],
@@ -166,7 +257,7 @@ class GestaoProjetosRepository {
     final byId = <String, ProjectModel>{};
     void addAll(Iterable<ProjectModel> list) {
       for (final p in list) {
-        if (p.deletedAt == null) byId[p.id] = p;
+        if (p.deletedAt == null && p.archivedAt == null) byId[p.id] = p;
       }
     }
 

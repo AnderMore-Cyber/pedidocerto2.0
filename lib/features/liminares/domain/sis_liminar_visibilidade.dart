@@ -2,6 +2,7 @@ import '../../../modules/usuarios/models/usuario_model.dart';
 import 'liminar_assessoramento_pastas.dart';
 import 'liminar_atendimento_item.dart';
 import 'liminar_models.dart';
+import 'liminar_subpastas.dart';
 import 'sis_liminar_perfil_operador.dart';
 
 /// Incluir, editar ou excluir registros em `liminar_varas_tjmt`.
@@ -130,12 +131,27 @@ bool usuarioPodeTransferirCompetenciaDoItem({
 /// Pastas (números 1–5) em que o usuário atua como assessor da pasta (cadastro de setores).
 Set<int> pastasOndeUsuarioEhAssessor(String usuarioId, List<LiminarSetor> setores) {
   final out = <int>{};
+  final uid = usuarioId.trim();
+  if (uid.isEmpty) return out;
   for (final s in setores) {
     if (!s.ativo) continue;
     final n = s.assessoramentoPasta;
     if (n == null) continue;
-    if (s.assessoresPastaUsuarioIds.any((x) => x.trim() == usuarioId)) {
+    if (s.assessoresPastaUsuarioIds.any((x) => x.trim() == uid)) {
       out.add(n);
+      continue;
+    }
+    for (final n1 in s.subpastasAssessoramento) {
+      for (final f in n1.filhos) {
+        if (usuarioNoEscopoAssessorSubpasta(
+          folha: f,
+          assessoresPastaSetor: s.assessoresPastaUsuarioIds,
+          usuarioId: uid,
+        )) {
+          out.add(n);
+          break;
+        }
+      }
     }
   }
   return out;
@@ -144,12 +160,27 @@ Set<int> pastasOndeUsuarioEhAssessor(String usuarioId, List<LiminarSetor> setore
 /// Pastas em que o usuário é responsável pelo setor vinculado à pasta.
 Set<int> pastasOndeUsuarioEhResponsavelSetor(String usuarioId, List<LiminarSetor> setores) {
   final out = <int>{};
+  final uid = usuarioId.trim();
+  if (uid.isEmpty) return out;
   for (final s in setores) {
     if (!s.ativo) continue;
     final n = s.assessoramentoPasta;
     if (n == null) continue;
-    if (s.responsaveisSetorUsuarioIds.any((x) => x.trim() == usuarioId)) {
+    if (s.responsaveisSetorUsuarioIds.any((x) => x.trim() == uid)) {
       out.add(n);
+      continue;
+    }
+    for (final n1 in s.subpastasSetor) {
+      for (final f in n1.filhos) {
+        if (usuarioNoEscopoResponsavelSubpasta(
+          folha: f,
+          responsaveisSetor: s.responsaveisSetorUsuarioIds,
+          usuarioId: uid,
+        )) {
+          out.add(n);
+          break;
+        }
+      }
     }
   }
   return out;

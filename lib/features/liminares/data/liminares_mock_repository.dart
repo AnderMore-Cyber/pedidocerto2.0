@@ -7,6 +7,7 @@ import '../domain/liminar_filtro_lista.dart';
 import '../domain/liminar_comarca_vara_tjmt.dart';
 import '../domain/liminar_faixa_etaria.dart';
 import '../domain/liminar_models.dart';
+import '../domain/liminar_subpastas.dart';
 import '../domain/liminar_pacientes_kpi.dart';
 import '../domain/paciente_classificacao_etaria_vinculo_liminar.dart';
 import '../domain/liminar_fluxo_dtos.dart';
@@ -1485,6 +1486,8 @@ class LiminaresMockRepository implements LiminaresRepository {
     List<String>? responsaveisSetorUsuarioIds,
     String? assessorPastaContatoNome,
     String? assessorPastaContatoEmail,
+    List<LiminarSubpastaNivel1> subpastasAssessoramento = const [],
+    List<LiminarSubpastaNivel1> subpastasSetor = const [],
   }) async {
     _setorSeq += 1;
     final cat = categoria?.trim();
@@ -1513,6 +1516,9 @@ class LiminaresMockRepository implements LiminaresRepository {
       responsaveisSetorUsuarioIds: resp,
       assessorPastaContatoNome: (arn == null || arn.isEmpty) ? null : arn,
       assessorPastaContatoEmail: (are == null || are.isEmpty) ? null : are,
+      subpastasAssessoramento:
+          List<LiminarSubpastaNivel1>.from(subpastasAssessoramento),
+      subpastasSetor: List<LiminarSubpastaNivel1>.from(subpastasSetor),
     );
     _setores.add(s);
     _notify();
@@ -2512,6 +2518,26 @@ class LiminaresMockRepository implements LiminaresRepository {
       itensAlterados: itensAlterados,
     );
   }
+
+  @override
+  Future<void> definirSubpastaFolhaTrilhaLiminar({
+    required String liminarId,
+    required int pastaNumero,
+    String? subpastaFolhaId,
+  }) async {
+    final l = getById(liminarId);
+    if (l == null) return;
+    final v = subpastaFolhaId?.trim();
+    final novo = (v == null || v.isEmpty) ? null : v;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == pastaNumero) {
+        t.subpastaFolhaId = novo;
+        break;
+      }
+    }
+    _syncStatuses();
+    _notify();
+  }
 }
 
 /// Espelha dados do cadastro de [p] em [l] (listagens de liminares).
@@ -2605,6 +2631,8 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
     required List<String> responsaveisSetorUsuarioIds,
     String? assessorPastaContatoNome,
     String? assessorPastaContatoEmail,
+    List<LiminarSubpastaNivel1> subpastasAssessoramento = const [],
+    List<LiminarSubpastaNivel1> subpastasSetor = const [],
   }) =>
       LiminarSetor(
         id: id,
@@ -2619,6 +2647,8 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
         responsaveisSetorUsuarioIds: responsaveisSetorUsuarioIds,
         assessorPastaContatoNome: assessorPastaContatoNome,
         assessorPastaContatoEmail: assessorPastaContatoEmail,
+        subpastasAssessoramento: subpastasAssessoramento,
+        subpastasSetor: subpastasSetor,
       );
   return [
     s(
@@ -2633,6 +2663,37 @@ List<LiminarSetor> _liminarSetoresMockSeed() {
       responsaveisSetorUsuarioIds: const ['usr-2'],
       assessorPastaContatoNome: 'Assessor pasta (demo)',
       assessorPastaContatoEmail: 'saf.pasta1@exemplo.mt.gov.br',
+      subpastasAssessoramento: const [
+        LiminarSubpastaNivel1(
+          id: 'mock-sp-a1',
+          titulo: 'Padronização e insumos',
+          filhos: [
+            LiminarSubpastaFolha(
+              id: 'mock-sp-a1-f1',
+              titulo: 'Alto custo / componente especial',
+              assessoresPastaUsuarioIds: ['usr-1'],
+            ),
+            LiminarSubpastaFolha(
+              id: 'mock-sp-a1-f2',
+              titulo: 'Demais medicamentos',
+              assessoresPastaUsuarioIds: [],
+            ),
+          ],
+        ),
+      ],
+      subpastasSetor: const [
+        LiminarSubpastaNivel1(
+          id: 'mock-sp-s1',
+          titulo: 'Execução orçamentária',
+          filhos: [
+            LiminarSubpastaFolha(
+              id: 'mock-sp-s1-f1',
+              titulo: 'Equipe financeira A',
+              responsaveisSetorUsuarioIds: ['usr-2'],
+            ),
+          ],
+        ),
+      ],
     ),
     s(
       'set-mock-atcrue',

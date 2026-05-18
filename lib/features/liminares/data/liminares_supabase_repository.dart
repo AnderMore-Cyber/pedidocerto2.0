@@ -27,6 +27,7 @@ import '../domain/liminar_insumo_padronizacao.dart';
 import '../domain/liminar_marcador_fluxo.dart';
 import '../domain/liminar_protocolo_registro.dart';
 import '../domain/liminar_rules.dart';
+import '../domain/liminar_subpastas.dart';
 import 'liminar_insumo_descricoes_prefs.dart';
 import 'liminar_supabase_mapper.dart';
 import 'liminar_tjmt_supabase_mapper.dart';
@@ -1981,6 +1982,8 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     List<String>? responsaveisSetorUsuarioIds,
     String? assessorPastaContatoNome,
     String? assessorPastaContatoEmail,
+    List<LiminarSubpastaNivel1> subpastasAssessoramento = const [],
+    List<LiminarSubpastaNivel1> subpastasSetor = const [],
   }) async {
     final row = <String, dynamic>{
       'sigla': sigla.trim(),
@@ -2012,6 +2015,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final are = assessorPastaContatoEmail?.trim();
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
+    row['subpastas_json'] = liminarSetorSubpastasToJsonMap(
+      assessoramento: subpastasAssessoramento,
+      setor: subpastasSetor,
+    );
     try {
       // Sem `.select()` após insert: no web o cliente Supabase costumava não completar o Future
       // com `insert(…).select().single()` mesmo com a linha criada no Postgres.
@@ -2053,6 +2060,10 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
     final are = setor.assessorPastaContatoEmail?.trim();
     row['assessor_responsavel_email'] =
         (are == null || are.isEmpty) ? null : are;
+    row['subpastas_json'] = liminarSetorSubpastasToJsonMap(
+      assessoramento: setor.subpastasAssessoramento,
+      setor: setor.subpastasSetor,
+    );
     try {
       // Sem `.select()` após update: em alguns ambientes web o cliente aguardava o corpo indefinidamente
       // mesmo com a linha já gravada no Postgres — o modal ficava em loading.
@@ -3139,5 +3150,34 @@ class LiminaresSupabaseRepository implements LiminaresRepository {
       liminaresAtualizadas: limAtualizadas,
       itensAlterados: itensAlterados,
     );
+  }
+
+  @override
+  Future<void> definirSubpastaFolhaTrilhaLiminar({
+    required String liminarId,
+    required int pastaNumero,
+    String? subpastaFolhaId,
+  }) async {
+    await _reloadLiminarRowIntoCache(liminarId);
+    final l = getById(liminarId);
+    if (l == null) return;
+    final v = subpastaFolhaId?.trim();
+    final novo = (v == null || v.isEmpty) ? null : v;
+    var mudou = false;
+    for (final t in l.fluxoPastas) {
+      if (t.pasta.numero == pastaNumero) {
+        if (t.subpastaFolhaId != novo) {
+          t.subpastaFolhaId = novo;
+          mudou = true;
+        }
+        break;
+      }
+    }
+    if (!mudou) return;
+    await _c.from(_tLim).update({
+      'fluxo_pastas_json': fluxoPastasToJsonList(l.fluxoPastas),
+    }).eq('id', liminarId);
+    await _reloadFromDb();
+    _notify();
   }
 }

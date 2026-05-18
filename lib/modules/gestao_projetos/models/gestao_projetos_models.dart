@@ -56,6 +56,15 @@ enum TipoProjetoPublico {
   }
 }
 
+/// Filtro por arquivamento (`projects.archived_at`).
+enum ProjetoArquivamentoFiltro {
+  /// Painel e fluxos normais — exclui arquivados.
+  apenasAtivos,
+  /// Lista «Arquivados» (membros do time Alta Gestão).
+  apenasArquivados,
+  todos,
+}
+
 enum StatusProjetoPublico {
   rascunho,
   emAnalise,
@@ -524,6 +533,9 @@ class ProjectModel {
     this.gutGravidade,
     this.gutUrgencia,
     this.gutTendencia,
+    this.archivedAt,
+    this.archivedByUserId,
+    this.archivedByNome,
   });
 
   final String id;
@@ -577,6 +589,11 @@ class ProjectModel {
   final int? gutGravidade;
   final int? gutUrgencia;
   final int? gutTendencia;
+
+  /// Arquivamento pela Alta Gestão (fora do painel ativo quando preenchido).
+  final DateTime? archivedAt;
+  final String? archivedByUserId;
+  final String? archivedByNome;
 
   int? get gutProduto {
     if (gutGravidade == null || gutUrgencia == null || gutTendencia == null) return null;
@@ -656,6 +673,11 @@ class ProjectModel {
       gutGravidade: json['gut_gravidade'] as int?,
       gutUrgencia: json['gut_urgencia'] as int?,
       gutTendencia: json['gut_tendencia'] as int?,
+      archivedAt: json['archived_at'] != null
+          ? DateTime.tryParse(json['archived_at'].toString())?.toUtc()
+          : null,
+      archivedByUserId: json['archived_by_user_id'] as String?,
+      archivedByNome: json['archived_by_nome'] as String?,
     );
   }
 
@@ -793,6 +815,9 @@ class ProjectModel {
     int? gutGravidade,
     int? gutUrgencia,
     int? gutTendencia,
+    DateTime? archivedAt,
+    String? archivedByUserId,
+    String? archivedByNome,
   }) {
     return ProjectModel(
       id: id ?? this.id,
@@ -834,6 +859,9 @@ class ProjectModel {
       gutGravidade: gutGravidade ?? this.gutGravidade,
       gutUrgencia: gutUrgencia ?? this.gutUrgencia,
       gutTendencia: gutTendencia ?? this.gutTendencia,
+      archivedAt: archivedAt ?? this.archivedAt,
+      archivedByUserId: archivedByUserId ?? this.archivedByUserId,
+      archivedByNome: archivedByNome ?? this.archivedByNome,
     );
   }
 }
